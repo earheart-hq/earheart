@@ -12,6 +12,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/earheart-hq/earheart/releases/latest"><img src="https://img.shields.io/github/v/release/earheart-hq/earheart?label=release" alt="Latest release" /></a>
+  <a href="https://github.com/earheart-hq/earheart/releases"><img src="https://img.shields.io/github/downloads/earheart-hq/earheart/total" alt="Total downloads" /></a>
+  <a href="https://github.com/earheart-hq/earheart/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/earheart-hq/earheart/ci.yml?branch=main&label=CI" alt="CI status" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey" alt="Platforms: macOS, Linux, Windows" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/earheart-hq/earheart" alt="MIT license" /></a>
+  <a href="https://github.com/earheart-hq/earheart/stargazers"><img src="https://img.shields.io/github/stars/earheart-hq/earheart?style=flat" alt="GitHub stars" /></a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/overlay-recording.png" width="400" alt="Earheart overlay transcribing a spoken coding-agent prompt, dark appearance" />
   <img src="docs/screenshots/overlay-recording-light.png" width="400" alt="The same overlay in the light appearance" /><br/>
   <img src="docs/screenshots/overlay-processing.png" width="500" alt="Earheart overlay showing a progress bar while the transcript is cleaned up" /><br/>
