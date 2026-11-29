@@ -3,7 +3,8 @@ name = "earheart-stt"
 version = "0.1.0"
 description = "Local speech-to-text server using NVIDIA Parakeet (ONNX), exposing an OpenAI-compatible /v1/audio/transcriptions endpoint."
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Earheart contributors" }]
 keywords = ["speech-to-text", "asr", "parakeet", "onnx", "whisper-alternative"]
