@@ -16,7 +16,7 @@
   <a href="https://github.com/earheart-hq/earheart/releases"><img src="https://img.shields.io/github/downloads/earheart-hq/earheart/total" alt="Total downloads" /></a>
   <a href="https://github.com/earheart-hq/earheart/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/earheart-hq/earheart/ci.yml?branch=main&label=CI" alt="CI status" /></a>
   <a href="#install"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey" alt="Platforms: macOS, Linux, Windows" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/earheart-hq/earheart" alt="MIT license" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/earheart-hq/earheart" alt="Apache 2.0 license" /></a>
   <a href="https://github.com/earheart-hq/earheart/stargazers"><img src="https://img.shields.io/github/stars/earheart-hq/earheart?style=flat" alt="GitHub stars" /></a>
 </p>
 
@@ -907,4 +907,4 @@ overview, and how to build installers.
 
 ## License
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE)

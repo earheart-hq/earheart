@@ -61,7 +61,7 @@ Supporting truths (real, but not the lead):
   agent works on day one with no plugin, API key or account. The first-run
   wizard downloads two small models; everything after runs locally, faster than
   realtime on CPU.
-- **Open, modular, yours** — MIT open source; every stage is an
+- **Open, modular, yours** — open source under Apache 2.0; every stage is an
   OpenAI-compatible HTTP endpoint you can repoint (local server, Ollama,
   hosted APIs). Switching is just a base URL in Settings.
 - **Tuned for technical speech** — verbatim/clean/polished cleanup styles and a
@@ -157,7 +157,7 @@ never describe them as shipped.
 - Tagline: **"Talk to your coding agents."** Used as the README and repo
   headline. The one-line expansion is "Press a hotkey, speak your prompt, press
   again — it lands in Claude Code, Codex, Cursor, or whatever else has focus."
-- License: MIT; open-source identity is part of the brand.
+- License: Apache-2.0. Open-source identity is part of the brand.
 - Voice (confirmed as a good default, **not binding**): plain-spoken,
   friendly, technically honest, reassuring without overpromising — e.g. the
   README's "macOS sees the newly signed app as a different app, so it asks

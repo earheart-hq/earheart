@@ -25,6 +25,9 @@ files:
   # without asking the network for notes it already carries.
   - CHANGELOG.md
 
+extraResources:
+  - LICENSE
+
 # The in-process engines ship native addons (.node) and shared libraries
 # (.so/.dylib/.dll) that the OS loader must read from real files on disk, not
 # from inside the asar archive. Unpack them so sherpa-onnx (STT) and
