@@ -852,8 +852,8 @@ checksum-verified. Only add models from repos you trust.
 
 ## Privacy
 
-- With the built-in engines (the default), audio and transcripts never leave
-  the app process — there is no network hop and no localhost socket.
+- The built-in engines process audio and transcripts on your computer
+  without sending them to a service.
 - If you point speech-to-text at an HTTP service instead, audio is held in
   memory and sent only to the STT endpoint **you** configure (e.g. `127.0.0.1`
   for the optional local Parakeet server).
@@ -881,7 +881,9 @@ checksum-verified. Only add models from repos you trust.
   writing model you chose: the built-in Cleanup model on your machine (the
   default) or a remote service you name for them. They are never saved to
   History or logged ([docs/commands.md](docs/commands.md)).
-- No telemetry, no accounts, no cloud.
+- Earheart requires no account and sends no usage telemetry. It downloads
+  models from Hugging Face and checks GitHub Releases for updates. You can
+  turn off automatic checks in Settings → Advanced → Updates.
 
 ## Star history
 
@@ -900,10 +902,17 @@ checksum-verified. Only add models from repos you trust.
 
 ## Contributing
 
+Bug reports, documentation fixes, and feedback from macOS, Windows, and Linux
+users are welcome. Use the [issue forms](https://github.com/earheart-hq/earheart/issues/new/choose)
+to report a bug or suggest an improvement.
+
 Want to hack on Earheart? It's plain JavaScript with no bundler and only two
 runtime dependencies (the native STT and cleanup engines). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, architecture
 overview, and how to build installers.
+
+Our [code of conduct](CODE_OF_CONDUCT.md) covers participation in Earheart’s
+project spaces.
 
 ## License
 
