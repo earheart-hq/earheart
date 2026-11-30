@@ -101,7 +101,8 @@ function absorbNoise(runs, sampleRate, minSoundSec) {
   const flank = NOISE_FLANK_SEC * sampleRate;
   const quietEnough = (r) => !r || (r.quiet && r.to - r.from >= flank);
   const out = [];
-  runs.forEach((r, i) => {
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
     const noise = !r.quiet && r.sec < minSoundSec && quietEnough(runs[i - 1]) && quietEnough(runs[i + 1]);
     const run = noise ? { ...r, quiet: true, parts: [] } : withParts(r);
     const last = out.at(-1);
@@ -109,12 +110,27 @@ function absorbNoise(runs, sampleRate, minSoundSec) {
       last.to = run.to;
       last.windows += run.windows;
       last.sec += run.sec;
-      last.parts = last.parts.concat(run.parts);
+      for (const p of run.parts) last.parts.push(p);
     } else {
       out.push(run);
     }
-  });
+  }
   return out;
+}
+
+function mergedRuns(samples, sampleRate, { quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
+  const { runs, hop } = scanRuns(samples, sampleRate, quietRms);
+  return { runs: absorbNoise(runs, sampleRate, minSoundSec), hop };
+}
+
+function pauseSpansFromMerged(merged, sampleRate, hop, minPauseSec = MIN_PAUSE_SEC) {
+  const minSpan = minPauseSec * sampleRate - hop;
+  const spans = [];
+  for (let i = 1; i < merged.length - 1; i++) {
+    const r = merged[i];
+    if (r.quiet && r.to - r.from >= minSpan) spans.push(Object.assign([r.from, r.to], { parts: r.parts }));
+  }
+  return spans;
 }
 
 // [from, to) of every pause: a quiet run with sound on both sides whose span
@@ -127,15 +143,8 @@ function pauseSpans(
   sampleRate,
   { minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 } = {}
 ) {
-  const { runs, hop } = scanRuns(samples, sampleRate, quietRms);
-  const merged = absorbNoise(runs, sampleRate, minSoundSec);
-  const minSpan = minPauseSec * sampleRate - hop;
-  const spans = [];
-  for (let i = 1; i < merged.length - 1; i++) {
-    const r = merged[i];
-    if (r.quiet && r.to - r.from >= minSpan) spans.push(Object.assign([r.from, r.to], { parts: r.parts }));
-  }
-  return spans;
+  const { runs, hop } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
+  return pauseSpansFromMerged(runs, sampleRate, hop, minPauseSec);
 }
 
 // Where a pause is cut: the middle of its longest truly quiet part — the
@@ -161,14 +170,20 @@ function pauseEdges(pauses, length) {
   return [0, ...pauses.map(pauseCut), length];
 }
 
+function soundSecondsFromMerged(merged) {
+  let total = 0;
+  for (const r of merged) {
+    if (!r.quiet) total += r.sec;
+  }
+  return total;
+}
+
 // Seconds of sound in the buffer — loud runs only, noise excluded the same
 // way pauseSpans excludes it. What chunked-decode.js weighs before sending a
 // piece to the decoder at all.
 function soundSeconds(samples, sampleRate, { quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
-  const { runs } = scanRuns(samples, sampleRate, quietRms);
-  return absorbNoise(runs, sampleRate, minSoundSec)
-    .filter((r) => !r.quiet)
-    .reduce((s, r) => s + r.sec, 0);
+  const { runs } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
+  return soundSecondsFromMerged(runs);
 }
 
 // Cut points inside one stretch [from, to) so no piece exceeds `max` samples.
@@ -317,12 +332,43 @@ function fitCap(
 ) {
   const max = Math.floor(maxSec * sampleRate);
   if (to - from <= max) return [];
-  const piece = samples.subarray(from, to);
-  if (squeezePauses(piece, sampleRate, { keepPauseSec, minPauseSec, quietRms, minSoundSec }).length <= max) return [];
+  if (Number.isFinite(keepPauseSec)) {
+    const piece = samples.subarray(from, to);
+    const keep = Math.round(keepPauseSec * sampleRate);
+    let dropped = 0;
+    for (const span of pauseSpans(piece, sampleRate, { minPauseSec, quietRms, minSoundSec })) {
+      for (const [a, b] of pauseDrops(span, keep)) dropped += b - a;
+    }
+    if (piece.length - dropped <= max) return [];
+  }
   const lookback = Math.floor(lookbackSec * sampleRate);
   const windowSamples = Math.max(1, Math.floor(windowSec * sampleRate));
   const hopSamples = Math.max(1, Math.floor(hopSec * sampleRate));
   return capCuts(samples, from, to, max, lookback, windowSamples, hopSamples);
+}
+
+function squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPauseSec = MIN_PAUSE_SEC }) {
+  if (!Number.isFinite(keepPauseSec)) return samples;
+  const keep = Math.round(keepPauseSec * sampleRate);
+  const drops = [];
+  let dropped = 0;
+  for (const span of pauseSpansFromMerged(merged.runs, sampleRate, merged.hop, minPauseSec)) {
+    for (const drop of pauseDrops(span, keep)) {
+      drops.push(drop);
+      dropped += drop[1] - drop[0];
+    }
+  }
+  if (!drops.length) return samples;
+  const out = new Float32Array(samples.length - dropped);
+  let at = 0;
+  let from = 0;
+  for (const [a, b] of drops) {
+    out.set(samples.subarray(from, a), at);
+    at += a - from;
+    from = b;
+  }
+  out.set(samples.subarray(from), at);
+  return out;
 }
 
 /**
@@ -337,20 +383,18 @@ function fitCap(
  */
 function squeezePauses(samples, sampleRate, { keepPauseSec, minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 }) {
   if (!Number.isFinite(keepPauseSec)) return samples;
-  const keep = Math.round(keepPauseSec * sampleRate);
-  const drops = pauseSpans(samples, sampleRate, { minPauseSec, quietRms, minSoundSec }).flatMap((span) => pauseDrops(span, keep));
-  if (!drops.length) return samples;
-  const dropped = drops.reduce((n, [a, b]) => n + (b - a), 0);
-  const out = new Float32Array(samples.length - dropped);
-  let at = 0;
-  let from = 0;
-  for (const [a, b] of drops) {
-    out.set(samples.subarray(from, a), at);
-    at += a - from;
-    from = b;
-  }
-  out.set(samples.subarray(from), at);
-  return out;
+  const merged = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
+  return squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPauseSec });
 }
 
-module.exports = { splitPoints, fitCap, pauseSpans, soundSeconds, squeezePauses, QUIET_RMS };
+module.exports = {
+  splitPoints,
+  fitCap,
+  pauseSpans,
+  soundSeconds,
+  squeezePauses,
+  mergedRuns,
+  soundSecondsFromMerged,
+  squeezeFromMerged,
+  QUIET_RMS,
+};

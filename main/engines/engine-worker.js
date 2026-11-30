@@ -201,6 +201,17 @@ async function rebuildCleanupContext(contextSize) {
   llamaContext = await llamaModel.createContext({ contextSize });
 }
 
+let llamaModPromise = null;
+function getLlamaModule() {
+  if (!llamaModPromise) {
+    llamaModPromise = import("node-llama-cpp").catch((err) => {
+      llamaModPromise = null;
+      throw new Error(`node-llama-cpp not available: ${err.message}`);
+    });
+  }
+  return llamaModPromise;
+}
+
 async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
   const wanted = contextSize || CLEAN_CONTEXT_MIN;
   if (llamaModel && llamaContext && cleanupModelPath === modelPath) {
@@ -220,12 +231,7 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
     }
   }
   // node-llama-cpp v3 is ESM-only; reach it via dynamic import from CommonJS.
-  let mod;
-  try {
-    mod = await import("node-llama-cpp");
-  } catch (err) {
-    throw new Error(`node-llama-cpp not available: ${err.message}`);
-  }
+  const mod = await getLlamaModule();
   await disposeCleanup();
   // GPU auto-detect first, then a CPU retry: getLlama() happily picks a GPU
   // whose free VRAM can't actually fit the model + context (a busy desktop
@@ -419,7 +425,7 @@ async function clean({ model, operationId, transcript, systemPrompt, sampling, o
     await loadCleanup(model);
     await fitCleanupContext(model, systemPrompt, outputRatio);
     if (signal.aborted) throw new Error("cleanup cancelled");
-    const mod = await import("node-llama-cpp");
+    const mod = await getLlamaModule();
     const session = freshSession(mod);
     // Re-prompting with the same leading text re-uses the context's evaluated
     // state (llama.cpp skips the shared token prefix), which is what makes the
@@ -497,7 +503,7 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
     }
     await fitTransformContext(turnTokens, maxTokens);
     if (signal.aborted) throw new Error("cleanup cancelled");
-    const mod = await import("node-llama-cpp");
+    const mod = await getLlamaModule();
     const session = freshSession(mod);
     const { responseText, stopReason } = await session.promptWithMeta(turn, {
       ...cleanupSamplingOptions(sampling),
@@ -521,7 +527,7 @@ async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
     // Sized as clean() will size it, so the primed state survives to the turn.
     if (systemPrompt !== undefined) await fitCleanupContext(model, systemPrompt, outputRatio);
     if (signal.aborted) throw new Error("cleanup cancelled");
-    const mod = await import("node-llama-cpp");
+    const mod = await getLlamaModule();
     const session = freshSession(mod);
     await session.preloadPrompt(text || "", { signal });
     return { primed: true };

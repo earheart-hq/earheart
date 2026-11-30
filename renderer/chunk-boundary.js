@@ -24,19 +24,63 @@
 // stays as late as it can and the least possible audio moves into the next
 // chunk. Returns samples.length when the region is too short to hold a window
 // (nothing to choose from — cut where the caller already was).
+//
+// Window energies are compared as sums of squares with a small relative
+// tolerance: summing the same samples in a different order (the block-sum fast
+// path below) can differ in the last bits, and equal-energy windows (periodic
+// tones, steady noise) must still tie so the later one wins.
+const TIE_TOLERANCE = 1e-9;
+
+function quieterOrEqual(sum, bestSum) {
+  return sum <= bestSum + bestSum * TIE_TOLERANCE;
+}
+
 function quietestOffset(samples, windowSamples, hopSamples) {
   if (!(windowSamples > 0) || !(hopSamples > 0)) return samples.length;
   if (samples.length < windowSamples) return samples.length;
-  let best = Infinity;
+  let bestSum = Infinity;
   let bestEnd = samples.length;
+  if (Number.isInteger(windowSamples) && Number.isInteger(hopSamples)) {
+    let block = windowSamples;
+    let rem = hopSamples;
+    while (rem) {
+      const t = block % rem;
+      block = rem;
+      rem = t;
+    }
+    const winBlocks = windowSamples / block;
+    if (block >= 16 && winBlocks >= 2 && winBlocks <= 64) {
+      // Precompute exact sum-of-squares per gcd-aligned block so every sample is
+      // read once and window sums add only positive block sums (no subtraction drift).
+      const hopBlocks = hopSamples / block;
+      const numBlocks = Math.floor(samples.length / block);
+      const blockSums = new Float64Array(numBlocks);
+      for (let b = 0; b < numBlocks; b++) {
+        let s = 0;
+        const start = b * block;
+        const end = start + block;
+        for (let i = start; i < end; i++) s += samples[i] * samples[i];
+        blockSums[b] = s;
+      }
+      for (let b = 0; b + winBlocks <= numBlocks; b += hopBlocks) {
+        let sum = 0;
+        for (let k = 0; k < winBlocks; k++) sum += blockSums[b + k];
+        if (quieterOrEqual(sum, bestSum)) {
+          bestSum = sum;
+          bestEnd = (b + winBlocks) * block;
+        }
+      }
+      return bestEnd;
+    }
+  }
   for (let start = 0; start + windowSamples <= samples.length; start += hopSamples) {
     let sum = 0;
-    for (let i = start; i < start + windowSamples; i++) sum += samples[i] * samples[i];
-    const rms = Math.sqrt(sum / windowSamples);
-    // <= so a later window of equal energy wins (digital silence ties at 0).
-    if (rms <= best) {
-      best = rms;
-      bestEnd = start + windowSamples;
+    const end = start + windowSamples;
+    for (let i = start; i < end; i++) sum += samples[i] * samples[i];
+    // A later window of equal energy wins (digital silence ties at 0).
+    if (quieterOrEqual(sum, bestSum)) {
+      bestSum = sum;
+      bestEnd = end;
     }
   }
   return bestEnd;

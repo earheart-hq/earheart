@@ -24,11 +24,19 @@ const OUTPUT_MODES = [
   { labelKey: "tray.output.clipboard", mode: "clipboard" },
 ];
 
+const iconCache = new Map();
+
 function icon(name) {
   // Pass the ICO path directly so Windows selects the native size for its DPI.
   if (process.platform === "win32") return path.join(ASSETS, name.replace(/\.png$/, ".ico"));
+  const cached = iconCache.get(name);
+  if (cached) return cached;
   const img = nativeImage.createFromPath(path.join(ASSETS, name));
-  return img.isEmpty() ? nativeImage.createEmpty() : img;
+  // Only cache a loaded image, so a file unreadable once (mid-reinstall, say)
+  // is tried again on the next tray update instead of staying blank.
+  if (img.isEmpty()) return nativeImage.createEmpty();
+  iconCache.set(name, img);
+  return img;
 }
 
 // The most recent transcript: History's newest entry, or a delivery held back

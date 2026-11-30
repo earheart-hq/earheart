@@ -417,14 +417,13 @@ function drawMeter(frac = 0) {
   const barW = colW - gapW;
   const maxAmp = h - 2 * px;
   meterCtx.fillStyle = waveColor;
+  meterCtx.beginPath();
   // One painter for both sites below. The amp floor closes over barW (never
   // the bar's own width): the growing live column must keep the full-height
   // minimum, or its floor would shrink on every sub-column frame.
   const paintBar = (x, width, level) => {
     const amp = Math.max(barW, Math.min(1, level * WAVE_GAIN) * maxAmp);
-    meterCtx.beginPath();
     meterCtx.roundRect(x, (h - amp) / 2, width, amp, Math.min(width, barW) / 2);
-    meterCtx.fill();
   };
   for (let i = 0; i < waveHistory.length; i++) {
     // The inter-column gap sits on each bar's LEFT, so column 0's right edge
@@ -443,6 +442,7 @@ function drawMeter(frac = 0) {
     const liveW = Math.max(0, frac * colW - gapW);
     if (liveW > 0) paintBar(w - liveW, liveW, displayLevels[displayLevels.length - 1]);
   }
+  meterCtx.fill();
 }
 
 // Milliseconds of audio actually captured: wall time since the first samples,
@@ -495,8 +495,8 @@ function updateTimer() {
   }
 }
 
-function encodeWav(chunks) {
-  const total = totalSamples(chunks);
+function encodeWav(chunks, knownTotal) {
+  const total = knownTotal !== undefined ? knownTotal : totalSamples(chunks);
   const buffer = new ArrayBuffer(44 + total * 2);
   const view = new DataView(buffer);
   const writeStr = (offset, str) => {
@@ -522,10 +522,12 @@ function encodeWav(chunks) {
   // the WAV's LE samples.
   const pcm = new Int16Array(buffer, 44, total);
   let offset = 0;
-  for (const chunk of chunks) {
-    for (let i = 0; i < chunk.length; i++) {
-      const s = Math.max(-1, Math.min(1, chunk[i]));
-      pcm[offset++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  for (let c = 0; c < chunks.length; c++) {
+    const chunk = chunks[c];
+    const len = chunk.length;
+    for (let i = 0; i < len; i++) {
+      const s = chunk[i];
+      pcm[offset++] = s <= -1 ? -32768 : s >= 1 ? 32767 : s < 0 ? s * 0x8000 : s * 0x7fff;
     }
   }
   return buffer;
@@ -534,18 +536,40 @@ function encodeWav(chunks) {
 // Total samples recorded so far across all worklet chunks.
 function totalSamples(chunks) {
   let n = 0;
-  for (const c of chunks) n += c.length;
+  for (let i = 0; i < chunks.length; i++) n += chunks[i].length;
   return n;
 }
 
-// Flatten the recorded samples in [from, to) into one buffer. Walks the chunk
-// list, skipping samples before `from` and stopping at `to`, so we only ever
-// touch the slice the live preview needs — not the whole growing buffer.
-function flattenRange(chunks, from, to) {
+function pushChunk(rec, samples) {
+  rec.chunkOffsets.push(rec.sampleCount);
+  rec.chunks.push(samples);
+  rec.sampleCount += samples.length;
+}
+
+// Find the first chunk whose end exceeds `from` via binary search over cumulative
+// offsets, so live-preview slicing stays O(log N + chunk) on long recordings.
+function firstChunkIndex(chunkOffsets, from) {
+  let lo = 0;
+  let hi = chunkOffsets.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (chunkOffsets[mid] <= from) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+// Flatten the recorded samples in [from, to) into one buffer. Uses `chunkOffsets`
+// when available to jump straight to `from`, so we only ever touch the slice the
+// live preview needs — not the whole growing buffer.
+function flattenRange(chunks, from, to, chunkOffsets = null) {
   const flat = new Float32Array(to - from);
-  let pos = 0; // absolute sample index at the start of the current chunk
+  if (!chunks.length || to <= from) return flat;
+  let idx = chunkOffsets && chunkOffsets.length === chunks.length ? firstChunkIndex(chunkOffsets, from) : 0;
+  let pos = chunkOffsets && chunkOffsets.length === chunks.length ? chunkOffsets[idx] : 0;
   let out = 0;
-  for (const chunk of chunks) {
+  for (; idx < chunks.length; idx++) {
+    const chunk = chunks[idx];
     const start = Math.max(from, pos);
     const end = Math.min(to, pos + chunk.length);
     if (end > start) {
@@ -605,7 +629,7 @@ function sendPartial() {
   // Paused: nothing new was recorded, so skip the tick entirely rather than
   // re-decoding the same in-progress chunk on every interval.
   if (recording.pausedAt) return;
-  const total = totalSamples(recording.chunks);
+  const total = recording.sampleCount;
   const from = recording.committedSamples;
   if (total <= from) return; // nothing new recorded since the last commit
 
@@ -630,13 +654,13 @@ function sendPartial() {
     boundary =
       searchFrom +
       quietestOffset(
-        flattenRange(recording.chunks, searchFrom, total),
+        flattenRange(recording.chunks, searchFrom, total, recording.chunkOffsets),
         windowSamples,
         Math.floor(BOUNDARY_HOP_SEC * SAMPLE_RATE)
       );
   }
 
-  const samples = flattenRange(recording.chunks, from, final ? boundary : total);
+  const samples = flattenRange(recording.chunks, from, final ? boundary : total, recording.chunkOffsets);
   // Did the user speak inside this chunk? Paired with the decode on the main
   // side: speech in, no text out, means the words are still in the audio and it
   // must be decoded again (see speech-probe.js and main/live-preview.js).
@@ -648,7 +672,7 @@ function sendPartial() {
     final,
     fromSample: from,
     hasSpeech,
-    wav: encodeWav([samples]),
+    wav: encodeWav([samples], samples.length),
   });
 
   if (final) {
@@ -932,6 +956,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         source = context.createMediaStreamSource(activeStream);
         recorder = new AudioWorkletNode(context, "recorder");
         const chunks = [];
+        const chunkOffsets = [];
         recorder.port.onmessage = (event) => {
           // The node is disconnected on teardown, but a message can already be in
           // flight; never let a stale session's samples leak into the current one.
@@ -971,7 +996,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           });
           if (guardDone) stepCue({ type: "guardDone", sid });
           if (samples.length === 0) return;
-          chunks.push(samples);
+          pushChunk(recording, samples);
           // Just record the level; the rAF meter loop reads `levels` each frame.
           levels.push(event.data.rms);
           levels.shift();
@@ -1010,7 +1035,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         track?.addEventListener("ended", () => onTrackEnded(track));
 
         return {
-          source, recorder, chunks, resumedAt,
+          source, recorder, chunks, chunkOffsets, sampleCount: 0, resumedAt,
           // Bound to this graph's recorder, so a clock rebuild swaps it too.
           onTrackLost: (ended) => onTrackEnded(ended ?? recording?.stream.getAudioTracks()[0]),
         };
@@ -1268,7 +1293,7 @@ function teardown({ collectTail = false } = {}) {
         // covered (once the guard is spent this passes everything).
         else if (event.data.samples) {
           const { kept } = ingestPost(rec, event.data, () => 0);
-          if (kept.length > 0) rec.chunks.push(kept);
+          if (kept.length > 0) pushChunk(rec, kept);
         }
       };
     });
@@ -1307,7 +1332,7 @@ async function stopRecording() {
   // and the matching stop plays, though the take is still cancelled below.
   stepCue({ type: "stop", sid: rec.sid });
   if (!wasLive && guardArmed) await rec.flushed;
-  if (!wasLive && totalSamples(rec.chunks) === 0) {
+  if (!wasLive && rec.sampleCount === 0) {
     // Stopped before any audio was kept (before the mic was live, or inside
     // the start cue's guard): there is no dictation to transcribe, and "Nothing heard — try again closer to the mic" would be
     // misleading advice. Treat it as the user abandoning the attempt.
@@ -1315,7 +1340,7 @@ async function stopRecording() {
     return;
   }
   await rec.flushed; // pick up the last in-flight chunks before encoding (settled already if awaited above)
-  const wav = encodeWav(rec.chunks);
+  const wav = encodeWav(rec.chunks, rec.sampleCount);
   earheart.send("audio:captured", { sid: rec.sid, wav });
 }
 

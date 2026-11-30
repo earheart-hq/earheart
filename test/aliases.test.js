@@ -242,3 +242,12 @@ test("forms the matcher keeps apart stay separate aliases", () => {
   assert.equal(applyAliases("ı i I", letters), "Dotless Dotted Dotted");
   assert.notEqual(aliasKey("ß"), aliasKey("ss"));
 });
+
+test("a rule clashing several ways names the clash with the earliest record", () => {
+  // "s" folds like "ſ", which is heard for "ab" (line 2), and "air heart" is
+  // heard for "ear" (line 1). Line 1 comes first, so its clash is the one named.
+  assert.throws(
+    () => parseAliases("Air Heart -> ear\nſ -> ab\ns -> air heart"),
+    /line 3: “air heart” is already replaced with “ear”/
+  );
+});
