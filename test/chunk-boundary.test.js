@@ -122,3 +122,11 @@ test("non-integer window or hop skips the integer gcd fast path without producin
   const offset = quietestOffset(samples, 32.5, 16.25);
   assert.ok(Number.isFinite(offset) && offset >= 0 && offset <= samples.length);
 });
+
+test("equal-energy windows of a periodic tone still tie to the latest window", () => {
+  // Every window spans whole periods, so all have the same energy; only the
+  // summation order differs between paths. The cut must stay at the end.
+  const samples = new Float32Array(16000);
+  for (let i = 0; i < samples.length; i++) samples[i] = 0.3 * Math.sin((2 * Math.PI * i) / 1600);
+  assert.strictEqual(quietestOffset(samples, 1600, 400), samples.length);
+});

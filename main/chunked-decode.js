@@ -287,7 +287,7 @@ async function transcribeChunked(
       const decodeSamples = needsSqueeze
         ? squeezeFromMerged(pieceSamples, SAMPLE_RATE, merged, { keepPauseSec, minPauseSec })
         : pieceSamples;
-      // squeezePauses hands back the same array when it dropped nothing.
+      // squeezeFromMerged hands back the same array when it dropped nothing.
       const squeezed = decodeSamples !== pieceSamples;
       let pieceWav;
       if (squeezed) pieceWav = encodeWav(toPcm16(decodeSamples), SAMPLE_RATE);

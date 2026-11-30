@@ -24,6 +24,17 @@
 // stays as late as it can and the least possible audio moves into the next
 // chunk. Returns samples.length when the region is too short to hold a window
 // (nothing to choose from — cut where the caller already was).
+//
+// Window energies are compared as sums of squares with a small relative
+// tolerance: summing the same samples in a different order (the block-sum fast
+// path below) can differ in the last bits, and equal-energy windows (periodic
+// tones, steady noise) must still tie so the later one wins.
+const TIE_TOLERANCE = 1e-9;
+
+function quieterOrEqual(sum, bestSum) {
+  return sum <= bestSum + bestSum * TIE_TOLERANCE;
+}
+
 function quietestOffset(samples, windowSamples, hopSamples) {
   if (!(windowSamples > 0) || !(hopSamples > 0)) return samples.length;
   if (samples.length < windowSamples) return samples.length;
@@ -54,7 +65,7 @@ function quietestOffset(samples, windowSamples, hopSamples) {
       for (let b = 0; b + winBlocks <= numBlocks; b += hopBlocks) {
         let sum = 0;
         for (let k = 0; k < winBlocks; k++) sum += blockSums[b + k];
-        if (sum <= bestSum) {
+        if (quieterOrEqual(sum, bestSum)) {
           bestSum = sum;
           bestEnd = (b + winBlocks) * block;
         }
@@ -66,8 +77,8 @@ function quietestOffset(samples, windowSamples, hopSamples) {
     let sum = 0;
     const end = start + windowSamples;
     for (let i = start; i < end; i++) sum += samples[i] * samples[i];
-    // <= so a later window of equal energy wins (digital silence ties at 0).
-    if (sum <= bestSum) {
+    // A later window of equal energy wins (digital silence ties at 0).
+    if (quieterOrEqual(sum, bestSum)) {
       bestSum = sum;
       bestEnd = end;
     }

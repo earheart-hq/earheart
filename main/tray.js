@@ -29,12 +29,13 @@ const iconCache = new Map();
 function icon(name) {
   // Pass the ICO path directly so Windows selects the native size for its DPI.
   if (process.platform === "win32") return path.join(ASSETS, name.replace(/\.png$/, ".ico"));
-  let img = iconCache.get(name);
-  if (!img) {
-    const loaded = nativeImage.createFromPath(path.join(ASSETS, name));
-    img = loaded.isEmpty() ? nativeImage.createEmpty() : loaded;
-    iconCache.set(name, img);
-  }
+  const cached = iconCache.get(name);
+  if (cached) return cached;
+  const img = nativeImage.createFromPath(path.join(ASSETS, name));
+  // Only cache a loaded image, so a file unreadable once (mid-reinstall, say)
+  // is tried again on the next tray update instead of staying blank.
+  if (img.isEmpty()) return nativeImage.createEmpty();
+  iconCache.set(name, img);
   return img;
 }
 
