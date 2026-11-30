@@ -127,7 +127,7 @@ function isWayland() {
   return isWaylandSession();
 }
 
-async function simulatePasteLinux() {
+async function simulatePasteLinux(signal) {
   // Each candidate either succeeds or we move on to the next one.
   const candidates = [];
   if (isWayland()) {
@@ -149,9 +149,10 @@ async function simulatePasteLinux() {
   let lastErr = null;
   for (const [cmd, args] of available) {
     try {
-      await execFileAsync(cmd, args);
+      await execFileAsync(cmd, args, { signal });
       return;
     } catch (err) {
+      if (signal?.aborted || err.aborted) throw err;
       lastErr = err;
     }
   }
@@ -210,14 +211,18 @@ async function simulatePaste(signal, targetApp) {
     const outcome = String(out ?? "").trim();
     return outcome === "lost" || outcome === "restored" ? outcome : "pasted";
   } else if (process.platform === "win32") {
-    await execFileAsync("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-    ]);
+    await execFileAsync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
+      ],
+      { signal }
+    );
   } else {
-    await simulatePasteLinux();
+    await simulatePasteLinux(signal);
   }
   return "pasted";
 }

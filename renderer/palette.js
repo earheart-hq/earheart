@@ -21,6 +21,13 @@ async function refresh() {
     const old = items[selected];
     items = response.items;
     results.replaceChildren();
+    search.setAttribute("aria-expanded", String(items.length > 0));
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = value.trim() ? "No matching commands." : "No commands available.";
+      results.append(empty);
+    }
     let group;
     items.forEach((item, i) => {
       if (item.group !== group) {
@@ -44,7 +51,7 @@ async function refresh() {
     status.textContent = response.notice;
   } catch (error) {
     if (version !== generation) return;
-    items = []; results.replaceChildren(); select(-1); status.textContent = error.message;
+    items = []; results.replaceChildren(); search.setAttribute("aria-expanded", "false"); select(-1); status.textContent = error.message;
   }
 }
 async function activate() {
@@ -56,8 +63,10 @@ async function activate() {
     const response = await earheart.invoke("palette:execute", { id: item.id, entryId: item.entryId, query: search.value });
     if (!response.ok) throw new Error(response.error);
   } catch (error) {
-    status.textContent = `${error.message} Close Commands and reopen to retry.`;
-    document.getElementById("close").focus();
+    executing = false;
+    search.disabled = false;
+    status.textContent = error.message;
+    search.focus();
   }
 }
 async function close() { await earheart.invoke("palette:close"); }

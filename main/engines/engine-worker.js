@@ -260,6 +260,7 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
         console.error(
           `[engine-worker] cleanup load on GPU failed (${err.message}); retrying on CPU`
         );
+        await llama?.dispose?.().catch(() => {});
         llama = null; // force a fresh CPU-only getLlama on the retry
       }
     }

@@ -273,7 +273,7 @@ function createOverlayVm({
     const translator = core.createTranslator({ locale: "en", catalogs: require("../../renderer/locales") });
     context.i18n = { t: translator.t, locale: "en", onChange: () => () => {} };
   }
-  for (const file of ["chunk-boundary.js", "microphone.js", "mic-policy.js", "record-cues.js", "speech-probe.js", "transcript.js", "overlay.js"]) {
+  for (const file of ["chunk-boundary.js", "overlay-audio-buffer.js", "microphone.js", "mic-policy.js", "record-cues.js", "speech-probe.js", "transcript.js", "overlay.js"]) {
     vm.runInContext(fs.readFileSync(path.join(RENDERER, file), "utf8"), context, { filename: file });
   }
 

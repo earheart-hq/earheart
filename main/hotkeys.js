@@ -24,7 +24,7 @@ function attemptRegister(accelerator, onTrigger) {
 }
 
 function collisionPlan(target, previous, changed, results) {
-  if (!target.record.accelerator || target.record.accelerator !== target.pause.accelerator) {
+  if (!target.record.accelerator || !sameAccelerator(target.record.accelerator, target.pause.accelerator)) {
     return null;
   }
   if (NAMES.every((name) => !previous.get(name))) {
@@ -342,7 +342,7 @@ function applyWithCorrection(next) {
   };
   const holderOf = (accelerator) => {
     const now = dictationAccelerators();
-    return DICTATION.find((name) => accelerator && now[name] === accelerator);
+    return DICTATION.find((name) => accelerator && sameAccelerator(now[name], accelerator));
   };
   const finish = (applied, correct) => {
     const out = { ...applied, correct };
@@ -355,24 +355,24 @@ function applyWithCorrection(next) {
   // optional correction key yields, so dictation keeps its shortcut.
   let correctError = null;
   for (const name of DICTATION) {
-    if (!desired || target[name] !== desired) continue;
-    if (desired === held && target[name] !== before[name]) keep(name, usedBy("correction", desired));
+    if (!desired || !sameAccelerator(target[name], desired)) continue;
+    if (sameAccelerator(desired, held) && !sameAccelerator(target[name], before[name])) keep(name, usedBy("correction", desired));
     else correctError ??= usedBy(name, desired);
   }
   const goal = correctError ? held : desired;
   const ok = (accelerator) => (accelerator ? { ok: true } : { ok: true, empty: true });
   const notChanged = "Not changed: the correction hotkey could not be registered";
 
-  if (goal === held) {
+  if (goal === held || sameAccelerator(goal, held)) {
     // The correction key stays put: no dictation slot may take it.
     for (const name of DICTATION) {
-      if (held && target[name] === held && !charged[name]) keep(name, usedBy("correction", held));
+      if (held && sameAccelerator(target[name], held) && !charged[name]) keep(name, usedBy("correction", held));
     }
     return finish(applyLive(dictation), correctError ? { ok: false, error: correctError } : ok(held));
   }
 
   // Dictation slots asking for the key the correction shortcut is leaving.
-  const takers = DICTATION.filter((name) => held && target[name] === held && !charged[name]);
+  const takers = DICTATION.filter((name) => held && sameAccelerator(target[name], held) && !charged[name]);
 
   if (!holderOf(goal)) {
     // The new key is free: grab it before releasing the old one.
@@ -477,9 +477,9 @@ function applyLive(next, { vacate = true, reserved = "" } = {}) {
   const charged = {};
   if (target.discard) {
     for (const name of ["record", "pause"]) {
-      if (target[name] !== target.discard) continue;
-      const discardChanged = target.discard !== previous.discard;
-      const otherChanged = target[name] !== previous[name];
+      if (!sameAccelerator(target[name], target.discard)) continue;
+      const discardChanged = !sameAccelerator(target.discard, previous.discard);
+      const otherChanged = !sameAccelerator(target[name], previous[name]);
       if (otherChanged && !discardChanged) charged[name] = usedBy("discard", target[name]);
       else charged.discard = usedBy(name, target.discard);
     }
@@ -496,7 +496,7 @@ function applyLive(next, { vacate = true, reserved = "" } = {}) {
   // A pair slot that failed keeps its old binding, which can be the very key
   // discard asked for; that is a collision too, not a registration failure.
   const holder = ["record", "pause"].find(
-    (name) => target.discard && registered.get(name)?.accelerator === target.discard
+    (name) => target.discard && sameAccelerator(registered.get(name)?.accelerator, target.discard)
   );
   const discardError = charged.discard || (holder && usedBy(holder, target.discard));
   if (!discardError) {

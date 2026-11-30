@@ -162,8 +162,8 @@ function cleanContextSize(instructionTokens, transcriptTokens, outputRatio = 1) 
  * @param {number} maxRecordingSeconds `audio.maxRecordingSeconds`
  * @returns {number} tokens, within [CLEAN_CONTEXT_MIN, CLEAN_CONTEXT_MAX]
  */
-function cleanContextFor(maxRecordingSeconds) {
-  return cleanContextSize(CLEAN_PROMPT_TOKENS, cleanTranscriptBudget(maxRecordingSeconds));
+function cleanContextFor(maxRecordingSeconds, outputRatio = 1) {
+  return cleanContextSize(CLEAN_PROMPT_TOKENS, cleanTranscriptBudget(maxRecordingSeconds), outputRatio);
 }
 
 module.exports = {

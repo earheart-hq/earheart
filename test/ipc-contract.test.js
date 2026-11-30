@@ -128,7 +128,7 @@ const handled = channels(main, /ipcMain\.handle\(\s*"([a-z:-]+)"/g);
 // Main → renderer pushes: every send helper and raw webContents.send that
 // names its channel as a literal. The helper bodies in main/windows.js pass a
 // variable, so they are (correctly) not collected here.
-const PUSHED_RE = /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z:-]+)"/g;
+const PUSHED_RE = /(?:sendToForms|sendToSettings|sendToOverlay|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z:-]+)"/g;
 const pushed = channels(main, PUSHED_RE);
 const listened = listenedBy(renderer);
 
@@ -360,12 +360,12 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
     assert.ok(sentFields.has(mustCarry), `the ${channel} send site should carry ${mustCarry}`);
 
     const onBlock = main.match(
-      // Lazy up to the FIRST brace: greedy would run past the destructure and
-      // capture the empty `= {}` default instead.
-      new RegExp(`ipcMain\\.on\\(\\s*"${channel}",\\s*\\([^)]*?\\{([^}]*)\\}`)
+      // Matches either inline destructuring `(event, { a, b } = {}) =>` or
+      // null-safe body destructuring `(event, payload) => { const { a, b } = asObject(payload);`.
+      new RegExp(`ipcMain\\.on\\(\\s*"${channel}",\\s*(?:\\([^)]*?\\{([^}]*)\\}|\\([^)]*\\)\\s*=>\\s*\\{\\s*const\\s*\\{([^}]*)\\})`)
     );
     assert.ok(onBlock, `main should receive ${channel} with a destructured payload`);
-    const receivedFields = channels(onBlock[1], /(\w+)/g);
+    const receivedFields = channels(onBlock[1] ?? onBlock[2], /(\w+)/g);
 
     const dropped = [...sentFields].filter((f) => !receivedFields.has(f)).sort();
     assert.deepStrictEqual(

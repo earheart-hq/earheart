@@ -104,6 +104,9 @@ function wireHotkeyCapture(input, { apply, restore }) {
     if (accelerator) {
       apply(accelerator);
       endCapture();
+    } else if (!MODIFIER_KEYS.has(event.key)) {
+      input.value = "";
+      input.placeholder = "Include a modifier (Ctrl, Alt, Shift, or Cmd)";
     }
   });
 }

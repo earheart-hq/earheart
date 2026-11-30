@@ -895,3 +895,21 @@ test("the wizard passes snippets saved elsewhere through its stale copy", async 
   await handlers["settings:save"]({}, { settings: wizard.snapshot, baseline: wizard.baseline });
   assert.deepStrictEqual(readFile().snippets, [snip("snp_a", ["alpha"])]);
 });
+
+test("wizard:complete preserves automatic microphone policy choices", async (t) => {
+  const { settings, handlers, readFile } = loadIpc(t);
+  const { snapshot, baseline } = withBaseline(settings);
+  snapshot.audio = {
+    ...snapshot.audio,
+    deviceId: "mic-1",
+    micMode: "manual",
+    micIncludeBluetooth: true,
+    micIncludeVirtual: true,
+  };
+  await handlers["wizard:complete"]({}, { settings: snapshot, baseline });
+  const saved = readFile();
+  assert.strictEqual(saved.audio.deviceId, "mic-1");
+  assert.strictEqual(saved.audio.micMode, "manual");
+  assert.strictEqual(saved.audio.micIncludeBluetooth, true);
+  assert.strictEqual(saved.audio.micIncludeVirtual, true);
+});

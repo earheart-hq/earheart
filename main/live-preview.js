@@ -72,6 +72,18 @@ function residualTail(live, committed) {
   return liveWords.slice(committedWords.length).join(" ");
 }
 
+function cleanupCacheKey(cleanupCfg) {
+  if (!cleanupCfg) return "";
+  return JSON.stringify([
+    cleanupCfg.engine || "",
+    cleanupCfg.builtin?.model || "",
+    cleanupCfg.style || "",
+    cleanupCfg.formattingStyle || "",
+    cleanupCfg.systemPrompt || "",
+    cleanupCfg.dictionary || [],
+  ]);
+}
+
 function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettings, isCurrent, onError, onCleanupError, canCleanup = () => true }) {
   const reportError = onError || (() => {});
   // Count rather than a flag: a committed-chunk decode may legitimately overlap
@@ -79,7 +91,10 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // finishing out of order must not free the busy state early.
   let sttInFlight = 0;
   let cleanupBusy = false;
-  let abortController = null; // aborts in-flight partial work when recording ends
+  let abortController = null; // aborts non-final ticks and live cleanup when recording ends
+  let finalAbortController = null; // aborts in-flight final chunks only on hard cancel
+  let drainingSid = null; // sid currently draining in-flight final decodes on stop
+  const finalInFlight = new Set(); // promises of in-flight final chunk decodes
   // The last partial-error message we surfaced. A persistent failure (e.g. the
   // model isn't downloaded) recurs every tick; dedupe so it's logged once, and
   // reset on any successful decode so a later, different failure still surfaces.
@@ -102,10 +117,11 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // final pass fills any range it fails to decode from them.
   let committedChunks = [];
   // Cleanup change marker — the trimmed committedRaw snapshot the last cleanup
-  // pass consumed. The cleaned text isn't stored (it's sent straight to the
-  // overlay); this is all the cleanup side keeps. Always a trimmed value, so the
-  // skip and re-arm guards both compare cleanTarget() against it in lock-step.
+  // pass consumed, plus its cleaned output and config key so processTake() can
+  // reuse an already-completed live clean on stop without re-running the LLM.
   let lastCleanedRaw = "";
+  let lastCleanedText = "";
+  let lastCleanedKey = "";
   let cleanupFailures = 0;
   let lastCleanupErrorLogged = "";
   let pauseTimer = null; // fires a cleanup pass once a chunk has committed + settled
@@ -115,17 +131,24 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     liveRaw = "";
     lastSeq = -1;
     lastCleanedRaw = "";
+    lastCleanedText = "";
+    lastCleanedKey = "";
     cleanupFailures = 0;
     lastCleanupErrorLogged = "";
     decodedSamples = 0;
     broken = false;
     committedChunks = [];
+    drainingSid = null;
   }
 
   function cancel() {
     if (abortController) {
       abortController.abort();
       abortController = null;
+    }
+    if (finalAbortController) {
+      finalAbortController.abort();
+      finalAbortController = null;
     }
     if (pauseTimer) {
       clearTimeout(pauseTimer);
@@ -148,13 +171,42 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
       decodedSamples,
       broken,
       chunks: committedChunks.map((c) => ({ ...c })),
+      cleanedRaw: lastCleanedRaw,
+      cleanedText: lastCleanedText,
+      cleanedKey: lastCleanedKey,
     };
+  }
+
+  // On Stop, abort cosmetic ticks and live cleanup immediately, but let any
+  // already-executing final chunk decode finish on the STT worker so the final
+  // pass reuses its result instead of decoding the same 10-20 s chunk twice.
+  async function drainFinal(sid) {
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+    }
+    if (pauseTimer) {
+      clearTimeout(pauseTimer);
+      pauseTimer = null;
+    }
+    if (finalInFlight.size > 0) {
+      drainingSid = sid;
+      try {
+        await Promise.allSettled([...finalInFlight]);
+      } finally {
+        if (drainingSid === sid) drainingSid = null;
+      }
+    }
+    return snapshotFinal();
   }
 
   // A partial is stale the moment its session ends, recording stops, or its work
   // is aborted — any of which means the result must be dropped, not shown.
-  function stale(sid, signal) {
-    return !isCurrent(sid) || signal.aborted;
+  // An in-flight final chunk being drained on Stop remains valid until hard-cancelled.
+  function stale(sid, signal, allowDraining = false) {
+    if (signal.aborted) return true;
+    if (allowDraining && drainingSid === sid) return false;
+    return !isCurrent(sid);
   }
 
   function pushRaw() {
@@ -187,13 +239,16 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     // sends no in-progress ticks), and nothing is painted.
     const display = !!cfg.stt.livePreview?.enabled;
     if (!abortController) abortController = new AbortController();
-    const { signal } = abortController;
+    if (!finalAbortController) finalAbortController = new AbortController();
+    const tickSignal = abortController.signal;
+    const signal = final ? finalAbortController.signal : tickSignal;
     sttInFlight++;
+    const work = (async () => {
     let wav;
     try {
       wav = Buffer.from(wavArrayBuffer);
       const raw = await runTranscribe(wav, cfg.stt, signal);
-      if (stale(sid, signal)) return;
+      if (stale(sid, signal, final)) return;
       lastErrorLogged = ""; // a decode succeeded; let the next failure surface
       const text = (raw || "").trim();
 
@@ -228,9 +283,9 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
         } else {
           broken = true;
         }
-        if (display) {
+        if (display && !stale(sid, tickSignal)) {
           pushRaw();
-          scheduleCleanup(sid, cfg, signal);
+          scheduleCleanup(sid, cfg, tickSignal);
         }
       } else if (!final) {
         // In-progress chunk: replace the live tail. A stale in-progress result
@@ -251,7 +306,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
       // dictation broken and cost it the tail-only decode for nothing. The
       // session it really belonged to already had its snapshot read before the
       // reset, so nothing is lost by staying quiet here.
-      if (final && !stale(sid, signal)) {
+      if (final && !stale(sid, signal, true)) {
         broken = true;
         const text = (err?.partialText || "").trim();
         const frames = wav && wavSampleFrames(wav);
@@ -263,7 +318,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
           committedRaw = joinText(committedRaw, text);
           committedChunks.push({ from: fromSample, to: fromSample + frames, text });
           liveRaw = residualTail(liveRaw, text);
-          if (display) pushRaw();
+          if (display && !stale(sid, tickSignal)) pushRaw();
         }
       }
       // Report (deduped) instead of eating it silently: a persistently blank
@@ -281,8 +336,14 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
       // in-flight work — weakening drop-if-busy into queueing a redundant decode
       // on the single STT worker. Nothing leaks by skipping it: every path that
       // makes a request stale runs through cancel(), which zeroes the counter.
-      if (!stale(sid, signal)) sttInFlight = Math.max(0, sttInFlight - 1);
+      if (!stale(sid, signal, final)) sttInFlight = Math.max(0, sttInFlight - 1);
     }
+    })();
+    if (final) {
+      finalInFlight.add(work);
+      work.finally(() => finalInFlight.delete(work));
+    }
+    return work;
   }
 
   // After a chunk commits and the dictation settles for the pause window,
@@ -326,6 +387,8 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
         sendToOverlay("pipeline:partial", { kind: "cleaned", text });
       }
       lastCleanedRaw = toClean;
+      lastCleanedText = text;
+      lastCleanedKey = cleanupCacheKey(cfg.cleanup);
       cleanupFailures = 0;
       lastCleanupErrorLogged = "";
     } catch (err) {
@@ -347,7 +410,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     }
   }
 
-  return { handleAudio, cancel, snapshotFinal };
+  return { handleAudio, cancel, snapshotFinal, drainFinal };
 }
 
-module.exports = { createLivePreview };
+module.exports = { createLivePreview, cleanupCacheKey };
