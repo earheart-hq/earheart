@@ -13,6 +13,7 @@ const { cleanContextFor, cleanTranscriptBudget } = require("../util/clean-budget
 const { cleanupTurnPrefix } = require("../util/cleanup-turn");
 const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, TRANSFORM_EMPTY_MESSAGE } = require("../util/transform-turn");
 const { unsupportedSttFamily } = require("../services/hf-models");
+const { wavDurationSec } = require("../util/wav");
 
 // STT and cleanup each get their own worker process so they run in parallel and
 // a crash in one engine can't take down the other (see host.js). Each lazily
@@ -177,10 +178,18 @@ async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   // is structured-cloned across. A few seconds of PCM16 is small enough that
   // the one extra copy is negligible.
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const reply = await sttHost.request("transcribe", {
-    wav: ab,
-    language: cfg.language || "",
-  });
+  const durationSec = wavDurationSec(bytes);
+  const timeoutMs = Number.isFinite(durationSec) && durationSec > 0
+    ? Math.max(30000, Math.ceil(durationSec * 4000))
+    : undefined;
+  const reply = await sttHost.request(
+    "transcribe",
+    {
+      wav: ab,
+      language: cfg.language || "",
+    },
+    timeoutMs ? { timeoutMs } : undefined
+  );
   // The worker replies { text, decodeMs }; tolerate a bare string so test
   // fakes (and any older worker) keep working.
   const text = reply && typeof reply === "object" ? reply.text : reply;
@@ -229,7 +238,7 @@ function runningEmulated() {
 // `maxRecordingSeconds` (`audio.maxRecordingSeconds`) arrives from the caller,
 // which reads it at call time: the facade reads no settings of its own (#204).
 // Omitted, the context gets the smallest size, as for an unset limit.
-function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
+function cleanupModel(modelId, { maxRecordingSeconds, outputRatio = 1 } = {}) {
   const model = resolve("cleanup", modelId);
   if (!manager.isInstalled(modelsDir(), model)) {
     throw new Error(`Cleanup model "${modelId}" is not downloaded yet`);
@@ -237,7 +246,7 @@ function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   return {
     modelId,
     modelPath: path.join(manager.modelDir(modelsDir(), model), model.gguf.file),
-    contextSize: cleanContextFor(maxRecordingSeconds),
+    contextSize: cleanContextFor(maxRecordingSeconds, outputRatio),
     transcriptTokens: cleanTranscriptBudget(maxRecordingSeconds),
     // Avoid the native GPU probe under Windows-on-ARM / Rosetta emulation.
     cpuOnly: runningEmulated(),
@@ -273,8 +282,8 @@ async function ensureCleanup(modelId, opts) {
 // fire-and-forget it. `opts.maxRecordingSeconds` sizes the context
 // (cleanupModel); a prime and the clean it serves must pass the same value.
 async function primeCleanup(cfg, transcriptPrefix = "", opts) {
-  const model = cleanupModel(cfg.builtin.model, opts);
   const { systemPrompt, outputRatio } = resolveCleanup(cfg);
+  const model = cleanupModel(cfg.builtin.model, { ...opts, outputRatio });
   return cleanupRequest("prime-cleanup", {
     model,
     systemPrompt,
@@ -297,8 +306,8 @@ function cancelClean() {
 // `maxRecordingSeconds` sizes the context (cleanupModel).
 async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw new Error("aborted");
-  const model = cleanupModel(cfg.builtin.model, { maxRecordingSeconds });
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
+  const model = cleanupModel(cfg.builtin.model, { maxRecordingSeconds, outputRatio });
   const operationId = ++cleanupOperationId;
   // A caller's signal cancels its own turn. Pipeline cancelClean() still
   // cancels all outstanding previews/primes before authoritative final cleanup.

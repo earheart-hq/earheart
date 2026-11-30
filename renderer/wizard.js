@@ -28,7 +28,7 @@ steps.forEach(() => {
   dots.appendChild(dot);
 });
 
-function showStep(index) {
+function showStep(index, { focus = true } = {}) {
   stepIndex = Math.max(0, Math.min(steps.length - 1, index));
   steps.forEach((step, i) => step.classList.toggle("active", i === stepIndex));
   [...dots.children].forEach((dot, i) =>
@@ -53,6 +53,13 @@ function showStep(index) {
   if (steps[stepIndex].id === "step-output") renderSummary();
   if (steps[stepIndex].id === "step-finish") enterDownloadStep();
   updateDownloadCopy();
+  if (focus) {
+    const heading = steps[stepIndex].querySelector("h1, h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
 }
 
 $("back").addEventListener("click", () => showStep(stepIndex - 1));
@@ -548,10 +555,11 @@ async function finish() {
   if (!result.hotkey.ok) {
     // Stay in the wizard so the user can pick a combination that registers.
     status.textContent = "";
-    showStep(steps.findIndex((s) => s.id === "step-hotkey"));
+    showStep(steps.findIndex((s) => s.id === "step-hotkey"), { focus: false });
     const hotkeyStatus = $("hotkey-status");
     hotkeyStatus.textContent = i18n.t("rt.errorChooseADifferentCombination", { error: result.hotkey.error });
     hotkeyStatus.className = "status err";
+    hotkeyInput.focus();
   }
   // On success the main process opens Settings and closes this window.
 }
@@ -572,7 +580,17 @@ async function finish() {
   $("cleanup-enabled").checked = current.cleanup.enabled;
   // An earlier choice stands when setup is run again (#365).
   $("duck-other-audio").checked = current.audio.duckOtherAudio === true;
+  const syncDuckLevel = () => { $("duck-level").disabled = !$("duck-other-audio").checked; };
+  $("duck-other-audio").addEventListener("change", syncDuckLevel);
+  syncDuckLevel();
   $("mic-auto").checked = current.audio.micMode === "auto";
+  const syncMicAuto = () => {
+    const auto = $("mic-auto").checked;
+    $("mic-bluetooth").disabled = !auto;
+    $("mic-virtual").disabled = !auto;
+  };
+  $("mic-auto").addEventListener("change", syncMicAuto);
+  syncMicAuto();
   $("mic-bluetooth").checked = current.audio.micIncludeBluetooth !== false;
   $("mic-virtual").checked = current.audio.micIncludeVirtual !== false;
   $("duck-level").value = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;

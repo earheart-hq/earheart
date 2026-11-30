@@ -22,7 +22,7 @@ const { deliver } = require("./output/deliver");
 const { deliverText } = require("./output/single-line");
 const history = require("./history");
 const usage = require("./usage");
-const { createLivePreview } = require("./live-preview");
+const { createLivePreview, cleanupCacheKey } = require("./live-preview");
 const { createPersistedRtfEstimator } = require("./util/rtf");
 const { wavDurationSec, wavSliceFromFrame } = require("./util/wav");
 const { transcribeChunked } = require("./chunked-decode");
@@ -354,10 +354,12 @@ function setCapturing(live) {
 
 function onCaptureChange(listener) {
   captureListeners.add(listener);
+  return () => captureListeners.delete(listener);
 }
 
 function onStateChange(listener) {
   stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
 }
 
 function getState() {
@@ -575,6 +577,12 @@ function snippetContext(snippets) {
   return { clipboard: text, now: new Date() };
 }
 
+// Count content words for truncation detection (never lose the user's words).
+function wordCount(text) {
+  const trimmed = String(text || "").trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
 // Sibling of transcribeWithEstimate: run cleanup with its streamed progress.
 // The builtin worker reports real token progress (generated vs transcript
 // length, capped below 1 — only the reply says done), so on success this sends
@@ -582,16 +590,29 @@ function snippetContext(snippets) {
 // flash there would be noise. The raw-transcript fallback lives one level up,
 // in cleanWithFallback — that's dictation policy, not progress plumbing.
 async function cleanWithProgress(raw, cleanupCfg, signal, stale) {
-  const text = guardCleaned(cleanupCfg.formattingStyle, raw, await route.clean(raw, cleanupCfg, signal, {
+  const input = withAliases(raw, cleanupCfg.aliases);
+  const cleanedText = await route.clean(input, cleanupCfg, signal, {
     ...cleanupLimits(),
     onProgress: (fraction) => {
       if (!stale()) sendProgress("cleaning", fraction);
     },
-  }));
+  });
+  // Guard against silent LLM truncation or refusal on verbatim/clean styles:
+  // if a multi-sentence dictation loses more than 55% of its words, fall back
+  // to raw instead of silently delivering a half-missing prompt.
+  const style = cleanupCfg.style || "clean";
+  if (style !== "polished") {
+    const rawWords = wordCount(input);
+    if (rawWords >= 10 && wordCount(cleanedText) < Math.ceil(rawWords * 0.45)) {
+      throw new Error("Cleanup dropped most of the transcript");
+    }
+  }
+  const text = guardCleaned(cleanupCfg.formattingStyle, input, cleanedText);
   if (cleanupCfg.engine === "builtin" && !stale()) {
     sendProgress("cleaning", 1);
   }
-  return text;
+  const guardedFallback = cleanedText !== input && text === input;
+  return { text, cleaned: !guardedFallback };
 }
 
 // Cleanup is an enhancement, never a gate (Golden rule 8): when it fails, the
@@ -605,14 +626,13 @@ async function cleanWithProgress(raw, cleanupCfg, signal, stale) {
 async function cleanWithFallback(raw, cleanupCfg, signal, stale) {
   let attempts = 1;
   try {
-    const text = await withRetry(
+    return await withRetry(
       (n) => {
         attempts = n;
         return cleanWithProgress(raw, cleanupCfg, signal, stale);
       },
       { stale, onRetry: retryNotice("cleaning", "cleanup") }
     );
-    return { text, cleaned: true };
   } catch (err) {
     if (!stale()) {
       logger.error("cleanup failed:", err);
@@ -733,6 +753,7 @@ function getFailedTake() {
 
 function onFailedTakeChange(listener) {
   failedTakeListeners.add(listener);
+  return () => failedTakeListeners.delete(listener);
 }
 
 // `command` (a voice command's { onTranscript, onEnd }) makes this take a
@@ -888,24 +909,11 @@ function cancel() {
 
 async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dictation", formatting: retryFormatting } = {}) {
   const cfg = settings.get();
-  // Snapshot the committed chunk decodes BEFORE cancelling the live preview
-  // (cancel resets them): they are the final transcript's prefix, so the
-  // final pass only decodes the audio tail. A retry has no live preview of its
-  // own (whatever is there belongs to no take), so it decodes the whole take.
-  const assembly =
-    cfg.stt.engine === "builtin" && !retry ? livePreview.snapshotFinal() : null;
-  // The final pass is authoritative; stop any partial work so it doesn't
-  // contend with the real transcribe/clean on the engine workers.
-  livePreview.cancel();
-
   setState("processing");
   const controller = new AbortController();
   abortController = controller;
   const { signal } = controller;
-  const wav = Buffer.from(wavArrayBuffer);
-  // The snippet tags' values (#334) are fixed here, as the take stops: the
-  // clipboard is the user's own until delivery replaces it.
-  const snippetValues = snippetContext(cfg.snippets);
+  let wav = Buffer.alloc(0);
   // Once deliver() returns, the words are on the clipboard or pasted; a later
   // failure (the done card) must not tell the user they were lost.
   let delivered = false;
@@ -914,24 +922,41 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
   let transcribed = false;
   const stale = () => session !== sid || signal.aborted;
   // The take's frozen formatting: a retry reuses the failed take's own.
-  const formatting = retry ? retryFormatting || DEFAULT_FORMATTING : await formattingForSession(sid);
-  const cleanupCfg = withFormatting(cfg.cleanup, formatting);
-
-  const builtinCleanup = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
-  if (builtinCleanup) {
-    // Free the cleanup worker NOW: an in-flight live-preview clean would
-    // otherwise keep generating and the final clean would queue behind it.
-    engines.cancelClean();
-    // Prefill-ahead: the committed text is a known prefix of the final
-    // transcript, so its prompt prefix can be evaluated on the cleanup worker
-    // WHILE the tail decodes on the STT worker. The final clean then only
-    // prefills the tail's words before generating. Best effort.
-    if (assembly && !assembly.broken && assembly.committedRaw) {
-      primeCleanupLogged(cleanupCfg, sid, assembly.committedRaw);
-    }
-  }
+  let formatting = retry ? retryFormatting || DEFAULT_FORMATTING : DEFAULT_FORMATTING;
 
   try {
+    // Drain any in-flight final chunk decode BEFORE cancelling live preview:
+    // the STT worker cannot abort a native decode mid-flight, so letting it
+    // finish reuses the already-executing 10-20 s chunk instead of decoding it twice.
+    const assembly =
+      cfg.stt.engine === "builtin" && !retry
+        ? typeof livePreview.drainFinal === "function"
+          ? await livePreview.drainFinal(sid)
+          : livePreview.snapshotFinal()
+        : null;
+    // The final pass is authoritative; stop any remaining partial work so it
+    // doesn't contend with the real transcribe/clean on the engine workers.
+    livePreview.cancel();
+    if (stale()) return;
+
+    wav = Buffer.from(wavArrayBuffer);
+    // The snippet tags' values (#334) are fixed here, as the take stops: the
+    // clipboard is the user's own until delivery replaces it.
+    const snippetValues = snippetContext(cfg.snippets);
+    if (!retry) formatting = await formattingForSession(sid);
+    const cleanupCfg = withFormatting(cfg.cleanup, formatting);
+
+    const builtinCleanup = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
+    if (builtinCleanup) {
+      // Free the cleanup worker NOW: an in-flight live-preview clean would
+      // otherwise keep generating and the final clean would queue behind it.
+      engines.cancelClean();
+      // Prefill-ahead: evaluate the static prompt + any committed transcript
+      // prefix on the cleanup worker WHILE STT decodes. Even on short takes
+      // (empty committedRaw), prefilling the static prompt overlaps STT decode.
+      primeCleanupLogged(cleanupCfg, sid, assembly && !assembly.broken ? assembly.committedRaw || "" : "");
+    }
+
     overlayStatus("transcribing");
     const { text: raw, partial } = await transcribeWithEstimate(
       wav,
@@ -1002,9 +1027,21 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
       ({ text, cleaned } = expansion);
     } else {
       if (cleanupOn) {
-        overlayStatus("cleaning");
-        ({ text, cleaned } = await cleanWithFallback(raw, cleanupCfg, signal, stale));
-        if (stale()) return;
+        const reusableClean =
+          assembly &&
+          !assembly.broken &&
+          assembly.cleanedText &&
+          assembly.cleanedRaw === raw.trim() &&
+          assembly.cleanedKey === cleanupCacheKey(cleanupCfg) &&
+          !(cfg.cleanup.aliases && cfg.cleanup.aliases.length);
+        if (reusableClean) {
+          text = assembly.cleanedText;
+          cleaned = true;
+        } else {
+          overlayStatus("cleaning");
+          ({ text, cleaned } = await cleanWithFallback(raw, cleanupCfg, signal, stale));
+          if (stale()) return;
+        }
       }
       // Explicit aliases (#335) run on what is delivered — the cleaned text or
       // the raw fallback — so they hold with cleanup off or failing. `raw`
@@ -1215,11 +1252,25 @@ async function retranscribe(id) {
   return result;
 }
 
+function asObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
 function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
-  ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
+  ipcMain.on("audio:captured", (event, payload) => {
+    const { sid, wav } = asObject(payload);
     if (sid !== session || state !== "recording") return;
-    processTake(sid, wav, { purpose: sessionPurpose });
+    if (!(wav instanceof ArrayBuffer || ArrayBuffer.isView(wav))) {
+      logger.error("audio:captured received invalid wav payload");
+      livePreview.cancel();
+      setState("idle");
+      windows.hideOverlay();
+      return;
+    }
+    processTake(sid, wav, { purpose: sessionPurpose }).catch((err) => {
+      logger.error("processTake unexpected failure:", err);
+    });
   });
 
   // `fromSample` must be forwarded: it is the contiguity check that lets the
@@ -1228,11 +1279,13 @@ function init({ isDownloading = () => false } = {}) {
   // decoding the whole recording in one shot. `hasSpeech` is the other half of
   // that trust — without it a chunk that decoded to nothing is taken at its
   // word and the speech inside it is never decoded again.
-  ipcMain.on("audio:partial", (event, { sid, seq, final, fromSample, hasSpeech, wav } = {}) => {
+  ipcMain.on("audio:partial", (event, payload) => {
+    const { sid, seq, final, fromSample, hasSpeech, wav } = asObject(payload);
     livePreview.handleAudio(sid, { seq, final, fromSample, hasSpeech, wav });
   });
 
-  ipcMain.on("record:capture", (event, { sid, live } = {}) => {
+  ipcMain.on("record:capture", (event, payload) => {
+    const { sid, live } = asObject(payload);
     // A malformed edge is dropped, not read as "stopped": un-ducking mid-take
     // on a bad message would be as wrong as ducking on one.
     if (sid !== session || state !== "recording" || typeof live !== "boolean") return;
@@ -1245,7 +1298,8 @@ function init({ isDownloading = () => false } = {}) {
     takeContext.overlayPressed = true;
   });
 
-  ipcMain.on("record:cancelled", (event, { sid } = {}) => {
+  ipcMain.on("record:cancelled", (event, payload) => {
+    const { sid } = asObject(payload);
     if (sid !== session) return;
     endCommand(sid, "cancelled");
     livePreview.cancel();
@@ -1253,7 +1307,8 @@ function init({ isDownloading = () => false } = {}) {
     windows.hideOverlay();
   });
 
-  ipcMain.on("record:error", (event, { sid, message } = {}) => {
+  ipcMain.on("record:error", (event, payload) => {
+    const { sid, message } = asObject(payload);
     if (sid !== session) return;
     endCommand(sid, "error", typeof message === "string" ? message.slice(0, 200) : undefined);
     livePreview.cancel();
@@ -1266,7 +1321,8 @@ function init({ isDownloading = () => false } = {}) {
   ipcMain.on("pipeline:retry", () => retryFailedTake());
   ipcMain.on("pipeline:discard-take", () => discardFailedTake());
 
-  ipcMain.on("pipeline:cancel", (event, { dismiss } = {}) => {
+  ipcMain.on("pipeline:cancel", (event, payload) => {
+    const { dismiss } = asObject(payload);
     if (dismiss) windows.hideOverlay();
     else cancel();
   });

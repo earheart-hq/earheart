@@ -78,7 +78,7 @@
           <div class="field">
             <label for="hotkey" data-i18n="settings.globalHotkey">Global hotkey</label>
             <div class="row">
-              <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
+              <input id="hotkey" class="hotkey-input" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
               <button id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
             </div>
             <p class="hint">
@@ -113,7 +113,7 @@
           <div class="field">
             <label for="pause-hotkey" data-i18n="settings.pauseHotkey">Pause hotkey</label>
             <div class="row">
-              <input id="pause-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
+              <input id="pause-hotkey" class="hotkey-input" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
               <button id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
             </div>
             <p class="hint">
@@ -126,7 +126,7 @@
           <div class="field">
             <label for="discard-hotkey" data-i18n="settings.discardHotkey">Discard hotkey</label>
             <div class="row">
-              <input id="discard-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
+              <input id="discard-hotkey" class="hotkey-input" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
               <button id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
             </div>
             <p class="hint">
@@ -138,7 +138,7 @@
           <div class="field">
             <label for="correct-hotkey" data-i18n="settings.correctLastTranscriptHotkey">Correct last transcript hotkey</label>
             <div class="row">
-              <input id="correct-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
+              <input id="correct-hotkey" class="hotkey-input" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
               <button id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
             </div>
             <p class="hint">Optional. Opens your last transcript to fix a spelling and remember it. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --correct-last</code>.</span></p>
@@ -147,7 +147,7 @@
           <div class="field">
             <label for="palette-hotkey">Commands hotkey</label>
             <div class="row">
-              <input id="palette-hotkey" readonly placeholder="Not set — click, then press a key combination" />
+              <input id="palette-hotkey" class="hotkey-input" readonly placeholder="Not set — click, then press a key combination" />
               <button id="palette-hotkey-clear" class="ghost">Clear</button>
             </div>
             <p class="hint">Opens navigation, actions and saved dictations. Leave empty to turn it off. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --palette</code>.</span></p>
@@ -328,7 +328,7 @@
           <div class="field">
             <label for="commands-hotkey">Voice command hotkey</label>
             <div class="row">
-              <input id="commands-hotkey" readonly placeholder="Not set — click, then press a key combination" />
+              <input id="commands-hotkey" class="hotkey-input" readonly placeholder="Not set — click, then press a key combination" />
               <button id="commands-hotkey-clear" class="ghost">Clear</button>
             </div>
             <p class="hint">Optional. <span data-os="darwin" hidden>Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden>Also in the tray icon's menu.</span> <span data-os="wayland" hidden>On Wayland, bind <code>earheart --command</code>.</span></p>
@@ -788,7 +788,7 @@
             </p>
           </div>
           <div class="field">
-            <span class="label" id="snippet-preview-label">Preview</span>
+            <span class="field-label" id="snippet-preview-label">Preview</span>
             <pre id="snippet-preview" aria-labelledby="snippet-preview-label"></pre>
           </div>
           <p id="snippet-error" class="status err" role="alert" hidden></p>

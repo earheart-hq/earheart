@@ -3,7 +3,7 @@
 // llama.cpp, LM Studio, vLLM, OpenRouter, OpenAI, or anything else compatible.
 
 const { resolveCleanup, remoteSamplingBody } = require("../cleanup-styles");
-const { CLEAN_RUNAWAY_MESSAGE } = require("../util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, cleanMaxTokens } = require("../util/clean-budget");
 const { serviceUrl, authHeaders } = require("./service-url");
 const { requestJson } = require("./transport-error");
 
@@ -35,7 +35,9 @@ async function clean(transcript, cfg, signal) {
 
   // The selected style supplies the system prompt (base + its directive) and
   // the sampling profile; remoteSamplingBody emits only the portable fields.
-  const { systemPrompt, sampling } = resolveCleanup(cfg);
+  const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
+  const estTranscriptTokens = Math.max(16, Math.ceil(String(transcript || "").length / 3));
+  const maxTokens = cleanMaxTokens(estTranscriptTokens, outputRatio);
 
   const data = await requestJson(
     url,
@@ -45,9 +47,10 @@ async function clean(transcript, cfg, signal) {
       body: JSON.stringify({
         model: cfg.model,
         ...remoteSamplingBody(sampling),
+        max_tokens: maxTokens,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: transcript },
+          { role: "user", content: `Transcript:\n${transcript}\n\nCleaned transcript:` },
         ],
       }),
     },

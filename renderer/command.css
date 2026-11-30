@@ -12,7 +12,7 @@ section[hidden], [hidden] { display: none !important; }
 #selection-box, #output-box { flex: 1 1 0; }
 pre { margin: 0; flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--field); border: 1px solid var(--field-edge); border-radius: var(--radius-control); padding: 8px 10px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }
 pre.short { flex: none; max-height: 72px; }
-#error { margin: 0; color: var(--text); background: var(--field); border-left: 3px solid var(--accent); padding: 8px 10px; border-radius: 4px; }
+#error { margin: 0; color: var(--text); background: var(--field); border: 1px solid var(--err); padding: 8px 10px; border-radius: var(--radius-control); }
 #notice { margin: 0; color: var(--text-dim); font-size: 13px; }
 footer { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--field-edge); padding-top: 12px; }
 .spacer { flex: 1; }

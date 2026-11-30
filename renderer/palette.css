@@ -14,3 +14,4 @@ button { cursor: pointer; }
 .option[aria-selected="true"] { background: var(--menu-active); border-color: var(--focus); }
 .option[aria-disabled="true"] { color: var(--text-dim); cursor: default; }
 #status, .hint { color: var(--text-dim); font-size: 13px; }
+.empty { color: var(--text-dim); font-size: 13px; padding: 14px 4px; }

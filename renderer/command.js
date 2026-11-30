@@ -18,15 +18,31 @@ const PHASES = {
 
 const BUSY = ["capturing", "recording", "transcribing", "transforming", "applying"];
 let view = null;
+let lastPhase = null;
 let pending = false;
 
 function show(id, visible) {
   $(id).hidden = !visible;
 }
 
+function focusForPhase(next) {
+  if (next.phase === "recording") {
+    $("finish").focus?.();
+  } else if (next.phase === "ready") {
+    if (!$("apply").disabled && !$("apply").hidden) $("apply").focus?.();
+    else if (!$("copy").disabled && !$("copy").hidden) $("copy").focus?.();
+  } else if (next.phase === "failed") {
+    if (!$("retry").hidden && !$("retry").disabled) $("retry").focus?.();
+    else if (!$("again").hidden) $("again").focus?.();
+    else $("cancel").focus?.();
+  }
+}
+
 function render(next) {
   view = next;
   if (!view) return;
+  const phaseChanged = view.phase !== lastPhase;
+  lastPhase = view.phase;
   const busy = BUSY.includes(view.phase);
   $("title").textContent = view.mode === "rewrite" ? "Rewrite selection" : "Write from your description";
   $("phase").textContent = view.phase === "transcribing" && view.instruction !== null && view.selectionPending
@@ -57,6 +73,7 @@ function render(next) {
   $("copy").disabled = pending;
   $("retry").disabled = pending || busy;
   $("cancel").textContent = busy ? "Cancel" : "Close";
+  if (phaseChanged) focusForPhase(view);
 }
 
 // Serialize ordinary actions so a double click cannot apply twice. Stop and
@@ -92,6 +109,30 @@ $("again").addEventListener("click", () => act((payload) => earheart.invoke("com
 $("retry").addEventListener("click", () => act((payload) => earheart.invoke("command:retry", payload)));
 $("copy").addEventListener("click", () => act((payload) => earheart.invoke("command:copy", payload)));
 $("apply").addEventListener("click", () => act((payload) => earheart.invoke("command:apply", payload)));
+
+document.addEventListener?.("keydown", (event) => {
+  if (event.isComposing || event.repeat) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    $("cancel").click?.();
+    return;
+  }
+  if (!view) return;
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (view.phase === "ready") {
+      event.preventDefault();
+      if (!$("apply").disabled && !$("apply").hidden) $("apply").click?.();
+      else if (!$("copy").disabled && !$("copy").hidden) $("copy").click?.();
+    }
+    return;
+  }
+  if (event.key === "Enter" && !event.altKey && !event.shiftKey && event.target?.tagName !== "BUTTON") {
+    if (view.phase === "recording" && !$("finish").hidden) {
+      event.preventDefault();
+      $("finish").click?.();
+    }
+  }
+});
 
 earheart.on("command:state", render);
 earheart.invoke("command:get", {}).then((reply) => {

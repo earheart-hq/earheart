@@ -121,7 +121,7 @@ async function navigateSettings(destination) {
     $("wizard-banner").hidden = false;
   }
   renderSetupBanner();
-  if (!["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(destination.section)) return;
+  if (!["general", "live", "stt", "cleanup", "snippets", "history", "usage", "advanced"].includes(destination.section)) return;
   if (destination.section === "usage") {
     // History can change the scroll target above Usage; wait for it to settle.
     let history;

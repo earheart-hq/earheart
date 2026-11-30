@@ -58,6 +58,7 @@ body {
      the platform: a second finger is not a drag. */
   touch-action: pinch-zoom;
   overflow: hidden; /* keep children inside the rounded corners */
+  max-height: calc(100vh - 24px);
   /* Hidden until overlay:show, so the window can fade in instead of popping. */
   opacity: 0;
   transform: translateY(8px) scale(0.98);
@@ -252,7 +253,11 @@ body {
    still-streaming raw tail — fresh words dimmed, brightening as they settle. */
 #transcript {
   /* Left/right inset matches the control row below so the text column and
-     the controls share one left edge. */
+     the controls share one left edge. Shrink and scroll internally once the
+     window hits its work-area height cap so #controls stays pinned below. */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   padding: 6px 16px 10px;
   font-size: 15px;
   line-height: 1.5;

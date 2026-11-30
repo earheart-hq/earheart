@@ -105,6 +105,7 @@ async function renderHistoryPage(request) {
     actions.className = "actions";
     actions.append(historyCopyButton("Copy", item.text, report));
     const correct = document.createElement("button");
+    correct.className = "correct";
     correct.textContent = i18n.t("rt.correct");
     correct.addEventListener("click", async () => {
       report("");

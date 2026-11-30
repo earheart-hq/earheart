@@ -2950,9 +2950,9 @@ test("pipeline: cleanup and aliases only touch the words between snippets (#334)
   rig.cfg.snippets = SNIPPETS;
   rig.cfg.cleanup.aliases = ALIASES;
   await rig.dictate(speechWav(1));
-  assert.deepStrictEqual(seen, ["please send", "air heart then"]);
-  // The alias rewrote "air heart" outside the snippet and left the one inside
-  // the sign-off body alone.
+  assert.deepStrictEqual(seen, ["please send", "Earheart then"]);
+  // The alias rewrote "air heart" outside the snippet (before cleanup so the
+  // LLM sees the canonical spelling) and left the one inside the sign-off body alone.
   assert.deepStrictEqual(rig.log.delivered, [
     `<please send> ${SNIPPETS[0].content} <Earheart then> ${SNIPPETS[1].content}`,
   ]);

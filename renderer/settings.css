@@ -370,7 +370,8 @@ select {
 
 /* Hotkey accelerators are machine notation: mono. */
 #hotkey,
-#pause-hotkey {
+#pause-hotkey,
+.hotkey-input {
   cursor: pointer;
   font-family: var(--mono);
   font-size: 13px;
@@ -380,7 +381,8 @@ select {
 /* Their placeholders are prose ("click, then press…"), not machine values —
    they read in the body face, not the accelerator mono. */
 #hotkey::placeholder,
-#pause-hotkey::placeholder {
+#pause-hotkey::placeholder,
+.hotkey-input::placeholder {
   font-family: var(--font-sans);
   letter-spacing: normal;
 }
@@ -388,7 +390,8 @@ select {
 /* Click-to-capture fields; once populated they look like a static value, so
    give them a hover that reads as changeable. */
 #hotkey:not(.capturing):hover,
-#pause-hotkey:not(.capturing):hover {
+#pause-hotkey:not(.capturing):hover,
+.hotkey-input:not(.capturing):hover {
   border-color: var(--text-dim);
   background: rgb(var(--fg-rgb) / 0.06);
 }
@@ -396,7 +399,8 @@ select {
 /* Armed and capturing: the one coral moment on this window — the field is
    literally capturing your key press, so it wears the capture grammar. */
 #hotkey.capturing,
-#pause-hotkey.capturing {
+#pause-hotkey.capturing,
+.hotkey-input.capturing {
   /* 0.9: the edge must hold 3:1 against both its own coral fill and the
      ring outside it, in either palette (0.55 measured ≈2.2:1). */
   border-color: rgb(var(--accent-rgb) / 0.9);
@@ -840,6 +844,7 @@ button:active:not(:disabled) {
 /* The one keyboard focus ring for buttons and form controls. The segmented
    control's radio is overlaid and invisible, so its ring goes on the label. */
 button:focus-visible,
+summary:focus-visible,
 .segmented label:has(input:focus-visible),
 .option input:focus-visible,
 input.switch:focus-visible,
@@ -1139,7 +1144,7 @@ input[type="range"]:focus-visible {
 }
 
 #snippet-list li.editing {
-  border-color: var(--section-snippets);
+  border-color: var(--focus);
 }
 
 #snippet-list .snippet-body {
@@ -1247,6 +1252,7 @@ input[type="range"]:focus-visible {
 }
 
 #history-list .copy,
+#history-list .correct,
 #history-list .more,
 #history-list .delete,
 #history-list .play,

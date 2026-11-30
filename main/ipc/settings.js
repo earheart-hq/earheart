@@ -111,6 +111,9 @@ const WIZARD_FIELDS = [
   ["cleanup", "builtin", "model"],
   ["cleanup", "style"],
   ["audio", "deviceId"],
+  ["audio", "micMode"],
+  ["audio", "micIncludeBluetooth"],
+  ["audio", "micIncludeVirtual"],
   ["audio", "duckOtherAudio"],
   ["audio", "duckLevelPercent"],
 ];
@@ -400,7 +403,8 @@ function registerSettingsIpc(deps, hooks) {
   // new default, "keep" leaves their prompt. Either way this default is
   // decided and not offered again. Saved at once, not with the form, so the
   // answer holds even if they close Settings without saving.
-  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = {}) => {
+  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, payload) => {
+    const { decision } = isPlainObject(payload) ? payload : {};
     if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
     const cfg = settings.get();
     const offer = settings.cleanupPromptOffer(cfg);
@@ -413,4 +417,4 @@ function registerSettingsIpc(deps, hooks) {
   }));
 }
 
-module.exports = { registerSettingsIpc, isPlainObject };
+module.exports = { registerSettingsIpc, isPlainObject, WIZARD_FIELDS, withWizardOwned };

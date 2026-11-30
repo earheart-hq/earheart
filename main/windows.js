@@ -164,14 +164,16 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag-start", (event, payload) => {
+    const { x, y } = payload && typeof payload === "object" ? payload : {};
     const win = getOverlay();
     if (!win || typeof x !== "number" || typeof y !== "number") return;
     const [winX, winY] = win.getPosition();
     overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
   });
 
-  ipcMain.on("overlay:drag", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag", (event, payload) => {
+    const { x, y } = payload && typeof payload === "object" ? payload : {};
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -203,7 +205,8 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = {}) => {
+  ipcMain.on("overlay:resize", (event, payload) => {
+    const { height } = payload && typeof payload === "object" ? payload : {};
     const win = getOverlay();
     if (!win || typeof height !== "number") return;
     const [w, h] = win.getSize();
@@ -529,7 +532,7 @@ function restorePaletteCaller(win) {
 }
 
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
-  const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section) ? section : undefined;
+  const destination = ["general", "live", "stt", "cleanup", "snippets", "history", "usage", "advanced"].includes(section) ? section : undefined;
   const historyDestination = destination === "history" && typeof historyQuery === "string"
     ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) } : {};
   const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
@@ -674,9 +677,6 @@ function openCommand({ onClosed } = {}) {
   return win;
 }
 
-// Sender identity for IPC handlers: the web contents of that role's window.
-function isSettingsSender(sender) { return alive(settingsWindow) && sender === settingsWindow.webContents; }
-
 function closeCommand() {
   if (alive(commandWindow)) commandWindow.destroy();
   commandWindow = null;
@@ -714,12 +714,6 @@ function closeWizard() {
 
 function closeSettings() {
   if (alive(settingsWindow)) settingsWindow.close();
-}
-
-// True when `contents` is the Settings window's own page: the agent:* handlers
-// (#345) accept requests from nowhere else.
-function isSettingsContents(contents) {
-  return alive(settingsWindow) && settingsWindow.webContents === contents;
 }
 
 function sendToSettings(channel, payload) {
@@ -767,7 +761,6 @@ function refreshInk() {
 }
 
 module.exports = {
-  isSettingsContents,
   init,
   INK_COLORS,
   inkColor,
@@ -792,7 +785,6 @@ module.exports = {
   setCorrectionDirty,
   confirmCorrectionClose,
   closeCorrection,
-  isSettingsSender,
   openCommand,
   closeCommand,
   sendToCommand,

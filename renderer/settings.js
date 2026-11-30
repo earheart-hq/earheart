@@ -171,54 +171,40 @@ markActiveTab("general");
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
-const hotkeyInput = $("hotkey");
-wireHotkeyCapture(hotkeyInput, {
-  apply: (accelerator) => {
-    current.hotkey = accelerator;
-    hotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.hotkey || "",
-});
-$("hotkey-clear").addEventListener("click", () => {
-  current.hotkey = defaults.hotkey;
-  hotkeyInput.value = displayHotkey(defaults.hotkey);
-});
+function bindHotkeyField(inputId, clearId, { get, set, resetTo = () => "" }) {
+  const input = $(inputId);
+  wireHotkeyCapture(input, {
+    apply: (accelerator) => {
+      set(accelerator);
+      input.value = displayHotkey(accelerator);
+    },
+    restore: () => get() || "",
+  });
+  $(clearId).addEventListener("click", () => {
+    const next = resetTo();
+    set(next);
+    input.value = next ? displayHotkey(next) : "";
+  });
+  return input;
+}
 
-// The pause hotkey is optional: Clear unbinds it entirely (empty = not
-// registered) rather than resetting to a default.
-const pauseHotkeyInput = $("pause-hotkey");
-wireHotkeyCapture(pauseHotkeyInput, {
-  apply: (accelerator) => {
-    current.pauseHotkey = accelerator;
-    pauseHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.pauseHotkey || "",
+const hotkeyInput = bindHotkeyField("hotkey", "hotkey-clear", {
+  get: () => current?.hotkey,
+  set: (v) => { current.hotkey = v; },
+  resetTo: () => defaults.hotkey,
 });
-$("pause-hotkey-clear").addEventListener("click", () => {
-  current.pauseHotkey = "";
-  pauseHotkeyInput.value = "";
+const pauseHotkeyInput = bindHotkeyField("pause-hotkey", "pause-hotkey-clear", {
+  get: () => current?.pauseHotkey,
+  set: (v) => { current.pauseHotkey = v; },
 });
-
-// The discard hotkey is optional in the same way: Clear unbinds it.
-const discardHotkeyInput = $("discard-hotkey");
-wireHotkeyCapture(discardHotkeyInput, {
-  apply: (accelerator) => {
-    current.discardHotkey = accelerator;
-    discardHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.discardHotkey || "",
+const discardHotkeyInput = bindHotkeyField("discard-hotkey", "discard-hotkey-clear", {
+  get: () => current?.discardHotkey,
+  set: (v) => { current.discardHotkey = v; },
 });
-$("discard-hotkey-clear").addEventListener("click", () => {
-  current.discardHotkey = "";
-  discardHotkeyInput.value = "";
+const paletteHotkeyInput = bindHotkeyField("palette-hotkey", "palette-hotkey-clear", {
+  get: () => current?.paletteHotkey,
+  set: (v) => { current.paletteHotkey = v; },
 });
-
-const paletteHotkeyInput = $("palette-hotkey");
-wireHotkeyCapture(paletteHotkeyInput, {
-  apply: accelerator => { current.paletteHotkey = accelerator; paletteHotkeyInput.value = displayHotkey(accelerator); },
-  restore: () => current?.paletteHotkey || "",
-});
-$("palette-hotkey-clear").addEventListener("click", () => { current.paletteHotkey = ""; paletteHotkeyInput.value = ""; });
 async function openCommands() {
   const result = await earheart.invoke("palette:open");
   $("commands-status").textContent = result.ok ? "" : result.error;
@@ -226,36 +212,21 @@ async function openCommands() {
 $("commands").addEventListener("click", openCommands);
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.repeat || document.querySelector(".capturing")) return;
-  if ((platform === "darwin" ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+  const mod = platform === "darwin" ? event.metaKey : event.ctrlKey;
+  if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
     event.preventDefault(); openCommands();
+  } else if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (!$("save").disabled) saveSettings();
   }
 });
-
-const correctHotkeyInput = $("correct-hotkey");
-wireHotkeyCapture(correctHotkeyInput, {
-  apply: (accelerator) => {
-    current.correctHotkey = accelerator;
-    correctHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.correctHotkey || "",
+const correctHotkeyInput = bindHotkeyField("correct-hotkey", "correct-hotkey-clear", {
+  get: () => current?.correctHotkey,
+  set: (v) => { current.correctHotkey = v; },
 });
-$("correct-hotkey-clear").addEventListener("click", () => {
-  current.correctHotkey = "";
-  correctHotkeyInput.value = "";
-});
-
-// The voice command hotkey (#344) is optional like the others.
-const commandsHotkeyInput = $("commands-hotkey");
-wireHotkeyCapture(commandsHotkeyInput, {
-  apply: (accelerator) => {
-    current.commands = { ...current.commands, hotkey: accelerator };
-    commandsHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.commands?.hotkey || "",
-});
-$("commands-hotkey-clear").addEventListener("click", () => {
-  current.commands = { ...current.commands, hotkey: "" };
-  commandsHotkeyInput.value = "";
+const commandsHotkeyInput = bindHotkeyField("commands-hotkey", "commands-hotkey-clear", {
+  get: () => current?.commands?.hotkey,
+  set: (v) => { current.commands = { ...current.commands, hotkey: v }; },
 });
 
 // Remote fields show only for the remote engine; the engine hint says where
@@ -1062,13 +1033,14 @@ function renderHotkeyStatus(status) {
   }
 }
 
-function hotkeySaveMessage(hotkeyResult, pauseResult, discardResult, correctResult, paletteResult) {
+function hotkeySaveMessage(hotkeyResult, pauseResult, discardResult, correctResult, paletteResult, commandsResult) {
   const failed = [
     [hotkeyResult, "hotkey"],
     [pauseResult, "pause hotkey"],
     [discardResult, "discard hotkey"],
     [correctResult, "correction hotkey"],
     [paletteResult, "Commands hotkey"],
+    [commandsResult, "Voice Command hotkey"],
   ].filter(([result]) => result && !result.ok);
   // More than one slot failing is usually one coupled rollback; blaming a
   // single field would be wrong.
@@ -1265,8 +1237,9 @@ async function saveSettings() {
     pauseResult = result.pauseHotkey ?? { ok: true };
     discardResult = result.discardHotkey ?? { ok: true };
     correctResult = result.correctHotkey ?? { ok: true };
-    const hotkeysOk = result.hotkey.ok && pauseResult.ok && discardResult.ok && correctResult.ok && (result.paletteHotkey?.ok !== false);
-    const hotkeyStatus = { hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey };
+    const commandsResult = result.commandsHotkey ?? { ok: true };
+    const hotkeysOk = result.hotkey.ok && pauseResult.ok && discardResult.ok && correctResult.ok && (result.paletteHotkey?.ok !== false) && commandsResult.ok;
+    const hotkeyStatus = { hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: commandsResult };
     if (hotkeysOk) {
       // Save never closes the window (#298): a window that vanished on its own
       // read as a crash. "Saved" stays until the form is edited again; Close
@@ -1300,7 +1273,7 @@ async function saveSettings() {
   // A hotkey couldn't be registered: keep the window open so the error is
   // visible and the user can pick a combination that works.
   saveButton.disabled = false;
-  save.textContent = hotkeySaveMessage(result.hotkey, pauseResult, discardResult, correctResult, result.paletteHotkey);
+  save.textContent = hotkeySaveMessage(result.hotkey, pauseResult, discardResult, correctResult, result.paletteHotkey, result.commandsHotkey);
   save.className = "status err";
   renderHotkeyStatus({ hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey });
   saveStatusTimer = setTimeout(() => {
