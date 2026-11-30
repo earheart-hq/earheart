@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.57.4 — 2026-11-30
+
+- Streamline core dictation scope, int8 STT default, and split IPC/settings (#422)
+
 ## v0.57.3 — 2026-11-27
 
 - Keep the section index on the left in small windows and fix the audit findings (#413)
