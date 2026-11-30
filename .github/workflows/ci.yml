@@ -81,15 +81,6 @@ jobs:
       - name: Settings panel smoke
         if: runner.os != 'Linux'
         run: npx electron scripts/settings-smoke.js --no-sandbox
-      # Drive the Tools settings card, the real approval window and a fixture
-      # MCP server over stdio (it spawns `node` from PATH).
-      # make approval-smoke
-      - name: Tool approval smoke (headless)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a npx electron scripts/approval-smoke.js --no-sandbox
-      - name: Tool approval smoke
-        if: runner.os != 'Linux'
-        run: npx electron scripts/approval-smoke.js --no-sandbox
       # Drive the real voice command card (#344): text-only rendering, the
       # Apply/Copy rules, cancellation, and that only the card may call the
       # command channels. CI can't prove native selection capture or paste;

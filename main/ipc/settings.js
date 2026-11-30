@@ -1,0 +1,416 @@
+// Settings, wizard, hotkeys, permissions and cleanup-prompt-offer IPC handlers.
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+// A form save (Settings window or wizard) sends `{ settings, baseline }`: the
+// settings it spread from the snapshot it opened with, and the values of the
+// shared fields below as it last saw them from main.
+function parseCommitRequest(request) {
+  if (!isPlainObject(request) || !isPlainObject(request.settings)) {
+    throw new Error("invalid settings request");
+  }
+  return {
+    next: request.settings,
+    baseline: isPlainObject(request.baseline) ? request.baseline : {},
+  };
+}
+
+// Fields both a form and main write: the output mode (tray radios) and update
+// reminders ("Don't remind me" on the update prompt). Main changed one while
+// the form was open when the live value differs from the form's baseline;
+// that change wins, otherwise the form's value (edited or not) is saved. Once
+// the form has applied the settings:changed broadcast its baseline moves on,
+// so the user can change the field again.
+function buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets }) {
+  const SHARED_FIELDS = [
+    {
+      name: "dictionary",
+      type: "array",
+      read: (cfg) => cfg.cleanup?.dictionary || [],
+      write: (cfg, live, seen) => ({
+        ...cfg,
+        cleanup: {
+          ...cfg.cleanup,
+          dictionary: mergeVocabulary(seen, cfg.cleanup?.dictionary, live.cleanup?.dictionary),
+        },
+      }),
+    },
+    {
+      // Explicit aliases (#335), merged per heard form like the dictionary is
+      // per term: the correction window adds them while Settings may be open.
+      name: "aliases",
+      type: "array",
+      read: (cfg) => cfg.cleanup?.aliases || [],
+      write: (cfg, live, seen) => ({
+        ...cfg,
+        cleanup: {
+          ...cfg.cleanup,
+          aliases: mergeAliases(seen, cfg.cleanup?.aliases, live.cleanup?.aliases),
+        },
+      }),
+    },
+    {
+      // Text snippets (#334), merged per snippet id: Settings and the wizard
+      // each hold a copy, and a trigger clash between two windows' additions
+      // throws, so that save fails whole and the live snippets stay.
+      name: "snippets",
+      type: "array",
+      read: (cfg) => cfg.snippets || [],
+      write: (cfg, live, seen) => ({ ...cfg, snippets: mergeSnippets(seen, cfg.snippets, live.snippets) }),
+    },
+    {
+      // Appearance (#348) is edited only in Settings; the wizard carries the
+      // value it opened with. A save elsewhere since then wins over that copy.
+      name: "appearance",
+      type: "string",
+      read: (cfg) => cfg.appearance,
+      write: (cfg, live) => ({ ...cfg, appearance: live.appearance }),
+    },
+    {
+      // UI language (#349): edited only in Settings, carried by the wizard.
+      name: "uiLanguage",
+      type: "string",
+      read: (cfg) => cfg.uiLanguage,
+      write: (cfg, live) => ({ ...cfg, uiLanguage: live.uiLanguage }),
+    },
+    {
+      name: "outputMode",
+      type: "string",
+      // Compared as the mode delivery performs, so retiring the legacy
+      // { mode: "paste", restoreClipboard: false } encoding counts as a change.
+      read: (cfg) => (cfg.output ? settings.effectiveOutputMode(cfg.output) : undefined),
+      // Keep main's restoreClipboard with its mode: the pair is what decides
+      // whether "paste" restores the clipboard (main/output/deliver.js).
+      write: (cfg, live) => ({
+        ...cfg,
+        output: { ...cfg.output, mode: live.output.mode, restoreClipboard: live.output.restoreClipboard },
+      }),
+    },
+    {
+      name: "remind",
+      type: "boolean",
+      read: (cfg) => cfg.updates?.remind !== false,
+      write: (cfg, live) => ({ ...cfg, updates: { ...cfg.updates, remind: live.updates.remind } }),
+    },
+  ];
+  return SHARED_FIELDS;
+}
+
+// The wizard carries a full snapshot but edits only these leaves (collect()
+// and hotkey capture in renderer/wizard.js). Start from live settings so every
+// other value, including future settings and siblings inside these sections,
+// survives a Settings save made while the wizard was open.
+const WIZARD_FIELDS = [
+  ["hotkey"],
+  ["output", "mode"],
+  ["output", "restoreClipboard"],
+  ["stt", "engine"],
+  ["cleanup", "enabled"],
+  ["cleanup", "engine"],
+  ["cleanup", "builtin", "model"],
+  ["cleanup", "style"],
+  ["audio", "deviceId"],
+  ["audio", "duckOtherAudio"],
+  ["audio", "duckLevelPercent"],
+];
+
+function withWizardOwned(next, live) {
+  const out = { ...live };
+  for (const path of WIZARD_FIELDS) {
+    let source = next;
+    for (const key of path.slice(0, -1)) source = isPlainObject(source) ? source[key] : undefined;
+    const leaf = path.at(-1);
+    if (!isPlainObject(source) || !Object.hasOwn(source, leaf) || source[leaf] === undefined) continue;
+    let target = out;
+    for (const key of path.slice(0, -1)) {
+      target[key] = { ...target[key] };
+      target = target[key];
+    }
+    target[leaf] = source[leaf];
+  }
+  return out;
+}
+
+// The sections an open form takes from a settings:changed event (see
+// applySettingsChange in renderer/settings.js and renderer/wizard.js). Only
+// these are sent, so API keys never ride the event; the forms already hold
+// them from settings:get.
+const FORM_SYNC_KEYS = ["output", "updates", "overlay", "customModels"];
+
+function formSyncFields(cfg) {
+  return {
+    ...Object.fromEntries(FORM_SYNC_KEYS.map((key) => [key, cfg[key]])),
+    dictionary: cfg.cleanup?.dictionary || [],
+    aliases: cfg.cleanup?.aliases || [],
+    snippets: cfg.snippets || [],
+  };
+}
+
+// The settings fields applyHotkeys registers. One that fails to register is
+// not saved: disk keeps the working value, the form keeps the attempt.
+const HOTKEY_FIELDS = ["hotkey", "pauseHotkey", "discardHotkey", "correctHotkey", "paletteHotkey"];
+
+function withFields(base, source, fields) {
+  const result = { ...base };
+  for (const field of fields) {
+    result[field] = source[field];
+  }
+  return result;
+}
+
+function registerSettingsIpc(deps, hooks) {
+  const {
+    ipcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
+    logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
+    validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
+  } = deps;
+  const { applyHotkeys, suspendHotkeys, onSettingsChanged, getHotkeyStatus, getCommandCapabilities } = hooks;
+
+  const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
+
+  // Settings only main writes, which no form edits: the dragged overlay position
+  // (main/windows.js), custom model definitions (models:add/remove-custom) and
+  // the updater's bookkeeping. A form's copy of them can only be stale, so the
+  // live value always wins.
+  function withMainOwned(next, live, baseline) {
+    let out = { ...next, overlay: live.overlay, customModels: live.customModels };
+    if (live.updates) {
+      out.updates = {
+        ...next.updates,
+        skippedVersion: live.updates.skippedVersion,
+        lastSeenVersion: live.updates.lastSeenVersion,
+      };
+    }
+    for (const field of sharedFields) {
+      const seen = baseline[field.name];
+      if (field.type === "array" ? !Array.isArray(seen) : typeof seen !== field.type) continue;
+      // Arrays reconcile per-term edits; scalars only need a write when changed.
+      if (field.type === "array" || field.read(live) !== seen) out = field.write(out, live, seen);
+    }
+    return out;
+  }
+
+  // Push the start-on-boot choice to the OS, swallowing failures (e.g. a
+  // read-only autostart dir) so a save never fails over a login-item glitch.
+  function applyAutostart(cfg) {
+    try {
+      autostart.apply(cfg.startOnBoot);
+    } catch (err) {
+      logger.warn(`could not apply start-on-boot: ${err.message}`);
+    }
+  }
+
+  // Every successful save, from any writer, reaches the open forms (so they
+  // show a tray or updater change) and rebuilds the tray menu (so its radios
+  // show a form change).
+  settings.onChanged(({ previous, current }) => {
+    windows.sendToForms("settings:changed", {
+      previous: formSyncFields(previous),
+      current: formSyncFields(current),
+    });
+    tray.refresh();
+  });
+
+  // The effective UI locale reaches every window, forms and overlay alike,
+  // through this narrow channel — never through settings, which carry keys.
+  // Only a locale that actually changed after a successful save is pushed.
+  i18n.onChange((state) => {
+    windows.broadcast("i18n:changed", state);
+    windows.retitle();
+    tray.refresh();
+  });
+  ipcMain.handle("i18n:get", () => i18n.snapshot());
+
+  ipcMain.handle("settings:get", () => {
+    const cfg = settings.get();
+    // Report the real OS login-item state so the toggle reflects reality even
+    // if it was changed outside the app (e.g. the autostart file was removed).
+    try {
+      cfg.startOnBoot = autostart.isEnabled();
+    } catch {
+      // Fall back to the stored value if the OS query fails.
+    }
+    return {
+      settings: cfg,
+      defaults: settings.DEFAULTS,
+      platform: process.platform,
+      // A Wayland session, where apps can't grab global keys: Settings and the
+      // wizard show the desktop-shortcut notes only there.
+      wayland: process.platform === "linux" && isWaylandSession(),
+      version: app.getVersion(),
+      // The last hotkey registration (launch or save), so Settings can show a
+      // shortcut that failed at launch as soon as it opens. Read-only: asking
+      // never re-registers anything.
+      hotkeyStatus: getHotkeyStatus?.() ?? null,
+      // What voice commands can do on this OS (main/commands): reading the
+      // selection and applying a result. Static facts for the Commands section.
+      commandCapabilities: getCommandCapabilities?.() ?? null,
+      // Whether API keys are encrypted at rest (or why not), for the note
+      // under the API key fields. Status only — never a key or ciphertext.
+      keyStorage: settings.keyStorage(),
+      // A new default system prompt this user hasn't decided on yet, if any
+      // (settings.cleanupPromptOffer): Settings → Cleanup offers it.
+      promptOffer: settings.cleanupPromptOffer(cfg),
+      // Formatting styles for the destination rules (#336): id/label/hint.
+      formattingStyles: FORMATTING_STYLES.map(({ id, label, hint }) => ({ id, label, hint })),
+      cleanupStyles: CLEANUP_STYLES.map(({ id, label, hint, sampling }) => ({
+        id,
+        label,
+        hint,
+        sampling,
+      })),
+    };
+  });
+
+  // The one commit path for both forms. Main-side writers save while a form
+  // is open, so the form's payload is merged with the live settings first
+  // (withMainOwned), then hotkeys are applied before persisting so a rejected
+  // shortcut never reaches disk.
+  const commitSettings = (request, { wizard = false } = {}) => {
+    const { next, baseline } = parseCommitRequest(request);
+    const previous = settings.get();
+    // Project before reconciliation: an unseen output-mode change must still
+    // win, and vocabulary must reconcile from live values, not the snapshot.
+    const prepared = wizard ? withWizardOwned(next, previous) : next;
+    const candidate = withMainOwned(prepared, previous, baseline);
+    // Snippets (#334) are checked before anything else happens: a rejected
+    // list throws here, with no hotkey changed and nothing written. A request
+    // without the key (an older form) keeps what is saved.
+    candidate.snippets = Array.isArray(candidate.snippets)
+      ? validateSnippets(candidate.snippets, { trusted: previous.snippets })
+      : previous.snippets;
+    const hotkeyResults = applyHotkeys(candidate);
+    const rejectedFields = HOTKEY_FIELDS.filter((field) => {
+      const result = hotkeyResults[field];
+      return result && !result.ok && !result.empty;
+    });
+    const persistedCandidate = withFields(candidate, previous, rejectedFields);
+    // A discard hotkey that had to yield its key to a pair slot is cleared
+    // (#286); saving the old key back would put the clash on disk.
+    if (hotkeyResults.discardHotkey?.cleared) persistedCandidate.discardHotkey = "";
+
+    let saved;
+    try {
+      saved = settings.save(persistedCandidate);
+    } catch (err) {
+      // The disk still contains `previous`, so put the live shortcuts back in
+      // the same state before surfacing the write failure to the renderer.
+      try {
+        const rollback = applyHotkeys(previous);
+        const failures = HOTKEY_FIELDS.map((field) => rollback[field])
+          .filter((result) => result && !result.ok)
+          .map((result) => result.error);
+        if (failures.length) {
+          logger.warn(`could not restore hotkeys after settings save failed: ${failures.join("; ")}`);
+        }
+      } catch (rollbackError) {
+        logger.warn(`could not restore hotkeys after settings save failed: ${rollbackError.message}`);
+      }
+      throw err;
+    }
+
+    // Disk keeps only working values; the form keeps the attempted values so
+    // the user can see each error and correct the field without re-entering it.
+    const responseSettings = withFields(saved, candidate, rejectedFields);
+    applyAutostart(saved);
+    const afterSave = onSettingsChanged?.();
+    return {
+      hotkeyResults,
+      response: {
+        settings: responseSettings,
+        hotkey: hotkeyResults.hotkey,
+        pauseHotkey: hotkeyResults.pauseHotkey,
+        discardHotkey: hotkeyResults.discardHotkey,
+        correctHotkey: hotkeyResults.correctHotkey,
+        paletteHotkey: hotkeyResults.paletteHotkey,
+        // The voice command hotkey (#344) is bound by main/commands after the
+        // save lands, so its result comes back from onSettingsChanged. A key
+        // that fails to register stays saved, as one that fails at launch does.
+        commandsHotkey: afterSave?.commandsHotkey,
+      },
+    };
+  };
+
+  // A hotkey field in Settings or the wizard is capturing a new combination:
+  // the global hotkeys stand down until every capturing window is done, so
+  // the keys reach the field instead of starting a dictation. A window whose
+  // page goes away mid-capture (closed, crashed, reloaded) never sends the
+  // end, so that counts as done too, or the hotkeys would stay released.
+  const capturing = new Set();
+  const watched = new WeakSet();
+  const endCapture = (contents) => {
+    if (capturing.delete(contents)) suspendHotkeys?.(capturing.size > 0);
+  };
+  ipcMain.on("hotkeys:capture", (event, active) => {
+    const contents = event.sender;
+    if (!watched.has(contents)) {
+      watched.add(contents);
+      for (const gone of ["destroyed", "render-process-gone", "did-navigate"]) {
+        contents.on(gone, () => endCapture(contents));
+      }
+    }
+    if (active === true) capturing.add(contents);
+    else capturing.delete(contents);
+    suspendHotkeys?.(capturing.size > 0);
+  });
+
+  ipcMain.handle("settings:save", (event, request) => commitSettings(request).response);
+
+  // The setup wizard saves its choices, then hands over to the settings
+  // window so the user can review what was pre-configured. If the chosen
+  // hotkey can't be registered, the wizard stays open to let them fix it.
+  ipcMain.handle("wizard:complete", (event, request) => {
+    const { response, hotkeyResults } = commitSettings(request, { wizard: true });
+    if (hotkeyResults.hotkey.ok) {
+      windows.openSettings({ fromWizard: true });
+      windows.closeWizard();
+    }
+    return response;
+  });
+
+  // Close the settings window: the footer's Close button. Save never closes it
+  // (#298), so the saved result stays readable.
+  ipcMain.handle("settings:close", () => {
+    windows.closeSettings();
+  });
+
+  // Settings → Advanced: re-run the setup wizard on demand. The wizard
+  // itself doesn't change anything until it is completed.
+  ipcMain.handle("wizard:open", () => {
+    windows.openWizard();
+  });
+
+  // Settings → General: report whether auto-paste is allowed, and which
+  // permission blocks it, so the UI can re-check silently.
+  ipcMain.handle("permissions:accessibility-check", () => deliver.checkPastePermissions());
+
+  // Get the user back into a working auto-paste state on macOS.
+  ipcMain.handle("permissions:accessibility-fix", () => deliver.fixPastePermissions());
+
+  // Skipping still persists the defaults so the wizard only ever runs once.
+  ipcMain.handle("wizard:skip", () => {
+    const saved = settings.save(settings.get());
+    windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
+    windows.closeWizard();
+    return { settings: saved };
+  });
+
+  // The user's answer to the new-default-prompt offer: "use" switches to the
+  // new default, "keep" leaves their prompt. Either way this default is
+  // decided and not offered again. Saved at once, not with the form, so the
+  // answer holds even if they close Settings without saving.
+  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = {}) => {
+    if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
+    const cfg = settings.get();
+    const offer = settings.cleanupPromptOffer(cfg);
+    const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
+    if (!offer) return answer(cfg.cleanup);
+    const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
+    if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
+    const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
+    return answer(saved.cleanup);
+  }));
+}
+
+module.exports = { registerSettingsIpc, isPlainObject };

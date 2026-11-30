@@ -240,13 +240,13 @@ test("the cleanup catalog is listed smallest download first", () => {
   );
 });
 
-test("exactly one STT model is marked default, and it is v3 full precision", () => {
+test("exactly one STT model is marked default, and it is v3 int8", () => {
   const defaults = registry.listModels("stt").filter((m) => m.default);
   assert.strictEqual(defaults.length, 1);
   assert.strictEqual(defaults[0].id, registry.DEFAULT_STT_MODEL);
   // Pinned by name: adding a model to the catalog must never move the default
   // for every user as a side effect — promoting one is a deliberate change.
-  assert.strictEqual(registry.DEFAULT_STT_MODEL, "parakeet-tdt-0.6b-v3");
+  assert.strictEqual(registry.DEFAULT_STT_MODEL, "parakeet-tdt-0.6b-v3-int8");
 });
 
 test("registry: STT entries added from the evaluation match its pinned candidates exactly", () => {

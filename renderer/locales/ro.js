@@ -131,7 +131,6 @@
     "tray.finishVoiceCommand": "Termină comanda vocală",
     "tray.commands": "Comenzi…",
     "window.palette.title": "Comenzi · Earheart",
-    "window.approval.title": "Aprobare unealtă · Earheart",
     "overlay.micAutoUnavailable": "Microfonul ales nu este disponibil — se folosește cel implicit al sistemului",
     "overlay.micLostSwitching": "Microfon pierdut — se schimbă…",
     "overlay.micChanged": "Microfon schimbat — înregistrarea continuă",

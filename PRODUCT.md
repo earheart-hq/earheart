@@ -72,13 +72,6 @@ Supporting truths (real, but not the lead):
 - **Cross-platform equal citizen** — first-class Linux support (X11 and
   Wayland) alongside Windows and macOS, which desktop dictation rarely offers.
 
-**Opt-in task sending:** with "Send transcripts to coding agents" on, a
-History entry can be reviewed and explicitly sent to an installed Codex or
-Claude Code, with tracked status, cancel, replies and a finish notification
-([docs/agent-tasks.md](docs/agent-tasks.md)). It is off by default, never
-sends without that review step, and the brief is processed off-device by the
-agent's provider. Ordinary dictation still only pastes.
-
 **Not claimed (yet):** Earheart does not auto-submit dictation into other
 apps, does not speak the agent's replies, and has no MCP or agent-side
 integration. These are tracked as roadmap issues under the `agents` label —
@@ -98,8 +91,9 @@ never describe them as shipped.
   dictation is live. On GNOME/KDE Wayland, users bind a system shortcut to
   `earheart --toggle` (and `--pause`, `--discard`; single-instance).
 - First run: a wizard walks through hotkey → microphone → speech-to-text →
-  cleanup → output, then downloads the on-device models (≈2.5 GB Parakeet +
-  ≈2.1 GB Granite 4.0 Micro) with a progress bar. One-time download.
+  cleanup → output, then downloads the on-device models (≈670 MB Parakeet int8 +
+  ≈2.1 GB Granite 4.0 Micro) with a progress bar. One-time download. Full-precision
+  Parakeet (≈2.5 GB) is available as an optional upgrade in Settings.
 - Distributed via GitHub releases: Windows installer + portable exe, macOS
   dmg (Apple Silicon only; Intel unsupported after v0.33.9), Linux AppImage +
   deb. Self-updates from GitHub releases with checksum verification.
@@ -112,11 +106,11 @@ never describe them as shipped.
 
 ## Capabilities and Constraints
 
-- In-process engines by default: Parakeet TDT 0.6B v3 full precision via
+- In-process engines by default: Parakeet TDT 0.6B v3 int8 via
   sherpa-onnx (multilingual, 25 languages, faster than realtime on CPU) and IBM's
-  Granite 4.0 Micro cleanup model via node-llama-cpp. A smaller int8
-  Parakeet, plus Gemma 3 (1B, 4B, 12B) and Qwen3 4B Instruct 2507 cleanup
-  models, are selectable.
+  Granite 4.0 Micro cleanup model via node-llama-cpp. Full-precision Parakeet
+  (optional upgrade for max accuracy), plus Gemma 3 (1B, 4B, 12B) and Qwen3 4B
+  Instruct 2507 cleanup models, are selectable.
 - Every stage is modular: any OpenAI-compatible endpoint works — STT via
   `{base}/audio/transcriptions`, cleanup via `{base}/chat/completions`
   (Ollama, llama.cpp, LM Studio, vLLM, Groq, OpenRouter, OpenAI, …).
@@ -128,12 +122,6 @@ never describe them as shipped.
   or clipboard-only. Local JSON history of recent transcriptions (can be
   disabled). Local usage stats (counts only, never text; can be disabled
   and reset). Editable cleanup prompt. Optional start-on-login.
-- Optional local tool servers (#346): Earheart is an MCP *client* for stdio
-  servers the user configures (`main/tools/`, hand-rolled, no SDK dependency).
-  Per-tool enablement, ask/allow/deny policy, and a per-call approval window.
-  Servers start only on explicit Discover or a call, never at launch, and a
-  failing tool must never stall dictation. Command mode (#344) is the only
-  intended caller (`tools.host`); until it ships nothing invokes tools by voice.
 - **Core engineering constraint: never lose the user's words.** If cleanup
   fails, the raw transcript is delivered. Any pipeline change must preserve
   the raw-transcript fallbacks.

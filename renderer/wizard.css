@@ -115,7 +115,7 @@ footer {
 kbd {
   background: var(--wash);
   border: 1px solid rgb(var(--fg-rgb) / 0.16);
-  border-bottom-width: 2px;
+  box-shadow: 0 1px 0 rgb(var(--fg-rgb) / 0.16);
   border-radius: 6px;
   padding: 4px 7px;
   font-family: var(--mono);
@@ -141,7 +141,6 @@ kbd {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 5px rgb(var(--accent-rgb) / 0.5);
-  animation: mini-pulse 2s ease-in-out infinite;
 }
 
 .mini-wave {
@@ -195,11 +194,6 @@ kbd {
 
 .mini-done svg {
   display: block;
-}
-
-@keyframes mini-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
 }
 
 @keyframes mini-signal {

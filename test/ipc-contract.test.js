@@ -83,7 +83,7 @@ function probe(bridge, universe) {
   return { LISTEN: allowed("on"), SEND: allowed("send"), INVOKE: allowed("invoke") };
 }
 
-const ROLE_NAMES = ["overlay", "settings", "wizard", "correction", "palette", "approval", "command"];
+const ROLE_NAMES = ["overlay", "settings", "wizard", "correction", "palette", "command"];
 
 const renderer = readAll(path.join(ROOT, "renderer"), ".js");
 const main = readAll(path.join(ROOT, "main"), ".js");
@@ -205,15 +205,15 @@ test("settings:changed is pushed only through sendToForms", () => {
 test("Settings and the wizard both follow settings:changed", () => {
   const sync = fs.readFileSync(path.join(ROOT, "renderer", "settings-sync.js"), "utf8");
   assert.match(sync, /earheart\.on\(\s*"settings:changed"/);
-  for (const file of ["settings.js", "wizard.js"]) {
-    const source = fs.readFileSync(path.join(ROOT, "renderer", file), "utf8");
+  for (const page of ["settings.html", "wizard.html"]) {
+    const source = pageScripts(page);
     assert.match(
       source,
       /const settingsChangesReady = followSettingsChanges\(applySettingsChange\)/,
-      `${file} should subscribe to settings:changed`
+      `${page} should subscribe to settings:changed`
     );
     const init = source.indexOf("/* ---------- init ---------- */");
-    assert.ok(init !== -1 && source.indexOf("settingsChangesReady();", init) !== -1, `${file} should flush queued changes in its init`);
+    assert.ok(init !== -1 && source.indexOf("settingsChangesReady();", init) !== -1, `${page} should flush queued changes in its init`);
   }
 });
 
@@ -221,9 +221,9 @@ test("Settings and the wizard both follow settings:changed", () => {
 // only by key names. main skips a baseline key it doesn't know, so a rename on
 // either side silently lets a stale form value overwrite a tray change again.
 test("the form baseline names exactly main's shared fields", () => {
-  const ipc = fs.readFileSync(path.join(ROOT, "main", "ipc.js"), "utf8");
-  const block = ipc.match(/const SHARED_FIELDS = \[([\s\S]*?)\n\];/);
-  assert.ok(block, "main/ipc.js should define SHARED_FIELDS");
+  const ipc = fs.readFileSync(path.join(ROOT, "main", "ipc", "settings.js"), "utf8");
+  const block = ipc.match(/const SHARED_FIELDS = \[([\s\S]*?)\n\s*\];/);
+  assert.ok(block, "main/ipc/settings.js should define SHARED_FIELDS");
   const mainNames = [...block[1].matchAll(/name:\s*"([A-Za-z]+)"/g)].map((m) => m[1]).sort();
   const { sharedBaseline } = require("../renderer/settings-sync");
   const formNames = Object.keys(sharedBaseline({ output: { mode: "paste", restoreClipboard: true }, updates: {} })).sort();
@@ -382,7 +382,7 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
 // to save settings or read history), and nothing missing (a channel its page
 // uses but its role lacks is a dead button in that one window — which the
 // union checks above can't see). A page's scripts are the ones its HTML loads.
-const PAGES = { palette: "palette.html", overlay: "overlay.html", settings: "settings.html", wizard: "wizard.html", correction: "correction.html", approval: "approval.html", command: "command.html" };
+const PAGES = { palette: "palette.html", overlay: "overlay.html", settings: "settings.html", wizard: "wizard.html", correction: "correction.html", command: "command.html" };
 
 function pageScripts(page) {
   const html = fs.readFileSync(path.join(ROOT, "renderer", page), "utf8");
@@ -426,7 +426,6 @@ test("channels main pushes to one window are in that window's LISTEN", () => {
     ["sendToOverlay", ["overlay"]],
     ["sendToSettings", ["settings"]],
     ["sendToForms", ["settings", "wizard"]],
-    ["sendToApproval", ["approval"]],
     ["sendToCommand", ["command"]],
   ];
   for (const [helper, roles] of targets) {

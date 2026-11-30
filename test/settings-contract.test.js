@@ -20,7 +20,14 @@ const { DEFAULTS } = require("../main/settings");
 
 const RENDERER = path.join(__dirname, "..", "renderer");
 const html = fs.readFileSync(path.join(RENDERER, "settings.html"), "utf8");
-const js = fs.readFileSync(path.join(RENDERER, "settings.js"), "utf8");
+const js = [
+  "settings.js",
+  "settings/models.js",
+  "settings/history.js",
+  "settings/automation.js",
+  "settings/system.js",
+  "settings/init.js",
+].map((file) => fs.readFileSync(path.join(RENDERER, file), "utf8")).join("\n");
 const css = fs.readFileSync(path.join(RENDERER, "settings.css"), "utf8");
 const wizardCss = fs.readFileSync(path.join(RENDERER, "wizard.css"), "utf8");
 const tokensCss = fs.readFileSync(path.join(RENDERER, "tokens.css"), "utf8");
@@ -424,10 +431,6 @@ function microphonePage(source, page) {
     "updates-remind": { checked: true },
     "idle-unload": { value: "0", ...inputRange("idle-unload") },
     "history-enabled": { checked: true },
-    "agents-enabled": { checked: false },
-    "agents-permission": { value: "edit" },
-    "agents-codex-path": { value: "" },
-    "agents-claude-path": { value: "" },
     // Background audio: chosen on in this form, at a level other than the
     // default, so the save proves both fields are read from the form.
     "duck-other-audio": { checked: true },

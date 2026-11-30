@@ -161,7 +161,6 @@
     "tray.finishVoiceCommand": "Finish voice command",
     "tray.commands": "Commands…",
     "window.palette.title": "Commands · Earheart",
-    "window.approval.title": "Tool approval · Earheart",
     "overlay.micAutoUnavailable": "Chosen mic unavailable — using system default",
     "overlay.micLostSwitching": "Microphone lost — switching…",
     "overlay.micChanged": "Microphone changed — kept recording",

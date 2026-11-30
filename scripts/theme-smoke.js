@@ -101,8 +101,8 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
   const loadedFonts = await run(`document.fonts.ready.then(() =>
     [...document.fonts].filter(face => face.status === "loaded").map(face => face.family)
   )`);
-  check("Settings loads the bundled body and heading fonts",
-    loadedFonts.includes("Space Grotesk") && loadedFonts.includes("Outfit"), loadedFonts.join(", "));
+  check("Settings loads the bundled heading font",
+    loadedFonts.includes("Outfit"), loadedFonts.join(", "));
   check("Settings opens in the dark ink", bgHex(win) === INK.dark && (await pageInk(win)) === INK.dark,
     `native=${bgHex(win)} page=${await pageInk(win)}`);
 
