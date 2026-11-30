@@ -2,7 +2,7 @@
 // between the hotkey, tray, windows and the dictation pipeline.
 
 const path = require("node:path");
-const { app, session, Notification, powerMonitor, ipcMain, dialog, clipboard, safeStorage } = require("electron");
+const { app, session, Notification, powerMonitor, ipcMain } = require("electron");
 const settings = require("./settings");
 const history = require("./history");
 const recordings = require("./recordings");
@@ -22,7 +22,6 @@ const engineChildGone = require("./engines/child-gone");
 const autostart = require("./autostart");
 const updates = require("./updates");
 const ducking = require("./ducking");
-const tools = require("./tools");
 const micProbe = require("./mic-probe");
 const logger = require("./util/logger");
 const deliver = require("./output/deliver");
@@ -30,10 +29,6 @@ const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
 const { createNotifier, announceStartup, announcePromptOffer, startupDownloads, runStartupDownloads } = require("./setup-notices");
 const { installPermissionHandler } = require("./window-guard");
-const { createAgentApi } = require("./agent-api");
-const { createTaskStore } = require("./agent-tasks");
-const agents = require("./agents");
-const agentCommon = require("./agents/common");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
 let palette = null;
@@ -97,7 +92,6 @@ function recordPress() {
 // The result of the last applyHotkeys() call — launch, save, or a save's
 // rollback — kept so Settings can show it when it opens (settings:get).
 let lastHotkeyStatus = null;
-let toolsStopped = false;
 
 function openLastCorrection() {
   // A focusable editor must never steal the pending dictation's paste target.
@@ -167,39 +161,6 @@ const promptNotifier = createNotifier({
   settingsWhenUnsupported: false,
 });
 
-// Send to agents (#345). Nothing here runs until the setting is on and the
-// user uses it: the store, the detection and every process are created lazily.
-const agentApi = createAgentApi({
-  getSettings: () => settings.get(),
-  detectAll: (binaries) => agents.detectAll(binaries),
-  validateProject: agentCommon.validateProject,
-  copyText: (text) => clipboard.writeText(text),
-  pickFolder: async () => {
-    const result = await dialog.showOpenDialog({ title: "Choose the project folder", properties: ["openDirectory"] });
-    return result.canceled ? null : result.filePaths[0];
-  },
-  createStore: ({ getConfig }) =>
-    createTaskStore({
-      file: path.join(app.getPath("userData"), "agent-tasks.json"),
-      adapters: agents.ADAPTERS,
-      resolveBinary: (adapter) => agentCommon.resolveBinary(adapter.binary, getConfig().binaries[adapter.id] || ""),
-      getPermission: () => getConfig().permission,
-      logger,
-      onChange: () => windows.sendToSettings("agent:changed"),
-      onFinished: (task) => {
-        windows.sendToSettings("agent:changed");
-        if (task.status === "cancelled" || !Notification.isSupported()) return;
-        // Names the agent and project only: the brief and its output stay in the app.
-        const note = new Notification({
-          title: `${task.agentLabel} ${task.status === "completed" ? "finished" : "stopped"}`,
-          body: `${path.basename(task.project)} — open Earheart to see the result.`,
-        });
-        note.on("click", () => windows.openSettings({ section: "history" }));
-        note.show();
-      },
-    }),
-});
-
 function main() {
   app.whenReady().then(() => {
     // Open the log file and start capturing uncaught errors before anything
@@ -257,23 +218,11 @@ function main() {
       capturing = live;
       syncEnterToStop();
     });
-    // Optional local MCP tool servers (#346). Nothing is started here: servers
-    // run only on an explicit Discover or a call, and no part of the app calls
-    // tools from voice until command mode (#344) uses tools.host.
-    tools.init({
-      ipcMain,
-      app,
-      safeStorage,
-      secretStorageSecure: () => settings.keyStorage().secure,
-      windows,
-      logger,
-    });
     ipc.init({
       onCleanupDownloaded: pipeline.onCleanupDownloaded,
       onHistoryCleared: () => pipeline.clearUndelivered(),
       onHistoryEntryDeleted: (id) => pipeline.clearUndelivered(id),
       retranscribe: (id) => pipeline.retranscribe(id),
-      agentApi,
       applyHotkeys,
       canCorrect: () => pipeline.getState() === "idle",
       canCopy: () => pipeline.getState() !== "processing",
@@ -470,13 +419,6 @@ function main() {
     }
     palette?.close();
     windows.destroyOverlay();
-    // Stop owned tool servers (bounded) and deny pending approvals first.
-    if (!toolsStopped && tools.running() > 0) {
-      event.preventDefault();
-      toolsStopped = true;
-      tools.shutdown(2500).finally(() => app.quit());
-      return;
-    }
     // Put lowered output back before exiting (bounded, best effort; a marker
     // covers the rest on the next launch), then quit again.
     if (ducking.holding()) {
@@ -486,12 +428,10 @@ function main() {
   });
 
   app.on("will-quit", () => {
-    agentApi.shutdown();
     hotkeys.unregisterAll();
     doubleTap.dispose();
     engines.stop();
     updates.dispose();
     ducking.close();
-    tools.shutdown(0);
   });
 }

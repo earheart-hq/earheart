@@ -60,12 +60,6 @@ async function shot(win, name) {
 }
 
 async function shootDialogs(suffix = "") {
-  const approval = windows.openApproval();
-  await waitForLoad(approval.webContents);
-  await sleep(650); // Allow once is deliberately disabled for the first 600ms.
-  await shot(approval, `approval${suffix}`);
-  windows.closeApproval();
-
   const command = windows.openCommand();
   await waitForLoad(command.webContents);
   await shot(command, `command${suffix}`);
@@ -93,14 +87,6 @@ function installComparisonFixtures() {
       [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
       [today]: { takes: 7, words: 1230, speechMs: 491000 },
     },
-  }));
-  ipcMain.handle("approval:get", () => ({
-    id: "demo-approval",
-    server: "Project notes",
-    tool: "find_note",
-    description: "Searches the local project notes for a matching title.",
-    args: '{\n  "query": "Release checklist"\n}',
-    expiresAt: Date.now() + 30_000,
   }));
   ipcMain.handle("command:get", () => ({
     ok: true,

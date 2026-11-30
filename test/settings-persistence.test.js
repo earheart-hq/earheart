@@ -473,7 +473,7 @@ test("new installs default to in-process engines", () => {
   assert.strictEqual(DEFAULTS.stt.engine, "builtin");
   assert.strictEqual(DEFAULTS.cleanup.engine, "builtin");
   assert.strictEqual(DEFAULTS.cleanup.enabled, true);
-  assert.strictEqual(DEFAULTS.stt.builtin.model, "parakeet-tdt-0.6b-v3");
+  assert.strictEqual(DEFAULTS.stt.builtin.model, "parakeet-tdt-0.6b-v3-int8");
   assert.strictEqual(DEFAULTS.cleanup.builtin.model, "granite-4.0-micro");
 });
 

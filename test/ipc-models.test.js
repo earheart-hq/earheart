@@ -222,9 +222,9 @@ test("removing the selected custom STT model returns and saves the STT fallback"
 
   assert.deepStrictEqual(
     { ok: result.ok, kind: result.kind, model: result.model },
-    { ok: true, kind: "stt", model: "parakeet-tdt-0.6b-v3" }
+    { ok: true, kind: "stt", model: "parakeet-tdt-0.6b-v3-int8" }
   );
-  assert.strictEqual(saved[0].stt.builtin.model, "parakeet-tdt-0.6b-v3");
+  assert.strictEqual(saved[0].stt.builtin.model, "parakeet-tdt-0.6b-v3-int8");
   assert.strictEqual(saved[0].cleanup.builtin.model, "gemma-3-1b");
 });
 

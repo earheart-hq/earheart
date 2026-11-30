@@ -693,23 +693,6 @@
                 Curated term lists, added after your own. Turning a pack off removes only its words.
               </p>
             </div>
-            <div class="field">
-              <div class="row">
-                <button id="vocab-learn" class="ghost" type="button">Learn from a folder…</button>
-                <span id="vocab-learn-status" class="status" role="status"></span>
-              </div>
-              <div id="vocab-review" role="group" aria-labelledby="vocab-review-title" hidden>
-                <p id="vocab-review-title" class="hint"></p>
-                <div id="vocab-review-list"></div>
-                <div class="row">
-                  <button id="vocab-review-add" class="ghost" type="button">Add selected to the list</button>
-                  <button id="vocab-review-dismiss" class="ghost" type="button">Dismiss</button>
-                </div>
-              </div>
-              <p class="hint">
-                Scans a project folder you pick and suggests terms you're likely to say. Nothing is added until you review it and press Save.
-              </p>
-            </div>
           </div>
 
           <div class="card">
@@ -859,42 +842,6 @@
           </div>
           <p id="recordings-status" class="status err" role="status" hidden></p>
         </div>
-        <div class="card" id="agents-card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t">Send transcripts to coding agents</span>
-              <span class="d">Adds “Send to agent…” to History entries to start a Codex or Claude Code task. You review everything before it's sent. Save to apply.</span>
-            </span>
-            <input type="checkbox" id="agents-enabled" class="switch" role="switch" />
-          </label>
-          <p class="hint">The brief you send is processed off this device by the agent's provider. Ordinary dictation is unaffected.</p>
-          <div id="agents-options">
-            <div class="field">
-              <label for="agents-permission">What an agent may do</label>
-              <select id="agents-permission">
-                <option value="edit">Edit files in the project (sandboxed)</option>
-                <option value="read">Read only</option>
-              </select>
-            </div>
-            <div class="grid-2">
-              <div class="field">
-                <label for="agents-codex-path">Codex path (optional)</label>
-                <input id="agents-codex-path" type="text" placeholder="Found on PATH" autocomplete="off" spellcheck="false" />
-              </div>
-              <div class="field">
-                <label for="agents-claude-path">Claude Code path (optional)</label>
-                <input id="agents-claude-path" type="text" placeholder="Found on PATH" autocomplete="off" spellcheck="false" />
-              </div>
-            </div>
-            <p id="agents-detected" class="hint" role="status"></p>
-          </div>
-        </div>
-        <div id="agent-tasks" hidden>
-          <div class="row space-between history-head">
-            <h3 class="subhead">Agent tasks</h3>
-          </div>
-          <ul id="agent-task-list"></ul>
-        </div>
         <div class="row space-between history-head">
           <span class="muted" data-i18n="settings.recentTranscriptions">Recent transcriptions</span>
           <button id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
@@ -976,38 +923,6 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
           Advanced
         </h2>
-        <div class="card" id="tools-card">
-          <div class="card-title">Tools (local MCP servers, experimental)</div>
-          <p class="hint">Programs you trust, run as tool servers. Each starts only when you press Discover or a tool is called, and asks before every call unless set to Allow. Voice commands don't use them yet.</p>
-          <p id="tools-storage" class="hint"></p>
-          <div id="tools-list"></div>
-          <div class="field">
-            <label for="tools-name">Server name</label>
-            <input id="tools-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tools-command">Command</label>
-            <input id="tools-command" type="text" autocomplete="off" spellcheck="false" placeholder="node" />
-            <p class="hint">An executable, not a shell line.<span data-os="win32" hidden> Use the real .exe (node, python), not npx.cmd.</span></p>
-          </div>
-          <div class="field">
-            <label for="tools-args">Arguments (one per line)</label>
-            <textarea id="tools-args" rows="3" spellcheck="false"></textarea>
-          </div>
-          <div class="field">
-            <label for="tools-cwd">Working directory (optional, absolute)</label>
-            <input id="tools-cwd" type="text" autocomplete="off" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tools-env">Environment (KEY=value per line; start a line with ! to keep its value secret)</label>
-            <textarea id="tools-env" rows="3" spellcheck="false"></textarea>
-          </div>
-          <div class="row">
-            <button id="tools-save" class="ghost" type="button">Add server</button>
-            <button id="tools-cancel-edit" class="ghost" type="button" hidden>Cancel edit</button>
-            <span id="tools-status" class="status" role="status" aria-live="polite"></span>
-          </div>
-        </div>
         <div class="card">
           <div class="card-title" data-i18n="settings.performance">Performance</div>
           <div class="grid-2">
@@ -1115,7 +1030,11 @@
     <script src="record-cues.js"></script>
     <script src="runtime-stats.js"></script>
     <script src="usage-stats.js"></script>
-    <script src="tools-settings.js"></script>
     <script src="settings.js"></script>
+    <script src="settings/models.js"></script>
+    <script src="settings/history.js"></script>
+    <script src="settings/automation.js"></script>
+    <script src="settings/system.js"></script>
+    <script src="settings/init.js"></script>
   </body>
 </html>

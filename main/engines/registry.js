@@ -107,12 +107,12 @@ const MODELS = {
     },
     "parakeet-tdt-0.6b-v3-int8": {
       id: "parakeet-tdt-0.6b-v3-int8",
-      label: "Medium · Parakeet TDT 0.6B v3 (multilingual, int8)",
+      label: "Medium · Parakeet TDT 0.6B v3 (multilingual, int8) (recommended)",
       kind: "stt",
-      // ~25 languages, auto-detected, faster-than-realtime on CPU. Same model
-      // as the default with int8 weights: a quarter of the download, for
-      // machines that struggle with full precision.
-      note: "Runs on this computer · 25 languages · ~670 MB · smaller and faster, for lighter laptops",
+      default: true,
+      // ~25 languages, auto-detected, faster-than-realtime on CPU. Default for
+      // fast first-run setup (~670 MB vs ~2.5 GB for full precision).
+      note: "Runs on this computer · 25 languages · ~670 MB · default: fast download and low RAM",
       files: [
         { name: "encoder.int8.onnx", bytes: 652_184_281,
           sha256: "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247",
@@ -140,11 +140,9 @@ const MODELS = {
       id: "parakeet-tdt-0.6b-v3",
       label: "Large · Parakeet TDT 0.6B v3 (multilingual, full precision)",
       kind: "stt",
-      default: true,
-      // fp32 weights of the 25-language v3 model — slightly higher accuracy
-      // than the int8 build at a larger download and more RAM/CPU per
-      // transcription.
-      note: "Runs on this computer · 25 languages · ~2.5 GB · recommended: best multilingual accuracy",
+      // fp32 weights of the 25-language v3 model — optional upgrade for
+      // slightly higher accuracy at a larger download and more RAM/CPU.
+      note: "Runs on this computer · 25 languages · ~2.5 GB · optional upgrade: full precision for maximum multilingual accuracy",
       files: [
         { name: "encoder.onnx", bytes: 41_766_257,
           sha256: "3eed7ce424bf8339ad09233533c687e2dbd07e74ccf5027b5e7344019ea373b0",
@@ -334,7 +332,7 @@ const MODELS = {
   },
 };
 
-const DEFAULT_STT_MODEL = "parakeet-tdt-0.6b-v3";
+const DEFAULT_STT_MODEL = "parakeet-tdt-0.6b-v3-int8";
 const DEFAULT_CLEANUP_MODEL = "granite-4.0-micro";
 
 // User-added models (cleanup GGUFs or STT bundles from a Hugging Face repo
