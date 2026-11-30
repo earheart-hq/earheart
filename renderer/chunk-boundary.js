@@ -19,15 +19,6 @@
 // requires it too (main/util/split-silence.js cuts built-in decodes with the
 // same search), so keep it dependency-free.
 
-function gcd(a, b) {
-  while (b) {
-    const t = a % b;
-    a = b;
-    b = t;
-  }
-  return a;
-}
-
 // Offset just past the quietest `windowSamples`-long window of `samples`,
 // scanning every `hopSamples`. Ties go to the LATEST window, so a forced cut
 // stays as late as it can and the least possible audio moves into the next
@@ -38,30 +29,38 @@ function quietestOffset(samples, windowSamples, hopSamples) {
   if (samples.length < windowSamples) return samples.length;
   let bestSum = Infinity;
   let bestEnd = samples.length;
-  const block = gcd(windowSamples, hopSamples);
-  const winBlocks = windowSamples / block;
-  if (block >= 16 && winBlocks >= 2 && winBlocks <= 64) {
-    // Precompute exact sum-of-squares per gcd-aligned block so every sample is
-    // read once and window sums add only positive block sums (no subtraction drift).
-    const hopBlocks = hopSamples / block;
-    const numBlocks = Math.floor(samples.length / block);
-    const blockSums = new Float64Array(numBlocks);
-    for (let b = 0; b < numBlocks; b++) {
-      let s = 0;
-      const start = b * block;
-      const end = start + block;
-      for (let i = start; i < end; i++) s += samples[i] * samples[i];
-      blockSums[b] = s;
+  if (Number.isInteger(windowSamples) && Number.isInteger(hopSamples)) {
+    let block = windowSamples;
+    let rem = hopSamples;
+    while (rem) {
+      const t = block % rem;
+      block = rem;
+      rem = t;
     }
-    for (let b = 0; b + winBlocks <= numBlocks; b += hopBlocks) {
-      let sum = 0;
-      for (let k = 0; k < winBlocks; k++) sum += blockSums[b + k];
-      if (sum <= bestSum) {
-        bestSum = sum;
-        bestEnd = (b + winBlocks) * block;
+    const winBlocks = windowSamples / block;
+    if (block >= 16 && winBlocks >= 2 && winBlocks <= 64) {
+      // Precompute exact sum-of-squares per gcd-aligned block so every sample is
+      // read once and window sums add only positive block sums (no subtraction drift).
+      const hopBlocks = hopSamples / block;
+      const numBlocks = Math.floor(samples.length / block);
+      const blockSums = new Float64Array(numBlocks);
+      for (let b = 0; b < numBlocks; b++) {
+        let s = 0;
+        const start = b * block;
+        const end = start + block;
+        for (let i = start; i < end; i++) s += samples[i] * samples[i];
+        blockSums[b] = s;
       }
+      for (let b = 0; b + winBlocks <= numBlocks; b += hopBlocks) {
+        let sum = 0;
+        for (let k = 0; k < winBlocks; k++) sum += blockSums[b + k];
+        if (sum <= bestSum) {
+          bestSum = sum;
+          bestEnd = (b + winBlocks) * block;
+        }
+      }
+      return bestEnd;
     }
-    return bestEnd;
   }
   for (let start = 0; start + windowSamples <= samples.length; start += hopSamples) {
     let sum = 0;

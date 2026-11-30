@@ -72,4 +72,53 @@ test("a degenerate window or hop is left alone rather than dividing by zero", ()
   const samples = region(3, [[1.0, 1.5]]);
   assert.strictEqual(quietestOffset(samples, 0, HOP), samples.length);
   assert.strictEqual(quietestOffset(samples, WINDOW, 0), samples.length);
+  assert.strictEqual(quietestOffset(samples, NaN, HOP), samples.length);
+  assert.strictEqual(quietestOffset(samples, WINDOW, Infinity), WINDOW);
+});
+
+function referenceQuietestOffset(samples, windowSamples, hopSamples) {
+  let best = Infinity;
+  let bestEnd = samples.length;
+  for (let start = 0; start + windowSamples <= samples.length; start += hopSamples) {
+    let sum = 0;
+    for (let i = start; i < start + windowSamples; i++) sum += samples[i] * samples[i];
+    if (sum <= best) {
+      best = sum;
+      bestEnd = start + windowSamples;
+    }
+  }
+  return bestEnd;
+}
+
+test("block-sum fast path matches a direct scan across aligned and unaligned buffers", () => {
+  // Deterministic non-uniform signal with a few quieter valleys and an unaligned tail.
+  const samples = new Float32Array(SAMPLE_RATE * 2 + 373);
+  for (let i = 0; i < samples.length; i++) {
+    const env =
+      i >= 7100 && i < 12300 ? 0.04 :
+      i >= 21000 && i < 24500 ? 0.08 :
+      0.3;
+    samples[i] = env * Math.sin(i * 0.13);
+  }
+  // Fast path (gcd=800, winBlocks=6; gcd=400, winBlocks=12) and fallback path (coprime gcd=1; small block gcd=8).
+  for (const [win, hop] of [
+    [WINDOW, HOP],
+    [4800, 1200],
+    [4800, 2000],
+    [4801, 800],
+    [32, 8],
+  ]) {
+    assert.strictEqual(
+      quietestOffset(samples, win, hop),
+      referenceQuietestOffset(samples, win, hop),
+      `mismatch for window=${win}, hop=${hop}`
+    );
+  }
+});
+
+test("non-integer window or hop skips the integer gcd fast path without producing NaN", () => {
+  const samples = new Float32Array(128).fill(0.2);
+  samples.fill(0, 40, 80);
+  const offset = quietestOffset(samples, 32.5, 16.25);
+  assert.ok(Number.isFinite(offset) && offset >= 0 && offset <= samples.length);
 });
