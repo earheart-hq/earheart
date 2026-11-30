@@ -20,7 +20,7 @@ Phase 1: Organization (you, in the web UI; no API exists for this)
 - [ ] Turn on 2FA enforcement (Settings → Authentication security)
 - [x] Verify earheart.app for the org (TXT record `_gh-earheart-hq-o` in Cloudflare)
 - [x] Set the org's URL to https://earheart.app
-- [ ] Add the org's description and avatar (`assets/icon.png`)
+- [x] Add the org's description and avatar (`assets/icon.png`)
 - [x] Allow fine-grained PATs that target the org (needed for `STAR_HISTORY_TOKEN`)
 
 Phase 2: Transfer the repo (depends on Phase 1)
@@ -44,16 +44,15 @@ Phase 3: In-repo slug PR (#415, merged)
 - [x] `package.json` `repository` and `homepage`
 - [x] README, CONTRIBUTING, `docs/agents.md`, `docs/videos/README.md`, `stt-server/README.md`
 - [x] `.github/ISSUE_TEMPLATE/config.yml` URLs
-- [ ] The issue template still links to Discussions, which are disabled: turn Discussions
-      on or drop that link
+- [x] Replace the disabled Discussions link in the issue chooser with GitHub’s
+      private vulnerability reporting form (#421)
 - [x] Repo "homepage" field → https://github.com/earheart-hq/earheart/releases/latest
-- [ ] Point `package.json` `homepage` and the repo's homepage field at
-      https://earheart.app once the site is more than a placeholder
+- [ ] Point `package.json` `homepage` and the repo's homepage field at https://earheart.app
 
 Phase 4: Domain and email (can run in parallel with Phases 1–3)
 - [x] Turn on Cloudflare Email Routing (MX records `route{1,2,3}.mx.cloudflare.net` are live)
 - [ ] Confirm hello@, support@ and security@earheart.app each forward to your inbox
-- [ ] Add a `SECURITY.md` that points to security@earheart.app or GitHub private advisories
+- [x] Add [`SECURITY.md`](../SECURITY.md) with GitHub private vulnerability reporting (#421)
 - [x] Choose hosting for the site: **Cloudflare Pages**. `.app` is HSTS-preloaded, so HTTPS is mandatory
 
 Phase 5: Website repo (depends on Phase 1 and the hosting decision)
@@ -64,7 +63,8 @@ Phase 5: Website repo (depends on Phase 1 and the hosting decision)
 - [x] Custom domains earheart.app and www.earheart.app: HTTPS (Google Trust Services
       certificate) and http → https both work
 - [ ] Optional: redirect www to earheart.app (Rules → Redirect Rules → "Redirect from WWW to root")
-- [ ] Build the site (separate work)
+- [x] Launch the product site at [earheart.app](https://earheart.app/) with a demo
+      and installer links for macOS, Windows, and Linux
 
 Phase 6: Delivering the app from the site (depends on Phase 5)
 - [ ] Stable download links: release assets carry the version in their names

@@ -17,15 +17,15 @@ retaliation against someone for reporting a concern are unacceptable.
 
 ## Report a concern
 
-Email the Earheart maintainer privately at
-[hello@earheart.app](mailto:hello@earheart.app). If you can,
-include what happened, where and when it happened, and any relevant links.
-You can share relevant messages privately as part of your report.
+Follow [GitHub’s instructions for reporting abuse](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)
+to submit a private report. If the content menu offers **Report to repository
+admins**, you can use it to report the concern to the Earheart maintainer.
+You can report directly to GitHub Support through its abuse reporting form,
+including when the concern involves the maintainer.
 
-For behavior on GitHub, you can also report directly to GitHub Support,
-including when your concern involves the maintainer. See
-[GitHub’s abuse reporting instructions](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+If you can, include what happened, where and when it happened, and any relevant
+links in the report. Keep sensitive details out of public issues and comments.
 
-The maintainer will review reports privately and share details only as needed
-to respond. Depending on the behavior, the maintainer may remove content,
-issue a warning, or restrict someone’s participation in project spaces.
+When the maintainer reviews a report, they share details only as needed to
+respond. Depending on the behavior, the maintainer may remove content, issue a
+warning, or restrict someone’s participation in project spaces.
