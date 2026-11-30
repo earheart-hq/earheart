@@ -16,35 +16,54 @@ Planning
 
 Phase 1: Organization (you, in the web UI; no API exists for this)
 - [x] Create the org on the Free plan: github.com → Settings → Organizations → New organization
-- [ ] Turn on 2FA enforcement and set the base member permission to Read
-- [ ] Verify earheart.app for the org (add a TXT record in Cloudflare) to get the "Verified" badge
-- [ ] Set the org's profile: avatar (`assets/icon.png`), URL https://earheart.app, description
-- [ ] Allow fine-grained PATs that target the org (needed for `STAR_HISTORY_TOKEN`)
+- [x] Set the base member permission to Read
+- [ ] Turn on 2FA enforcement (Settings → Authentication security)
+- [x] Verify earheart.app for the org (TXT record `_gh-earheart-hq-o` in Cloudflare)
+- [x] Set the org's URL to https://earheart.app
+- [ ] Add the org's description and avatar (`assets/icon.png`)
+- [x] Allow fine-grained PATs that target the org (needed for `STAR_HISTORY_TOKEN`)
 
 Phase 2: Transfer the repo (depends on Phase 1)
-- [ ] Repo Settings → Danger zone → Transfer → the new org
-- [ ] Update the local remote once (worktrees share it):
-      `git remote set-url origin git@github.com:earheart-hq/earheart.git`
-- [ ] Run the post-transfer checks below
-- [ ] Merge the slug PR (Phase 3). **Not before the transfer**, or new builds point at a 404
+- [x] Repo Settings → Danger zone → Transfer → earheart-hq (done 2026-11-29)
+- [x] Update the local remote: `git remote set-url origin git@github.com:earheart-hq/earheart.git`
+- [x] Run the post-transfer checks below. All passed on 2026-11-29: the old feeds and
+      v0.57.3 assets return 200 through the redirect; all 6 secrets and
+      `MAC_SIGNING_CERT_SHA1` came across; stars and forks were kept
+- [x] Merge the slug PR (#415). It was merged on 2026-11-27, two days before the
+      transfer. No release was cut from it in between, so nothing shipped with a dead feed
+- [x] Release dry run from the org (run 46265793398): all three builds passed,
+      macOS signing and notarization included, and nothing was published
+- [x] Recreate `STAR_HISTORY_TOKEN` as a fine-grained PAT owned by earheart-hq
+      (the personal-account token got HTTP 403); the chart updated on 2026-11-29
+- [ ] First real release from the org, then confirm a v0.57.3 install updates itself on
+      macOS, Windows and Linux
 
-Phase 3: In-repo slug PR (one PR, merged right after the transfer)
+Phase 3: In-repo slug PR (#415, merged)
 - [x] `main/services/update-feed.js` `REPO_SLUG`
 - [x] `test/update-feed.test.js` fixture URL
-- [x] `package.json` `repository` and `homepage` (→ https://earheart.app once the site is live)
+- [x] `package.json` `repository` and `homepage`
 - [x] README, CONTRIBUTING, `docs/agents.md`, `docs/videos/README.md`, `stt-server/README.md`
-- [x] `.github/ISSUE_TEMPLATE/config.yml` URLs (it also links to Discussions, which are
-      disabled: turn Discussions on or drop that link)
-- [ ] Repo "homepage" field: from the releases page to https://earheart.app
+- [x] `.github/ISSUE_TEMPLATE/config.yml` URLs
+- [ ] The issue template still links to Discussions, which are disabled: turn Discussions
+      on or drop that link
+- [x] Repo "homepage" field → https://github.com/earheart-hq/earheart/releases/latest
+- [ ] Point `package.json` `homepage` and the repo's homepage field at
+      https://earheart.app once the site is more than a placeholder
 
 Phase 4: Domain and email (can run in parallel with Phases 1–3)
-- [ ] Cloudflare Email Routing: hello@, support@ and security@earheart.app forward to your inbox
+- [x] Turn on Cloudflare Email Routing (MX records `route{1,2,3}.mx.cloudflare.net` are live)
+- [ ] Confirm hello@, support@ and security@earheart.app each forward to your inbox
 - [ ] Add a `SECURITY.md` that points to security@earheart.app or GitHub private advisories
 - [x] Choose hosting for the site: **Cloudflare Pages**. `.app` is HSTS-preloaded, so HTTPS is mandatory
 
 Phase 5: Website repo (depends on Phase 1 and the hosting decision)
-- [ ] `gh repo create earheart-hq/earheart.app --public` (or `earheart-hq/website`)
-- [ ] Connect it to the host, deploy a placeholder page, and point earheart.app and www at it
+- [x] Create [earheart-hq/earheart.app](https://github.com/earheart-hq/earheart.app)
+      with a placeholder page in `public/` (no build step)
+- [x] Cloudflare Pages project `earheart-app`, deploying `main`
+      (preview: https://earheart-app.pages.dev)
+- [x] Custom domains earheart.app and www.earheart.app: HTTPS (Google Trust Services
+      certificate) and http → https both work
+- [ ] Optional: redirect www to earheart.app (Rules → Redirect Rules → "Redirect from WWW to root")
 - [ ] Build the site (separate work)
 
 Phase 6: Delivering the app from the site (depends on Phase 5)
