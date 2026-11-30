@@ -38,7 +38,7 @@ const visibleText = (id) => `(() => {
   return node && !node.hidden && node.offsetParent !== null && getComputedStyle(node).display !== "none" ? node.textContent : null;
 })()`;
 
-async function checkUsage({ waitFor, check, savedThenClose, userData }) {
+async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHandlers }) {
   const before = settings.get();
   const win = windows.openSettings({ section: "usage" });
   try {

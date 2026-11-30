@@ -98,7 +98,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     win.setSize(620, 680);
     await until("innerWidth >= 600", "normal wizard width did not apply");
     await shot("wizard-speech-consent");
-    check("speech consent shows catalog size", await js('document.getElementById("next").textContent.includes("GB")'));
+    check("speech consent shows catalog size", await js('/\\d+(?:\\.\\d+)? (?:MB|GB)/.test(document.getElementById("next").textContent)'));
     await click("next");
     await waitFor(() => active.get(key), "speech did not start after consent");
     await shot("wizard-customize");
@@ -108,10 +108,10 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Space" });
     check("Customize opens from the keyboard", await until('document.getElementById("cleanup-customize").open', "Customize did not open"));
     await js('document.getElementById("cleanup-customize").open = false; undefined');
-    active.get(key).progress({ received: 1e9, total: engines.registry.totalBytes(engines.registry.getModel("stt", speech)), fraction: 0.4 });
+    active.get(key).progress({ received: 250e6, total: engines.registry.totalBytes(engines.registry.getModel("stt", speech)), fraction: 0.4 });
     await click("next"); await click("next");
     check("cleanup waits behind speech", starts.length === 1);
-    check("early speech bytes reach combined total", await until('document.getElementById("download-total").textContent.startsWith("1.0 GB of")', "early progress lost"));
+    check("early speech bytes reach combined total", await until('document.getElementById("download-total").textContent.startsWith("250 MB of")', "early progress lost"));
     await shot("wizard-downloading");
     check("Finish waits for speech", await js('document.getElementById("next").disabled'));
     await click("back"); await click("back"); await click("next"); await click("next");
