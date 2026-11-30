@@ -24,7 +24,13 @@
 // pipeline passes the real route.transcribe, and scripts/eval-long-decode.js a
 // bare worker host.
 
-const { splitPoints, fitCap, soundSeconds, squeezePauses } = require("./util/split-silence");
+const {
+  splitPoints,
+  fitCap,
+  mergedRuns,
+  soundSecondsFromMerged,
+  squeezeFromMerged,
+} = require("./util/split-silence");
 const { joinText } = require("./util/join-text");
 // The overlay loads renderer/speech-probe.js as a plain <script>
 // (renderer/overlay.html); its CommonJS export guard lets the main process
@@ -93,8 +99,14 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     }
   }
   const edges = [0, ...[...cuts].sort((a, b) => a - b), frames];
-  const groupOf = (from) => natural.filter((cut) => cut <= from).length;
-  return { ranges: edges.slice(1).map((to, i) => [edges[i], to, groupOf(edges[i])]), samples };
+  const ranges = [];
+  let group = 0;
+  for (let i = 1; i < edges.length; i++) {
+    const from = edges[i - 1];
+    while (group < natural.length && natural[group] <= from) group++;
+    ranges.push([from, edges[i], group]);
+  }
+  return { ranges, samples };
 }
 
 // Silence put around a piece that heard speech but decoded to nothing, for
@@ -144,8 +156,17 @@ function orderedChunks(salvageChunks) {
 // nothing lost, nothing repeated. Filling an unconfirmed gap doesn't make the
 // result partial — those words are delivered; a failed piece still does.
 function salvageOwners(pieces, salvageChunks) {
+  if (!salvageChunks.length) return pieces.map(() => null);
   const chunks = orderedChunks(salvageChunks);
-  return pieces.map((p) => chunks.find((c) => c.from <= p.fromFrame && p.toFrame <= c.to) || null);
+  const owners = new Array(pieces.length);
+  let ci = 0;
+  for (let pi = 0; pi < pieces.length; pi++) {
+    const p = pieces[pi];
+    while (ci < chunks.length && chunks[ci].to < p.toFrame) ci++;
+    const c = chunks[ci];
+    owners[pi] = c && c.from <= p.fromFrame && p.toFrame <= c.to ? c : null;
+  }
+  return owners;
 }
 
 function assemble(pieces, owners) {
@@ -241,6 +262,12 @@ async function transcribeChunked(
         continue;
       }
       const pieceSamples = plan.samples.subarray(piece.fromFrame, piece.toFrame);
+      const needsSoundCheck = minSoundSec > 0 && pieces.length > 1;
+      const needsSqueeze = Number.isFinite(keepPauseSec);
+      const merged =
+        needsSoundCheck || needsSqueeze
+          ? mergedRuns(pieceSamples, SAMPLE_RATE, { minSoundSec })
+          : null;
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
       // The speech probe has the last say, so a low-gain voice that never
@@ -248,9 +275,8 @@ async function transcribeChunked(
       // one piece is always decoded: its answer, or its error (a model not yet
       // downloaded), is the dictation's.
       if (
-        minSoundSec > 0 &&
-        pieces.length > 1 &&
-        soundSeconds(pieceSamples, SAMPLE_RATE, { minSoundSec }) < minSoundSec &&
+        needsSoundCheck &&
+        soundSecondsFromMerged(merged.runs) < minSoundSec &&
         !containsSpeech(pieceSamples, SAMPLE_RATE)
       ) {
         Object.assign(piece, { ok: true, text: "", noise: true });
@@ -258,7 +284,9 @@ async function transcribeChunked(
       }
       // A merged piece's long inner pauses are shortened for the decoder; any
       // other piece goes as recorded.
-      const decodeSamples = squeezePauses(pieceSamples, SAMPLE_RATE, { keepPauseSec, minPauseSec, minSoundSec });
+      const decodeSamples = needsSqueeze
+        ? squeezeFromMerged(pieceSamples, SAMPLE_RATE, merged, { keepPauseSec, minPauseSec })
+        : pieceSamples;
       // squeezePauses hands back the same array when it dropped nothing.
       const squeezed = decodeSamples !== pieceSamples;
       let pieceWav;

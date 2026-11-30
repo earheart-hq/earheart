@@ -59,9 +59,10 @@ function phraseProblem(text, what) {
   return "";
 }
 
-// Throwing validation of one heard → term rule against existing records. Used
-// for everything a user adds; `records` are already normalized.
-function checkAlias(records, heard, term) {
+// Validation helpers for one heard → term rule. `checkAlias` runs an O(N) scan
+// over `records` for single-addition callers (`rememberAlias`); bulk callers
+// (`normalizeAliases`, `parseAliases`) use `checkAliasWithIndex` for O(1) lookups.
+function checkPhraseInputs(heard, term) {
   const termProblem = phraseProblem(term, "a spelling");
   if (termProblem) throw new Error(termProblem);
   const heardProblem = phraseProblem(heard, "the words you heard");
@@ -77,21 +78,60 @@ function checkAlias(records, heard, term) {
   if (canonical.includes("->") || canonical.includes("→")) {
     throw new Error("A spelling for Always replace can't contain an arrow.");
   }
+  return { key, heard: cleanPhrase(heard), term: canonical, canonicalKey: aliasKey(canonical) };
+}
+
+function checkAliasWithIndex(owned, termOwners, heard, term) {
+  const checked = checkPhraseInputs(heard, term);
+  const { key, term: canonical, canonicalKey } = checked;
+  const heardOwner = owned.get(key);
+  if (heardOwner !== undefined && heardOwner !== canonical) {
+    throw new Error(`“${checked.heard}” already becomes “${heardOwner}”. Remove it there first.`);
+  }
+  const termSet = termOwners.get(key);
+  if (termSet) {
+    for (const other of termSet) {
+      if (other !== canonical) {
+        throw new Error(`“${checked.heard}” can't become “${canonical}”: other words already become “${other}”.`);
+      }
+    }
+  }
+  // The other direction: a spelling that is itself replaced would undo
+  // the user's own correction the next time they say it right.
+  const canonicalOwner = owned.get(canonicalKey);
+  if (canonicalOwner !== undefined && canonicalOwner !== canonical) {
+    throw new Error(`“${canonical}” is already replaced with “${canonicalOwner}”. Remove that first.`);
+  }
+  return { key, heard: checked.heard, term: canonical };
+}
+
+function addTermOwner(termOwners, termKey, term) {
+  let set = termOwners.get(termKey);
+  if (!set) {
+    set = new Set();
+    termOwners.set(termKey, set);
+  }
+  set.add(term);
+}
+
+// Throwing validation of one heard → term rule against existing records. Used
+// for everything a user adds; `records` are already normalized.
+function checkAlias(records, heard, term) {
+  const checked = checkPhraseInputs(heard, term);
+  const { key, term: canonical, canonicalKey } = checked;
   for (const record of records) {
     if (record.term === canonical) continue;
     if (record.heard.some((h) => aliasKey(h) === key)) {
-      throw new Error(`“${cleanPhrase(heard)}” already becomes “${record.term}”. Remove it there first.`);
+      throw new Error(`“${checked.heard}” already becomes “${record.term}”. Remove it there first.`);
     }
     if (aliasKey(record.term) === key) {
-      throw new Error(`“${cleanPhrase(heard)}” can't become “${canonical}”: other words already become “${record.term}”.`);
+      throw new Error(`“${checked.heard}” can't become “${canonical}”: other words already become “${record.term}”.`);
     }
-    // The other direction: a spelling that is itself replaced would undo
-    // the user's own correction the next time they say it right.
-    if (record.heard.some((h) => aliasKey(h) === aliasKey(canonical))) {
+    if (record.heard.some((h) => aliasKey(h) === canonicalKey)) {
       throw new Error(`“${canonical}” is already replaced with “${record.term}”. Remove that first.`);
     }
   }
-  return { key, heard: cleanPhrase(heard), term: canonical };
+  return { key, heard: checked.heard, term: canonical };
 }
 
 // The records as stored, made valid without ever throwing: what settings.json
@@ -103,6 +143,7 @@ function normalizeAliases(value, onDrop = () => {}) {
   const records = [];
   const byTerm = new Map();
   const owned = new Map();
+  const termOwners = new Map();
   let count = 0;
   for (const entry of Array.isArray(value) ? value : []) {
     if (!entry || typeof entry !== "object" || phraseProblem(entry.term, "a spelling")) {
@@ -115,11 +156,12 @@ function normalizeAliases(value, onDrop = () => {}) {
       record = { term, heard: [] };
       byTerm.set(term, record);
       records.push(record);
+      addTermOwner(termOwners, aliasKey(term), term);
     }
     for (const heard of Array.isArray(entry.heard) ? entry.heard : []) {
       let checked;
       try {
-        checked = checkAlias(records, heard, term);
+        checked = checkAliasWithIndex(owned, termOwners, heard, term);
       } catch (err) {
         onDrop(err.message);
         continue;
@@ -218,6 +260,11 @@ function formatAliases(records) {
 // alias is never dropped behind the user's back.
 function parseAliases(text) {
   const records = [];
+  const byTerm = new Map();
+  const owned = new Map();
+  const termOwners = new Map();
+  const recordKeys = new Map();
+  let count = 0;
   const lines = String(text).split("\n");
   lines.forEach((line, index) => {
     if (!line.trim()) return;
@@ -227,22 +274,31 @@ function parseAliases(text) {
     const term = parts[1];
     const heardList = parts[0].split(",").filter((h) => h.trim());
     if (heardList.length === 0) throw new Error(`${where} add the words you heard before the arrow.`);
-    let record = records.find((r) => r.term === cleanPhrase(term));
+    const cleanTerm = cleanPhrase(term);
+    let record = byTerm.get(cleanTerm);
     for (const heard of heardList) {
       let checked;
       try {
-        checked = checkAlias(records, heard, term);
+        checked = checkAliasWithIndex(owned, termOwners, heard, term);
       } catch (err) {
         throw new Error(`${where} ${err.message}`);
       }
       if (!record) {
         record = { term: checked.term, heard: [] };
         records.push(record);
+        byTerm.set(checked.term, record);
+        recordKeys.set(record, new Set());
+        addTermOwner(termOwners, aliasKey(checked.term), checked.term);
       }
-      if (!record.heard.some((h) => aliasKey(h) === checked.key)) record.heard.push(checked.heard);
+      const seen = recordKeys.get(record);
+      if (!seen.has(checked.key)) {
+        seen.add(checked.key);
+        owned.set(checked.key, checked.term);
+        record.heard.push(checked.heard);
+        count += 1;
+      }
     }
   });
-  const count = records.reduce((n, r) => n + r.heard.length, 0);
   if (count > ALIAS_HEARD_MAX) throw new Error(`Always replace holds up to ${ALIAS_HEARD_MAX} heard forms.`);
   return records;
 }
@@ -263,18 +319,57 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Replace every heard form in `text` with its canonical term. Pure and total:
-// any string in, a string out; anything that isn't one comes back unchanged.
-function applyAliases(text, records) {
-  if (typeof text !== "string" || !text) return text;
+const MATCHER_CACHE_MAX = 8;
+const matcherCache = new Map();
+
+function compileAliasMatcher(records) {
+  let cacheKey = null;
+  try {
+    cacheKey = JSON.stringify(records);
+  } catch {
+    cacheKey = null;
+  }
+  if (cacheKey !== null && matcherCache.has(cacheKey)) {
+    const cached = matcherCache.get(cacheKey);
+    // Refresh insertion order for LRU eviction.
+    matcherCache.delete(cacheKey);
+    matcherCache.set(cacheKey, cached);
+    return cached;
+  }
   const pairs = [...aliasPairs(records).values()];
-  if (pairs.length === 0) return text;
-  const source = text.normalize("NFC");
+  if (pairs.length === 0) {
+    if (cacheKey !== null) {
+      if (matcherCache.size >= MATCHER_CACHE_MAX) matcherCache.delete(matcherCache.keys().next().value);
+      matcherCache.set(cacheKey, null);
+    }
+    return null;
+  }
   // One capture group per heard form, longest first: the group that matched
   // names the term, so lookup can't disagree with the matcher's own folding.
   const ordered = [...pairs].sort((a, b) => b.heard.length - a.heard.length || (a.heard < b.heard ? -1 : a.heard > b.heard ? 1 : 0));
   const alternatives = ordered.map((p) => `(${p.heard.split(" ").map(escapeRegExp).join("\\s+")})`);
-  const pattern = new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu");
+  const compiled = {
+    ordered,
+    pattern: new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu"),
+  };
+  if (cacheKey !== null) {
+    if (matcherCache.size >= MATCHER_CACHE_MAX) matcherCache.delete(matcherCache.keys().next().value);
+    matcherCache.set(cacheKey, compiled);
+  }
+  return compiled;
+}
+
+// Replace every heard form in `text` with its canonical term. Pure and total:
+// any string in, a string out; anything that isn't one comes back unchanged.
+function applyAliases(text, records) {
+  if (typeof text !== "string" || !text || !Array.isArray(records) || records.length === 0) return text;
+  const matcher = compileAliasMatcher(records);
+  if (!matcher) return text;
+  const { ordered, pattern } = matcher;
+  const source = text.normalize("NFC");
+  const matches = [];
+  for (const m of source.matchAll(pattern)) matches.push(m);
+  if (matches.length === 0) return text;
   const guarded = [];
   for (const m of source.matchAll(PROTECTED)) {
     if (m[0]) guarded.push([m.index, m.index + m[0].length]);
@@ -282,11 +377,17 @@ function applyAliases(text, records) {
   let replaced = false;
   let out = "";
   let last = 0;
-  for (const m of source.matchAll(pattern)) {
+  for (const m of matches) {
     const start = m.index;
     const end = start + m[0].length;
     if (guarded.some(([a, b]) => start < b && end > a)) continue;
-    const term = ordered[m.findIndex((group, i) => i > 0 && group !== undefined) - 1].term;
+    let term = "";
+    for (let i = 1; i < m.length; i++) {
+      if (m[i] !== undefined) {
+        term = ordered[i - 1].term;
+        break;
+      }
+    }
     if (term !== m[0]) replaced = true;
     out += source.slice(last, start) + term;
     last = end;

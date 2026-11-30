@@ -24,11 +24,18 @@ const OUTPUT_MODES = [
   { labelKey: "tray.output.clipboard", mode: "clipboard" },
 ];
 
+const iconCache = new Map();
+
 function icon(name) {
   // Pass the ICO path directly so Windows selects the native size for its DPI.
   if (process.platform === "win32") return path.join(ASSETS, name.replace(/\.png$/, ".ico"));
-  const img = nativeImage.createFromPath(path.join(ASSETS, name));
-  return img.isEmpty() ? nativeImage.createEmpty() : img;
+  let img = iconCache.get(name);
+  if (!img) {
+    const loaded = nativeImage.createFromPath(path.join(ASSETS, name));
+    img = loaded.isEmpty() ? nativeImage.createEmpty() : loaded;
+    iconCache.set(name, img);
+  }
+  return img;
 }
 
 // The most recent transcript: History's newest entry, or a delivery held back
