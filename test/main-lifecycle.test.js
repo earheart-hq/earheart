@@ -104,6 +104,8 @@ async function loadMain(
           setPermissionRequestHandler: (handler) => {
             permissionHandler = handler;
           },
+          setSpellCheckerEnabled: (on) => events.push(`spellchecker:${on}`),
+          setSpellCheckerLanguages: (langs) => events.push(`spellchecker-languages:${langs.length}`),
         },
       },
       ipcMain: { handle() {} },
@@ -313,6 +315,9 @@ test("a healthy launch registers both hotkeys and announces ready", async () => 
   before(events, "windows.init", "createOverlay");
   // The palette is set before any window exists, so none paints the wrong one.
   before(events, "appearance.init", "windows.init");
+  // No dictionary download from Google's CDN (window-guard.js).
+  before(events, "spellchecker:false", "windows.init");
+  before(events, "spellchecker-languages:0", "windows.init");
   before(events, "createOverlay", "tray.init");
   before(events, `register:${RECORD}`, "notify:Earheart is ready");
   assert.ok(events.includes(`register:${PAUSE}`));

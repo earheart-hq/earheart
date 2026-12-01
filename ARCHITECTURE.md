@@ -141,6 +141,14 @@ update feed and installers from GitHub Releases (`main/updates.js`), and the
 remote STT, cleanup and voice-command endpoints a user configures
 (`main/services/`). There is no telemetry.
 
+All of them go through `main/util/http-fetch.js`: Electron's `net.fetch`, so
+the system proxy and the OS trust store apply (Node's fetch honours neither),
+without Chromium's HTTP cache or cookies. Requests to a user's service never
+follow redirects, so the API key can't follow one to another host; only a
+request the service provably never received is retried (`main/util/retry.js`),
+since those are paid POSTs. The spellchecker is off on every window and on the
+session (`main/window-guard.js`), so Chromium never downloads dictionaries.
+
 ## Updates
 
 `main/updates.js` reads the `latest*.yml` feed that CI publishes with each

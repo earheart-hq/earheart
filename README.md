@@ -859,6 +859,10 @@ checksum-verified. Only add models from repos you trust.
     when that stage uses it, plus a short test request or a model-list request
     when you press the matching button in Settings.
 
+  These go through your system's proxy settings and trusted certificates, so
+  they work behind a corporate proxy or TLS-inspecting gateway. Chromium's
+  spellchecker is off, so it never downloads dictionaries from Google.
+
 ## Star history
 
 <!--

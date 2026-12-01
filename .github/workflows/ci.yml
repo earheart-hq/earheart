@@ -60,6 +60,16 @@ jobs:
       - name: Engine worker boot
         if: runner.os != 'Linux'
         run: npx electron scripts/engine-smoke.js --no-sandbox
+      # The unit tests only ever run Node's fetch; this runs the HTTP client on
+      # Electron's net.fetch (what the app uses, for the system proxy and trust
+      # store) against local servers: retry classes, redirects, timeouts.
+      # make net-smoke
+      - name: HTTP client on net.fetch (headless)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox
+      - name: HTTP client on net.fetch
+        if: runner.os != 'Linux'
+        run: npx electron scripts/net-smoke.js --no-sandbox
       # Drive the real overlay page against Chromium's fake audio device and
       # verify the capture/UI sync contract: "Listening…" appears only once
       # samples actually flow, and the captured WAV covers everything said

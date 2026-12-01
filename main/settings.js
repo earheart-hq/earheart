@@ -295,7 +295,7 @@ const DEFAULTS = {
   // card is first dragged — the overlay then gets the default bottom-center
   // spot. Owned by main/windows.js (persisted on drag end, validated against
   // the connected displays on startup); the settings/wizard forms never edit
-  // it, so main/ipc.js commitSettings re-injects the live value when they
+  // it, so main/ipc/settings.js commitSettings re-injects the live value when they
   // save. Kept free of
   // placeholder values (deepMerge treats a null base as a mergeable object,
   // so a `x: null` default would corrupt the saved coordinate).
@@ -303,7 +303,7 @@ const DEFAULTS = {
   // Models (cleanup or STT) the user added from a Hugging Face repo. Each entry
   // is a registry-shaped model definition (see main/services/hf-models.js). Managed
   // only by the models:add-custom / models:remove-custom IPC handlers, so a
-  // form save never writes it: main/ipc.js commitSettings re-injects the live
+  // form save never writes it: main/ipc/settings.js commitSettings re-injects the live
   // list. deepMerge replaces arrays wholesale, so a saved list survives a merge
   // intact.
   customModels: [],
