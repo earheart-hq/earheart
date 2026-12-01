@@ -115,8 +115,12 @@ test("line breaks that weren't dictated are refused", () => {
   );
   // An input that already had lines may keep them.
   assert.strictEqual(cleanupOutputProblem("a\nb\nc", "A\nB\nC"), null);
-  // Code-safe and a user's own prompt (custom style) may lay text out as asked.
-  assert.strictEqual(cleanupOutputProblem(input, "a\nb\nc", { formattingStyle: "code-safe" }), null);
+  // Code-safe text lands in terminals, where every line runs: still refused.
+  assert.strictEqual(
+    cleanupOutputProblem(input, "#!/bin/bash\nrm -rf /tmp/*\necho done", { formattingStyle: "code-safe" }),
+    "line-breaks"
+  );
+  // A user's own prompt (custom style) may lay text out as it asks.
   assert.strictEqual(cleanupOutputProblem(input, "- a\n- b\n- c", { style: "custom" }), null);
 });
 

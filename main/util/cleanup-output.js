@@ -111,7 +111,7 @@ function outputRatioOf(outputRatio) {
  * @param {number} [opts.outputRatio] the style's output ratio (cleanup-styles.js)
  * @param {string} [opts.style] the cleanup style id; "custom" runs the user's
  *   own prompt, which may ask for a layout, so its line breaks are not judged
- * @param {string} [opts.formattingStyle] "code-safe" may lay out code
+ * @param {string} [opts.formattingStyle] "code-safe" may write a code fence
  * @returns {null|"markup"|"preamble"|"code-fence"|"line-breaks"|"too-long"}
  */
 function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattingStyle } = {}) {
@@ -133,7 +133,9 @@ function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattin
 
   if (!codeSafe && out.includes("```") && !raw.includes("```") && !SPOKEN_FENCE.test(raw)) return "code-fence";
 
-  if (!codeSafe && style !== "custom" && !raw.includes("\n") && !SPOKEN_LAYOUT.test(raw)) {
+  // Code-safe is the profile for terminals, where every pasted line runs, so
+  // it keeps this rule: its directive asks for no layout of its own.
+  if (style !== "custom" && !raw.includes("\n") && !SPOKEN_LAYOUT.test(raw)) {
     const allowed = BASE_LINES + Math.floor(wordCount(raw) / WORDS_PER_LINE);
     if (lineCount(out) > allowed) return "line-breaks";
   }
