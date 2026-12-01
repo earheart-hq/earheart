@@ -266,6 +266,23 @@ function snapshotClipboard() {
   return Object.keys(snap).length > 0 ? snap : null;
 }
 
+/**
+ * On Linux, Chromium copies every text clipboard write into the PRIMARY
+ * selection too (checked against Electron under Xvfb). Voice commands read
+ * PRIMARY as "what the user selected" (#427), so Earheart's own writes (a
+ * transcript, a restored clipboard, a capture's marker) must not stay there:
+ * clear PRIMARY, but only while it still holds the text just written, so a
+ * selection the user made since is kept.
+ */
+function forgetOwnPrimary(text) {
+  if (process.platform !== "linux" || typeof text !== "string" || text === "") return;
+  try {
+    if (clipboard.readText("selection") === text) clipboard.clear("selection");
+  } catch {
+    // Best effort: a voice command re-checks what it reads anyway.
+  }
+}
+
 /** Put a snapshotClipboard() result back, as one write. */
 function restoreSnapshot(snap) {
   const { uris, ...data } = snap;
@@ -277,6 +294,7 @@ function restoreSnapshot(snap) {
     return;
   }
   clipboard.write(data);
+  forgetOwnPrimary(data.text);
 }
 
 // Put the snapshot back, but only while the clipboard still holds the
@@ -379,6 +397,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   const previous =
     cfg.mode === "paste" && cfg.restoreClipboard ? snapshotClipboard() : null;
   clipboard.writeText(text);
+  forgetOwnPrimary(text);
 
   if (!pasting) {
     return { method: "clipboard" };
@@ -463,6 +482,7 @@ module.exports = {
   // user's clipboard exactly as it found it.
   snapshotClipboard,
   restoreSnapshot,
+  forgetOwnPrimary,
   commandExists,
   isWayland,
   accessibilityTrusted,
