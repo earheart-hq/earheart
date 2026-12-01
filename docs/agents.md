@@ -87,10 +87,10 @@ are unaffected.
 
 **Wayland: the global hotkey may need approval, or a system shortcut.** On
 GNOME and KDE Plasma, Earheart binds its hotkeys through the desktop's
-global-shortcuts portal: GNOME asks you to approve them once, KDE binds them
-silently. The portal finds Earheart by its `earheart.desktop` entry (installed
-by the `.deb`; a bare AppImage may be refused), and compositors without the
-portal (Sway, Hyprland) can't bind them at all. If the hotkey does nothing,
+global-shortcuts portal: GNOME should ask you to approve them once, KDE binds
+them silently. The portal finds Earheart by its `earheart.desktop` entry
+(installed by the `.deb`; an AppImage may be refused), and desktops whose
+portal lacks global shortcuts (Sway) can't bind them at all. If the hotkey does nothing,
 bind a system shortcut (GNOME Settings → Keyboard → Custom Shortcuts) to:
 
 ```bash

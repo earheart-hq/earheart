@@ -114,9 +114,9 @@ function loginItemEnabled(item) {
 // Whether this launch came from the macOS login item. macOS starts the app
 // without the --hidden argument (setLoginItemSettings' args are Windows-only,
 // and Electron 45 removed openAsHidden/wasOpenedAsHidden), so main.js asks
-// here as well. Electron reads it from the launch's Apple event
-// (keyAELaunchedAsLogInItem). Windows and Linux pass --hidden instead and are
-// never asked; a failing query reads as a visible launch.
+// here as well (getLoginItemSettings().wasOpenedAtLogin, macOS only). Windows
+// and Linux pass --hidden instead and are never asked; a failing query reads
+// as a visible launch.
 function wasOpenedAtLogin({
   platform = process.platform,
   getSettings = () => app.getLoginItemSettings(),

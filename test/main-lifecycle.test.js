@@ -56,6 +56,7 @@ async function loadMain(
     sttReadiness = { ok: true },
     cleanupReadiness = { ok: true },
     windowsInit = () => {}, // throws to fail startup part-way
+    getSttReadiness = () => sttReadiness, // throws to fail startup late
     openedAtLogin = false, // macOS: launched by the login item
     logPath = "/home/u/.config/Earheart/logs/earheart.log",
   } = {}
@@ -217,7 +218,7 @@ async function loadMain(
       },
     },
     "./engines": {
-      getSttReadiness: () => sttReadiness,
+      getSttReadiness: (...args) => getSttReadiness(...args),
       getCleanupReadiness: () => cleanupReadiness,
       stop: () => events.push("engines.stop"),
     },
@@ -438,8 +439,26 @@ test("a startup failure is logged, shown with the log path, and the app exits", 
   assert.ok(box.includes("boom: overlay preload missing"), box);
   assert.ok(box.includes("/home/u/.config/Earheart/logs/earheart.log"), "the dialog names the log file");
   before(events, box, "app.exit:1");
-  // Whatever did register before the failure is released on the way out.
-  before(events, "unregisterAll", "app.exit:1");
+  // Whatever did register is released before the (blocking) dialog.
+  before(events, "unregisterAll", box);
+});
+
+// Once the tray and the hotkeys exist the app can dictate; a failure in what
+// is left (notices, downloads) is reported without taking that away.
+test("a startup failure after the hotkeys keeps the app up and says so in a notice", async () => {
+  const { events, shortcuts, notices } = await loadMain({
+    getSttReadiness: () => {
+      throw new Error("models dir unreadable");
+    },
+  });
+  assert.ok(shortcuts.has(RECORD), "the record hotkey stays registered");
+  assert.ok(events.includes("tray.init"));
+  assert.ok(!events.some((e) => e.startsWith("app.exit") || e.startsWith("errorBox:")), events.join(", "));
+  assert.ok(events.some((e) => e.startsWith("error:") && e.includes("models dir unreadable")));
+  assert.strictEqual(notices.length, 1);
+  assert.strictEqual(notices[0].title, "Earheart: startup incomplete");
+  assert.match(notices[0].body, /models dir unreadable/);
+  assert.match(notices[0].body, /earheart\.log/);
 });
 
 test("a startup failure in a smoke test exits non-zero without a blocking dialog", async (t) => {

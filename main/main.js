@@ -164,31 +164,27 @@ const promptNotifier = createNotifier({
   settingsWhenUnsupported: false,
 });
 
-// Startup threw part-way (a missing file, a broken module): whatever was set
-// up — maybe no tray, maybe no hotkeys — is no usable app, and staying up would
-// leave the user dictating into nothing with no idea why. Record it, say so
-// with the log's path, release what registered, and exit non-zero. A clean
-// exit lets the user relaunch (or a login item retry); a half-built tray app
-// would need every later module to cope with missing neighbours. Plain
-// English: i18n itself may be what failed.
+// Set once the tray and the hotkeys exist: from here the app can dictate,
+// and what is left of startup is announcements and downloads.
+let coreStarted = false;
+
+// Startup threw part-way (a missing file, a broken module). Before the tray
+// and hotkeys exist, what was set up is no usable app, and staying up would
+// leave the user dictating into nothing with no idea why: record it, say so
+// with the log's path, release what registered, and exit non-zero so a
+// relaunch starts clean. After them, a failed notice or download is not worth
+// losing a working app over (as with updates.init below): log it and say so
+// in a notice. A smoke test always fails loudly. Plain English: i18n itself
+// may be what failed.
 function onStartupFailure(err) {
   const detail = err?.stack || String(err);
+  const message = err?.message || String(err);
+  const logPath = logger.getLogPath();
+  const logLine = logPath ? `Details are in the log file:\n${logPath}` : "The log file could not be opened.";
   logger.error("startup failed:", err);
-  if (isSmokeTest) {
-    // CI has nobody to dismiss a dialog; the exit code fails the job.
-    console.error(`[earheart] startup failed: ${detail}`);
-  } else {
-    const logPath = logger.getLogPath();
-    try {
-      dialog.showErrorBox(
-        "Earheart could not start",
-        `${err?.message || String(err)}\n\n`
-          + (logPath ? `Details are in the log file:\n${logPath}` : "The log file could not be opened.")
-          + "\n\nEarheart will now quit. Try launching it again, and report the problem if it keeps happening."
-      );
-    } catch (boxErr) {
-      console.error(`[earheart] startup failed: ${detail}`, boxErr);
-    }
+  if (coreStarted && !isSmokeTest) {
+    notifier.show({ title: "Earheart: startup incomplete", body: `${message}\n${logLine}` }, { critical: true });
+    return;
   }
   try {
     hotkeys.unregisterAll();
@@ -196,6 +192,19 @@ function onStartupFailure(err) {
     ducking.close();
   } catch (cleanupErr) {
     logger.warn("cleanup after failed startup:", cleanupErr);
+  }
+  if (isSmokeTest) {
+    // CI has nobody to dismiss a dialog; the exit code fails the job.
+    console.error(`[earheart] startup failed: ${detail}`);
+  } else {
+    try {
+      dialog.showErrorBox(
+        "Earheart could not start",
+        `${message}\n\n${logLine}\n\nEarheart will now quit. Try launching it again, and report the problem if it keeps happening.`
+      );
+    } catch (boxErr) {
+      console.error(`[earheart] startup failed: ${detail}`, boxErr);
+    }
   }
   // exit, not quit: before-quit and will-quit assume a finished startup.
   app.exit(1);
@@ -343,6 +352,7 @@ function main() {
     }
 
     const hotkeyResults = applyHotkeys(cfg);
+    coreStarted = true;
     if (!hotkeyResults.hotkey.ok) {
       logger.warn(hotkeyResults.hotkey.error);
     }

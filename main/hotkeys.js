@@ -7,7 +7,7 @@
 // installs). GNOME asks the user to approve the keys once; KDE binds silently.
 // A bind the portal refuses (no matching installed .desktop file, the prompt
 // declined) can still report success here. Where the portal is missing or
-// refuses (Sway, Hyprland, a bare AppImage), bind a system shortcut to
+// refuses (Sway, an AppImage with no installed entry), bind a system shortcut to
 // `earheart --toggle` (and `earheart --pause`, `earheart --discard`) instead —
 // the second instance forwards the action to the running app and exits (see
 // main.js).

@@ -235,8 +235,8 @@ function registerSettingsIpc(deps, hooks) {
       settings: cfg,
       defaults: settings.DEFAULTS,
       platform: process.platform,
-      // A Wayland session, where apps can't grab global keys: Settings and the
-      // wizard show the desktop-shortcut notes only there.
+      // A Wayland session, where hotkeys depend on the shortcuts portal:
+      // Settings and the wizard show the desktop-shortcut notes only there.
       wayland: process.platform === "linux" && isWaylandSession(),
       version: app.getVersion(),
       // The last hotkey registration (launch or save), so Settings can show a
