@@ -29,9 +29,11 @@
 //   same(a, b)           whether two raw readings are the same volume, in the
 //                        tool's own resolution (no tolerance: one step is a
 //                        user's change)
-//   matches(read, asked) whether a readback right after write(asked) is that
-//                        write landing, within the tool's own rounding — and
-//                        not someone else's change in between
+//   matches(read, asked, prior)
+//                        whether a readback right after write(asked) is that
+//                        write landing, within the tool's own rounding or
+//                        hardware steps — and not someone else's change in
+//                        between. `prior` is the level before the set.
 //   write(device, raw)   sets it and resolves to read(device) afterwards, or
 //                        null when the device is gone. Not addressable
 //                        (macOS): it sets whichever device is the default,
@@ -539,8 +541,15 @@ function createWindowsBackend(helper) {
     name: "powershell",
     addressable: true,
     same: (a, b) => Math.abs(a - b) < 1e-6,
-    // The level goes in with four decimals and comes back as a float32.
-    matches: (got, asked) => Math.abs(got - asked) <= 1e-4,
+    // The level goes in with four decimals and comes back as a float32. An
+    // endpoint with hardware volume steps snaps the set to the nearest step
+    // (#427 M6), so a readback that moved off the prior level and is nearer
+    // the asked-for level than the prior one is that set too. The helper
+    // reads back in-process right after the set, so a user's change can
+    // hardly land between the two; one that does and lands that near is
+    // taken as ours.
+    matches: (got, asked, prior) =>
+      Math.abs(got - asked) <= 1e-4 || (Number.isFinite(prior) && Math.abs(got - asked) < Math.abs(got - prior)),
     probe: () => call("read"),
     // Start the helper (and compile the shim) ahead of the first take.
     warm: () => call("read").then(() => {}),

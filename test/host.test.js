@@ -205,6 +205,69 @@ test("host: progress re-arms the timeout, it doesn't disable it", async () => {
   await assert.rejects(promise, /timed out/);
 });
 
+test("host: a heartbeat keeps a silent-but-alive request open without reaching onProgress", async () => {
+  // A cold model load or a long prompt evaluation reports no progress; the
+  // worker's heartbeat says it is still alive, so the silence deadline must
+  // not retire it (a long CPU cleanup used to be killed, retried, then raw).
+  const { child, host } = setup();
+  const seen = [];
+  const promise = host.request("clean", {}, { timeoutMs: 150, onProgress: (p) => seen.push(p) });
+  const { id } = child.sent[0];
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    child.emit("message", { id, heartbeat: true });
+  }
+  assert.strictEqual(child.killed, false);
+  child.emit("message", { id, ok: true, result: "slow prefill" });
+  assert.strictEqual(await promise, "slow prefill");
+  assert.deepStrictEqual(seen, [], "a heartbeat never moves the caller's bar");
+});
+
+test("host: heartbeats alone can't keep a request open past their ceiling", async () => {
+  // A heartbeat proves the worker's event loop runs, not that its native work
+  // does: a wedged llama call must still time out, just later.
+  const { child, host } = setup();
+  const promise = host.request("clean", {}, { timeoutMs: 60, heartbeatCeilingMs: 150 });
+  const { id } = child.sent[0];
+  const beat = setInterval(() => child.emit("message", { id, heartbeat: true }), 20);
+  try {
+    await assert.rejects(promise, (err) => err.code === "ENGINE_TIMEOUT");
+  } finally {
+    clearInterval(beat);
+  }
+  assert.strictEqual(child.killed, true);
+});
+
+test("host: real progress restarts the heartbeat ceiling", async () => {
+  const { child, host } = setup();
+  const promise = host.request("clean", {}, { timeoutMs: 60, heartbeatCeilingMs: 120, onProgress: () => {} });
+  const { id } = child.sent[0];
+  const beat = setInterval(() => child.emit("message", { id, heartbeat: true }), 20);
+  try {
+    await new Promise((r) => setTimeout(r, 100));
+    child.emit("message", { id, progress: 0.5 }); // generation started
+    await new Promise((r) => setTimeout(r, 100)); // past the first ceiling
+    child.emit("message", { id, ok: true, result: "done" });
+    assert.strictEqual(await promise, "done");
+  } finally {
+    clearInterval(beat);
+  }
+});
+
+test("host: stop() resolves only once the killed worker has exited", async () => {
+  // Deleting a model on Windows must wait for the process's file handles.
+  const { child, host } = setup();
+  host.request("ping").catch(() => {});
+  let done = false;
+  const stopped = host.stop().then(() => { done = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(done, false, "killed is not yet exited");
+  child.emit("exit", 0);
+  await stopped;
+  assert.strictEqual(done, true);
+  await host.stop(); // no worker: resolves at once
+});
+
 test("host: worker exit rejects in-flight requests", async () => {
   const { child, host } = setup();
 
