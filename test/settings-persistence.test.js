@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
 const { deepMerge, migrateLegacy, DEFAULTS } = require("../main/settings");
+const { SCHEMA_VERSION } = require("../main/settings-schema");
 
 // Warnings settings.js logs (e.g. a throwing change listener), captured instead
 // of written to a real log file.
@@ -266,7 +267,9 @@ test("save keeps exactly the system, light and dark appearances", (t) => {
 test("a hand-edited settings file can't load an out-of-range limit", (t) => {
   const dir = makeSettingsDir(t);
   const file = path.join(dir, "settings.json");
-  const raw = JSON.stringify({ hotkey: "Mine", audio: { maxRecordingSeconds: -5 }, engines: { idleUnloadMinutes: 99999 } });
+  // A current-format file: an older one is written back once at the new
+  // schema version (see the migration tests below).
+  const raw = JSON.stringify({ schemaVersion: SCHEMA_VERSION, hotkey: "Mine", audio: { maxRecordingSeconds: -5 }, engines: { idleUnloadMinutes: 99999 } });
   fs.writeFileSync(file, raw);
   const settings = loadSettings(dir);
 

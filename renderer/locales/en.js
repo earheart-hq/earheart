@@ -79,6 +79,10 @@
       "The default prompt is now tuned for code dictation. Click to switch to it in Settings → Cleanup.",
     "notice.hotkey.title": "Earheart: hotkey not working",
     "notice.hotkey.clickToOpen": "Click to open Settings.",
+    "notice.settingsReset.title": "Earheart: settings could not be read",
+    "notice.settingsReset.body": "Earheart started with default settings. Your old settings file is kept at {path}.",
+    "notice.settingsReset.kept":
+      "Earheart started with default settings and won't save over your settings file. Check its permissions.",
 
     // Window titles and native dialogs (main/windows.js)
     "window.settings.title": "Earheart",

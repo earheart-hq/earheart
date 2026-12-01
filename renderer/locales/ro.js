@@ -75,6 +75,10 @@
     "notice.promptOffer.default": "Promptul implicit este acum optimizat pentru dictarea de cod. Fă clic pentru a-l activa în Setări → Curățare.",
     "notice.hotkey.title": "Earheart: comanda rapidă nu funcționează",
     "notice.hotkey.clickToOpen": "Fă clic pentru a deschide Setările.",
+    "notice.settingsReset.title": "Earheart: setările nu au putut fi citite",
+    "notice.settingsReset.body": "Earheart a pornit cu setările implicite. Vechiul fișier de setări este păstrat la {path}.",
+    "notice.settingsReset.kept":
+      "Earheart a pornit cu setările implicite și nu va scrie peste fișierul de setări. Verifică-i permisiunile.",
     "window.settings.title": "Earheart",
     "window.correction.title": "Corectează transcrierea · Earheart",
     "window.wizard.title": "Bine ai venit la Earheart",

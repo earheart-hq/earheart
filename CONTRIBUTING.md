@@ -520,6 +520,21 @@ Design constraints worth keeping:
   `save()` writes ciphertext made beforehand, so code that saves a newly
   entered key awaits `settings.sealKeys(next)` first (the form commit does).
   See `main/secret-store.js`.
+- **Settings have a schema version, and one set of rules.**
+  `main/settings-schema.js` holds `schemaVersion`, the ordered one-shot
+  migrations (a file without a version runs them all once, then is written
+  back stamped, so a deliberate value is never "corrected" again), and
+  `sanitize()`, which checks every field against DEFAULTS-derived rules
+  (number ranges, enum values, types, list normalizers) on load and on every
+  save. A new field needs a rule (a test enforces it); a format change needs
+  a new migration appended with the next number, plus a fixture in
+  `test/fixtures/settings/`. A file that can't be read or parsed is moved to
+  `settings.json.corrupt-<timestamp>` and the user gets a notice with the
+  path; if it can't be moved, `save()` refuses rather than write over it.
+- **Every settings writer gets main's reactions.** `settings.save()` emits
+  `onChanged`, and main.js hangs the pipeline, double-tap, updater, recording
+  prune, ducking, Enter-to-stop and command-hotkey reactions there, so the
+  tray, the updater, an overlay drag or a model handler can't skip them.
 - **Kept recordings are opt-in and fail closed** (`main/audio-store.js`,
   `main/recordings.js`, #343). With `recordings.keep` off (the default)
   no new recording is written; ones kept earlier stay until pruned or

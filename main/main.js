@@ -302,17 +302,27 @@ function main() {
       getCommandCapabilities: commands.capabilities,
       // The tray rebuilds itself on every settings save (main/ipc.js).
       getHotkeyStatus: () => (lastHotkeyStatus ? { ...lastHotkeyStatus, commandsHotkey: commands.getHotkeyStatus() } : lastHotkeyStatus),
-      onSettingsChanged: () => {
-        pipeline.onSettingsChanged();
-        doubleTap.reset();
-        updates.onSettingsChanged();
-        // New limits apply at once (#343), and History redraws so a
-        // recording they removed (even one playing) leaves the page.
-        if (recordings.prune(settings.get()).length) windows.sendToSettings("history:changed", { updated: true });
-        ducking.refresh();
-        syncEnterToStop();
-        return { commandsHotkey: commands.applyHotkey(settings.get().commands?.hotkey) };
-      },
+    });
+    // Main's reactions to a settings change, from every writer (the forms,
+    // the tray, the updater, an overlay drag, the model and correction
+    // handlers): settings.save() emits, so none can skip them. Each is cheap
+    // or keyed on the slice it depends on, since bookkeeping saves land here
+    // too.
+    settings.onChanged(({ previous, current }) => {
+      const changed = (pick) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
+      pipeline.onSettingsChanged();
+      doubleTap.reset();
+      // Only a change to the update preferences re-arms the update timers: the
+      // updater's own bookkeeping saves must not restart its schedule.
+      if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
+      // New limits apply at once (#343), and History redraws so a
+      // recording they removed (even one playing) leaves the page.
+      if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current).length) {
+        windows.sendToSettings("history:changed", { updated: true });
+      }
+      ducking.refresh();
+      syncEnterToStop();
+      commands.applyHotkey(current.commands?.hotkey);
     });
     // Kept recordings (#343) past their limits, or whose History entry is
     // gone, are deleted now and hourly — whether or not keeping is still on.
@@ -427,6 +437,18 @@ function main() {
     }
     if (!isSmokeTest && !firstRun && startStats) windows.openSettings({ section: "usage" });
     if (!isSmokeTest && !firstRun && startPalette) palette.open();
+    // A settings file that couldn't be used was moved aside and the app
+    // started from defaults: say so, and where the old file is, rather than
+    // let the user find their settings silently gone.
+    const settingsProblem = settings.takeLoadProblem?.();
+    if (settingsProblem && !isSmokeTest) {
+      notifier.show({
+        title: i18n.t("notice.settingsReset.title"),
+        body: settingsProblem.backup
+          ? i18n.t("notice.settingsReset.body", { path: settingsProblem.backup })
+          : i18n.t("notice.settingsReset.kept"),
+      }, { critical: true });
+    }
     // A new default cleanup prompt is announced once (setup-notices.js).
     if (!isSmokeTest && !firstRun) {
       announcePromptOffer({

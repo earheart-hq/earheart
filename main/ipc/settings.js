@@ -200,7 +200,7 @@ function registerSettingsIpc(deps, hooks) {
     logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
     validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
   } = deps;
-  const { applyHotkeys, suspendHotkeys, onSettingsChanged, getHotkeyStatus, getCommandCapabilities } = hooks;
+  const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
 
   const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
@@ -356,7 +356,6 @@ function registerSettingsIpc(deps, hooks) {
     // the user can see each error and correct the field without re-entering it.
     const responseSettings = withoutSecrets(withFields(saved, candidate, rejectedFields));
     applyAutostart(saved);
-    const afterSave = onSettingsChanged?.();
     return {
       hotkeyResults,
       response: {
@@ -371,10 +370,11 @@ function registerSettingsIpc(deps, hooks) {
         discardHotkey: hotkeyResults.discardHotkey,
         correctHotkey: hotkeyResults.correctHotkey,
         paletteHotkey: hotkeyResults.paletteHotkey,
-        // The voice command hotkey (#344) is bound by main/commands after the
-        // save lands, so its result comes back from onSettingsChanged. A key
-        // that fails to register stays saved, as one that fails at launch does.
-        commandsHotkey: afterSave?.commandsHotkey,
+        // The voice command hotkey (#344) is bound by main's settings.onChanged
+        // reaction (main/main.js), which ran inside save(), so its result is
+        // the current status. A key that fails to register stays saved, as one
+        // that fails at launch does.
+        commandsHotkey: getHotkeyStatus?.()?.commandsHotkey,
       },
     };
   };

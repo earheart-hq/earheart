@@ -13,7 +13,6 @@ function registerHistoryIpc(deps, hooks) {
   const {
     canCorrect = () => true,
     canCopy = () => true,
-    onSettingsChanged,
     onHistoryCleared = () => {},
     onHistoryEntryDeleted = () => {},
     retranscribe = async () => ({ ok: false, error: "unavailable" }),
@@ -46,7 +45,6 @@ function registerHistoryIpc(deps, hooks) {
       ? normalizeAliases(cfg.cleanup.aliases)
       : rememberAlias(cfg.cleanup.aliases, heard, spelling);
     settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
-    onSettingsChanged?.();
     return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
   }));
 

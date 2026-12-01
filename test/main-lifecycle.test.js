@@ -60,6 +60,7 @@ async function loadMain(
     openedAtLogin = false, // macOS: launched by the login item
     logPath = "/home/u/.config/Earheart/logs/earheart.log",
     settingsInit = async () => {}, // settings.init(): startup awaits it
+    loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
   } = {}
 ) {
   const events = [];
@@ -67,6 +68,10 @@ async function loadMain(
   const shortcuts = new Map();
   const ipcInit = {};
   const recordingsHooks = {};
+  // settings.onChanged subscribers: main's reactions to every save.
+  const settingsListeners = [];
+  let pipelineSettingsChanged = 0;
+  const updatesSettingsChanged = [];
   const notices = [];
   let permissionHandler = null;
   let stateListener = null;
@@ -142,7 +147,17 @@ async function loadMain(
         },
       },
     },
-    "./settings": { isFirstRun: () => firstRun, init: () => settingsInit(), get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
+    "./settings": {
+      isFirstRun: () => firstRun,
+      init: () => settingsInit(),
+      takeLoadProblem: () => loadProblem,
+      get: () => cfg,
+      onChanged: (fn) => {
+        settingsListeners.push(fn);
+        return () => {};
+      },
+      cleanupPromptOffer: () => null,
+    },
     "./windows": {
       init: () => {
         events.push("windows.init");
@@ -204,7 +219,7 @@ async function loadMain(
       stopFromEnter: () => events.push("pipeline.stopFromEnter"),
       onStateChange: (listener) => { stateListener = listener; },
       onCaptureChange: (listener) => { captureListener = listener; },
-      onSettingsChanged: () => {},
+      onSettingsChanged: () => { pipelineSettingsChanged += 1; },
       onOverlayRendererGone: () => {},
     },
     "./usage": { init: () => {} },
@@ -243,7 +258,7 @@ async function loadMain(
         return updatesInit(...args);
       },
       dispose: () => events.push("updates.dispose"),
-      onSettingsChanged: () => {},
+      onSettingsChanged: () => updatesSettingsChanged.push(cfg.updates),
     },
     "./util/logger": {
       init: () => events.push("logger.init"),
@@ -294,6 +309,12 @@ async function loadMain(
     powerHandlers,
     repairChecks,
     setPipelineState: (next) => { state = next; },
+    pipelineSettingsChanged: () => pipelineSettingsChanged,
+    updatesSettingsChanged,
+    // A save from any writer, as settings.save() reports it.
+    changeSettings: (previous = cfg, current = cfg) => {
+      for (const fn of settingsListeners) fn({ previous, current });
+    },
   };
 }
 
@@ -575,12 +596,12 @@ test("quitting destroys the overlay, then releases hotkeys, engines, updates and
 
 
 test("the pipeline's capture signal drives ducking, and saving settings refreshes it", async () => {
-  const { events, changeCapture, ipcInit } = await loadMain();
+  const { events, changeCapture, changeSettings, cfg } = await loadMain();
   assert.ok(events.includes("ducking.init"));
   events.length = 0;
   changeCapture(true);
   changeCapture(false);
-  ipcInit.onSettingsChanged();
+  changeSettings({ ...cfg, recordings: { keep: true } }, cfg);
   // A save also applies kept-recording limits (#343) before ducking refreshes.
   assert.deepStrictEqual(events, ["ducking.capture:dictation:true", "ducking.capture:dictation:false", "recordings.prune", "ducking.refresh"]);
 });
@@ -650,16 +671,19 @@ test("an update install asks about an uncopied correction first, then closes the
 // that was playing stops instead of playing on with stale buttons (review b-4).
 test("a settings save that prunes kept recordings tells History, as an update", async () => {
   let removed = [];
-  const { events, ipcInit, recordingsHooks } = await loadMain({ pruned: () => removed });
+  const { events, changeSettings, cfg, recordingsHooks } = await loadMain({ pruned: () => removed });
   assert.ok(events.includes("recordings.startPruning"));
   const sent = () => events.filter((e) => e.startsWith("settings:history:changed"));
+  const limitsChange = () => changeSettings({ ...cfg, recordings: { maxAgeDays: 99 } }, cfg);
 
-  ipcInit.onSettingsChanged();
+  changeSettings();
+  assert.ok(!events.includes("recordings.prune"), "a save that leaves the limits alone doesn't prune");
+  limitsChange();
   assert.ok(events.includes("recordings.prune"), "new limits apply on save");
   assert.deepStrictEqual(sent(), [], "nothing removed, nothing to redraw");
 
   removed = ["2b0e0a46-2c3f-4b5e-9f00-0123456789ab"];
-  ipcInit.onSettingsChanged();
+  limitsChange();
   assert.deepStrictEqual(sent(), ['settings:history:changed:{"updated":true}']);
 
   // The startup/hourly prune's redraw is an update too.
@@ -784,17 +808,17 @@ test("enter-to-stop holds Enter only for a live capture and stops once (#338)", 
 });
 
 test("enter-to-stop stays off by default and follows the setting while a take is live (#338)", async () => {
-  const { shortcuts, changeState, changeCapture, setPipelineState, cfg, ipcInit } = await loadMain();
+  const { shortcuts, changeState, changeCapture, setPipelineState, cfg, changeSettings } = await loadMain();
   setPipelineState("recording");
   changeState("recording");
   changeCapture(true);
   assert.ok(!shortcuts.has("Enter"), "default off");
 
   cfg.enterToStop = true;
-  ipcInit.onSettingsChanged();
+  changeSettings();
   assert.ok(shortcuts.has("Enter"), "turned on mid-take");
   cfg.enterToStop = false;
-  ipcInit.onSettingsChanged();
+  changeSettings();
   assert.ok(!shortcuts.has("Enter"), "turned off mid-take");
 });
 
@@ -845,4 +869,37 @@ test("the statistics launcher opens Usage on cold and second-instance launches",
   events.length = 0;
   appHandlers["second-instance"]({}, ["earheart", "--stats"]);
   assert.deepEqual(events, ["openUsage"]);
+});
+
+// M6: main's reactions hang off settings.onChanged, so a writer outside the
+// form commit path can't skip them. Removing the selected custom cleanup model
+// (main/ipc/models.js) switches the selection; the pipeline must hear it.
+test("a settings change from any writer reaches the pipeline, the hotkeys and ducking", async () => {
+  const { events, changeSettings, cfg, pipelineSettingsChanged } = await loadMain();
+  events.length = 0;
+  const before = pipelineSettingsChanged();
+  const custom = { ...cfg, cleanup: { ...cfg.cleanup, builtin: { model: "custom-acme-foo-q4-k-m" } } };
+  changeSettings(custom, cfg);
+  assert.strictEqual(pipelineSettingsChanged(), before + 1);
+  assert.ok(events.includes("ducking.refresh"), events.join(", "));
+});
+
+test("only a change to the update preferences re-arms the updater", async () => {
+  const { changeSettings, cfg, updatesSettingsChanged } = await loadMain();
+  updatesSettingsChanged.length = 0;
+  const bookkeeping = { ...cfg, updates: { ...cfg.updates, lastSeenVersion: "0.0.1" } };
+  changeSettings(bookkeeping, cfg);
+  assert.strictEqual(updatesSettingsChanged.length, 0, "the updater's own bookkeeping save doesn't restart its schedule");
+  changeSettings({ ...cfg, updates: { ...cfg.updates, autoCheck: !cfg.updates?.autoCheck } }, cfg);
+  assert.strictEqual(updatesSettingsChanged.length, 1);
+});
+
+// An unusable settings.json was moved aside and startup used defaults: the
+// user is told, with where the old file is, instead of finding it gone.
+test("a settings file moved aside at load is announced with its backup path", async () => {
+  const backup = "/home/u/.config/Earheart/settings.json.corrupt-1";
+  const { notices } = await loadMain({ loadProblem: { reason: "corrupt", backup } });
+  assert.ok(notices.some((note) => note.body?.includes(backup)), JSON.stringify(notices));
+  const quiet = await loadMain();
+  assert.ok(!quiet.notices.some((note) => /settings could not be read/.test(note.title)), JSON.stringify(quiet.notices));
 });
