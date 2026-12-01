@@ -148,6 +148,77 @@ def test_cli_flags_override_env(monkeypatch):
     assert configs[0].provider == "cuda"
 
 
+def start_cli(monkeypatch, argv, env=None):
+    for name in ("EARHEART_STT_API_KEY", "EARHEART_STT_ALLOWED_HOSTS", "EARHEART_STT_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in (env or {}).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "argv", ["earheart-stt", *argv])
+    configs = []
+    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
+    cli.main()
+    return configs[0]
+
+
+def test_default_config_is_loopback_without_key(monkeypatch, caplog):
+    config = start_cli(monkeypatch, [])
+    assert config.api_key is None
+    assert config.allowed_hosts == ["localhost", "127.0.0.1", "::1"]
+    assert "WARNING" not in caplog.text
+
+
+def test_api_key_from_flag_and_env(monkeypatch):
+    assert start_cli(monkeypatch, ["--api-key", "flag-key"]).api_key == "flag-key"
+    assert start_cli(monkeypatch, [], {"EARHEART_STT_API_KEY": "env-key"}).api_key == "env-key"
+    # An empty variable means no key, not an empty one.
+    assert start_cli(monkeypatch, [], {"EARHEART_STT_API_KEY": ""}).api_key is None
+
+
+def test_allowed_hosts_from_flag_and_env(monkeypatch):
+    config = start_cli(
+        monkeypatch,
+        ["--host", "0.0.0.0", "--allowed-host", "stt.lan", "--allowed-host", "10.0.0.2"],
+    )
+    assert config.allowed_hosts == ["localhost", "127.0.0.1", "::1", "stt.lan", "10.0.0.2"]
+    config = start_cli(monkeypatch, [], {"EARHEART_STT_ALLOWED_HOSTS": "a.lan, b.lan"})
+    assert config.allowed_hosts == ["localhost", "127.0.0.1", "::1", "a.lan", "b.lan"]
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "::"])
+def test_non_loopback_without_key_warns(monkeypatch, caplog, host):
+    start_cli(monkeypatch, ["--host", host])
+    assert "without an api key" in caplog.text.lower()
+
+
+def test_non_loopback_with_key_does_not_warn_about_key(monkeypatch, caplog):
+    start_cli(monkeypatch, ["--host", "192.168.1.5", "--api-key", "k"])
+    assert "without an api key" not in caplog.text.lower()
+
+
+def test_wildcard_bind_without_allowed_host_warns_about_host_check(monkeypatch, caplog):
+    config = start_cli(monkeypatch, ["--host", "0.0.0.0", "--api-key", "k"])
+    assert config.allowed_hosts == ["*"]
+    assert "--allowed-host" in caplog.text
+
+
+def test_missing_onnxruntime_fails_loudly(monkeypatch):
+    # Without the cpu or gpu extra, importing onnx_asr itself would already
+    # fail on its own `import onnxruntime`: the check must come first.
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    monkeypatch.setitem(sys.modules, "onnx_asr", None)
+    with pytest.raises(RuntimeError, match="`cpu` or the `gpu` extra"):
+        server.load_asr_model(server.ServerConfig())
+
+
+def test_unavailable_provider_fails_loudly(monkeypatch):
+    fake = SimpleNamespace(get_available_providers=lambda: ["CPUExecutionProvider"])
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    with pytest.raises(RuntimeError, match="CUDAExecutionProvider is not available"):
+        server.check_provider_available("CUDAExecutionProvider")
+    server.check_provider_available("CPUExecutionProvider")
+
+
 BARE_PYPI_FORMS = [
     "uvx earheart-stt",
     "pip install earheart-stt",

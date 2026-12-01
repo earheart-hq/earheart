@@ -138,11 +138,11 @@ dist-win-docker: ## Cross-build Windows packages from Linux via Docker+Wine
 
 .PHONY: install-stt
 install-stt: ## Create the stt-server virtualenv and install it (uv)
-	cd stt-server && uv sync --locked
+	cd stt-server && uv sync --locked --extra cpu
 
 .PHONY: test-stt
 test-stt: ## Run the stt-server endpoint tests (no model downloads)
-	cd stt-server && uv run --locked --extra test python -m pytest
+	cd stt-server && uv run --locked --extra cpu --extra test python -m pytest
 
 # Pinned like the CI actions; bump the version here and in ci.yml together.
 .PHONY: lint-stt
@@ -152,11 +152,11 @@ lint-stt: ## Lint and format-check the stt-server with ruff
 
 .PHONY: run-stt
 run-stt: ## Run the local Parakeet STT server (downloads model on first run)
-	cd stt-server && uv run --locked earheart-stt
+	cd stt-server && uv run --locked --extra cpu earheart-stt
 
 .PHONY: run-stt-int8
 run-stt-int8: ## Run the STT server with the smaller/faster int8 model
-	cd stt-server && uv run --locked earheart-stt --quantization int8
+	cd stt-server && uv run --locked --extra cpu earheart-stt --quantization int8
 
 # ----- housekeeping ---------------------------------------------------------
 

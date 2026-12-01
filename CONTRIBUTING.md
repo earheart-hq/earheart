@@ -51,7 +51,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 
 ```bash
 cd stt-server
-uv run earheart-stt            # or: pip install . && earheart-stt
+uv run --extra cpu earheart-stt   # or: pip install ".[cpu]" && earheart-stt
 ```
 
 The first run downloads the Parakeet model (≈ 2.4 GB; pass
@@ -128,7 +128,7 @@ There are no pre-commit hooks: hook managers install into `.git/hooks`, which
 every worktree of a clone shares, so run the checks yourself (or rely on CI).
 
 The optional Python STT server has endpoint tests too: run `make test-stt`
-(or, from `stt-server/`, `uv run --locked --extra test python -m pytest`). CI
+(or, from `stt-server/`, `uv run --locked --extra cpu --extra test python -m pytest`). CI
 runs the same suite with synthetic WAV uploads and fake recognizers, without
 downloading or loading speech models.
 

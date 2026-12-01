@@ -6,7 +6,9 @@ import argparse
 import logging
 import os
 
-from .server import PROVIDER_MAP, ServerConfig, create_app
+from .server import PROVIDER_MAP, ServerConfig, allowed_hosts_for, create_app, is_loopback_bind
+
+logger = logging.getLogger("earheart_stt")
 
 
 def _port(value: str) -> int:
@@ -67,6 +69,31 @@ def main() -> None:
             "share it (default: Hugging Face cache)"
         ),
     )
+    parser.add_argument(
+        "--api-key",
+        default=os.environ.get("EARHEART_STT_API_KEY") or None,
+        help=(
+            "Require `Authorization: Bearer <key>` on every endpoint but /health "
+            "(default: no key). Prefer the EARHEART_STT_API_KEY env var: "
+            "command lines are visible to other local users"
+        ),
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[
+            host.strip()
+            for host in os.environ.get("EARHEART_STT_ALLOWED_HOSTS", "").split(",")
+            if host.strip()
+        ],
+        metavar="NAME",
+        help=(
+            "Extra Host header name to answer to, besides localhost, 127.0.0.1, "
+            "[::1] and the --host address; repeatable (env: comma-separated "
+            "EARHEART_STT_ALLOWED_HOSTS). Other names are refused, which "
+            "defeats DNS rebinding"
+        ),
+    )
     args = parser.parse_args()
 
     # argparse applies `type`/`choices` only to values given on the command
@@ -89,11 +116,29 @@ def main() -> None:
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
 
+    allowed_hosts = allowed_hosts_for(args.host, args.allowed_host)
+    if not is_loopback_bind(args.host):
+        if args.api_key is None:
+            logger.warning(
+                "!!! Listening on %s WITHOUT AN API KEY: anyone who can reach this "
+                "address can use the server. Set EARHEART_STT_API_KEY (or "
+                "--api-key) unless this network is trusted.",
+                args.host,
+            )
+        if allowed_hosts == ["*"]:
+            logger.warning(
+                "Bound to every interface with no --allowed-host: any Host header is "
+                "accepted, so DNS rebinding is not blocked. Pass --allowed-host with "
+                "the name(s) clients use."
+            )
+
     config = ServerConfig(
         model=args.model,
         quantization=args.quantization,
         provider=args.provider,
         cache_dir=args.cache_dir,
+        api_key=args.api_key,
+        allowed_hosts=allowed_hosts,
     )
 
     import uvicorn
