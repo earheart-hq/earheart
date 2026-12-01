@@ -1475,6 +1475,23 @@ test("enter is not grabbed when it is a configured hotkey or the OS refuses", ()
   assert.doesNotThrow(() => refused.hotkeys.armEnter(false));
 });
 
+test("enter is not grabbed when the voice command hotkey holds it, in either spelling", () => {
+  for (const key of ["Enter", "Return"]) {
+    const { hotkeys, calls, bindings } = loadHotkeys();
+    let command = "";
+    // Read when the grab is attempted: the command key can change after the arm call.
+    assert.strictEqual(hotkeys.armEnter(false, () => {}, () => command), false);
+    command = key;
+    assert.strictEqual(hotkeys.armEnter(true), false);
+    assert.ok(!bindings.has("Enter"));
+    assert.ok(calls.warnings.some((w) => /already a configured hotkey/.test(w)));
+    // Another key leaves Enter free again.
+    command = "CommandOrControl+Alt+V";
+    assert.strictEqual(hotkeys.armEnter(true), true);
+    assert.ok(bindings.has("Enter"));
+  }
+});
+
 /* ---------------- one accelerator identity for every slot (L7) ---------------- */
 
 // Electron accepts several spellings of one key; the OS sees one key. Each is

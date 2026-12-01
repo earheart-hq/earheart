@@ -695,11 +695,13 @@ function armDiscard(live) {
 // requested: the OS consumes the key (RegisterHotKey / Carbon / XGrabKey), so
 // Enter never reaches the destination app, and a held key cannot repeat into
 // a second stop. Nothing is synthesized.
-const enter = { want: false, onTrigger: null, armed: false };
+const enter = { want: false, onTrigger: null, commandKey: () => "", armed: false };
 
-// Whether the user's own hotkeys already use plain Enter (or Return).
+// Whether the user's own hotkeys already use plain Enter (or Return),
+// including the voice command hotkey (held by main/commands, so read live).
 function enterTaken() {
-  return [...registered.values(), discard].some((entry) => sameAccelerator(entry.accelerator, "Enter"));
+  const keys = [...registered.values(), discard].map((entry) => entry.accelerator);
+  return [...keys, enter.commandKey()].some((key) => sameAccelerator(key, "Enter"));
 }
 
 function releaseEnter() {
@@ -714,11 +716,14 @@ function releaseEnter() {
  *
  * @param {boolean} want
  * @param {() => void} [onTrigger] called once per grab, after the grab is released
+ * @param {() => string} [commandKey] the key the voice command hotkey holds now
+ *   (main/commands' getAccelerator); Enter is not grabbed while it is Enter
  * @returns {boolean} whether Enter is held now
  */
-function armEnter(want, onTrigger) {
+function armEnter(want, onTrigger, commandKey) {
   enter.want = want;
   if (onTrigger) enter.onTrigger = onTrigger;
+  if (commandKey) enter.commandKey = commandKey;
   if (suspended) return false;
   if (want && !enter.armed) {
     if (enterTaken()) {
