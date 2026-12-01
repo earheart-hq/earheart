@@ -29,7 +29,6 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make overlay-smoke` | Drive the overlay with a fake mic and check capture/UI sync |
 | `make double-tap-check` | Drive a real global shortcut with xdotool key events through the double-tap recognizer (Linux/X11, needs `xdotool`) |
 | `make settings-smoke` | Drive the settings window and check its UI, microphone picker, and live settings sync |
-| `make approval-smoke` | Drive the Tools settings, the approval window and a fixture MCP server end to end |
 | `make command-smoke` | Drive the voice command card and check rendering, Apply/Copy rules, cancellation and sender checks |
 | `make icons` | Regenerate app/tray icons into `assets/` |
 | `make screenshots` | Regenerate README screenshots into `docs/screenshots/` |
@@ -72,7 +71,6 @@ make engine-smoke              # boot the engine worker, round-trip a ping
 make overlay-smoke             # drive the overlay with a fake mic, check capture/UI sync
 make double-tap-check          # real global shortcut via xdotool through the double-tap recognizer (Linux/X11)
 make settings-smoke            # drive the settings window, check the index/scroll-spy contract
-make approval-smoke            # tool servers: settings card, approval window, fixture MCP server
 make command-smoke             # drive the voice command card, check Apply/Copy/cancel rules
 ```
 
@@ -100,8 +98,8 @@ with the session's edges faked and asserts that it never takes focus, renders
 the selection, instruction and result as text, applies only a valid result to
 an unchanged target (otherwise Copy only), drops a late result after Cancel, and
 answers only its own window. The double-tap-check step drives a real global
-shortcut through xdotool and runs on Linux only. CI runs all seven checks
-(everything else on every platform); it cannot prove native selection capture
+shortcut through xdotool and runs on Linux only. CI runs the unit tests and
+every check above (everything but double-tap-check on every platform); it cannot prove native selection capture
 or paste, which are checked by hand per OS ([docs/commands.md](docs/commands.md)).
 Built-in models download to Electron's `userData/models` on first use; the
 smoke checks don't need them present.
@@ -233,6 +231,9 @@ EARHEART_UPDATE_FEED=file:///tmp/feed npm start
 
 ## Architecture
 
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the processes, windows and the
+dictation pipeline fit together. The file-by-file map:
+
 ```
 main/                    Electron main process
   main.js                lifecycle, single-instance, --toggle/--pause/--discard forwarding
@@ -240,7 +241,11 @@ main/                    Electron main process
   live-preview.js        live transcript while recording; committed chunks
                          become the final transcript's prefix (built-in STT)
   chunked-decode.js      built-in STT decoded one utterance at a time
-  ipc.js                 IPC handlers for forms + transcript corrections
+  ipc.js                 IPC orchestrator: shared deps, then registers the handlers in ipc/
+  ipc/settings.js        settings + wizard saves (commitSettings), hotkeys, permissions
+  ipc/models.js          built-in model downloads/removal, custom HF models, STT/cleanup tests
+  ipc/history.js         correction editor, History search/delete, kept recordings
+  ipc/runtime.js         memory/GPU metrics, idle model unloading, updater
   cleanup-styles.js      cleanup style presets (Verbatim / Clean / Polished)
   autostart.js           start-on-login per OS
   hotkeys.js             global shortcut registration (released while a field captures)
@@ -249,12 +254,12 @@ main/                    Electron main process
   text-expansions.js     spoken trigger → saved snippet matcher (docs/snippets.md)
   formatting-profiles.js destination-aware formatting styles and rules (docs/formatting-profiles.md)
   context-detector.js    frontmost app / browser host for those rules
-  vocab-learn.js         "Learn from a folder": bounded, symlink-safe term suggestions
   mic-probe.js           which inputs are Bluetooth/virtual, for automatic mic choice (docs/microphone-selection.md)
-  agent-tasks.js, agent-api.js, agents/   send a reviewed brief to Codex/Claude Code and track it (docs/agent-tasks.md)
   commands/              voice command mode: session, selection capture, platform edges (docs/commands.md)
-  tools/                 local MCP tool servers: client, policy, approvals, store (docs/tools.md)
   palette.js             Commands (keyboard search) (docs/command-palette.md)
+  failed-take.js         the last take whose transcription failed, in memory, for Retry
+  error-text.js          user-facing error text in the UI language (allowlisted keys only)
+  appearance.js          light / dark / system palette → nativeTheme.themeSource
   setup-notices.js       launch policy + "fix your setup" notices (→ Settings)
   settings.js            JSON settings with deep-merged defaults, atomic 0600 writes
   secret-store.js        remote API keys at rest: safeStorage encryption + status
@@ -263,7 +268,7 @@ main/                    Electron main process
   audio-store.js         kept recordings (#343): AES-GCM files under a safeStorage-wrapped key, limits
   recordings.js          when a recording is kept, pruning, export, retranscription (no delivery)
   tray.js                tray icon + menu
-  windows.js             overlay + settings + wizard + correction windows (one factory)
+  windows.js             overlay, settings, wizard, correction, Commands and command-card windows (one factory)
   window-guard.js        navigation lock + permission policy for app windows
   wake.js                macOS sleep/unlock: re-join the hidden overlay to all Spaces (#353)
   updates.js             in-app updater: check, download to userData/updates, verify, re-verify, install
@@ -271,6 +276,7 @@ main/                    Electron main process
   services/release-notes.js   what's-new: CHANGELOG.md ⇄ release-notes.json
   services/stt.js        OpenAI-compatible transcription client
   services/cleanup.js    OpenAI-compatible chat client
+  services/transform.js  voice-command rewrite client (only the service set for Commands)
   services/models-remote.js   list a remote service's models (Settings)
   services/hf-models.js  discover custom Hugging Face models (GGUF, sherpa-onnx)
   services/route.js      route a stage to the built-in engine or HTTP client
@@ -284,8 +290,10 @@ main/                    Electron main process
     engine-worker.js     utilityProcess: sherpa-onnx (STT) + node-llama-cpp;
                          forked once per engine (two workers)
     host.js              createHost() factory: one worker process per host
+    child-gone.js        logs why an engine worker died (crash, OOM, launch failure)
     index.js             facade routing STT → sttHost, cleanup → cleanupHost
   output/deliver.js      clipboard + per-OS paste keystroke injection
+  output/single-line.js  "Deliver as one line": join line breaks before delivery
   ducking/               lower other audio while capturing (opt-in, #340)
     backends.js          per-OS volume read/write: pactl, wpctl, osascript, PowerShell
     controller.js        owners, ownership-checked restore, crash marker (pure)
@@ -315,8 +323,16 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   i18n.js, i18n-client.js, locales/   UI-language catalogs and the window-side translator
   snippets.js, vocab-packs.js         snippet records and starter vocabulary packs (shared with main)
   mic-policy.js          automatic microphone choice (Bluetooth/virtual rules)
-  palette.*, command.*, approval.*    the Commands, voice-command and tool-approval windows
-  tools-settings.js      Settings → Advanced → Tools card
+  settings.js            Settings window: form state, collect/save, shared helpers
+  settings/models.js     built-in engines, model downloads, connection tests, custom HF models
+  settings/history.js    History list and kept recordings
+  settings/automation.js formatting by destination and spoken snippets
+  settings/system.js     wizard handoff, error log, macOS permissions, navigation, updates
+  settings/init.js       window bootstrap (loaded last)
+  overlay.*, wizard.*    the recording overlay and the first-run wizard
+  palette.*, command.*   the Commands and voice-command windows
+  model-progress.js, model-save.js, runtime-stats.js, usage-stats.js, prompt-diff.js,
+  confirm-dialog.js, hotkey-names.js, platform-context.js   small shared UI helpers
   ducking-status.js      "Lower other audio" status line (settings + wizard)
 stt-server/              Python: FastAPI + onnx-asr Parakeet server (optional)
 ```
@@ -374,7 +390,7 @@ Design constraints worth keeping:
   installed, so upgrades never force a re-download. Instead, re-adding a custom
   model whose definition changed (or one with no stored definition) deletes the
   bytes under its id before saving the new definition. Removing a model first
-  aborts and awaits its download (`main/ipc.js`). A delete that fails (e.g.
+  aborts and awaits its download (`main/ipc/models.js`). A delete that fails (e.g.
   EBUSY on Windows) is reported, and the custom definition is kept so the user
   can retry.
 - **Updates stage privately and are re-verified before install.** The updater
@@ -386,8 +402,8 @@ Design constraints worth keeping:
   before installing and refuses a mismatch (#186).
 - **Each window holds only its own page and its own channels.** Every app
   window is built by `createAppWindow` in `main/windows.js`, which passes a role
-  (`--earheart-role=overlay|settings|wizard|correction`) to the sandboxed preload and
-  installs the navigation guard from `main/window-guard.js`: a page can't
+  (`--earheart-role=overlay|settings|wizard|correction|palette|command`) to the
+  sandboxed preload and installs the navigation guard from `main/window-guard.js`: a page can't
   navigate the window away (a dropped file or link, a `location` assignment),
   open a popup, or attach a `<webview>`. `preload.js` exposes only that role's
   channels, and a missing or unknown role gets none, so the overlay — which
@@ -451,7 +467,7 @@ Design constraints worth keeping:
   memory equal to disk. Every writer spread-saves from a fresh `get()` read at
   the moment it saves, never a snapshot captured earlier (a menu build, or
   before an `await`). The Settings and wizard forms save through
-  `commitSettings` in `main/ipc.js`: keys only main writes (overlay position,
+  `commitSettings` in `main/ipc/settings.js`: keys only main writes (overlay position,
   custom models, updater bookkeeping) always keep their live value, and fields
   both sides write (output mode, update reminders) keep a main-side change the
   form hadn't seen yet, judged against the `baseline` the form sends. Every
@@ -533,7 +549,7 @@ make screenshots       # runs scripts/screenshots.js under xvfb
 ```
 
 Set `EARHEART_SCREENSHOTS_DIR` to capture the comparison set in another
-directory, including Usage, tool approval, and voice commands in both palettes.
+directory, including Usage and voice commands in both palettes.
 
 The capture runs in a throwaway demo profile (`scripts/demo-profile.js`) with
 fixed settings, never your own: your hotkeys, microphone and setup don't reach
