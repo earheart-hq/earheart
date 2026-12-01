@@ -70,6 +70,7 @@ function init({ pipeline: pipelineModule }) {
     snapshot: deliver.snapshotClipboard,
     restore: deliver.restoreSnapshot,
     forgetPrimary: deliver.forgetOwnPrimary,
+    settleClipboard: deliver.settlePendingRestore,
     platform,
   });
   session = createCommandSession({

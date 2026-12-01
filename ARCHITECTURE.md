@@ -91,7 +91,9 @@ test/                 node:test unit and contract tests
 5. **Deliver.** The entry is written to History first (when enabled), then
    `main/output/deliver.js` puts the text on the clipboard and sends the
    platform's paste keystroke to the app that had focus, restoring the
-   previous clipboard afterwards. If you opted in, the encrypted recording
+   previous clipboard afterwards. On Linux it skips the restore when the
+   paste can't be confirmed (a terminal, or a window it can't identify), so
+   the transcript is not lost. If you opted in, the encrypted recording
    (`main/recordings.js`) is written a turn after the History entry, so it
    never delays the paste; usage counts (`main/usage.js`) are recorded after
    delivery.
@@ -118,7 +120,7 @@ goes to the platform's logs directory (`main/util/logger.js`).
 
 | File | Owner | Notes |
 | --- | --- | --- |
-| `settings.json` | `main/settings.js` | Defaults deep-merged on load; atomic, owner-only (`0600`) writes; a damaged file is kept as `settings.json.corrupt-<timestamp>`. Remote API keys are encrypted with `safeStorage` where the OS provides it (`main/secret-store.js`). |
+| `settings.json` | `main/settings.js` | Defaults deep-merged on load; atomic, owner-only (`0600`) writes; a damaged file is kept as `settings.json.corrupt-<timestamp>`. Remote API keys are encrypted with `safeStorage` where the OS provides it (`main/secret-store.js`); key values never leave the main process (Settings receives only whether each key is set). |
 | `history.json` | `main/history.js` | Recent transcripts with stable ids; optional. |
 | `usage.json` | `main/usage.js` | Per-day counts, never text. |
 | `audio/` | `main/audio-store.js` | Kept recordings, AES-256-GCM, opt-in. |

@@ -592,6 +592,9 @@ function appReady() {
 // secret-store.js decodeSecrets), and whether keys are encrypted at rest.
 // Both are settled by the first load after `ready`.
 let unreadableSecrets = {};
+// Sections whose key the last write had to leave plaintext because encrypting
+// it failed: reported to Settings until a later write encrypts it.
+let unencryptedSecrets = [];
 let keyStorageStatus = { secure: false, backend: null };
 
 // Move an unparseable settings.json aside, so starting from defaults never
@@ -660,7 +663,8 @@ function load() {
   if (status.secure && secretStore.hasPlaintextSecrets(stored)) {
     try {
       writeFile(merged);
-      logger.info("encrypted the saved API keys with the system's secure storage");
+      // A key that failed to encrypt was logged by writeFile and stays plaintext.
+      if (!unencryptedSecrets.length) logger.info("encrypted the saved API keys with the system's secure storage");
     } catch (err) {
       logger.warn(`could not encrypt the saved API keys: ${err.message}`);
     }
@@ -673,7 +677,7 @@ function load() {
 // then renamed over it. A crash leaves the previous settings or a stray temp
 // file, never a truncated settings.json. Both files are owner-only (0600).
 function writeFile(merged) {
-  const { disk } = secretStore.encodeSecrets(merged, {
+  const { disk, unencrypted } = secretStore.encodeSecrets(merged, {
     status: keyStorageStatus,
     safeStorage,
     unreadable: unreadableSecrets,
@@ -695,6 +699,7 @@ function writeFile(merged) {
       fs.closeSync(fd);
     }
     fs.renameSync(tmp, file);
+    unencryptedSecrets = unencrypted;
   } catch (err) {
     try {
       fs.unlinkSync(tmp);
@@ -734,14 +739,17 @@ function save(next) {
 }
 
 // How API keys are stored, for Settings: `secure` (encrypted with OS-backed
-// storage), the Linux `backend` name, and the sections whose stored key could
-// not be decrypted (`unreadable`). Never carries a key or ciphertext.
+// storage), the Linux `backend` name, the sections whose stored key could
+// not be decrypted (`unreadable`), and those whose key is on disk unencrypted
+// although storage is secure, because encrypting it failed (`unencrypted`).
+// Never carries a key or ciphertext.
 function keyStorage() {
   load();
   return {
     secure: keyStorageStatus.secure,
     backend: keyStorageStatus.backend,
     unreadable: Object.keys(unreadableSecrets),
+    unencrypted: [...unencryptedSecrets],
   };
 }
 

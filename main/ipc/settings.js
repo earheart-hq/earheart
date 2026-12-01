@@ -1,11 +1,14 @@
 // Settings, wizard, hotkeys, permissions and cleanup-prompt-offer IPC handlers.
 
+const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
+
 const isPlainObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-// A form save (Settings window or wizard) sends `{ settings, baseline }`: the
-// settings it spread from the snapshot it opened with, and the values of the
-// shared fields below as it last saw them from main.
+// A form save (Settings window or wizard) sends `{ settings, baseline,
+// clearKeys }`: the settings it spread from the snapshot it opened with, the
+// values of the shared fields below as it last saw them from main, and the
+// sections whose saved API key the user chose to remove.
 function parseCommitRequest(request) {
   if (!isPlainObject(request) || !isPlainObject(request.settings)) {
     throw new Error("invalid settings request");
@@ -13,7 +16,26 @@ function parseCommitRequest(request) {
   return {
     next: request.settings,
     baseline: isPlainObject(request.baseline) ? request.baseline : {},
+    clearKeys: Array.isArray(request.clearKeys)
+      ? SECRET_SECTIONS.filter((section) => request.clearKeys.includes(section))
+      : [],
   };
+}
+
+// The forms never hold a saved API key (settings:get leaves keys out), so an
+// empty or missing key in a save means "keep the saved one". A typed key
+// replaces it; only an explicit clear removes it.
+function withResolvedKeys(candidate, previous, clearKeys) {
+  const out = { ...candidate };
+  for (const section of SECRET_SECTIONS) {
+    if (!isPlainObject(out[section])) continue;
+    const { apiKeySet: _status, [ENCRYPTED_FIELD]: _blob, ...rest } = out[section];
+    const typed = typeof rest.apiKey === "string" ? rest.apiKey.trim() : "";
+    if (typed) rest.apiKey = typed;
+    else rest.apiKey = clearKeys.includes(section) ? "" : previous[section]?.apiKey || "";
+    out[section] = rest;
+  }
+  return out;
 }
 
 // Fields both a form and main write: the output mode (tray radios) and update
@@ -134,8 +156,8 @@ function withWizardOwned(next, live) {
 
 // The sections an open form takes from a settings:changed event (see
 // applySettingsChange in renderer/settings.js and renderer/wizard.js). Only
-// these are sent, so API keys never ride the event; the forms already hold
-// them from settings:get.
+// these are sent, so API keys never ride the event; no renderer ever holds a
+// saved key (see withoutSecrets).
 const FORM_SYNC_KEYS = ["output", "updates", "overlay", "customModels"];
 
 function formSyncFields(cfg) {
@@ -231,8 +253,11 @@ function registerSettingsIpc(deps, hooks) {
     } catch {
       // Fall back to the stored value if the OS query fails.
     }
+    // Keys stay in main: the form learns only which ones are set.
+    const { settings: shown, keys } = withoutSecrets(cfg);
     return {
-      settings: cfg,
+      settings: shown,
+      keys,
       defaults: settings.DEFAULTS,
       platform: process.platform,
       // A Wayland session, where apps can't grab global keys: Settings and the
@@ -268,12 +293,12 @@ function registerSettingsIpc(deps, hooks) {
   // (withMainOwned), then hotkeys are applied before persisting so a rejected
   // shortcut never reaches disk.
   const commitSettings = (request, { wizard = false } = {}) => {
-    const { next, baseline } = parseCommitRequest(request);
+    const { next, baseline, clearKeys } = parseCommitRequest(request);
     const previous = settings.get();
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.
     const prepared = wizard ? withWizardOwned(next, previous) : next;
-    const candidate = withMainOwned(prepared, previous, baseline);
+    const candidate = withResolvedKeys(withMainOwned(prepared, previous, baseline), previous, clearKeys);
     // Snippets (#334) are checked before anything else happens: a rejected
     // list throws here, with no hotkey changed and nothing written. A request
     // without the key (an older form) keeps what is saved.
@@ -312,13 +337,15 @@ function registerSettingsIpc(deps, hooks) {
 
     // Disk keeps only working values; the form keeps the attempted values so
     // the user can see each error and correct the field without re-entering it.
-    const responseSettings = withFields(saved, candidate, rejectedFields);
+    const responseSettings = withoutSecrets(withFields(saved, candidate, rejectedFields));
     applyAutostart(saved);
     const afterSave = onSettingsChanged?.();
     return {
       hotkeyResults,
       response: {
-        settings: responseSettings,
+        settings: responseSettings.settings,
+        keys: responseSettings.keys,
+        keyStorage: settings.keyStorage(),
         hotkey: hotkeyResults.hotkey,
         pauseHotkey: hotkeyResults.pauseHotkey,
         discardHotkey: hotkeyResults.discardHotkey,
@@ -393,7 +420,7 @@ function registerSettingsIpc(deps, hooks) {
     const saved = settings.save(settings.get());
     windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
     windows.closeWizard();
-    return { settings: saved };
+    return withoutSecrets(saved);
   });
 
   // The user's answer to the new-default-prompt offer: "use" switches to the

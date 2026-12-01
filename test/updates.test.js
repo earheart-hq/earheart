@@ -36,7 +36,8 @@ function overrideProcess(t, values) {
   for (const [key, value] of Object.entries(values)) {
     const before = Object.getOwnPropertyDescriptor(process, key);
     Object.defineProperty(process, key, { value, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(process, key, before));
+    // getSystemVersion is Electron's; plain Node has none to put back.
+    t.after(() => (before ? Object.defineProperty(process, key, before) : delete process[key]));
   }
 }
 
@@ -88,7 +89,7 @@ function loadUpdates(
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
   const assetName = writeFeed(feedDir, feedOpts);
 
-  const calls = { spawn: [], spawnSync: [], quit: 0, verify: [] };
+  const calls = { spawn: [], spawnSync: [], quit: 0, verify: [], notify: [] };
   const logs = { warn: [], error: [] };
   const feedUrl = pathToFileURL(feedDir).href;
   const stubs = {
@@ -101,8 +102,16 @@ function loadUpdates(
         quit: () => calls.quit++,
       },
       Notification: class {
+        static isSupported() {
+          return true;
+        }
+        constructor(note) {
+          this.note = note;
+        }
         on() {}
-        show() {}
+        show() {
+          calls.notify.push(this.note);
+        }
       },
       shell: {},
     },
@@ -266,6 +275,53 @@ test("a skipped version stays idle on an automatic check and shows on a manual o
   await ctx.updates.check({ manual: true });
   assert.strictEqual(ctx.updates.getState().status, "available");
   assert.strictEqual(ctx.updates.getState().latest, LATEST);
+});
+
+// Electron 44+ builds won't open on macOS 12: a Mac below the minimum is told
+// once instead of being handed an update it can't launch.
+test("on macOS older than MIN_MACOS an update is never offered or downloaded", async (t) => {
+  asMacApp(t);
+  overrideProcess(t, { getSystemVersion: () => "12.7.4" });
+  const ctx = loadUpdates(t, { isPackaged: true, dictation: "idle" });
+  ctx.updates.init({});
+
+  await ctx.updates.check();
+  let s = ctx.updates.getState();
+  assert.strictEqual(s.status, "idle");
+  assert.strictEqual(s.latest, null);
+  assert.strictEqual(ctx.calls.notify.length, 1);
+  assert.match(ctx.calls.notify[0].body, /needs macOS 13 or later/);
+
+  // A later poll stays quiet: the notice is said once.
+  await ctx.updates.check();
+  assert.strictEqual(ctx.calls.notify.length, 1);
+
+  // Nothing to start: no download, nothing staged.
+  await ctx.updates.startUpdate();
+  assert.strictEqual(ctx.updates.getState().status, "idle");
+  assert.ok(!fs.existsSync(ctx.staged));
+
+  // A check the user asked for answers in Settings, not with a toast.
+  await ctx.updates.check({ manual: true });
+  s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.strictEqual(s.latest, null);
+  assert.match(s.error, new RegExp(`${LATEST.replace(/\./g, "\\.")} needs macOS 13 or later`));
+  assert.strictEqual(ctx.calls.notify.length, 1);
+  await ctx.updates.startUpdate();
+  assert.ok(!fs.existsSync(ctx.staged));
+});
+
+test("on macOS at MIN_MACOS the update is offered as usual", async (t) => {
+  asMacApp(t);
+  overrideProcess(t, { getSystemVersion: () => "13.0.1" });
+  const ctx = loadUpdates(t, { isPackaged: true, dictation: "idle" });
+  ctx.updates.init({});
+
+  await ctx.updates.check({ manual: true });
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "available");
+  assert.strictEqual(s.latest, LATEST);
 });
 
 test("check() while ready is a no-op", async (t) => {

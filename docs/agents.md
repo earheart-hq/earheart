@@ -78,12 +78,29 @@ sudo apt install xdotool        # X11
 sudo apt install wtype          # wlroots Wayland (Sway, Hyprland, …)
 ```
 
-**Linux: the paste keystroke is Ctrl+V.** Terminals that reserve Ctrl+V for
-something else (GNOME Terminal and Konsole paste with Ctrl+Shift+V by default)
-will swallow it and nothing appears. Either bind Ctrl+V to paste in the
-terminal's preferences, or pick **Copy to clipboard only** under Settings →
-General → *Where the text goes* and paste yourself. macOS (Cmd+V) and Windows
-are unaffected.
+**Linux: terminals get Ctrl+Shift+V.** On X11 (with `xdotool`; `xprop` helps
+it tell windows apart) Earheart sees that a terminal emulator has focus
+(GNOME Terminal, Konsole, kitty, Alacritty, …) and sends Ctrl+Shift+V, its
+paste key, instead of Ctrl+V. Editors with a built-in terminal (VS Code,
+Cursor, JetBrains IDEs) still get Ctrl+V. On Wayland the focused window can't
+be identified, so it is always Ctrl+V; a terminal that ignores it pastes
+nothing. Bind Ctrl+V to paste in the terminal's preferences, or press
+Ctrl+Shift+V yourself. The transcript is still on the clipboard (see the
+next note).
+
+**Linux: the transcript stays on the clipboard when a paste can't be
+confirmed.** Keystroke tools report that a keystroke was sent, not that it
+pasted anything. In **Paste** mode Earheart usually puts your previous
+clipboard back a second after pasting. On Linux it skips that restore, and the
+card says *Pasted & copied*, when the focused window is a terminal or an
+editor that may be showing one, or can't be identified (all of Wayland). This
+keeps a paste that went nowhere from erasing the transcript. Keeping the
+transcript wins over putting your old clipboard back. On macOS,
+when Secure Input is on (a password field, or Secure Keyboard Entry in
+Terminal or iTerm2), macOS may drop the paste keystroke without telling
+anyone. Earheart still sends ⌘V but keeps the transcript on the clipboard, and
+the card says *Pasted & copied* with a Secure Input note. If nothing
+appeared, press ⌘V yourself.
 
 **Wayland: the global hotkey may not register.** GNOME and KDE on Wayland stop
 apps from grabbing global keys. Bind a system shortcut (GNOME Settings →

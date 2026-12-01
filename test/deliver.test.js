@@ -45,9 +45,17 @@ class ClipboardItem {
   }
 }
 
+const isProbe = (cmd, args) =>
+  cmd === "xprop" ||
+  (cmd === "xdotool" && ["getactivewindow", "getwindowpid", "getwindowname"].includes(args[0])) ||
+  (cmd === "osascript" && args[0] === "-l" && args.some((a) => a.includes("IsSecureEventInputEnabled")));
+
 // `pasteError` makes the keystroke tool fail with that stderr; `tools` lists
 // the Linux keystroke tools the PATH lookup finds; `clip` is what the
-// clipboard holds before deliver() runs, keyed by FORMAT_OF's keys.
+// clipboard holds before deliver() runs, keyed by FORMAT_OF's keys (any other
+// key is a raw platform format, used as its own name); `respond(cmd, args)`,
+// when given, answers each exec instead (a string is stdout, an Error fails it,
+// undefined falls back to pasteError/pasteOut).
 //
 // The clipboard model follows the OS and Electron 44+'s async API (checked
 // against Electron 45 under Xvfb): writeText() and write() each replace every
@@ -56,18 +64,18 @@ class ClipboardItem {
 // reads the clipboard as it is at that moment. PRIMARY (clipboard.selection)
 // follows Chromium on Linux: every text write is copied into it, and only
 // selection.clear() clears it.
-function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "" }) {
-  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], args: [], logs: [], typeReads: [] };
+function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "", respond = null }) {
+  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], args: [], opts: [], probes: [], logs: [], typeReads: [] };
   const electron = {
     ClipboardItem,
     clipboard: {
       read: async () => [{
         types: Object.keys(state.clip)
           .filter((key) => state.clip[key] !== undefined)
-          .map((key) => FORMAT_OF[key]),
+          .map((key) => FORMAT_OF[key] ?? key),
         getType: async (format) => {
           state.typeReads.push(format);
-          return new Blob([state.clip[KEY_OF[format]] ?? ""]);
+          return new Blob([state.clip[KEY_OF[format] ?? format] ?? ""]);
         },
       }],
       readText: async () => state.clip.text ?? "",
@@ -88,7 +96,7 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
         const next = {};
         for (const item of items) {
           for (const [format, data] of Object.entries(item.data)) {
-            const key = KEY_OF[format];
+            const key = KEY_OF[format] ?? format;
             const blob = data instanceof Blob ? data : new Blob([data]);
             next[key] = TEXT_KEYS.has(key) ? await blob.text() : Buffer.from(await blob.arrayBuffer());
           }
@@ -109,9 +117,19 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
   };
   const childProcess = {
     execFile: (cmd, args, opts, cb) => {
-      state.execs.push(cmd);
-      state.args.push(args);
-      if (pasteError) cb(new Error(`Command failed: ${cmd}\n${pasteError}`), "", pasteError);
+      // What has the keyboard is asked before a paste (the X11 window, macOS
+      // Secure Input); those probes are kept apart, so execs/args/opts list
+      // the keystroke tool runs alone.
+      if (isProbe(cmd, args)) state.probes.push([cmd, ...args]);
+      else {
+        state.execs.push(cmd);
+        state.args.push(args);
+        state.opts.push(opts);
+      }
+      const answer = respond?.(cmd, args);
+      if (answer instanceof Error) cb(answer, "", answer.message);
+      else if (typeof answer === "string") cb(null, answer, "");
+      else if (pasteError) cb(new Error(`Command failed: ${cmd}\n${pasteError}`), "", pasteError);
       else cb(null, pasteOut, "");
     },
   };
@@ -137,7 +155,7 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
     return realLoad.call(this, request, ...rest);
   };
   const file = require.resolve("../main/output/deliver");
-  for (const request of [file, "../main/output/mac-permissions", "../main/util/exec-file"]) {
+  for (const request of [file, "../main/output/mac-permissions", "../main/util/exec-file", "../main/util/focus-target"]) {
     delete require.cache[require.resolve(request)];
   }
   try {
@@ -193,6 +211,7 @@ for (const mode of ["paste", "paste-copy"]) {
     await new Promise((r) => setImmediate(r));
     assert.strictEqual(state.clip.text, "again");
     assert.deepStrictEqual(state.execs, []);
+    assert.deepStrictEqual(state.probes, [], "untrusted: nothing is run to ask about Secure Input either");
     assert.strictEqual(state.prompts, 1);
   });
 }
@@ -436,8 +455,8 @@ async function advance(t, ms) {
 // deliver() has resolved and the restore timer is armed. The flush lets the
 // snapshot and the transcript write land so the paste delay is scheduled
 // before the clock moves.
-async function pasteWithRestore(t, deliver, text) {
-  const pending = deliver(text, { mode: "paste", restoreClipboard: true, pasteDelayMs: DELAY });
+async function pasteWithRestore(t, deliver, text, mode = "paste") {
+  const pending = deliver(text, { mode, restoreClipboard: true, pasteDelayMs: DELAY });
   await flush();
   t.mock.timers.tick(DELAY);
   await flush();
@@ -716,7 +735,8 @@ test("a clipboard that reads as empty is no evidence: the paste goes ahead", asy
 
 test("an unchanged clipboard still pastes", async (t) => {
   onLinuxX11(t);
-  const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
+  // An identified, ordinary window: plain paste, restore and all.
+  const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
   assert.strictEqual((await deliver("hi", { mode: "paste", restoreClipboard: true, pasteDelayMs: 5 })).method, "paste");
   assert.deepStrictEqual(state.execs, ["xdotool"]);
 });
@@ -1086,4 +1106,224 @@ test("startup repairs only on a returning user's visible launch in a paste mode"
   for (const over of [{ smokeTest: true }, { firstRun: true }, { hidden: true }, { mode: "clipboard" }]) {
     assert.strictEqual(shouldRepairAtStartup({ ...base, ...over }), false, JSON.stringify(over));
   }
+});
+
+// ---------------------------------------------------------------------------
+// A paste tool that exits 0 is no proof anything was pasted (#427): a Linux
+// terminal swallows Ctrl+V, macOS Secure Input drops synthetic keystrokes. The
+// restore one second later then erased the only copy of the transcript left
+// outside History. Terminals get their own chord; wherever the paste can't be
+// trusted, the transcript stays on the clipboard instead of the old contents.
+
+// An X11 focused window whose WM_CLASS is `wmClass` (null: unidentifiable).
+function x11Window(wmClass) {
+  return (cmd, args) => {
+    if (cmd === "xdotool" && args[0] === "getactivewindow") return wmClass === null ? new Error("no window") : "4242\n";
+    if (cmd === "xdotool" && args[0] === "getwindowpid") return new Error("no _NET_WM_PID");
+    if (cmd === "xprop") return `WM_CLASS(STRING) = "${wmClass}", "${wmClass}"\n`;
+    return undefined;
+  };
+}
+const keystrokes = (state) => state.args.filter((args) => args[0] === "key");
+
+function onWayland(t) {
+  onPlatform(t, "linux");
+  const saved = { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE, PATH: process.env.PATH };
+  process.env.WAYLAND_DISPLAY = "wayland-0";
+  process.env.XDG_SESSION_TYPE = "wayland";
+  process.env.PATH = "/earheart-test-bin";
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+}
+
+for (const [label, wmClass, chord, restored] of [
+  ["a terminal gets Ctrl+Shift+V", "gnome-terminal-server", "ctrl+shift+v", false],
+  ["an editor that may show a terminal gets Ctrl+V", "code", "ctrl+v", false],
+  ["a window that can't be identified gets Ctrl+V", null, "ctrl+v", false],
+  ["an ordinary window gets Ctrl+V and its restore", "firefox", "ctrl+v", true],
+]) {
+  test(`X11: ${label}${restored ? "" : ", and the transcript stays on the clipboard"}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    onLinuxX11(t);
+    const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window(wmClass) });
+    const result = await pasteWithRestore(t, deliver, "hello");
+    assert.deepStrictEqual(keystrokes(state), [["key", "--clearmodifiers", chord]]);
+    t.mock.timers.tick(1000);
+    await flush();
+    if (restored) {
+      assert.strictEqual(result.method, "paste");
+      assert.strictEqual(state.clip.text, "old");
+    } else {
+      // Pasted, maybe, and certainly still on the clipboard: the card says so.
+      assert.strictEqual(result.method, "paste-copy");
+      assert.strictEqual(state.clip.text, "hello");
+    }
+  });
+}
+
+test("Wayland: the focused window can't be identified, so the transcript stays on the clipboard", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onWayland(t);
+  const { deliver, state } = loadDeliver({ trusted: true, tools: ["wtype"] });
+  const result = await pasteWithRestore(t, deliver, "hello");
+  assert.deepStrictEqual(state.execs, ["wtype"]);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.strictEqual(result.method, "paste-copy");
+  assert.strictEqual(state.clip.text, "hello");
+});
+
+for (const mode of ["paste", "paste-copy"]) {
+  // The keystroke may land (a terminal's Secure Keyboard Entry need not stop
+  // it), so it is still sent; it may not, so the transcript is kept.
+  test(`macOS ${mode}: Secure Input on still pastes, but the transcript stays on the clipboard`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    onMac(t);
+    const { deliver, state } = loadDeliver({
+      trusted: true,
+      clip: { text: "mine" },
+      respond: (cmd, args) => (cmd === "osascript" && args[0] === "-l" ? "secure\n" : undefined),
+    });
+    const result = await pasteWithRestore(t, deliver, "hello", mode);
+    assert.strictEqual(result.method, "paste-copy");
+    // An aside on the card, not a failure: no note, no notification.
+    assert.match(result.info, /Secure input/);
+    assert.match(result.info, /⌘V/);
+    assert.ok(result.info.length <= 32, result.info);
+    assert.strictEqual(result.note, undefined);
+    assert.strictEqual(result.hint, undefined);
+    assert.ok(state.args.some((args) => args.includes("on run argv")), "the paste script ran");
+    assert.ok(state.probes.some((probe) => probe.some((a) => /IsSecureEventInputEnabled/.test(a))));
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.strictEqual(state.clip.text, "hello");
+  });
+}
+
+test("Cancel during the focused-window check sends no keystroke and keeps the restore promise", async (t) => {
+  onLinuxX11(t);
+  const controller = new AbortController();
+  const window = x11Window("firefox");
+  const { deliver, state } = loadDeliver({
+    trusted: true,
+    tools: ["xdotool", "xprop"],
+    respond: (cmd, args) => {
+      if (cmd === "xprop") controller.abort();
+      return window(cmd, args);
+    },
+  });
+  const result = await deliver("hello", { mode: "paste", restoreClipboard: true, pasteDelayMs: 0 }, controller.signal);
+  assert.deepStrictEqual(result, { method: "cancelled" });
+  assert.deepStrictEqual(keystrokes(state), []);
+  assert.strictEqual(state.clip.text, "old");
+});
+
+// The last await before the keystroke is the takeover check's clipboard read:
+// a Cancel landing there must still stop the keystroke, and plain paste keeps
+// its promise to put the previous clipboard back.
+for (const [platform, setup] of [["linux", onLinuxX11], ["win32", (t) => onPlatform(t, "win32")]]) {
+  test(`${platform}: Cancel during the last clipboard check sends no keystroke`, async (t) => {
+    setup(t);
+    const controller = new AbortController();
+    const { deliver, state, electron } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
+    const pending = deliver("hello", { mode: "paste", restoreClipboard: true, pasteDelayMs: 5 }, controller.signal);
+    await flush();
+    const { readText } = electron.clipboard;
+    electron.clipboard.readText = async () => {
+      electron.clipboard.readText = readText;
+      controller.abort();
+      return readText();
+    };
+    assert.deepStrictEqual(await pending, { method: "cancelled" });
+    assert.deepStrictEqual(state.execs, [], "no keystroke tool ran");
+    assert.strictEqual(state.clip.text, "old");
+  });
+}
+
+for (const [platform, setup, tool] of [
+  ["linux", onLinuxX11, "xdotool"],
+  ["win32", (t) => onPlatform(t, "win32"), "powershell.exe"],
+]) {
+  test(`${platform}: Cancel can kill the paste keystroke in flight`, async (t) => {
+    setup(t);
+    const controller = new AbortController();
+    const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
+    await deliver("hello", { mode: "paste-copy", pasteDelayMs: 0 }, controller.signal);
+    const index = state.args.findIndex((args, i) => state.execs[i] === tool && (args[0] === "key" || args.some((a) => /SendWait/.test(a))));
+    assert.ok(index >= 0, state.execs.join(","));
+    assert.strictEqual(state.opts[index]?.signal, controller.signal);
+  });
+}
+
+// Password managers mark what they copy so clipboard history skips it and
+// their own timer can clear it. A restore that dropped the marker would turn
+// a secret into an ordinary, recorded, never-cleared copy. Electron 45 lists
+// and writes raw platform formats under "electron application/osclipboard"
+// (checked under Xvfb: an x-kde-passwordManagerHint written that way reaches
+// xclip's TARGETS, and read() lists it back).
+for (const marker of [
+  'electron application/osclipboard;format="x-kde-passwordManagerHint"',
+  'electron application/osclipboard;format="org.nspasteboard.ConcealedType"',
+  'electron application/osclipboard;format="ExcludeClipboardContentFromMonitorProcessing"',
+]) {
+  test(`restore keeps a password manager's marker: ${marker.slice(marker.indexOf('"'))}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    onMac(t);
+    const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "hunter2", [marker]: Buffer.from("secret") } });
+    await pasteWithRestore(t, deliver, "hello");
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.strictEqual(state.clip.text, "hunter2");
+    assert.deepStrictEqual(state.clip[marker], Buffer.from("secret"));
+  });
+}
+
+test("restore keeps a marker with no data (macOS ConcealedType is often empty)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onMac(t);
+  const marker = 'electron application/osclipboard;format="org.nspasteboard.ConcealedType"';
+  const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "hunter2", [marker]: Buffer.alloc(0) } });
+  await pasteWithRestore(t, deliver, "hello");
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.strictEqual(state.clip.text, "hunter2");
+  assert.ok(marker in state.clip, Object.keys(state.clip).join(","));
+});
+
+// A voice command started inside a dictation's restore window: its selection
+// capture snapshotted the transcript, the pending restore then came due while
+// the capture's marker was on the clipboard (so it stood down), and the
+// capture put the transcript back. The user's own clipboard was gone.
+test("a voice command inside the restore window still leaves the user's clipboard", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onMac(t);
+  const { createSelectionCapture } = require("../main/commands/selection");
+  const { deliver, snapshotClipboard, restoreSnapshot, settlePendingRestore, electron, state } = loadDeliver({ trusted: true, clip: { text: "mine" } });
+  await pasteWithRestore(t, deliver, "dictated");
+  const capture = createSelectionCapture({
+    clipboard: electron.clipboard,
+    snapshot: snapshotClipboard,
+    restore: restoreSnapshot,
+    settleClipboard: settlePendingRestore,
+    platform: {
+      captureSupport: () => ({ ok: true }),
+      secureInputActive: async () => false,
+      waitForModifiersReleased: async () => true,
+      // The copy takes long enough for the dictation's restore to come due.
+      sendCopy: async () => {
+        t.mock.timers.tick(1000);
+        await flush();
+        state.clip = { text: "selected words" };
+      },
+    },
+    modifierWaitMs: 10,
+  });
+  assert.deepStrictEqual(await capture.capture(), { ok: true, text: "selected words" });
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepStrictEqual(state.clip, { text: "mine" });
 });

@@ -213,7 +213,7 @@ test("a key saved with secure storage is ciphertext on disk and plaintext in mem
 
   assert.strictEqual(settings.get().stt.apiKey, "sk-stt-secret");
   assert.ok(!("apiKeyEncrypted" in settings.get().stt));
-  assert.deepStrictEqual(settings.keyStorage(), { secure: true, backend: process.platform === "linux" ? "gnome_libsecret" : null, unreadable: [] });
+  assert.deepStrictEqual(settings.keyStorage(), { secure: true, backend: process.platform === "linux" ? "gnome_libsecret" : null, unreadable: [], unencrypted: [] });
 
   // Reload after save: a new process decrypts the same keys.
   const reloaded = loadSettings(t, dir).settings.get();
@@ -279,6 +279,36 @@ test("a failed encryption saves the key in plaintext rather than dropping it", (
   assert.strictEqual(readFile(dir).stt.apiKey, "sk-keep-me");
   assert.strictEqual(settings.get().stt.apiKey, "sk-keep-me");
   assert.ok(state.warnings.some((line) => /could not encrypt the stt API key/.test(line)));
+});
+
+test("a failed encryption is reported in the key storage status until a write encrypts the key", (t) => {
+  const dir = makeDir(t);
+  const storage = fakeSafeStorage();
+  const encrypt = storage.encryptString;
+  let fail = true;
+  storage.encryptString = (text) => {
+    if (fail) throw new Error("encryption failed");
+    return encrypt(text);
+  };
+  const { settings } = loadSettings(t, dir, { safeStorage: storage });
+  assert.deepStrictEqual(settings.keyStorage().unencrypted, []);
+
+  settings.save(withKeys(settings, "sk-keep-me", ""));
+  assert.deepStrictEqual(settings.keyStorage().unencrypted, ["stt"]);
+
+  fail = false;
+  settings.save({ ...settings.get(), hotkey: "Other" });
+  assert.deepStrictEqual(settings.keyStorage().unencrypted, []);
+  assert.ok(readFile(dir).stt.apiKeyEncrypted);
+});
+
+test("a failed encryption while migrating plaintext keys on load is reported", (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, { cleanup: { apiKey: "sk-plain" } });
+  const { settings, state } = loadSettings(t, dir, { safeStorage: fakeSafeStorage({ failEncrypt: true }) });
+  assert.deepStrictEqual(settings.keyStorage().unencrypted, ["cleanup"]);
+  assert.strictEqual(settings.get().cleanup.apiKey, "sk-plain");
+  assert.ok(!state.logs.some((line) => /encrypted the saved API keys/.test(line)));
 });
 
 test("a key that can't be decrypted is kept on disk, never shown as the key, and replaced only by a new one", (t) => {
@@ -400,33 +430,49 @@ test("a missing settings file is a first run, not a corrupt one", (t) => {
 
 /* ---------- what the renderer gets ---------- */
 
-test("settings:get hands the renderer the usable key and a status, never ciphertext", (t) => {
+test("settings:get tells the renderer which keys are set and how they are stored, never the key or ciphertext", (t) => {
   const dir = makeDir(t);
   const blob = ciphertextOf("sk-for-the-form");
   writeFile(dir, { stt: { engine: "remote", apiKey: "", apiKeyEncrypted: blob } });
-  const { handlers } = loadIpc(t, dir);
+  const { handlers, settings } = loadIpc(t, dir);
 
   const payload = handlers["settings:get"]();
-  assert.strictEqual(payload.settings.stt.apiKey, "sk-for-the-form");
+  assert.ok(!("apiKey" in payload.settings.stt));
+  assert.ok(!JSON.stringify(payload).includes("sk-for-the-form"));
   assert.ok(!JSON.stringify(payload).includes("apiKeyEncrypted"));
   assert.ok(!JSON.stringify(payload).includes(blob));
+  assert.deepStrictEqual(payload.keys, { stt: true, cleanup: false, commands: false });
   assert.deepStrictEqual(payload.keyStorage, {
     secure: true,
     backend: process.platform === "linux" ? "gnome_libsecret" : null,
     unreadable: [],
+    unencrypted: [],
   });
+  assert.strictEqual(settings.get().stt.apiKey, "sk-for-the-form", "main keeps the usable key");
 });
 
-test("settings:get reports an undecryptable key as empty and unreadable", (t) => {
+test("settings:get reports an undecryptable key as not set and unreadable", (t) => {
   const dir = makeDir(t);
   const blob = ciphertextOf("sk-locked");
   writeFile(dir, { cleanup: { engine: "remote", apiKey: "", apiKeyEncrypted: blob } });
   const { handlers } = loadIpc(t, dir, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
 
   const payload = handlers["settings:get"]();
-  assert.strictEqual(payload.settings.cleanup.apiKey, "");
+  assert.strictEqual(payload.keys.cleanup, false);
   assert.ok(!JSON.stringify(payload).includes(blob));
   assert.deepStrictEqual(payload.keyStorage.unreadable, ["cleanup"]);
+});
+
+test("a form save leaves an undecryptable stored key on disk", (t) => {
+  const dir = makeDir(t);
+  const blob = ciphertextOf("sk-locked");
+  writeFile(dir, { cleanup: { engine: "remote", apiKey: "", apiKeyEncrypted: blob } });
+  const { handlers } = loadIpc(t, dir, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+
+  const { settings: form } = handlers["settings:get"]();
+  handlers["settings:save"]({}, { settings: { ...form, hotkey: "Other" }, baseline: {} });
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+  assert.strictEqual(readFile(dir).hotkey, "Other");
 });
 
 // Retained audio (#343) is fail closed: "keep recordings" can only be saved

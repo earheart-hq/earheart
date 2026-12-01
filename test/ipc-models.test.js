@@ -781,6 +781,63 @@ test("the Test and lookup handlers return the success shape the Settings UI read
   });
 });
 
+test("the Test and lookup handlers use the saved key only for the saved server", async () => {
+  const seen = [];
+  const authSeen = [];
+  const server = require("node:http").createServer((req, res) => {
+    authSeen.push(req.headers.authorization ?? null);
+    req.resume();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ id: "m" }] }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  try {
+    const stored = {
+      stt: { engine: "remote", baseUrl, apiKey: "sk-saved-stt" },
+      cleanup: { engine: "remote", baseUrl: `${baseUrl}/`, apiKey: "sk-saved-cleanup" },
+      commands: { engine: "remote", baseUrl: "", apiKey: "" },
+      audio: {},
+    };
+    const { handlers } = loadIpcHandlers(stored, {
+      route: {
+        transcribe: async (wav, cfg) => seen.push(["stt", cfg.apiKey]),
+        clean: async (text, cfg) => {
+          seen.push(["cleanup", cfg.apiKey]);
+          return "ok";
+        },
+      },
+    });
+
+    // No key from the form: the saved key, in main.
+    assert.deepStrictEqual(await handlers["stt:test"]({}, { engine: "remote", baseUrl, model: "m" }), { ok: true });
+    assert.strictEqual((await handlers["cleanup:test"]({}, { engine: "remote", baseUrl, model: "m", apiKey: "" })).ok, true);
+    // A key typed in the form wins.
+    await handlers["stt:test"]({}, { engine: "remote", baseUrl, apiKey: "sk-typed" });
+    // The form's "remove the saved key" choice tests without one.
+    await handlers["stt:test"]({}, { engine: "remote", baseUrl, clearKey: true });
+    assert.deepStrictEqual(seen, [["stt", "sk-saved-stt"], ["cleanup", "sk-saved-cleanup"], ["stt", "sk-typed"], ["stt", ""]]);
+
+    // A different server never receives the saved key.
+    const other = await handlers["stt:test"]({}, { engine: "remote", baseUrl: "https://other.example/v1" });
+    assert.strictEqual(other.ok, false);
+    assert.match(other.error, /API key/);
+    assert.strictEqual(seen.length, 4);
+
+    // The model list names its section; an unknown one gets no saved key.
+    assert.deepStrictEqual(await handlers["models:list-remote"]({}, { section: "cleanup", baseUrl }), { ok: true, models: ["m"] });
+    await handlers["models:list-remote"]({}, { section: "audio", baseUrl });
+    await handlers["models:list-remote"]({}, { baseUrl });
+    assert.deepStrictEqual(authSeen, ["Bearer sk-saved-cleanup", null, null]);
+    const elsewhere = await handlers["models:list-remote"]({}, { section: "stt", baseUrl: "http://127.0.0.2:1/v1" });
+    assert.strictEqual(elsewhere.ok, false);
+    assert.strictEqual(authSeen.length, 3);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("every Test and lookup handler turns a throw into { ok: false, error }", async () => {
   const boom = () => {
     throw new Error("boom");
@@ -1114,7 +1171,7 @@ test("settings:close, wizard:open and wizard:skip drive the windows", async () =
   // Skipping persists the current settings so the wizard runs only once, and
   // opens Settings without the post-wizard review banner.
   assert.deepStrictEqual(saved, [cfg]);
-  assert.deepStrictEqual(skipped, { settings: cfg });
+  assert.deepStrictEqual(skipped, { settings: cfg, keys: { stt: false, cleanup: false, commands: false } });
   assert.deepStrictEqual(windowCalls, [["closeSettings"], ["openWizard"], ["openSettings", undefined], ["closeWizard"]]);
 });
 

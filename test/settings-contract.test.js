@@ -50,6 +50,8 @@ function definesRule(sel) {
 }
 
 function expand(id) {
+  // The API key helpers build ids as `${section}-…` for every keyed service.
+  if (id.includes("${section}")) return ["stt", "cleanup", "commands"].map((k) => id.replace("${section}", k));
   if (!id.includes("${kind}")) return [id];
   return ["stt", "cleanup"].map((k) => id.replace("${kind}", k));
 }
@@ -604,7 +606,7 @@ for (const [page, source] of [["settings", js], ["wizard", wizardJs]]) {
 // fields against `baseline` (main/ipc.js commitSettings), so a save that drops
 // it silently lets a stale form value overwrite a tray change.
 test("the Settings save button sends { settings, baseline }", () => {
-  assert.match(js, /earheart\.invoke\("settings:save", \{ settings: current, baseline \}\)/);
+  assert.match(js, /earheart\.invoke\("settings:save", \{ settings: current, baseline, clearKeys: clearedKeys\(\) \}\)/);
 });
 
 
