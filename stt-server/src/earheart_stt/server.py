@@ -36,6 +36,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import chunking
+from .model_dir import prepare_model_dir
 
 logger = logging.getLogger("earheart_stt")
 
@@ -105,8 +106,13 @@ def load_asr_model(config: ServerConfig):
         providers,
     )
     started = time.monotonic()
+    # A directory ONNX Runtime accepts the external data in, when the cache
+    # layout would make it reject the model (see model_dir).
+    model_dir = prepare_model_dir(config.model, config.quantization)
+    path_args = () if model_dir is None else (str(model_dir),)
     model = onnx_asr.load_model(
         config.model,
+        *path_args,
         quantization=config.quantization,
         providers=providers,
     )

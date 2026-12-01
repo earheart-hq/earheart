@@ -25,6 +25,13 @@ def _isolate_hf_hub_cache(monkeypatch):
     monkeypatch.setenv("HF_HUB_CACHE", os.environ.get("HF_HUB_CACHE", ""))
 
 
+@pytest.fixture(autouse=True)
+def _no_model_dir(monkeypatch):
+    # The fake onnx_asr modules below have no resolver to download through;
+    # tests/test_model_dir.py covers prepare_model_dir.
+    monkeypatch.setattr(server, "prepare_model_dir", lambda model, quantization: None)
+
+
 def test_cache_dir_sets_hf_hub_cache_and_omits_path(tmp_path, monkeypatch):
     calls = {}
 
