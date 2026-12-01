@@ -47,6 +47,14 @@ const MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // missing tool or an unsupported platform is final.
 const PROBE_RETRY_MS = 30 * 1000;
 
+/**
+ * @typedef {{ info?: (msg: string) => void, warn?: (msg: string) => void }} DuckLogger
+ */
+
+/**
+ * @param {{ backends: any[], store: any, getConfig: () => { enabled?: boolean, levelPercent?: number },
+ *   logger?: DuckLogger, now?: () => number }} deps
+ */
 function createDucker({ backends, store, getConfig, logger = console, now = Date.now }) {
   const owners = new Set();
   let backendPromise = null;

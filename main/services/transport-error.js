@@ -145,6 +145,7 @@ async function readJson(res, url, opts) {
 function statusError(service, status, headers) {
   const hint = status === 401 || status === 403 ? " — check the API key in Settings" : "";
   const keyIssue = status === 401 || status === 403;
+  /** @type {Error & { status: number, i18n: object, retryAfterMs?: number }} */
   const err = Object.assign(new Error(`${service} error ${status}${hint}`), {
     status,
     i18n: { key: keyIssue ? "error.serviceAuth" : "error.serviceStatus", params: { service, status } },

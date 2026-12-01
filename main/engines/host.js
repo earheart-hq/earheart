@@ -61,6 +61,7 @@ function hexExitCode(code) {
 // `describe` is an optional callback returning a small, payload-free object
 // (which model the engine had loaded) that is added to the exit log. It runs
 // when the worker dies, so it must not throw or touch the worker.
+/** @param {{ serviceName?: string, describe?: () => object }} [opts] */
 function createHost({ serviceName = "earheart-engines", describe } = {}) {
   let child = null;
   let loadedModel = null;
@@ -306,7 +307,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
     if (!child) return Promise.resolve();
     const proc = child;
     child = null; // any request from here on forks a successor
-    const exited = new Promise((resolve) => {
+    const exited = new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
       const timer = setTimeout(resolve, STOP_WAIT_MS);
       if (typeof timer.unref === "function") timer.unref();
       proc.on("exit", () => {

@@ -389,7 +389,7 @@ async function downloadFile(baseDir, model, file, { partial, onSize, signal }) {
  * installed only after their exact size and configured checksum are verified.
  *
  * @param {string} baseDir
- * @param {object} model - a registry entry
+ * @param {{ files: { name: string, url?: string, bytes?: number, sha256?: string }[] }} model - a registry entry
  * @param {object} [opts]
  * @param {(p: {received:number,total:number,fraction:number,file:string}) => void} [opts.onProgress]
  * @param {AbortSignal} [opts.signal]
