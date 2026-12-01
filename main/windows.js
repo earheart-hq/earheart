@@ -294,13 +294,24 @@ function createOverlay({ onOverlayRendererGone } = {}) {
     const win = overlayWindow;
     onOverlayRendererGone?.();
     if (!alive(win)) return;
-    win.webContents.once("did-finish-load", () => {
+    // Exactly one of these settles the reload; each lets go of the other. A
+    // reload that fails must clear the flag too, or every later error card
+    // would be held for a load that never comes.
+    const loaded = () => {
+      win.webContents.removeListener("did-fail-load", failed);
       overlayRendererReloading = false;
       if (!pendingOverlayStatus) return;
       const { channel, payload } = pendingOverlayStatus;
       pendingOverlayStatus = null;
       if (alive(win)) win.webContents.send(channel, payload);
-    });
+    };
+    const failed = () => {
+      win.webContents.removeListener("did-finish-load", loaded);
+      overlayRendererReloading = false;
+      pendingOverlayStatus = null;
+    };
+    win.webContents.once("did-finish-load", loaded);
+    win.webContents.once("did-fail-load", failed);
     win.webContents.reload();
   });
   overlayWindow.on("closed", () => {

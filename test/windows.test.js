@@ -46,6 +46,9 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} 
         once: (event, handler) => {
           webContentsHandlers[event] = handler;
         },
+        removeListener: (event, handler) => {
+          if (webContentsHandlers[event] === handler) delete webContentsHandlers[event];
+        },
         setWindowOpenHandler: (handler) => {
           webContentsHandlers.windowOpen = handler;
         },
@@ -274,6 +277,22 @@ test("overlay renderer loss replays the exact error status after reload", () => 
     ([name, channel]) => name === "send" && channel === "pipeline:status"
   );
   assert.deepStrictEqual(replay, ["send", "pipeline:status", status]);
+});
+
+// Audit L4: the reloading flag was cleared only by the reload's did-finish-load.
+// A reload that failed left it set, and from then on every error card was held
+// for a load that would never come.
+test("overlay renderer loss: a failed reload doesn't swallow later error cards", () => {
+  const { windows, calls, webContentsHandlers } = loadWindows();
+  windows.createOverlay({ onOverlayRendererGone: () => {} });
+  webContentsHandlers["render-process-gone"]();
+  webContentsHandlers["did-fail-load"]({}, -6, "ERR_FILE_NOT_FOUND", "file:///overlay.html", true);
+  assert.strictEqual(webContentsHandlers["did-finish-load"], undefined, "the finish listener is let go");
+
+  const status = { status: "error", detail: { message: "a later failure" } };
+  windows.sendToOverlay("pipeline:status", status);
+  const sent = calls.find(([name, channel]) => name === "send" && channel === "pipeline:status");
+  assert.deepStrictEqual(sent, ["send", "pipeline:status", status]);
 });
 
 // --- The guarantees that predate the Spaces fix -----------------------------
