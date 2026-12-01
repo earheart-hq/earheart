@@ -203,9 +203,12 @@ def test_wildcard_bind_without_allowed_host_warns_about_host_check(monkeypatch, 
 
 
 def test_missing_onnxruntime_fails_loudly(monkeypatch):
+    # Without the cpu or gpu extra, importing onnx_asr itself would already
+    # fail on its own `import onnxruntime`: the check must come first.
     monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    monkeypatch.setitem(sys.modules, "onnx_asr", None)
     with pytest.raises(RuntimeError, match="`cpu` or the `gpu` extra"):
-        server.check_provider_available("CPUExecutionProvider")
+        server.load_asr_model(server.ServerConfig())
 
 
 def test_unavailable_provider_fails_loudly(monkeypatch):

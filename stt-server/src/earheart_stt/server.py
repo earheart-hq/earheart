@@ -93,9 +93,11 @@ def load_asr_model(config: ServerConfig):
         # have no effect anyway.
         os.environ["HF_HUB_CACHE"] = str(Path(config.cache_dir).expanduser())
 
+    # Before importing onnx_asr, which imports onnxruntime itself and would
+    # fail with a bare ModuleNotFoundError when neither extra is installed.
+    check_provider_available(providers[0])
     import onnx_asr
 
-    check_provider_available(providers[0])
     logger.info(
         "Loading model %s (quantization=%s, providers=%s) — first run downloads it...",
         config.model,
