@@ -32,15 +32,8 @@ test("the light palette really differs where it must", () => {
   }
 });
 
-test("main's native ink equals --ink in each palette", () => {
-  // The framed windows are created painted in this colour, so a mismatch is
-  // a flash of the wrong ink before the stylesheet lands.
-  const windowsJs = read("main", "windows.js");
-  const m = windowsJs.match(/const INK_COLORS = \{\s*dark:\s*"([^"]+)",\s*light:\s*"([^"]+)"\s*\}/);
-  assert.ok(m, "main/windows.js must declare INK_COLORS { dark, light }");
-  assert.strictEqual(m[1].toLowerCase(), palettes.dark.get("--ink").toLowerCase());
-  assert.strictEqual(m[2].toLowerCase(), palettes.light.get("--ink").toLowerCase());
-});
+// That main's native ink equals --ink in each palette is exercised on the
+// real window creation in windows.test.js.
 
 test("the select caret is drawn in its palette's --text-dim", () => {
   for (const [name, tokens] of Object.entries(palettes)) {

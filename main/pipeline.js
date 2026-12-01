@@ -12,8 +12,10 @@
 // messages. Events from a torn-down session (late cancels, slow renderers)
 // are ignored instead of corrupting the current one.
 
-const { app, clipboard, ipcMain, Notification } = require("electron");
+const electron = require("electron");
+const { app, clipboard, Notification } = electron;
 const path = require("node:path");
+const { guardIpc } = require("./ipc-guard");
 const windows = require("./windows");
 const settings = require("./settings");
 const route = require("./services/route");
@@ -25,7 +27,7 @@ const usage = require("./usage");
 const { createLivePreview } = require("./live-preview");
 const { createPersistedRtfEstimator } = require("./util/rtf");
 const { wavDurationSec, wavSliceFromFrame } = require("./util/wav");
-const { transcribeChunked } = require("./chunked-decode");
+const { transcribeChunked, transcribeRemote } = require("./chunked-decode");
 const { withRetry } = require("./util/retry");
 const logger = require("./util/logger");
 const { prettyHotkey } = require("./util/hotkey-label");
@@ -446,6 +448,18 @@ function retryNotice(phase, what) {
   };
 }
 
+// Remote STT for a take or a kept recording: one request, or pieces of at
+// most 5 minutes for a longer take (chunked-decode.js transcribeRemote). Each
+// request gets its own retries, so a piece the service blinked on doesn't
+// re-send — and re-bill — the pieces already done. Resolves to
+// { text, partial: false, stale? }.
+function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
+  return transcribeRemote(wav, {
+    runTranscribe: (piece) => withRetry(() => route.transcribe(piece, sttCfg, signal), { stale, onRetry }),
+    stale,
+  });
+}
+
 // Run the final transcription with the estimated transcribing bar. The builtin
 // decoder is one opaque blocking call, so the bar is elapsed time against the
 // audio duration times the learned decode speed; this helper owns that plumbing
@@ -509,12 +523,9 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
     : null;
   try {
     if (!rtf) {
-      // Remote STT: one upload, as the HTTP API expects — another one if the
-      // service blinked.
-      const text = await withRetry(() => route.transcribe(decodeWav, sttCfg, signal), {
-        stale,
-        onRetry: retryNotice("transcribing", "STT request"),
-      });
+      // Remote STT: one upload, as the HTTP API expects (pieces for a take
+      // too long for one) — another one if the service blinked.
+      const { text } = await transcribeRemoteTake(decodeWav, sttCfg, signal, stale, retryNotice("transcribing", "STT request"));
       return { text, partial: false };
     }
     // The RTF sample comes from the worker's own decode timing, not wall
@@ -902,7 +913,10 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
   const controller = new AbortController();
   abortController = controller;
   const { signal } = controller;
-  const wav = Buffer.from(wavArrayBuffer);
+  // A view over the captured ArrayBuffer, not a copy. A retry hands back the
+  // held take's Buffer, which Buffer.from would copy whole — nothing writes
+  // to it, so it is used as it is.
+  const wav = Buffer.isBuffer(wavArrayBuffer) ? wavArrayBuffer : Buffer.from(wavArrayBuffer);
   // The snippet tags' values (#334) are fixed here, as the take stops: the
   // clipboard is the user's own until delivery replaces it.
   const snippetValues = await snippetContext(cfg.snippets);
@@ -1144,8 +1158,9 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
 async function transcribeKept(wav, sttCfg, signal) {
   const stale = () => signal.aborted;
   if (sttCfg.engine !== "builtin") {
-    const text = await withRetry(() => route.transcribe(wav, sttCfg, signal), { stale });
-    return { text, partial: false };
+    const result = await transcribeRemoteTake(wav, sttCfg, signal, stale);
+    if (result.stale) throw new Error("cancelled");
+    return { text: result.text, partial: false };
   }
   await withRetry(() => engines.ensureStt(sttCfg.builtin.model), { stale });
   const result = await transcribeChunked(wav, {
@@ -1218,6 +1233,7 @@ async function retranscribe(id) {
 
 function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
+  const ipcMain = guardIpc(electron.ipcMain);
   ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
     if (sid !== session || state !== "recording") return;
     processTake(sid, wav, { purpose: sessionPurpose });

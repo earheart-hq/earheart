@@ -1,6 +1,8 @@
 // Settings, wizard, hotkeys, permissions and cleanup-prompt-offer IPC handlers.
 
 const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
+const { guardIpc } = require("../ipc-guard");
+const { serviceOrigin } = require("../services/service-url");
 
 const isPlainObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -24,18 +26,29 @@ function parseCommitRequest(request) {
 
 // The forms never hold a saved API key (settings:get leaves keys out), so an
 // empty or missing key in a save means "keep the saved one". A typed key
-// replaces it; only an explicit clear removes it.
-function withResolvedKeys(candidate, previous, clearKeys) {
+// replaces it; an explicit clear removes it. A saved key belongs to the server
+// it was saved for, so moving a section to another origin without typing a
+// key removes it too, rather than sending it to the new server: `dropped`
+// names those sections (that had a key, readable or not), for Settings to
+// ask for the key again. `unreadable` is the sections whose stored key could
+// not be decrypted (settings.keyStorage).
+function withResolvedKeys(candidate, previous, clearKeys, unreadable = []) {
   const out = { ...candidate };
+  const dropped = [];
   for (const section of SECRET_SECTIONS) {
     if (!isPlainObject(out[section])) continue;
     const { apiKeySet: _status, [ENCRYPTED_FIELD]: _blob, ...rest } = out[section];
     const typed = typeof rest.apiKey === "string" ? rest.apiKey.trim() : "";
+    const saved = previous[section]?.apiKey || "";
     if (typed) rest.apiKey = typed;
-    else rest.apiKey = clearKeys.includes(section) ? "" : previous[section]?.apiKey || "";
+    else if (clearKeys.includes(section)) rest.apiKey = "";
+    else if (serviceOrigin(rest.baseUrl) !== serviceOrigin(previous[section]?.baseUrl)) {
+      if (saved || unreadable.includes(section)) dropped.push(section);
+      rest.apiKey = "";
+    } else rest.apiKey = saved;
     out[section] = rest;
   }
-  return out;
+  return { settings: out, dropped };
 }
 
 // Fields both a form and main write: the output mode (tray radios) and update
@@ -183,11 +196,12 @@ function withFields(base, source, fields) {
 
 function registerSettingsIpc(deps, hooks) {
   const {
-    ipcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
+    ipcMain: rawIpcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
     logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
     validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
   } = deps;
   const { applyHotkeys, suspendHotkeys, onSettingsChanged, getHotkeyStatus, getCommandCapabilities } = hooks;
+  const ipcMain = guardIpc(rawIpcMain);
 
   const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
 
@@ -298,7 +312,9 @@ function registerSettingsIpc(deps, hooks) {
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.
     const prepared = wizard ? withWizardOwned(next, previous) : next;
-    const candidate = withResolvedKeys(withMainOwned(prepared, previous, baseline), previous, clearKeys);
+    const { settings: candidate, dropped: droppedKeys } = withResolvedKeys(
+      withMainOwned(prepared, previous, baseline), previous, clearKeys, settings.keyStorage()?.unreadable || []
+    );
     // Snippets (#334) are checked before anything else happens: a rejected
     // list throws here, with no hotkey changed and nothing written. A request
     // without the key (an older form) keeps what is saved.
@@ -317,7 +333,8 @@ function registerSettingsIpc(deps, hooks) {
 
     let saved;
     try {
-      saved = settings.save(persistedCandidate);
+      // A removed or dropped key goes from disk even if it couldn't be read.
+      saved = settings.save(persistedCandidate, { forgetKeys: [...clearKeys, ...droppedKeys] });
     } catch (err) {
       // The disk still contains `previous`, so put the live shortcuts back in
       // the same state before surfacing the write failure to the renderer.
@@ -346,6 +363,9 @@ function registerSettingsIpc(deps, hooks) {
         settings: responseSettings.settings,
         keys: responseSettings.keys,
         keyStorage: settings.keyStorage(),
+        // Sections whose saved key this save removed because their server
+        // changed: Settings says the key must be entered again.
+        droppedKeys,
         hotkey: hotkeyResults.hotkey,
         pauseHotkey: hotkeyResults.pauseHotkey,
         discardHotkey: hotkeyResults.discardHotkey,
@@ -388,7 +408,7 @@ function registerSettingsIpc(deps, hooks) {
   // interleave. Also retries a saved key that failed to encrypt earlier.
   const sealCommitKeys = async (request) => {
     const { next, clearKeys } = parseCommitRequest(request);
-    await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys));
+    await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
   };
 
   ipcMain.handle("settings:save", async (event, request) => {

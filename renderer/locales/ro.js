@@ -358,6 +358,8 @@
     "settings.keepSavedKey": "Păstrează cheia salvată",
     "settings.savedKeyPlaceholder": "Salvată — scrie o cheie nouă pentru a o înlocui",
     "settings.keyRemovedOnSave": "Cheia salvată va fi eliminată când salvezi.",
+    "settings.keyRemovedForNewServer": "Cheia salvată aparține serverului anterior, așa că salvarea acestei adrese o elimină. Introdu cheia API pentru noul server.",
+    "settings.keyRemovedServerChanged": "Cheia salvată a fost eliminată pentru că adresa serverului s-a schimbat. Introdu cheia API pentru noul server.",
     "settings.keyNotEncrypted": "Salvată necriptat: criptarea cheii cu stocarea securizată a sistemului a eșuat. Fișierul de setări poate fi citit doar de contul tău de utilizator.",
     "settings.plainHttpWarning": "Această adresă folosește http:// simplu către alt computer: cheia API și tot ce se trimite acestui serviciu circulă necriptat prin rețea. Folosește https://, cu excepția cazului în care ai încredere în rețeaua dintre tine și server.",
     "settings.cleanupModelPlaceholder": "llama3.2",

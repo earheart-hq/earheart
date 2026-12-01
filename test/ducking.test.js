@@ -12,6 +12,7 @@ const path = require("node:path");
 const { createDucker, createFileStore, MARKER_MAX_AGE_MS, PROBE_RETRY_MS } = require("../main/ducking/controller");
 const b = require("../main/ducking/backends");
 const { execFileAsync } = require("../main/util/exec-file");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 // Output devices with integer volumes 0..100. `addressable: false` models
 // macOS: only the default device can be read or written.
@@ -1441,7 +1442,7 @@ test("ducking init(): starts the volume tool at launch and hands the call timeou
   const handlers = {};
   const ducking = withStubs(
     {
-      [from("electron")]: { app: { getPath: () => dir }, ipcMain: { handle: (ch, fn) => (handlers[ch] = fn) } },
+      [from("electron")]: { app: { getPath: () => dir }, ipcMain: { handle: (ch, fn) => (handlers[ch] = fromAllowedWindow(ch, fn)) } },
       [from("../settings")]: { get: () => ({ audio: { duckOtherAudio: true, duckLevelPercent: 20 } }) },
       [from("../util/logger")]: { warn() {}, info() {} },
       [from("./backends")]: { candidates: (platform, run, opts) => ((options = opts), [backend]) },

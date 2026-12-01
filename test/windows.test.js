@@ -18,6 +18,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const WINDOWS = require.resolve("../main/windows");
 
@@ -174,7 +175,7 @@ function loadWindows({
     dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
     ipcMain: {
       on: (channel, handler) => {
-        ipc[channel] = handler;
+        ipc[channel] = fromAllowedWindow(channel, handler);
       },
     },
     screen: {
@@ -661,6 +662,32 @@ test("every app window gets its role, isolation and the navigation guard", () =>
   }
 });
 
+// Every window main creates is registered with the IPC guard under the role
+// the preload is given, so its own channels pass the main-side sender check —
+// and the roles are exactly the ones the preload knows.
+test("every window main creates is registered with the guard under its preload role", () => {
+  const { senderRole } = require("../main/ipc-guard");
+  const roles = [];
+  for (const open of [
+    (w) => w.createOverlay(),
+    (w) => w.openSettings(),
+    (w) => w.openWizard(),
+    (w) => w.openCorrection({ id: "e1", text: "words" }),
+    (w) => w.createPaletteWindow(),
+    (w) => w.openCommand(),
+  ]) {
+    const { windows, calls } = loadWindows();
+    const win = open(windows);
+    const constructs = calls.filter(([name]) => name === "construct");
+    assert.strictEqual(constructs.length, 1, "one window per opener");
+    const [arg] = constructs[0][1].webPreferences.additionalArguments;
+    const role = arg.replace("--earheart-role=", "");
+    assert.strictEqual(senderRole({ sender: win.webContents }).role, role, `${role} is registered with the guard`);
+    roles.push(role);
+  }
+  assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
+});
+
 test("the overlay keeps backgroundThrottling off; the forms keep their framed options", () => {
   const { windows, calls } = loadWindows();
   windows.createOverlay();
@@ -676,6 +703,22 @@ test("the overlay keeps backgroundThrottling off; the forms keep their framed op
   }
   assert.strictEqual(settingsWin.title, "Earheart");
   assert.strictEqual(wizard.title, "Welcome to Earheart");
+});
+
+// The framed windows are created painted in their palette's --ink, so a
+// mismatch is a flash of the wrong ink before the stylesheet lands (#348).
+test("Settings and the wizard are created in their palette's --ink", () => {
+  const palettes = require("../scripts/theme-contrast").readPalettes();
+  for (const [scheme, dark] of [["dark", true], ["light", false]]) {
+    const { windows, calls } = loadWindows({ nativeTheme: { shouldUseDarkColors: dark } });
+    windows.openSettings();
+    windows.openWizard();
+    const forms = calls.filter(([name]) => name === "construct").map(([, options]) => options);
+    assert.strictEqual(forms.length, 2);
+    for (const form of forms) {
+      assert.strictEqual(form.backgroundColor.toLowerCase(), palettes[scheme].get("--ink").toLowerCase(), scheme);
+    }
+  }
 });
 
 test("re-opening Settings or the wizard shows the existing window instead of a second one", () => {

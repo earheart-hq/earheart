@@ -21,25 +21,36 @@ No audio ever leaves your machine.
 From a checkout of this repo (with [uv](https://docs.astral.sh/uv/), recommended):
 
 ```bash
-cd stt-server && uv run earheart-stt
+cd stt-server && uv run --extra cpu earheart-stt
 ```
 
 Or without cloning, via uv's VCS support:
 
 ```bash
-uvx --from "git+https://github.com/earheart-hq/earheart#subdirectory=stt-server" earheart-stt
+uvx --from "earheart-stt[cpu] @ git+https://github.com/earheart-hq/earheart#subdirectory=stt-server" earheart-stt
 ```
 
 Or with pip:
 
 ```bash
-pip install ./stt-server
+pip install "./stt-server[cpu]"
 earheart-stt
 ```
+
+ONNX Runtime comes from an extra: `cpu` installs `onnxruntime`, `gpu` installs
+`onnxruntime-gpu` (see [GPU](#gpu)). Pick exactly one: both wheels install the
+same `onnxruntime` package and overwrite each other, so uv refuses to combine
+them. Without either, the server refuses to start.
 
 The first run downloads the model from Hugging Face (≈ 2.4 GB full precision,
 ≈ 660 MB with `--quantization int8`), then serves on
 `http://127.0.0.1:8484/v1`.
+
+ONNX Runtime refuses weights stored outside the model's own directory, which
+is where huggingface_hub's shared blob store puts them. When that happens the
+server hard-links the model's files into
+`<cache>/models--…/earheart-stt/<revision>/` and loads from there; it only
+copies them, using disk space, if hard links fail.
 
 Test it:
 
@@ -48,13 +59,58 @@ curl -s http://127.0.0.1:8484/v1/audio/transcriptions \
   -F file=@speech.wav -F response_format=json
 ```
 
-Audio uploads are limited to 64 MiB (encoded). Decoded and resampling work is
-capped at 256 MiB for the complete simultaneously live working set: decoded
-float32 samples, downmix data, and the linear resampler's float64 sample,
-timeline, and result intermediates. This permits about 70 minutes of 16 kHz mono (no
-resampling), about 9 minutes of 8 kHz mono, or about 4 minutes of 44.1 kHz
-stereo; non-16-kHz durations include their projected 16 kHz output. Uploads
-that exceed the bound are rejected with `413` before decoding.
+### Limits
+
+Audio uploads are limited to 64 MiB (encoded). The limit is enforced while
+the request arrives: a request whose `Content-Length` is over the limit (plus
+1 MiB for the multipart framing) gets `413` before any of it is read, and a
+streamed body without a length stops being read, with `413`, once it passes
+that size.
+
+Decoded and resampling work is capped at 256 MiB for the complete
+simultaneously live working set: decoded float32 samples, downmix data, and
+the linear resampler's float64 sample, timeline, and result intermediates.
+This permits about 70 minutes of 16 kHz mono (no resampling), about 9 minutes
+of 8 kHz mono, or about 4 minutes of 44.1 kHz stereo; non-16-kHz durations
+include their projected 16 kHz output. Uploads that exceed the bound are
+rejected with `413` before decoding.
+
+One transcription runs at a time. Up to 4 are admitted at once (the one
+running and those waiting for it); more get `503` with a `Retry-After`
+header, before their upload is read. A request whose client disconnects while
+it waits is dropped without being transcribed. `/health` and `/v1/models`
+answer immediately even while transcriptions are queued.
+
+### Long audio
+
+Parakeet loses a growing share of the words when one decode holds many
+sentences: the Earheart app measured 84% of the words kept over about 2
+minutes and 45% over about 5 (`docs/long-recordings.md` in the repo). So
+audio longer than 20 seconds is decoded in pieces, the way the app's built-in
+engine does it: cut in the middle of the pauses between utterances (at least
+0.2 s of quiet), with a stretch holding under 2 s of speech kept with its
+neighbour, and speech that runs 20 s without a pause cut at the quietest
+moment before that. The pieces' texts are joined with a space. Audio of 20
+seconds or less is decoded in one pass. Accuracy on long recordings through
+this server has not been measured separately.
+
+### Security
+
+The server binds to `127.0.0.1` and answers only requests whose `Host` header
+is `localhost`, `127.0.0.1` or `[::1]` (any port), so a web page cannot reach
+it through DNS rebinding. Others get `400`.
+
+To require a key, set `EARHEART_STT_API_KEY` (or pass `--api-key`). Every
+endpoint except `/health` then needs `Authorization: Bearer <key>` and
+answers `401` without it. In the Earheart app, enter the same key as the
+speech-to-text API key.
+
+Binding to another address (`--host 192.168.1.5`) also accepts that address
+as a host name; add the names clients use with `--allowed-host` (repeatable,
+or comma-separated in `EARHEART_STT_ALLOWED_HOSTS`). Binding to every
+interface (`--host 0.0.0.0`) without `--allowed-host` accepts any host name.
+The server logs a warning at startup when it listens on a non-loopback
+address without an API key, and when it accepts any host name.
 
 ## Options
 
@@ -66,10 +122,14 @@ that exceed the bound are rejected with `413` before decoding.
 | `--quantization` | `EARHEART_STT_QUANTIZATION` | full precision | `int8` is smaller and faster on CPU |
 | `--provider` | `EARHEART_STT_PROVIDER` | `cpu` | `cuda`, `tensorrt`, `coreml`, `directml` |
 | `--cache-dir` | `EARHEART_STT_CACHE_DIR` | HF cache | Hugging Face cache root; several models can share it |
+| `--api-key` | `EARHEART_STT_API_KEY` | none | Require `Authorization: Bearer <key>`; prefer the env var (command lines are visible to other users) |
+| `--allowed-host` | `EARHEART_STT_ALLOWED_HOSTS` | loopback | Extra `Host` names to answer to; repeatable flag, comma-separated env var |
 
 Environment variables are validated like CLI flags: an invalid
 `EARHEART_STT_PROVIDER`, `EARHEART_STT_QUANTIZATION`, or `EARHEART_STT_PORT`
-fails at startup with an error instead of silently falling back to CPU.
+fails at startup with an error instead of silently falling back to CPU. The
+server also refuses to start when the chosen provider is missing from the
+installed ONNX Runtime (for example `--provider cuda` with the `cpu` extra).
 
 Other models: any model supported by onnx-asr works, e.g.
 `nemo-parakeet-tdt-0.6b-v2` (English-only) or
@@ -84,10 +144,14 @@ model has finished loading.
 
 ```bash
 cd stt-server && uv run --extra gpu earheart-stt --provider cuda
-# or with pip:
+# or with pip (in an environment without the CPU `onnxruntime` wheel):
 pip install "./stt-server[gpu]"
 earheart-stt --provider cuda
 ```
+
+The `gpu` extra installs only `onnxruntime-gpu`. Switching an existing
+environment between the extras with uv (`uv sync --extra gpu`) removes the
+other wheel; with pip, `pip uninstall onnxruntime` first.
 
 Parakeet 0.6B runs comfortably faster than realtime on modern CPUs, so a GPU
 is optional.
@@ -95,11 +159,12 @@ is optional.
 ## Using it from other apps
 
 Anything with a "custom OpenAI-compatible endpoint" option works. Point it at
-`http://127.0.0.1:8484/v1`; the API key can be anything (it is ignored).
+`http://127.0.0.1:8484/v1`. Without `EARHEART_STT_API_KEY` the API key can be
+anything (it is ignored); with it, use that key.
 
 ## Tests
 
-From `stt-server/`, run `uv run --locked --extra test python -m pytest` (or install
-`pip install -e ".[test]"` and run `python -m pytest`). The endpoint tests use
+From `stt-server/`, run `uv run --locked --extra cpu --extra test python -m pytest` (or
+install `pip install -e ".[cpu,test]"` and run `python -m pytest`). The endpoint tests use
 synthetic WAV uploads and replace the model loader with fake recognizers;
 they do not download model weights or initialize a speech engine.

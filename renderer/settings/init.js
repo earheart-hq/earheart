@@ -13,7 +13,7 @@
   formattingStyles = data.formattingStyles || [];
   promptOffer = data.promptOffer || null;
   keyStorage = data.keyStorage || null;
-  keys = data.keys || {};
+  adoptKeys(data);
   // A hotkey that failed at launch shows now, not after a Save — and before
   // the update and model round-trips below.
   renderHotkeyStatus(data.hotkeyStatus);

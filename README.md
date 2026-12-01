@@ -324,7 +324,7 @@ in Settings → Speech-to-text. Running it needs
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh   # Linux / macOS
 winget install astral-sh.uv                       # Windows
-cd stt-server && uv run earheart-stt              # start the server
+cd stt-server && uv run --extra cpu earheart-stt  # start the server
 ```
 
 Or point Earheart at a hosted transcription service (OpenAI, Groq, …) —

@@ -9,10 +9,13 @@
 // selection, the instruction, the result) travels only on command:state and
 // the command:get reply, to the one window that shows it.
 
+const { guardIpc } = require("../ipc-guard");
+
 const REJECTED = { ok: false, error: "Not available from this window" };
 const INVALID = { ok: false, error: "Invalid request" };
 
-function registerCommandIpc({ ipcMain, session, isCommandSender, closeWindow }) {
+function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, closeWindow }) {
+  const ipcMain = guardIpc(rawIpcMain);
   const guarded = (fn) => async (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
     const id = payload?.id;

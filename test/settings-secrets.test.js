@@ -12,6 +12,7 @@ const path = require("node:path");
 const { stubModules } = require("./helpers/stub-modules");
 const secretStore = require("../main/secret-store");
 const { asyncOnly } = require("./helpers/safe-storage");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const fakeEncrypt = (text) => Buffer.from(`enc:${[...text].reverse().join("")}`);
 
@@ -67,7 +68,7 @@ function electronStub(dir, state) {
     get safeStorage() {
       return state.safeStorage;
     },
-    ipcMain: { handle: (channel, fn) => { state.handlers[channel] = fn; }, on() {} },
+    ipcMain: { handle: (channel, fn) => { state.handlers[channel] = fromAllowedWindow(channel, fn); }, on() {} },
     shell: {},
   };
 }
@@ -723,4 +724,76 @@ test("voice command limits are clamped like the other numeric settings", async (
   const { commands } = (await loadSettings(t, dir)).settings.get();
   assert.strictEqual(commands.timeoutMs, 5000);
   assert.strictEqual(commands.maxOutputTokens, 8192);
+});
+
+// A saved key belongs to the server it was saved for. A form save that moves a
+// section to another server (a different origin) without a new key drops the
+// saved one, rather than sending it to the new server, and says which
+// sections it dropped so Settings can ask for the key again.
+async function savedForm(t, dir, stored, options) {
+  writeFile(dir, stored);
+  const loaded = await loadIpc(t, dir, options);
+  const { settings: form } = loaded.handlers["settings:get"]();
+  return { ...loaded, form };
+}
+
+test("moving a section to another server without a new key drops its saved key", async (t) => {
+  const dir = makeDir(t);
+  const { handlers, settings, form } = await savedForm(t, dir, {
+    stt: { engine: "remote", baseUrl: "https://stt.example/v1", apiKey: "sk-stt-secret" },
+    cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-cleanup-secret" },
+  });
+
+  const result = await handlers["settings:save"]({}, {
+    settings: { ...form, stt: { ...form.stt, baseUrl: "https://elsewhere.example/v1", apiKey: "" } },
+    baseline: {},
+  });
+  assert.deepStrictEqual(result.droppedKeys, ["stt"]);
+  assert.strictEqual(result.keys.stt, false);
+  assert.strictEqual(result.keys.cleanup, true, "an unmoved section keeps its key");
+  assert.strictEqual(settings.get().stt.apiKey, "");
+  assert.strictEqual(settings.get().stt.baseUrl, "https://elsewhere.example/v1");
+  assert.ok(!("apiKeyEncrypted" in readFile(dir).stt), "nothing of the old key stays on disk");
+  assert.strictEqual(settings.get().cleanup.apiKey, "sk-cleanup-secret");
+});
+
+test("a new path, or another spelling of the same server, keeps the saved key", async (t) => {
+  const dir = makeDir(t);
+  const { handlers, settings, form } = await savedForm(t, dir, {
+    cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-cleanup-secret" },
+  });
+  for (const baseUrl of ["https://llm.example/v2/", " https://LLM.example:443/v1 "]) {
+    const result = await handlers["settings:save"]({}, { settings: { ...form, cleanup: { ...form.cleanup, baseUrl } }, baseline: {} });
+    assert.deepStrictEqual(result.droppedKeys, [], baseUrl);
+    assert.strictEqual(settings.get().cleanup.apiKey, "sk-cleanup-secret", baseUrl);
+  }
+});
+
+test("a key typed with the new server is saved for it", async (t) => {
+  const dir = makeDir(t);
+  const { handlers, settings, form } = await savedForm(t, dir, {
+    commands: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-old", model: "m" },
+  });
+  const result = await handlers["settings:save"]({}, {
+    settings: { ...form, commands: { ...form.commands, baseUrl: "http://10.0.0.2:8080/v1", apiKey: "sk-new" } },
+    baseline: {},
+  });
+  assert.deepStrictEqual(result.droppedKeys, []);
+  assert.strictEqual(settings.get().commands.apiKey, "sk-new");
+});
+
+test("moving to another server also drops a saved key that couldn't be decrypted", async (t) => {
+  const dir = makeDir(t);
+  const blob = ciphertextOf("sk-locked");
+  const { handlers, form } = await savedForm(t, dir, {
+    cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "", apiKeyEncrypted: blob },
+  }, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+
+  const result = await handlers["settings:save"]({}, {
+    settings: { ...form, cleanup: { ...form.cleanup, baseUrl: "https://other.example/v1" } },
+    baseline: {},
+  });
+  assert.deepStrictEqual(result.droppedKeys, ["cleanup"]);
+  assert.ok(!("apiKeyEncrypted" in readFile(dir).cleanup), "the locked key would reach the new server once unlocked");
+  assert.deepStrictEqual(result.keyStorage.unreadable, []);
 });

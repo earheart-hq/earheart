@@ -13,6 +13,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { createOverlayVm } = require("./helpers/overlay-vm");
 
 const ROOT = path.join(__dirname, "..");
 const RENDERER = path.join(ROOT, "renderer");
@@ -164,91 +165,61 @@ test("the overlay and the decode splitter share one silence level", () => {
   // main/util/split-silence.js cuts decodes at pauses below its own copy of
   // it (overlay.js is a DOM script with nothing to import). Tuning one alone
   // would split live and final pause policy without any other test noticing.
-  const m = js.match(/^const QUIET_RMS = ([0-9.]+);/m);
-  assert.ok(m, "overlay.js defines QUIET_RMS as a numeric literal");
+  // Read from the running page, so how the constant is written doesn't matter.
+  const rig = createOverlayVm();
   const { QUIET_RMS } = require("../main/util/split-silence");
-  assert.strictEqual(Number(m[1]), QUIET_RMS);
+  assert.strictEqual(rig.eval("QUIET_RMS"), QUIET_RMS);
 });
 
-// The max-recording cap arrives over IPC and arms setTimeout(stopRecording,
-// cap * 1000). A non-positive cap fired the instant "Listening…" appeared and
-// an absurd one never fired (#210). recordingCapSeconds()'s own cases run in
-// settings-contract.test.js, beside the field range it must match.
-test("startRecording takes its cap through recordingCapSeconds", () => {
-  // Both timer sites (first samples, resume) read recording.maxSeconds, so the
-  // one validated assignment covers them.
-  assert.match(js, /maxSeconds:\s*recordingCapSeconds\(maxSeconds\)/);
-  assert.doesNotMatch(js, /maxSeconds:\s*maxSeconds\s*\|\|/);
-});
-
-// The overlay never takes focus (so dictation never steals it from the target
-// app), so its keys can't be reached from the keyboard — each needs a global
-// route instead, or a keyboard-only user can't perform it (PRODUCT.md:
-// "overlay actions — must be fully usable without a mouse"; #215, where
-// Discard had none). Each dictation key maps to: the overlay handler its click
-// runs, the channel main pushes to run that SAME handler, the pipeline
-// function that pushes it, the hotkey setting bound to that function, the
-// Settings field that edits it, and the `earheart --<flag>` for desktops where
-// global shortcuts can't register. The update prompt's buttons are a separate
-// card, not dictation actions, and are out of scope here.
-const KEYBOARD_ROUTES = {
-  pause: {
-    handler: "togglePause",
-    channel: "record:pause-toggle",
-    sender: "pauseToggle",
-    entry: "pauseToggle",
-    setting: "pauseHotkey",
-    field: "pause-hotkey",
-    flag: "--pause",
-  },
-  stop: {
-    handler: "stopRecording",
-    channel: "record:stop",
-    sender: "stopRecording",
-    entry: "toggle",
-    setting: "hotkey",
-    field: "hotkey",
-    flag: "--toggle",
-  },
-  cancel: {
-    handler: "cancelRecording",
-    channel: "record:discard",
-    sender: "discard",
-    entry: "discard",
-    setting: "discardHotkey",
-    field: "discard-hotkey",
-    flag: "--discard",
-  },
-};
-
-// A failed take's recovery row (#293). Not dictation keys, so no hotkey of
-// their own (a global key held for minutes after a failure would steal it from
-// every other app); each reaches the same pipeline entry through IPC and a CLI
-// flag a desktop shortcut can bind, and through the tray.
-const PANEL_ROUTES = {
-  "take-retry": { channel: "pipeline:retry", entry: "retryFailedTake", flag: "--retry", tray: "tray.retryFailed" },
-  "take-discard": { channel: "pipeline:discard-take", entry: "discardFailedTake", flag: "--discard", tray: "tray.discardFailed" },
-};
-
-function functionBody(source, name) {
-  const declaration = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(source);
-  assert.ok(declaration, `${name} function must exist`);
-  const bodyStart = source.indexOf("{", declaration.index + declaration[0].length - 1);
-  let depth = 0;
-  for (let i = bodyStart; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}" && --depth === 0) return source.slice(bodyStart, i + 1);
-  }
-  assert.fail(`${name} function has an unclosed body`);
+// A live take in the real overlay page, with stable nodes per id.
+async function liveTake(t, sid, maxSeconds = 30) {
+  const rig = createOverlayVm({ elements: true });
+  t.after(() => rig.send("record:cancel"));
+  rig.send("record:start", { sid, maxSeconds, livePreview: { enabled: false } });
+  await rig.settle();
+  rig.pump(8);
+  rig.deliver();
+  await rig.settle();
+  return rig;
 }
 
-test("every overlay dictation key has a keyboard route to the same handler", () => {
-  const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
-  const pipelineJs = read("main", "pipeline.js");
-  const mainJs = read("main", "main.js");
-  const settingsHtml = read("renderer", "settings.html");
-  const { DEFAULTS } = require("../main/settings");
+// What the page told main from `from` on, in a realm-neutral form (the VM's
+// objects have their own prototypes); audio as its byte length.
+function sentSince(rig, from) {
+  const replacer = (key, value) => (value?.byteLength !== undefined ? `bytes:${value.byteLength}` : value);
+  return rig.sent.slice(from).map(({ channel, payload }) => `${channel} ${JSON.stringify(payload ?? null, replacer)}`);
+}
 
+// The max-recording cap arrives over IPC and arms the stop timer at the first
+// samples. A non-positive cap fired the instant "Listening…" appeared and an
+// absurd one never fired (#210): anything unusable takes the 600 s default.
+// The validator's own cases run in settings-contract.test.js, beside the field
+// range it must match.
+test("record:start's cap stops the take on time, and an unusable one takes the default", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [maxSeconds, stopsAt] of [[30, 30], [-5, 600], [0, 600], [99999, 600]]) {
+    const rig = await liveTake(t, 500 + stopsAt, maxSeconds);
+    const stopped = async (ms) => {
+      t.mock.timers.tick(ms);
+      rig.deliver();
+      await rig.settle();
+      return rig.messages("audio:captured").length > 0;
+    };
+    assert.strictEqual(await stopped(stopsAt * 1000 - 1), false, `cap ${maxSeconds}: still recording before ${stopsAt} s`);
+    assert.strictEqual(await stopped(1), true, `cap ${maxSeconds}: stopped at ${stopsAt} s`);
+  }
+});
+
+const { KEYBOARD_ROUTES, PANEL_ROUTES } = require("./helpers/keyboard-routes");
+
+// Each overlay key's keyboard route (test/helpers/keyboard-routes.js), overlay
+// side: the key set is the route table's, a click and main's push do the same
+// thing to a live take, and Settings edits the hotkey bound to it. The other
+// links (pipeline entry → channel, hotkey and flag → entry) are exercised in
+// pipeline.test.js and main-lifecycle.test.js.
+test("every overlay dictation key has a keyboard route", () => {
+  const settingsHtml = fs.readFileSync(path.join(ROOT, "renderer", "settings.html"), "utf8");
+  const { DEFAULTS } = require("../main/settings");
   // Panel actions (the update card, a failed take's recovery row) aren't
   // dictation keys; their own keyboard routes are pinned in PANEL_ROUTES.
   const keys = [...html.matchAll(/<button id="([a-z-]+)"/g)]
@@ -257,116 +228,62 @@ test("every overlay dictation key has a keyboard route to the same handler", () 
   assert.deepStrictEqual(
     keys.sort(),
     Object.keys(KEYBOARD_ROUTES).sort(),
-    "a new overlay key needs a keyboard route in KEYBOARD_ROUTES"
+    "a new overlay key needs a keyboard route in test/helpers/keyboard-routes.js"
   );
-
-  for (const [id, route] of Object.entries(KEYBOARD_ROUTES)) {
-    const binding = js.match(new RegExp(`const (\\w+) = document\\.getElementById\\("${id}"\\)`));
-    assert.ok(binding, `overlay.js must bind #${id}`);
-    assert.match(
-      js,
-      new RegExp(`${binding[1]}\\.addEventListener\\("click", ${route.handler}\\)`),
-      `#${id}'s click must run ${route.handler}`
-    );
-    assert.match(
-      js,
-      new RegExp(`earheart\\.on\\("${route.channel}", ${route.handler}\\)`),
-      `${route.channel} must run ${route.handler}, the same handler as #${id}'s click`
-    );
-    assert.match(
-      functionBody(pipelineJs, route.sender),
-      new RegExp(`sendToOverlay\\("${route.channel}"`),
-      `pipeline.${route.sender} must push ${route.channel}`
-    );
-    if (route.entry !== route.sender) {
-      assert.match(
-        functionBody(pipelineJs, route.entry),
-        new RegExp(`\\b${route.sender}\\(\\)`),
-        `pipeline.${route.entry} must reach ${route.sender}`
-      );
-    }
-    assert.match(
-      pipelineJs,
-      new RegExp(`module\\.exports = \\{[^}]*\\b${route.entry},`),
-      `pipeline must export ${route.entry}`
-    );
+  for (const route of Object.values(KEYBOARD_ROUTES)) {
     assert.ok(Object.hasOwn(DEFAULTS, route.setting), `settings must default ${route.setting}`);
-    const slot = mainJs.match(new RegExp(`(\\w+): cfg\\.${route.setting},`));
-    assert.ok(slot, `applyHotkeys must register cfg.${route.setting}`);
-    const callback = `on${slot[1][0].toUpperCase()}${slot[1].slice(1)}`;
-    // The record slot goes through recordPress, which toggles directly in the
-    // default mode and via the double-tap recognizer when opted in.
-    const direct = new RegExp(`${callback}: \\(\\) => pipeline\\.${route.entry}\\(\\)`);
-    const viaRecordPress =
-      route.entry === "toggle" &&
-      new RegExp(`${callback}: recordPress,`).test(mainJs) &&
-      /function recordPress\(\) \{[^}]*else pipeline\.toggle\(\);/.test(mainJs);
-    assert.ok(
-      direct.test(mainJs) || viaRecordPress,
-      `the ${route.setting} slot must call pipeline.${route.entry}`
-    );
-    assert.match(
-      mainJs,
-      new RegExp(`argv\\.includes\\("${route.flag}"\\)\\) \\{\\s*pipeline\\.${route.entry}\\(\\)`),
-      `earheart ${route.flag} must call pipeline.${route.entry}`
-    );
     assert.match(settingsHtml, new RegExp(`<input id="${route.field}"`), `Settings must edit ${route.setting}`);
   }
 });
 
-test("a failed take's Retry and Discard have a keyboard route to the same pipeline entry", () => {
-  const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
-  const pipelineJs = read("main", "pipeline.js");
-  const mainJs = read("main", "main.js");
-  const trayJs = read("main", "tray.js");
+for (const [id, route] of Object.entries(KEYBOARD_ROUTES)) {
+  test(`#${id}'s click and main's ${route.channel} do the same to a live take`, async (t) => {
+    const effects = [];
+    for (const act of [(rig) => rig.click(id), (rig) => rig.send(route.channel)]) {
+      const rig = await liveTake(t, 700);
+      const from = rig.sent.length;
+      act(rig);
+      rig.deliver();
+      await rig.settle();
+      effects.push(sentSince(rig, from));
+    }
+    assert.ok(effects[0].length > 0, `#${id}'s click must act on the take`);
+    assert.deepStrictEqual(effects[1], effects[0], `${route.channel} must run what #${id}'s click runs`);
+  });
+}
+
+test("a failed take's Retry and Discard send their pipeline channel", () => {
   const ids = [...html.matchAll(/<button id="(take-[a-z-]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(ids.sort(), Object.keys(PANEL_ROUTES).sort(), "a new take- button needs a route in PANEL_ROUTES");
   for (const [id, route] of Object.entries(PANEL_ROUTES)) {
-    const binding = js.match(new RegExp(`const (\\w+) = document\\.getElementById\\("${id}"\\)`));
-    assert.ok(binding, `overlay.js must bind #${id}`);
-    const click = js.slice(js.indexOf(`${binding[1]}.addEventListener("click"`));
-    assert.match(click.slice(0, 200), new RegExp(`earheart\\.send\\("${route.channel}"\\)`), `#${id} must send ${route.channel}`);
-    assert.match(
-      pipelineJs,
-      new RegExp(`ipcMain\\.on\\("${route.channel}", \\(\\) => ${route.entry}\\(\\)\\)`),
-      `${route.channel} must run pipeline.${route.entry}`
-    );
-    assert.match(pipelineJs, new RegExp(`module\\.exports = \\{[^}]*\\b${route.entry},`), `pipeline must export ${route.entry}`);
-    const flagCall = mainJs.match(new RegExp(`argv\\.includes\\("${route.flag}"\\)\\) \\{\\s*pipeline\\.(\\w+)\\(\\)`));
-    assert.ok(flagCall, `earheart ${route.flag} must call the pipeline`);
-    if (flagCall[1] !== route.entry) {
-      assert.match(functionBody(pipelineJs, flagCall[1]), new RegExp(`\\b${route.entry}\\(\\)`), `earheart ${route.flag} must reach ${route.entry}`);
-    }
-    assert.match(
-      trayJs,
-      new RegExp(`label: t\\("${route.tray}"\\),[\\s\\S]{0,200}?click: \\(\\) => pipeline\\.${route.entry}\\(\\)`),
-      `the tray must offer ${route.tray}`
-    );
+    const rig = createOverlayVm({ elements: true });
+    rig.send("pipeline:status", { status: "error", detail: { failedTake: { expiresInSec: 120 } } });
+    assert.strictEqual(rig.element("take-actions").hidden, false, "the error card offers the take");
+    const from = rig.sent.length;
+    rig.click(id);
+    assert.deepStrictEqual(rig.sent.slice(from).map((m) => m.channel), [route.channel], `#${id} must send ${route.channel}`);
+    assert.strictEqual(rig.element("take-actions").hidden, true, "the row goes once clicked");
   }
 });
 
-// Execute the error-card branch with just its view dependencies: the wording
-// must describe the remaining lifetime, not round a few seconds up to a minute.
+// The error card, rendered by the real page: the wording must describe the
+// remaining lifetime, not round a few seconds up to a minute.
 test("the failed-take card does not promise a minute when less remains", () => {
-  const branch = js.match(/case "error":([\s\S]*?)\n\s*break;/);
-  assert.ok(branch, "the error-card branch exists");
-  const core = require("../renderer/i18n");
-  const translator = core.createTranslator({ locale: "en", catalogs: require("../renderer/locales") });
-  const tr = translator.t;
-  const render = new Function("detail", "setStatus", "takeNote", "takeActions", "cancelBtn", "syncOverlayHeight", "tr", "earheart", branch[1]);
+  const card = (failedTake, platform) => {
+    const rig = createOverlayVm({ elements: true, platform });
+    rig.send("pipeline:status", { status: "error", detail: { failedTake } });
+    return { note: rig.element("take-note"), actions: rig.element("take-actions"), cancel: rig.element("cancel") };
+  };
   for (const [seconds, duration] of [[5, "less than a minute"], [59, "less than a minute"], [60, "1 min"], [120, "2 min"]]) {
     for (const earlier of [false, true]) {
-      const note = {};
-      const actions = { hidden: true };
-      render({ failedTake: { expiresInSec: seconds, earlier } }, () => {}, note, actions, {}, () => {}, tr, { platform: "linux" });
+      const { note, actions } = card({ expiresInSec: seconds, earlier });
       assert.strictEqual(note.textContent, `${earlier ? "Earlier recording" : "Recording"} kept for ${duration}`);
       assert.strictEqual(actions.hidden, false);
     }
   }
   // The ✕ says where the recording stays: the tray menu, or on macOS the menu bar icon.
   for (const [platform, place] of [["linux", "tray menu"], ["win32", "tray menu"], ["darwin", "menu bar icon"]]) {
-    const cancel = {};
-    render({ failedTake: { expiresInSec: 120 } }, () => {}, {}, { hidden: true }, cancel, () => {}, tr, { platform });
+    const { cancel } = card({ expiresInSec: 120 }, platform);
     assert.match(cancel.title, new RegExp(place), platform);
   }
 });

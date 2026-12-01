@@ -822,7 +822,11 @@ app.whenReady().then(async () => {
     // 17. Kept recordings (#343). First the honest status, on this machine's
     // real secure storage: without it (headless Linux: no keyring) the switch
     // can't be turned on and says why; with it, it can.
-    const realStatus = await invokeHandlers.get("recordings:status")();
+    // Asked as the Settings window: main answers no other sender.
+    const realStatus = await invokeHandlers.get("recordings:status")({
+      sender: win.webContents,
+      senderFrame: win.webContents.mainFrame,
+    });
     const card = await waitFor(
       () => js(`(() => {
         const usage = document.getElementById("recordings-usage").textContent;

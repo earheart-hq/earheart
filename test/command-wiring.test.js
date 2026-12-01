@@ -6,6 +6,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const indexPath = require.resolve("../main/commands/index");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.join(path.dirname(indexPath), "..")] });
@@ -32,7 +33,7 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
   const stubs = {
     [resolveFrom("electron")]: {
       clipboard: { readText: async () => "", async writeText() {}, clear() {}, read: async () => [{ types: [] }] },
-      ipcMain: { handle: (channel, fn) => { log.handlers[channel] = fn; } },
+      ipcMain: { handle: (channel, fn) => { log.handlers[channel] = fromAllowedWindow(channel, fn); } },
       globalShortcut: {
         register(accelerator, fn) {
           if (occupied.includes(accelerator)) return false;

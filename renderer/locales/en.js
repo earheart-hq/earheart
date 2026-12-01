@@ -423,6 +423,8 @@
     "settings.keepSavedKey": "Keep saved key",
     "settings.savedKeyPlaceholder": "Saved — type a new key to replace it",
     "settings.keyRemovedOnSave": "The saved key will be removed when you save.",
+    "settings.keyRemovedForNewServer": "The saved key belongs to the previous server, so saving this address removes it. Enter the API key for the new server.",
+    "settings.keyRemovedServerChanged": "The saved key was removed because the server address changed. Enter the API key for the new server.",
     "settings.keyNotEncrypted": "Saved unencrypted: encrypting the key with your system's secure storage failed. The settings file is readable only by your user account.",
     "settings.plainHttpWarning": "This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.",
     "settings.cleanupModelPlaceholder": "llama3.2",

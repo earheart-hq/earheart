@@ -18,6 +18,7 @@ const ipcPath = require.resolve("../main/ipc");
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const hfModels = require("../main/services/hf-models");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
 
 // Load main/ipc.js against fakes, run init(), and return its handlers keyed by
@@ -86,7 +87,7 @@ function loadIpcHandlers(cfg, {
   const stubs = {
     [resolveFrom("electron")]: {
       app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
-      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; }, on() {} },
+      ipcMain: { handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); }, on() {} },
       shell,
     },
     [resolveFrom("./settings")]: settings,
@@ -1155,8 +1156,9 @@ test("model handlers answer a missing payload instead of throwing", async () => 
     assert.strictEqual(typeof result.ok, "boolean", `${channel}: ${JSON.stringify(result)}`);
     if (!result.ok) assert.strictEqual(typeof result.error, "string", channel);
   }
-  // models:cancel has nothing to cancel; nothing else may have written settings.
-  assert.deepStrictEqual(saved.map((s) => s.customModels.length), [1], "only remove-custom saves, a no-op filter");
+  // Each is refused at the IPC boundary (main/ipc-payloads.js) before its
+  // handler runs, so nothing writes settings.
+  assert.deepStrictEqual(saved, [], "no handler ran");
 });
 
 /* ---------------- windows, logs, permissions, history, updates ---------------- */

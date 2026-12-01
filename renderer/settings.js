@@ -12,6 +12,11 @@ let keyStorage = null; // how main stores API keys (settings:get keyStorage)
 // itself never reaches this window: its field stays empty unless the user
 // types a new key, and an empty field saves as "keep the saved key".
 let keys = {};
+// Section → the server (URL origin) its saved key was saved for, and the
+// sections whose saved key the last save removed because their server
+// changed (main/ipc/settings.js withResolvedKeys).
+let keyServers = {};
+let droppedKeys = new Set();
 let formattingStyles = []; // [{ id, label, hint }] — destination formatting styles
 let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
 
@@ -1044,6 +1049,28 @@ function clearedKeys() {
   return KEY_SECTIONS.filter((section) => keyCleared(section) && !$(`${section}-key`).value.trim());
 }
 
+// The origin a base URL sends to, or null when it names none. Must agree with
+// serviceOrigin in main/services/service-url.js.
+function urlOrigin(url) {
+  try {
+    return new URL(String(url ?? "").trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
+// Take main's answer on which keys are saved (settings:get, or a save's reply
+// with its `settings`), and which server each was saved for.
+function adoptKeys(data) {
+  keys = data.keys || {};
+  keyServers = Object.fromEntries(KEY_SECTIONS.map((section) => [section, urlOrigin(data.settings?.[section]?.baseUrl)]));
+  droppedKeys = new Set(Array.isArray(data.droppedKeys) ? data.droppedKeys : []);
+}
+
+// Whether saving now would move `section` to another server: main then
+// removes its saved key instead of sending it there.
+const movesServer = (section) => urlOrigin($(`${section}-url`).value) !== keyServers[section];
+
 // Each key field's placeholder, its "Remove saved key" button and its note.
 function renderKeyStorage() {
   for (const section of KEY_SECTIONS) {
@@ -1051,12 +1078,15 @@ function renderKeyStorage() {
     const value = field.value.trim();
     const saved = keys[section] === true;
     const cleared = saved && keyCleared(section);
-    field.placeholder = saved && !cleared ? i18n.t("settings.savedKeyPlaceholder") : "";
+    const moving = saved && !cleared && movesServer(section);
+    field.placeholder = saved && !cleared && !moving ? i18n.t("settings.savedKeyPlaceholder") : "";
     $(`${section}-key-saved`).hidden = !saved || Boolean(value);
     $(`${section}-key-remove`).textContent = i18n.t(cleared ? "settings.keepSavedKey" : "settings.removeSavedKey");
-    $(`${section}-key-storage`).textContent = cleared && !value
-      ? i18n.t("settings.keyRemovedOnSave")
-      : keyStorageNote(section, value);
+    let note = keyStorageNote(section, value);
+    if (!value && cleared) note = i18n.t("settings.keyRemovedOnSave");
+    else if (!value && moving) note = i18n.t("settings.keyRemovedForNewServer");
+    else if (!value && droppedKeys.has(section)) note = i18n.t("settings.keyRemovedServerChanged");
+    $(`${section}-key-storage`).textContent = note;
   }
 }
 
@@ -1086,7 +1116,11 @@ function renderUrlWarnings() {
   }
 }
 
-for (const section of KEY_SECTIONS) $(`${section}-url`).addEventListener("input", renderUrlWarnings);
+for (const section of KEY_SECTIONS) {
+  $(`${section}-url`).addEventListener("input", renderUrlWarnings);
+  // A new server address changes what a save does with the saved key.
+  $(`${section}-url`).addEventListener("input", renderKeyStorage);
+}
 i18n.onChange(renderKeyStorage);
 
 // Show each hotkey's registration failure under its field: the launch result
@@ -1291,7 +1325,7 @@ async function saveSettings() {
     baseline = sharedBaseline(current);
     // A typed key is in main now: empty its field (unless edited meanwhile)
     // so the key leaves this window, and show the new status.
-    if (result.keys) keys = result.keys;
+    if (result.keys) adoptKeys(result);
     if (result.keyStorage) keyStorage = result.keyStorage;
     resetKeyFields(KEY_SECTIONS.filter((section) =>
       unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`))));

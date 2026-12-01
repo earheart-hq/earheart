@@ -19,6 +19,17 @@ function serviceUrl(baseUrl, route) {
   return base.replace(/\/+$/, "") + route;
 }
 
+// The origin (scheme, host and port) a base URL sends to, or null when it
+// names none. An API key is saved for one origin: see withSavedKey
+// (main/ipc/models.js) and withResolvedKeys (main/ipc/settings.js).
+function serviceOrigin(url) {
+  try {
+    return new URL(String(url ?? "").trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
 // Default deadline for a short metadata request (a model list, an update feed).
 // Transcription and cleanup take their own, longer, per-service timeout.
 const HTTP_TIMEOUT_MS = 15000;
@@ -29,4 +40,4 @@ function authHeaders(apiKey) {
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }
 
-module.exports = { serviceUrl, authHeaders, HTTP_TIMEOUT_MS };
+module.exports = { serviceUrl, serviceOrigin, authHeaders, HTTP_TIMEOUT_MS };

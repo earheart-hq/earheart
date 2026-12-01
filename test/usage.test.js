@@ -424,6 +424,6 @@ test("usage: a listener that throws doesn't stop the count", (t) => {
 test("usage: main/usage.js has no network access", () => {
   const source = fs.readFileSync(USAGE, "utf8");
   const required = [...new Set([...source.matchAll(/require\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]))].sort();
-  assert.deepStrictEqual(required, ["./settings", "./util/logger", "./windows", "electron", "node:fs", "node:path"]);
+  assert.deepStrictEqual(required, ["./ipc-guard", "./settings", "./util/logger", "./windows", "electron", "node:fs", "node:path"]);
   assert.doesNotMatch(source, /\bfetch\s*\(|\bnet\b\.|XMLHttpRequest|WebSocket/);
 });

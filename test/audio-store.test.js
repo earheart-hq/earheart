@@ -212,6 +212,27 @@ test("seal/open round-trip and reject the wrong key or id", async () => {
   assert.throws(() => open(sealed, key, ID_B), { code: "unreadable" });
 });
 
+test("seal/open over several encryption steps keep format v1 byte for byte", () => {
+  // Sealed piece by piece into one buffer (#427 M7); the layout must be what
+  // a one-shot AES-256-GCM over the same bytes gives, so earlier recordings
+  // and later builds read each other.
+  const key = crypto.randomBytes(32);
+  const audio = crypto.randomBytes(2.5 * 1024 * 1024 + 3);
+  const sealed = seal(audio, key, ID_A);
+  assert.equal(sealed.length, HEADER_BYTES + audio.length);
+  assert.deepEqual([sealed.subarray(0, 4).toString("ascii"), sealed[4]], ["EHAU", 1]);
+  const iv = sealed.subarray(5, 17);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAAD(Buffer.concat([Buffer.from("EHAU"), Buffer.from([1]), Buffer.from(ID_A)]));
+  decipher.setAuthTag(sealed.subarray(17, HEADER_BYTES));
+  const plain = Buffer.concat([decipher.update(sealed.subarray(HEADER_BYTES)), decipher.final()]);
+  assert.ok(plain.equals(audio));
+  assert.ok(open(sealed, key, ID_A).equals(audio));
+  const damaged = Buffer.from(sealed);
+  damaged[damaged.length - 1] ^= 1;
+  assert.throws(() => open(damaged, key, ID_A), { code: "unreadable" });
+});
+
 test("full disk: the temp file is removed, nothing half-written remains, and the error is reported", async (t) => {
   const real = fs;
   let fail = false;

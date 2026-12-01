@@ -30,13 +30,24 @@ const {
   mergedRuns,
   soundSecondsFromMerged,
   squeezeFromMerged,
+  QUIET_RMS,
 } = require("./util/split-silence");
 const { joinText } = require("./util/join-text");
 // The overlay loads renderer/speech-probe.js as a plain <script>
 // (renderer/overlay.html); its CommonJS export guard lets the main process
 // apply the same speech verdict.
 const { containsSpeech, steadyBackground } = require("../renderer/speech-probe");
-const { encodeWav, toPcm16, wavSlice, wavToFloat32, wavSampleFrames, SAMPLE_RATE } = require("./util/wav");
+const {
+  encodeWav,
+  toPcm16,
+  wavSlice,
+  wavToFloat32,
+  wavPcm16,
+  pcm16ToFloat32,
+  wavSampleFrames,
+  wavDurationSec,
+  SAMPLE_RATE,
+} = require("./util/wav");
 
 // Longest audio one worker decode may receive when the speech has no pause to
 // cut at. Pauses do the real work; this is the backstop — a cap alone, even at
@@ -83,10 +94,14 @@ function retryable(failure) {
 // piece's edge, so every range is held to the cap again (fitCap). Each range keeps the index of the pause/cap range it came
 // from (`group`): a dead worker is counted once per group, so salvage cuts
 // can't make one bad stretch look like two.
+//
+// `floats(from, to)` is a range's samples as floats in [-1, 1], made when
+// that piece is decoded (see takeSamples).
 function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
-  if (!frames) return { ranges: [[0, 0, 0]], samples: new Float32Array(0) };
-  const { samples, sampleRate } = wavToFloat32(wav);
+  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0) };
+  const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
+  shape = { ...shape, quietRms };
   const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
   const cuts = new Set(natural);
   for (const c of salvageChunks) {
@@ -106,7 +121,28 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     while (group < natural.length && natural[group] <= from) group++;
     ranges.push([from, edges[i], group]);
   }
-  return { ranges, samples };
+  return { ranges, floats };
+}
+
+// PCM16 full scale: wavToFloat32 divides by this.
+const PCM16_SCALE = 32768;
+
+// A take's samples for planning, without a float copy of the whole take: an
+// hour is 57.6 M samples, 230 MB as floats, which was held for the whole
+// decode next to the 115 MB WAV (#427 M7). A mono take — every one the
+// overlay records — is planned on the WAV's own PCM16 samples with the
+// silence level scaled to match. The scale is a power of two, so every sum
+// and comparison in util/split-silence.js comes out exactly as it does on
+// floats, and so do the cuts (pinned by test/chunked-decode.test.js). A piece
+// becomes floats only when it is decoded. Anything else (more than one
+// channel, mixed down) keeps the float copy.
+function takeSamples(wav) {
+  const { pcm, channels, sampleRate } = wavPcm16(wav);
+  if (channels === 1) {
+    return { samples: pcm, sampleRate, quietRms: QUIET_RMS * PCM16_SCALE, floats: (from, to) => pcm16ToFloat32(pcm, from, to) };
+  }
+  const { samples } = wavToFloat32(wav);
+  return { samples, sampleRate, quietRms: QUIET_RMS, floats: (from, to) => samples.subarray(from, to) };
 }
 
 // Silence put around a piece that heard speech but decoded to nothing, for
@@ -263,7 +299,7 @@ async function transcribeChunked(
         piece.skipped = true;
         continue;
       }
-      const pieceSamples = plan.samples.subarray(piece.fromFrame, piece.toFrame);
+      const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
       const needsSoundCheck = minSoundSec > 0;
       const needsSqueeze = Number.isFinite(keepPauseSec);
       const merged =
@@ -402,4 +438,69 @@ async function transcribeChunked(
   return { text, partial, pieces };
 }
 
-module.exports = { transcribeChunked, MAX_DECODE_SECONDS, EVERY_PAUSE };
+// Longest audio one remote STT request carries (#427 M5). 16 kHz mono PCM16
+// is 1.92 MB a minute, so 5 minutes is about 9.6 MB: well under the 25 MB
+// upload limit of OpenAI and Groq, where a whole long take used to fail with
+// HTTP 413 every time. A take within it is still one request.
+const REMOTE_MAX_SECONDS = 300;
+// How far before the cap the cut looks for the quietest moment, so it lands
+// in a pause between sentences rather than inside a word.
+const REMOTE_LOOKBACK_SEC = 30;
+// The shortest last piece sent on its own (see transcribeRemote).
+const REMOTE_MIN_PIECE_SEC = 2;
+
+/**
+ * Remote STT for a whole take: one request when it fits REMOTE_MAX_SECONDS,
+ * otherwise pieces of at most that (the last one up to REMOTE_MIN_PIECE_SEC
+ * more, rather than a sliver on its own), cut at the quietest moment before each
+ * cap (util/split-silence.js, as the built-in decode's backstop cuts), sent
+ * one after another and joined in order.
+ *
+ * Unlike transcribeChunked, every piece goes as recorded — no noise gate, no
+ * squeezed pauses, no padded re-send: each is a request the provider bills,
+ * and none of that is the provider's model's problem. And a piece that fails
+ * fails the take, as one request did, so it is held for Retry with its audio
+ * rather than delivered with a hole. `runTranscribe` owns retrying one piece
+ * (util/retry.js), so a retry never re-sends the pieces already done.
+ *
+ * @param {Buffer} wav mono PCM16
+ * @param {object} deps
+ * @param {(wav: Buffer) => Promise<string>} deps.runTranscribe one request
+ * @param {number} [deps.maxSec]
+ * @param {() => boolean} [deps.stale] true once the session was cancelled
+ * @returns {Promise<{text: string, partial: false, stale?: true}>}
+ */
+async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECONDS, stale = () => false }) {
+  const send = async (piece) => ((await runTranscribe(piece)) || "").trim();
+  let take = null;
+  if (wavDurationSec(wav) > maxSec) {
+    try {
+      take = wavPcm16(wav);
+    } catch {
+      // Not a WAV this can cut: the service gets it whole, as before.
+    }
+  }
+  if (!take || take.channels !== 1) return { text: await send(wav), partial: false };
+  const cuts = splitPoints(take.pcm, take.sampleRate, {
+    maxSec,
+    minPauseSec: Infinity, // only the cap cuts: as few requests as it takes
+    quietRms: QUIET_RMS * PCM16_SCALE,
+    lookbackSec: REMOTE_LOOKBACK_SEC,
+  });
+  // A cut can land right at the cap, leaving a sliver after it — often the
+  // quiet before the user stopped. Sent alone, that is a clip some services
+  // refuse as too short (failing the take the same way on every retry) or
+  // hear a word in. It rides with the piece before instead: the cap is far
+  // enough under the services' limits to take REMOTE_MIN_PIECE_SEC more.
+  if (cuts.length && take.frameCount - cuts.at(-1) < REMOTE_MIN_PIECE_SEC * take.sampleRate) cuts.pop();
+  if (!cuts.length) return { text: await send(wav), partial: false };
+  const edges = [0, ...cuts, take.frameCount];
+  let text = "";
+  for (let i = 1; i < edges.length; i++) {
+    if (stale()) return { text: "", partial: false, stale: true };
+    text = joinText(text, await send(wavSlice(wav, edges[i - 1], edges[i])));
+  }
+  return { text, partial: false };
+}
+
+module.exports = { transcribeChunked, transcribeRemote, MAX_DECODE_SECONDS, REMOTE_MAX_SECONDS, EVERY_PAUSE };
