@@ -1474,3 +1474,197 @@ test("enter is not grabbed when it is a configured hotkey or the OS refuses", ()
   assert.ok(refused.calls.warnings.some((w) => /enter-to-stop/.test(w)));
   assert.doesNotThrow(() => refused.hotkeys.armEnter(false));
 });
+
+/* ---------------- one accelerator identity for every slot (L7) ---------------- */
+
+// Electron accepts several spellings of one key; the OS sees one key. Each is
+// a respelling of A ("CommandOrControl+Shift+Space") on every platform.
+const A_SPELLINGS = ["Shift+CommandOrControl+Space", "CmdOrCtrl+Shift+Space", "commandorcontrol+shift+space"];
+
+test("sameAccelerator matches aliases, modifier order and case, never an empty key", () => {
+  const { hotkeys } = loadHotkeys();
+  for (const spelling of A_SPELLINGS) assert.ok(hotkeys.sameAccelerator(A, spelling), spelling);
+  assert.ok(hotkeys.sameAccelerator("Control+Alt+K", "Alt+Ctrl+K"));
+  assert.ok(hotkeys.sameAccelerator("Option+Shift+K", "Shift+Alt+K"));
+  assert.ok(hotkeys.sameAccelerator("Return", "Enter"));
+  assert.ok(hotkeys.sameAccelerator("Ctrl+Esc", "Control+Escape"));
+  // CommandOrControl is Ctrl except on macOS, where it is Cmd.
+  assert.strictEqual(hotkeys.sameAccelerator("CommandOrControl+K", "Ctrl+K"), process.platform !== "darwin");
+  assert.strictEqual(hotkeys.sameAccelerator("CommandOrControl+K", "Command+K"), process.platform === "darwin");
+  // Electron parses Command/Cmd as Super/Meta everywhere (Cmd on macOS, Win
+  // on Windows), though Linux and Windows display them apart.
+  assert.ok(hotkeys.sameAccelerator("Command+K", "Super+K"));
+  assert.ok(hotkeys.sameAccelerator("Cmd+K", "Meta+K"));
+  assert.ok(!hotkeys.sameAccelerator(A, B));
+  assert.ok(!hotkeys.sameAccelerator("Shift+K", "K"));
+  assert.ok(!hotkeys.sameAccelerator("", ""));
+  assert.ok(!hotkeys.sameAccelerator(undefined, A));
+});
+
+test("record and pause in two spellings of one key collide, warm and cold", () => {
+  for (const spelling of A_SPELLINGS) {
+    const cold = loadHotkeys();
+    const first = cold.hotkeys.applyPair(pair(A, spelling));
+    assert.deepStrictEqual(first.record, { ok: true });
+    assert.strictEqual(first.pause.error, `"${prettyHotkey(spelling)}" is already used by the record hotkey`);
+    assert.deepStrictEqual(cold.calls.events, [`register:${A}`], "the respelling never reaches the OS");
+
+    const { hotkeys, calls } = loadHotkeys();
+    hotkeys.applyPair(pair(A, B));
+    clearCalls(calls);
+    const warm = hotkeys.applyPair(pair(A, spelling));
+    assert.deepStrictEqual(warm.record, { ok: true });
+    assert.match(warm.pause.error, /already used by the record hotkey/);
+    assert.deepStrictEqual(calls.events, []);
+  }
+});
+
+test("every slot reports a respelled clash by name, not as another app's key", () => {
+  const spelling = A_SPELLINGS[0];
+  const base = { record: A, pause: B, discard: D, correct: C, palette: E };
+  const callbacks = { onRecord() {}, onPause() {}, onDiscard() {}, onCorrect() {}, onPalette() {} };
+  for (const slot of ["pause", "discard", "correct", "palette"]) {
+    const { hotkeys, calls, bindings } = loadHotkeys();
+    hotkeys.applyAll({ ...base, ...callbacks });
+    clearCalls(calls);
+
+    const result = hotkeys.applyAll({ ...base, ...callbacks, [slot]: spelling });
+
+    assert.deepStrictEqual(result[slot], {
+      ok: false,
+      error: `"${prettyHotkey(spelling)}" is already used by the record hotkey`,
+    }, slot);
+    assert.deepStrictEqual(result.record, { ok: true }, slot);
+    assert.ok(!calls.events.includes(`register:${spelling}`), `${slot}: no OS attempt`);
+    assert.ok(bindings.has(A), `${slot}: record keeps its binding`);
+    if (slot !== "discard") assert.ok(bindings.has(base[slot]), `${slot}: keeps its binding`);
+  }
+});
+
+test("a slot asking for its own key in another spelling is unchanged", () => {
+  const { hotkeys, calls, bindings } = loadHotkeys();
+  hotkeys.applyAll({ ...all(A, B, D), correct: C, onCorrect() {} });
+  clearCalls(calls);
+
+  const result = hotkeys.applyAll({ ...all(A_SPELLINGS[0], B, D), correct: "Alt+CmdOrCtrl+C", onCorrect() {} });
+
+  assert.ok(Object.values(result).every((slot) => slot.ok), JSON.stringify(result));
+  assert.deepStrictEqual(calls.events, [], "nothing is dropped and re-grabbed");
+  assert.ok(bindings.has(A) && bindings.has(C));
+});
+
+test("a swap spelled differently releases both keys before taking them", () => {
+  const triggered = [];
+  const { hotkeys, calls, bindings } = loadHotkeys();
+  hotkeys.applyPair(pair(A, B));
+  clearCalls(calls);
+  const respelledB = "Alt+CommandOrControl+P";
+  const respelledA = A_SPELLINGS[0];
+
+  const result = hotkeys.applyPair(
+    pair(respelledB, respelledA, () => triggered.push("record"), () => triggered.push("pause"))
+  );
+
+  assert.deepStrictEqual(result, { record: { ok: true }, pause: { ok: true } });
+  assert.deepStrictEqual(calls.events, [
+    `unregister:${A}`, `unregister:${B}`, `register:${respelledB}`, `register:${respelledA}`,
+  ]);
+  bindings.get(respelledB)();
+  bindings.get(respelledA)();
+  assert.deepStrictEqual(triggered, ["record", "pause"]);
+});
+
+test("enter-to-stop treats a configured Return as Enter", () => {
+  const { hotkeys, calls } = loadHotkeys();
+  hotkeys.applyAll(all(A, "", "Return"));
+  assert.strictEqual(hotkeys.armEnter(true, () => {}), false);
+  assert.ok(calls.warnings.some((w) => /already a configured hotkey/.test(w)));
+});
+
+/* ---------------- a refused registration restores the previous set ---------------- */
+
+// Whichever registration of a save the OS refuses — the first, the last, or
+// one after keys were released for a swap — every slot ends where it was:
+// each old key fires its old callback, nothing new is held, and re-applying
+// the old settings has nothing to do.
+function refuseNth(n) {
+  const gate = { saving: false, count: 0 };
+  return { gate, registerImpl: () => !(gate.saving && ++gate.count === n) };
+}
+
+test("the Nth refused registration of a pair transaction restores both previous bindings", () => {
+  const scenarios = [
+    { name: "two free keys", before: [A, B], after: [C, D] },
+    { name: "a swap", before: [A, B], after: [B, A] },
+    { name: "a free and a crossed key", before: [A, B], after: [B, C] },
+  ];
+  for (const { name, before, after } of scenarios) {
+    // Count the registrations this save makes when nothing is refused.
+    const dry = loadHotkeys();
+    dry.hotkeys.applyPair(pair(...before));
+    clearCalls(dry.calls);
+    dry.hotkeys.applyPair(pair(...after));
+    const total = dry.calls.registered.length;
+    assert.strictEqual(total, 2, name);
+
+    for (let n = 1; n <= total; n++) {
+      const label = `${name}, registration ${n} of ${total} refused`;
+      const { gate, registerImpl } = refuseNth(n);
+      const fired = [];
+      const { hotkeys, calls, bindings } = loadHotkeys({ registerImpl });
+      hotkeys.applyPair(pair(...before, () => fired.push("old-record"), () => fired.push("old-pause")));
+      gate.saving = true;
+      const result = hotkeys.applyPair(pair(...after, () => fired.push("new-record"), () => fired.push("new-pause")));
+      gate.saving = false;
+
+      const errors = [result.record, result.pause].map((slot) => slot.error);
+      assert.ok(errors.every(Boolean), `${label}: both slots report not changed`);
+      assert.ok(errors.some((error) => /^Could not register/.test(error)), label);
+      assert.ok(errors.some((error) => /^Not changed: the (record|pause) hotkey/.test(error)), label);
+      assert.deepStrictEqual(new Set(bindings.keys()), new Set(before), label);
+      for (const key of before) bindings.get(key)();
+      assert.deepStrictEqual(fired, ["old-record", "old-pause"], label);
+      clearCalls(calls);
+      hotkeys.applyPair(pair(...before));
+      assert.deepStrictEqual(calls.events, [], `${label}: the old pair is exactly what is held`);
+    }
+  }
+});
+
+test("the Nth refused registration of a rotation through correction restores every slot", () => {
+  const callbacks = (tag) => ({
+    onRecord: () => `record${tag}`, onPause: () => `pause${tag}`,
+    onDiscard: () => `discard${tag}`, onCorrect: () => `correct${tag}`,
+  });
+  const before = { record: A, pause: B, discard: D, correct: C };
+  const after = { record: B, pause: C, discard: D, correct: A };
+  const dry = loadHotkeys();
+  dry.hotkeys.applyAll({ ...before, ...callbacks("") });
+  clearCalls(dry.calls);
+  dry.hotkeys.applyAll({ ...after, ...callbacks("") });
+  const total = dry.calls.registered.length;
+  assert.strictEqual(total, 3);
+
+  for (let n = 1; n <= total; n++) {
+    const label = `registration ${n} of ${total} refused`;
+    const { gate, registerImpl } = refuseNth(n);
+    const { hotkeys, calls, bindings } = loadHotkeys({ registerImpl });
+    hotkeys.applyAll({ ...before, ...callbacks(":old") });
+    gate.saving = true;
+    const result = hotkeys.applyAll({ ...after, ...callbacks(":new") });
+    gate.saving = false;
+
+    for (const slot of ["record", "pause", "correct"]) {
+      assert.strictEqual(result[slot].ok, false, `${label}: ${slot} ${JSON.stringify(result)}`);
+      assert.ok(!result[slot].unbound, `${label}: ${slot} keeps its key`);
+    }
+    assert.deepStrictEqual(result.discard, { ok: true }, label);
+    assert.deepStrictEqual(new Set(bindings.keys()), new Set([A, B, C]), label);
+    for (const slot of ["record", "pause", "correct"]) {
+      assert.strictEqual(bindings.get(before[slot])(), `${slot}:old`, label);
+    }
+    clearCalls(calls);
+    hotkeys.applyAll({ ...before, ...callbacks(":old") });
+    assert.deepStrictEqual(calls.events, [], `${label}: the old set is exactly what is held`);
+  }
+});
