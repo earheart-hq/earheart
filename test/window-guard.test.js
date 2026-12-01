@@ -12,7 +12,31 @@ const {
   guardNavigation,
   shouldGrantPermission,
   installPermissionHandler,
+  disableSpellchecker,
 } = require("../main/window-guard");
+
+test("disableSpellchecker turns the session's spellchecker off and clears its languages", () => {
+  // Probed on Linux, Electron 45: the session downloads en-US Hunspell
+  // dictionaries from Google's CDN even with every window's spellcheck off
+  // and setSpellCheckerEnabled(false); only an empty language list stops it.
+  const calls = [];
+  disableSpellchecker({
+    setSpellCheckerEnabled: (on) => calls.push(["enabled", on]),
+    setSpellCheckerLanguages: (langs) => calls.push(["languages", langs]),
+  });
+  assert.deepStrictEqual(calls, [["enabled", false], ["languages", []]]);
+});
+
+test("disableSpellchecker survives a platform where languages can't be set (macOS)", () => {
+  const calls = [];
+  disableSpellchecker({
+    setSpellCheckerEnabled: (on) => calls.push(["enabled", on]),
+    setSpellCheckerLanguages: () => {
+      throw new Error("not supported");
+    },
+  });
+  assert.deepStrictEqual(calls, [["enabled", false]]);
+});
 
 const RENDERER = path.join(__dirname, "..", "renderer");
 const page = (name) => pathToFileURL(path.join(RENDERER, name)).href;

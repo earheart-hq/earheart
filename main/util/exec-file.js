@@ -9,6 +9,7 @@ function execFileAsync(cmd, args, options = {}) {
       if (!err) return resolve(stdout);
       // Prefer the tool's own stderr, but keep the raw error underneath so a
       // caller can tell a timeout or abort apart from a real failure.
+      /** @type {Error & {killed?: boolean, aborted?: boolean}} */
       const wrapped = new Error(stderr?.trim() || err.message, { cause: err });
       wrapped.killed = !!err.killed;
       wrapped.aborted = err.name === "AbortError" || err.code === "ABORT_ERR";

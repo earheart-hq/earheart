@@ -113,6 +113,7 @@
     "error.serviceUnreachable": "Nu s-a putut ajunge la {host}",
     "error.serviceBadReply": "{service} a returnat un răspuns care nu este JSON",
     "error.serviceDropped": "{service} a întrerupt conexiunea înainte de a termina răspunsul",
+    "error.serviceRedirect": "{service} a redirecționat către altă adresă — pune adresa finală în Setări",
     "error.serviceAuth": "Eroare {service} {status} — verifică cheia API în Setări",
     "error.serviceStatus": "Eroare {service} {status}",
     "overlay.pause": "Pauză",

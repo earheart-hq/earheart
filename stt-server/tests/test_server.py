@@ -117,8 +117,7 @@ def test_unsupported_response_format(client, recognizer, response_format):
     response = transcribe(client, response_format=response_format)
     assert response.status_code == 400
     assert response.json()["detail"] == (
-        f"Unsupported response_format {response_format!r} "
-        "(supported: json, text, verbose_json)"
+        f"Unsupported response_format {response_format!r} (supported: json, text, verbose_json)"
     )
     recognizer.recognize.assert_not_called()
 
@@ -160,9 +159,7 @@ def test_missing_upload(client, recognizer):
     recognizer.recognize.assert_not_called()
 
 
-def test_oversized_upload_is_rejected_before_decode(
-    client, recognizer, monkeypatch
-):
+def test_oversized_upload_is_rejected_before_decode(client, recognizer, monkeypatch):
     monkeypatch.setattr(server, "MAX_UPLOAD_BYTES", 1024 * 1024)
     response = transcribe(client, b"x" * (1024 * 1024 + 1))
     assert response.status_code == 413
@@ -228,9 +225,7 @@ def test_low_rate_audio_is_bounded_by_projected_output(client, recognizer, monke
         (100, 16000, 2, 1200),
     ],
 )
-def test_peak_working_set_accounts_for_live_resampling_arrays(
-    frames, rate, channels, expected
-):
+def test_peak_working_set_accounts_for_live_resampling_arrays(frames, rate, channels, expected):
     assert server.peak_working_set_bytes(frames, rate, channels) == expected
 
 

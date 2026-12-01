@@ -92,3 +92,22 @@ test("update metadata fetch wraps transport failures", async () => {
     /^Error: Could not reach the update server: fetch failed$/
   );
 });
+
+test("update metadata fetch reads a body stall net.fetch reports as AbortError as a timeout", async () => {
+  // Under Electron, a deadline firing mid-body rejects text() with a plain
+  // AbortError, not a TimeoutError (probed on Electron 45).
+  const fetchImpl = async (url, init) => ({
+    status: 200,
+    ok: true,
+    text: () =>
+      new Promise((resolve, reject) => {
+        init.signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
+        );
+      }),
+  });
+  await assert.rejects(
+    () => fetchUpdateText("https://example.test/latest.yml", { timeoutMs: 20, fetchImpl }),
+    /^Error: Update server timed out$/
+  );
+});

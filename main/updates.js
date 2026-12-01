@@ -42,6 +42,7 @@ const feed = require("./services/update-feed");
 const { trayOrMenuBar } = require("./util/tray-place");
 const { t } = require("./i18n");
 const { fetchUpdateText } = require("./services/update-fetch");
+const { httpFetch } = require("./util/http-fetch");
 const releaseNotes = require("./services/release-notes");
 const settings = require("./settings");
 const windows = require("./windows");
@@ -650,7 +651,7 @@ async function downloadAsset(info, signal) {
   if (url.startsWith("file://")) {
     body = fs.createReadStream(fileURLToPath(url));
   } else {
-    const res = await fetch(url, { signal });
+    const res = await httpFetch(url, { signal });
     if (!res.ok || !res.body) throw new Error(`Download failed: HTTP ${res.status}`);
     body = Readable.fromWeb(res.body);
   }

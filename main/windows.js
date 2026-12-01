@@ -79,6 +79,13 @@ function createAppWindow(role, { webPreferences, ...options }) {
     ...options,
     webPreferences: {
       ...webPreferences,
+      // No window uses Chromium's spellchecker (every text field opts out:
+      // they hold dictated words, names and code, not prose to correct), and
+      // on Windows and Linux merely enabling it downloads Hunspell
+      // dictionaries from Google's servers. After the spread, so no caller can
+      // turn it back on. The session-wide switch, which is what actually stops
+      // the download, is window-guard.js disableSpellchecker.
+      spellcheck: false,
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,

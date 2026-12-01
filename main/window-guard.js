@@ -74,9 +74,26 @@ function installPermissionHandler(session) {
   });
 }
 
+// No undisclosed outbound calls: on Windows and Linux, Chromium's spellchecker
+// downloads Hunspell dictionaries from Google's CDN, and the session owns that
+// download — it happens even though every window sets `spellcheck: false`
+// (windows.js) and even after setSpellCheckerEnabled(false). An empty language
+// list is what stops it. Nothing in the app spellchecks: every text field holds
+// dictated words, names or code and opts out. macOS uses the OS spellchecker,
+// downloads nothing, and doesn't support setting the languages.
+function disableSpellchecker(session) {
+  session.setSpellCheckerEnabled(false);
+  try {
+    session.setSpellCheckerLanguages([]);
+  } catch {
+    // macOS: nothing to download, nothing to clear.
+  }
+}
+
 module.exports = {
   isAppPage,
   guardNavigation,
   shouldGrantPermission,
   installPermissionHandler,
+  disableSpellchecker,
 };

@@ -1,8 +1,9 @@
 // Downloads and tracks the in-process models (STT + cleanup).
 //
 // Everything is keyed off a base directory (Electron's userData/models in the
-// app; a temp dir in tests) so this module has no Electron dependency and is
-// unit-testable against a local HTTP server.
+// app; a temp dir in tests) so this module is unit-testable against a local
+// HTTP server. Downloads go through util/http-fetch.js: Electron's net.fetch in
+// the app (system proxy, OS trust store), Node's fetch in tests.
 //
 // Each file is streamed to `<name>.part`, with resume metadata in
 // `<name>.part.json`, then validated against its configured size and optional
@@ -19,6 +20,7 @@ const { Readable, Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 
 const { totalBytes, assertPathSegment } = require("./registry");
+const { httpFetch } = require("../util/http-fetch");
 
 const MARKER = ".complete";
 
@@ -272,7 +274,7 @@ async function installPart(paths, dest) {
 }
 
 async function fetchFull(file, signal) {
-  const res = await fetch(file.url, { signal });
+  const res = await httpFetch(file.url, { signal });
   if (res.status !== 200 || !res.body) throw httpError(file, res);
   return res;
 }
@@ -301,7 +303,7 @@ async function openResumableFetch(paths, file, partial, signal) {
   const headers = { Range: `bytes=${partial.size}-` };
   const validator = ifRangeValue(partial.metadata);
   if (validator) headers["If-Range"] = validator;
-  const res = await fetch(file.url, { headers, signal });
+  const res = await httpFetch(file.url, { headers, signal });
 
   if (res.status === 206 && resumedResponseIsCompatible(res, partial, file)) {
     return { res, offset: partial.size };

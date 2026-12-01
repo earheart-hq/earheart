@@ -141,6 +141,7 @@
     "error.serviceUnreachable": "Couldn't reach {host}",
     "error.serviceBadReply": "{service} returned a response that isn't JSON",
     "error.serviceDropped": "{service} dropped the connection before finishing its reply",
+    "error.serviceRedirect": "{service} redirected to another address — put the final URL in Settings",
     "error.serviceAuth": "{service} error {status} — check the API key in Settings",
     "error.serviceStatus": "{service} error {status}",
 
