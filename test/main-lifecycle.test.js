@@ -59,6 +59,7 @@ async function loadMain(
     getSttReadiness = () => sttReadiness, // throws to fail startup late
     openedAtLogin = false, // macOS: launched by the login item
     logPath = "/home/u/.config/Earheart/logs/earheart.log",
+    commandAccelerator = "", // the key main/commands holds
   } = {}
 ) {
   const events = [];
@@ -178,7 +179,7 @@ async function loadMain(
       applyHotkey: () => ({ ok: true, empty: true }),
       capabilities: () => ({}),
       getHotkeyStatus: () => ({ ok: true, empty: true }),
-      getAccelerator: () => "",
+      getAccelerator: () => commandAccelerator,
       isRecording: () => false,
     },
     "./recordings": {
@@ -322,6 +323,14 @@ test("the first instance forwards a second instance's --toggle and --pause", asy
   // Launched again with no action (e.g. from the app menu): show Settings.
   secondInstance({}, ["/opt/Earheart/earheart"]);
   assert.deepStrictEqual(events, ["pipeline.toggle", "pipeline.pauseToggle", "openSettings"]);
+});
+
+test("a save cannot move a dictation hotkey onto the voice command hotkey's key", async () => {
+  const { ipcInit, shortcuts } = await loadMain({ commandAccelerator: "CommandOrControl+Alt+K" });
+  const results = ipcInit.applyHotkeys(makeCfg({ pauseHotkey: "Alt+CmdOrCtrl+K" }));
+  assert.strictEqual(results.pauseHotkey.ok, false);
+  assert.match(results.pauseHotkey.error, /already used by the voice command hotkey/);
+  assert.ok(shortcuts.has(PAUSE), "pause keeps its binding");
 });
 
 test("a healthy launch registers both hotkeys and announces ready", async () => {
