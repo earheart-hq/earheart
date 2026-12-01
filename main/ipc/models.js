@@ -1,5 +1,7 @@
 // In-process model management, custom Hugging Face models, and STT/cleanup test IPC handlers.
 
+const { SECRET_SECTIONS } = require("../secret-store");
+
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
 function createModelsIpc(deps) {
@@ -128,6 +130,33 @@ function createModelsIpc(deps) {
     );
   }
 
+  function originOf(url) {
+    try {
+      return new URL(String(url).trim()).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  // A Test or model lookup from Settings, which never holds the saved API key
+  // (settings:get leaves keys out). A key typed in the form is used as is;
+  // with none, main adds the section's saved key, but only for the server it
+  // was saved for, so a changed address never receives it. `clearKey` (the
+  // form's "remove the saved key") tests without one.
+  function withSavedKey(section, cfg) {
+    if (!cfg || typeof cfg !== "object") return cfg;
+    const { clearKey, section: _section, ...rest } = cfg;
+    if (typeof rest.apiKey === "string" && rest.apiKey.trim()) return rest;
+    if (clearKey === true) return { ...rest, apiKey: "" };
+    const saved = SECRET_SECTIONS.includes(section) ? settings.get()?.[section] : null;
+    if (!saved?.apiKey || rest.engine === "builtin") return rest;
+    const origin = originOf(rest.baseUrl);
+    // No usable address: let the service report it (serviceUrl), keyless.
+    if (!origin) return rest;
+    if (origin === originOf(saved.baseUrl)) return { ...rest, apiKey: saved.apiKey };
+    throw new Error("The saved API key is only sent to the saved server. Enter the API key to test a different one.");
+  }
+
   function register({ onCleanupDownloaded: completed = () => {} } = {}) {
     onCleanupDownloaded = completed;
 
@@ -135,14 +164,14 @@ function createModelsIpc(deps) {
     // in-process engine) to verify it actually works.
     ipcMain.handle("stt:test", wrap(async (event, cfg) => {
       const wav = encodeSilenceWav(0.5);
-      await route.transcribe(wav, cfg);
+      await route.transcribe(wav, withSavedKey("stt", cfg));
       return { ok: true };
     }));
 
     // List the models an external OpenAI-compatible service offers, so the
     // settings UI can present them as a pick-list instead of a free-text field.
     ipcMain.handle("models:list-remote", wrap(async (event, cfg) => {
-      const models = await listRemoteModels(cfg || {});
+      const models = await listRemoteModels(withSavedKey(cfg?.section, cfg || {}));
       return { ok: true, models };
     }));
 
@@ -202,7 +231,7 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("cleanup:test", wrap(async (event, cfg) => {
       const sample = "um so this is uh a test of the cleanup service";
-      const result = await route.clean(sample, cfg, undefined, {
+      const result = await route.clean(sample, withSavedKey("cleanup", cfg), undefined, {
         maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
       });
       return { ok: true, sample: result.slice(0, 200) };

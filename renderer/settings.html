@@ -349,10 +349,15 @@
             <div class="field">
               <label for="commands-url">Base URL</label>
               <input id="commands-url" placeholder="https://api.example.com/v1" />
+              <p id="commands-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
             </div>
             <div class="field">
               <label for="commands-key">API key <span class="muted">(optional for local servers)</span></label>
               <input id="commands-key" type="password" autocomplete="off" />
+              <input id="commands-key-clear" type="hidden" value="" />
+              <div class="row" id="commands-key-saved" hidden>
+                <button id="commands-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+              </div>
               <p id="commands-key-storage" class="hint" aria-live="polite"></p>
             </div>
             <div class="field">
@@ -461,10 +466,15 @@
               <label for="stt-url" data-i18n="settings.baseUrl">Base URL</label>
               <input id="stt-url" placeholder="http://127.0.0.1:8484/v1" data-i18n-attr="placeholder:settings.sttUrlPlaceholder" />
               <p class="hint">The app calls <code>{base URL}/audio/transcriptions</code>.</p>
+              <p id="stt-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
             </div>
             <div class="field">
               <label for="stt-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
               <input id="stt-key" type="password" autocomplete="off" />
+              <input id="stt-key-clear" type="hidden" value="" />
+              <div class="row" id="stt-key-saved" hidden>
+                <button id="stt-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+              </div>
               <p id="stt-key-storage" class="hint" aria-live="polite"></p>
             </div>
             <div class="grid-2">
@@ -585,10 +595,15 @@
                 <label for="cleanup-url" data-i18n="settings.baseUrl2">Base URL</label>
                 <input id="cleanup-url" placeholder="http://127.0.0.1:11434/v1" data-i18n-attr="placeholder:settings.cleanupUrlPlaceholder" />
                 <p class="hint">The app calls <code>{base URL}/chat/completions</code>.</p>
+                <p id="cleanup-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
               </div>
               <div class="field">
                 <label for="cleanup-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers2">(optional for local servers)</span></label>
                 <input id="cleanup-key" type="password" autocomplete="off" />
+                <input id="cleanup-key-clear" type="hidden" value="" />
+                <div class="row" id="cleanup-key-saved" hidden>
+                  <button id="cleanup-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+                </div>
                 <p id="cleanup-key-storage" class="hint" aria-live="polite"></p>
               </div>
               <div class="field">
@@ -1022,6 +1037,7 @@
     <script src="snippets.js"></script>
     <script src="prompt-diff.js"></script>
     <script src="settings-sync.js"></script>
+    <script src="url-safety.js"></script>
     <script src="permission-status.js"></script>
     <script src="model-progress.js"></script>
     <script src="model-save.js"></script>

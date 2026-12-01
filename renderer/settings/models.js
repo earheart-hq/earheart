@@ -334,9 +334,14 @@ function bindTest(buttonId, resultId, channel, getCfg) {
   });
 }
 
-bindTest("stt-test", "stt-test-result", "stt:test", () => collect().stt);
+// The form never holds the saved key: with the key field empty, main tests
+// with the saved one (for the saved server only), and "Remove saved key"
+// tests without a key (main/ipc/models.js withSavedKey).
+const keyChoice = (section) => (clearedKeys().includes(section) ? { clearKey: true } : {});
+bindTest("stt-test", "stt-test-result", "stt:test", () => ({ ...collect().stt, ...keyChoice("stt") }));
 bindTest("cleanup-test", "cleanup-test-result", "cleanup:test", () => ({
   ...collect().cleanup,
+  ...keyChoice("cleanup"),
   enabled: true,
 }));
 
@@ -379,11 +384,11 @@ function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
 
 bindFetchModels("stt-fetch-models", "stt-fetch-result", "stt-model-list", () => {
   const c = collect().stt;
-  return { baseUrl: c.baseUrl, apiKey: c.apiKey };
+  return { section: "stt", baseUrl: c.baseUrl, apiKey: c.apiKey, ...keyChoice("stt") };
 });
 bindFetchModels("cleanup-fetch-models", "cleanup-fetch-result", "cleanup-model-list", () => {
   const c = collect().cleanup;
-  return { baseUrl: c.baseUrl, apiKey: c.apiKey };
+  return { section: "cleanup", baseUrl: c.baseUrl, apiKey: c.apiKey, ...keyChoice("cleanup") };
 });
 
 /* ---------- add a custom model from a Hugging Face repo ---------- */

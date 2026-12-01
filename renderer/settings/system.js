@@ -104,9 +104,12 @@ async function navigateSettings(destination) {
   if (destination.fromWizard) {
     const before = formSnapshot();
     const dirty = new Map([...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id))));
-    savedSetup = (await earheart.invoke("settings:get")).settings;
+    const data = await earheart.invoke("settings:get");
+    savedSetup = data.settings;
     current = savedSetup;
     baseline = sharedBaseline(current);
+    keys = data.keys || {};
+    keyStorage = data.keyStorage || keyStorage;
     await refreshModels();
     populate();
   renderPromptOffer();
@@ -115,6 +118,8 @@ async function navigateSettings(destination) {
       el.value = value.value;
       if ("checked" in el) el.checked = value.checked;
     }
+    renderKeyStorage();
+    renderUrlWarnings();
     syncCleanupEnabled();
     renderStyleLabel(); syncStyleMode();
     syncEngine("stt"); syncEngine("cleanup");
