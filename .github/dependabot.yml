@@ -1,6 +1,7 @@
 # Keeps the SHA-pinned GitHub Actions current: Dependabot bumps the pin and
 # updates the trailing `# vX.Y.Z` comment when a new release lands, so pinning
-# to an immutable commit doesn't mean going stale.
+# to an immutable commit doesn't mean going stale. The app's npm lockfile and
+# the STT server's uv lockfile get the same weekly treatment.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,3 +12,19 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Minor and patch bumps batch into one PR; a major (Electron included)
+    # still arrives on its own so it gets its own review and test run.
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: uv
+    directory: /stt-server
+    schedule:
+      interval: weekly
+    groups:
+      uv-minor-patch:
+        update-types: [minor, patch]

@@ -255,3 +255,36 @@ test("macOS releases are Developer ID signed, notarized and stapled", () => {
   // The key file is removed even when the build fails.
   assert.match(releaseWorkflow, /if: always\(\) && runner\.os == 'macOS'\n[\s\S]*?rm -f "\$APPLE_API_KEY"/);
 });
+
+// CI hardening (#427): read-only tokens kept out of .git/config, and every
+// release ships a SHA256SUMS plus signed build provenance. Only the job that
+// runs no install scripts and holds no signing secrets may mint OIDC tokens.
+test("CI runs read-only and never persists checkout credentials", () => {
+  assert.match(ciWorkflow, /^permissions:\n  contents: read$/m);
+  for (const [name, text] of [["ci.yml", ciWorkflow], ["release.yml", releaseWorkflow]]) {
+    const checkouts = text.match(/uses: actions\/checkout@.*\n.*\n.*/g);
+    assert.ok(checkouts && checkouts.length > 0, `${name} should check out the repo`);
+    for (const step of checkouts) {
+      assert.match(step, /with:\n\s+persist-credentials: false$/, `${name}: ${step}`);
+    }
+  }
+});
+
+test("releases ship SHA256SUMS and build provenance from the publish job only", () => {
+  assert.match(releaseWorkflow, /^permissions:\n  contents: read$/m);
+  const publishAt = releaseWorkflow.indexOf("\n  publish-release:\n");
+  const publish = releaseWorkflow.slice(publishAt);
+  assert.match(publish, /permissions:\n\s+contents: write\n\s+id-token: write\n\s+attestations: write\n/);
+  assert.match(publish, /LC_ALL=C sha256sum -- "\$\{files\[@\]\}" > SHA256SUMS/);
+  assert.match(
+    publish,
+    /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+subject-checksums: .*SHA256SUMS/,
+  );
+  assert.match(publish, /gh release upload "\$GITHUB_REF_NAME" "\$ASSETS_DIR\/SHA256SUMS" --clobber/);
+  const flip = publish.indexOf("- name: Publish the release");
+  for (const step of ["Checksum every release asset", "Attest build provenance", "Upload SHA256SUMS"]) {
+    const at = publish.indexOf(`name: ${step}`);
+    assert.ok(at > 0 && at < flip, `${step} should run before the draft goes live`);
+  }
+  assert.doesNotMatch(releaseWorkflow.slice(0, publishAt), /id-token: write|attestations: write/);
+});
