@@ -346,10 +346,7 @@ test("stripThinking removes reasoning blocks", () => {
     "Result"
   );
   assert.strictEqual(stripThinking("<think>unfinished private reasoning"), "");
-  assert.strictEqual(
-    stripThinking("Answer so far.<think>unfinished private reasoning"),
-    "Answer so far."
-  );
+  assert.strictEqual(stripThinking("  \n<think>unfinished private reasoning"), "");
   // R1-style templates put the opener in the prompt, so the reply starts
   // mid-reasoning and only the closer arrives.
   assert.strictEqual(
@@ -364,6 +361,58 @@ test("stripThinking removes reasoning blocks", () => {
   assert.strictEqual(stripThinking("reasoning</THINK>Answer"), "Answer");
   // A paired block before a lone closer: the order of the rules decides this.
   assert.strictEqual(stripThinking("<think>a</think>more reasoning</think>Answer"), "Answer");
+});
+
+test("stripThinking keeps tags the text merely mentions", () => {
+  // Only a block that opens the reply is reasoning; an opener mid-sentence is
+  // the user's text, paired or not.
+  assert.strictEqual(
+    stripThinking("Wrap it in a <think> block first, then deploy."),
+    "Wrap it in a <think> block first, then deploy."
+  );
+  assert.strictEqual(
+    stripThinking("Answer so far.<think>unfinished private reasoning"),
+    "Answer so far.<think>unfinished private reasoning"
+  );
+  assert.strictEqual(
+    stripThinking("Use <think> and </think> to mark reasoning."),
+    "Use <think> and </think> to mark reasoning."
+  );
+  // A real leading block goes; the answer's own mention of the tags stays.
+  assert.strictEqual(
+    stripThinking("<think>they want tags</think>Wrap it in <think> and </think>."),
+    "Wrap it in <think> and </think>."
+  );
+  // A lone closer can't be told from R1 reasoning by shape, so the source
+  // decides: closers the source already had are the user's, not the model's.
+  // Without a source it still reads as R1 reasoning (a known limit).
+  assert.strictEqual(stripThinking("Type </think> to close it."), "to close it.");
+  const said = "Type </think> to close it.";
+  assert.strictEqual(stripThinking(said, { source: said }), said);
+  assert.strictEqual(stripThinking(`They mean a tag.\n</think>\n\n${said}`, { source: said }), said);
+  // A source without the tag changes nothing for real R1 reasoning.
+  const source = "type slash think to close it";
+  assert.strictEqual(stripThinking("reasoning</think>Answer", { source }), "Answer");
+  assert.strictEqual(stripThinking("first</think>second</think>Answer.", { source }), "Answer.");
+});
+
+test("remote cleanup and transform keep a dictated tag mention", async () => {
+  const reply = (content) => JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] });
+  const said = "Wrap it in a <think> block first, then deploy.";
+  await withErrorServer(200, reply(said), async (baseUrl) => {
+    assert.strictEqual(await clean("wrap it in a think block first then deploy", { baseUrl }), said);
+  });
+  const closer = "Close it with </think> after.";
+  await withErrorServer(200, reply(`hmm</think>${closer}`), async (baseUrl) => {
+    assert.strictEqual(await clean("close it with </think> after", { baseUrl }), closer);
+  });
+  const { transform: remoteTransform } = require("../main/services/transform");
+  await withErrorServer(200, reply(`hmm</think>${closer}`), async (baseUrl) => {
+    assert.strictEqual(
+      await remoteTransform({ instruction: "capitalise it", selection: "close it with </think> after." }, { baseUrl, model: "m" }),
+      closer
+    );
+  });
 });
 
 test("remote cleanup rejects an answer the server cut off at its token limit", async () => {
