@@ -26,6 +26,18 @@ run: ## Run the app in development
 test: ## Run unit tests
 	npm test
 
+.PHONY: typecheck
+typecheck: ## Type-check the JS with tsc (scope: tsconfig.json "include")
+	npm run typecheck
+
+.PHONY: lint
+lint: ## Lint with Biome (formatter off for now)
+	npm run lint
+
+.PHONY: coverage
+coverage: ## Run unit tests with Node's built-in coverage report (no threshold)
+	npm run test:coverage
+
 .PHONY: smoke
 smoke: ## Boot the app headlessly and exit (CI-style sanity check)
 	xvfb-run -a npx electron . --smoke-test --no-sandbox
@@ -131,6 +143,12 @@ install-stt: ## Create the stt-server virtualenv and install it (uv)
 .PHONY: test-stt
 test-stt: ## Run the stt-server endpoint tests (no model downloads)
 	cd stt-server && uv run --locked --extra test python -m pytest
+
+# Pinned like the CI actions; bump the version here and in ci.yml together.
+.PHONY: lint-stt
+lint-stt: ## Lint and format-check the stt-server with ruff
+	cd stt-server && uvx ruff@0.17.6 check
+	cd stt-server && uvx ruff@0.17.6 format --check
 
 .PHONY: run-stt
 run-stt: ## Run the local Parakeet STT server (downloads model on first run)

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!stt-server",
+      "!docs/videos",
+      "!.claude"
+    ]
+  },
+  // Off until one dedicated reformat commit, so turning it on does not
+  // collide with in-flight work across many files.
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  // Baseline: the recommended set, minus every rule the existing code breaks.
+  // Each "off" below is a follow-up (fix the code, then delete the line), not
+  // a style decision. Rules broken across many files are off everywhere; rules
+  // broken in a few places are off only for those files (see "overrides").
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUnusedFunctionParameters": "off", // 122 in 37 files
+        "noUnusedVariables": "off" // 18 in 9 files
+      },
+      "complexity": {
+        "useOptionalChain": "off", // 64 in 29 files
+        "useArrowFunction": "off" // 7 in 7 files
+      },
+      "style": {
+        "useTemplate": "off", // 66 in 21 files
+        "useConst": "off" // 15 in 9 files
+      },
+      "suspicious": {
+        "noAssignInExpressions": "off", // 23 in 15 files
+        "useIterableCallbackReturn": "off" // 23 in 10 files
+      }
+    }
+  },
+  "overrides": [
+    {
+      // Markup a11y findings in the renderer pages: 84 across 6 files.
+      "includes": ["renderer/**/*.html"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useButtonType": "off",
+            "useAriaPropsForRole": "off",
+            "useAriaPropsSupportedByRole": "off",
+            "noNoninteractiveTabindex": "off",
+            "useSemanticElements": "off",
+            "noLabelWithoutControl": "off"
+          }
+        }
+      }
+    },
+    {
+      // Stylesheet findings: 24 across 3 files.
+      "includes": ["renderer/**/*.css"],
+      "linter": {
+        "rules": {
+          "style": { "noDescendingSpecificity": "off" },
+          "complexity": { "noImportantStyles": "off" }
+        }
+      }
+    },
+    {
+      // These strip control characters from text on purpose.
+      "includes": [
+        "main/engines/registry.js",
+        "renderer/aliases.js",
+        "renderer/snippets.js",
+        "renderer/vocabulary.js"
+      ],
+      "linter": {
+        "rules": { "suspicious": { "noControlCharactersInRegex": "off" } }
+      }
+    },
+    {
+      // One needless escape; left alone while other work edits this file.
+      "includes": ["main/util/stumble-strip.js"],
+      "linter": {
+        "rules": { "complexity": { "noUselessEscapeInRegex": "off" } }
+      }
+    },
+    {
+      // Contract tests match workflow and source text literally: `${{ ... }}`
+      // strings, `[^]` any-character classes and aligned spaces are intended.
+      "includes": ["test/**", "scripts/overlay-smoke.js"],
+      "linter": {
+        "rules": {
+          "correctness": { "noEmptyCharacterClassInRegex": "off" },
+          "complexity": {
+            "noAdjacentSpacesInRegex": "off",
+            "noCommaOperator": "off",
+            "noUselessLoneBlockStatements": "off",
+            "noUselessTernary": "off"
+          },
+          "suspicious": {
+            "noTemplateCurlyInString": "off",
+            "noPrototypeBuiltins": "off"
+          },
+          "performance": { "noAccumulatingSpread": "off" }
+        }
+      }
+    }
+  ]
+}

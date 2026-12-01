@@ -42,6 +42,18 @@ jobs:
       - name: Unit tests
         timeout-minutes: 8
         run: npm test # make test
+      # Static checks and the coverage report are platform-independent, so
+      # they run once, on Linux. Coverage is informational: no threshold.
+      - name: Type-check
+        if: runner.os == 'Linux'
+        run: npm run typecheck # make typecheck
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: npm run lint # make lint
+      - name: Unit test coverage
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: npm run test:coverage # make coverage
       # Electron needs a display; Linux runners are headless so wrap with xvfb.
       # make smoke
       - name: Smoke test (headless)
@@ -191,6 +203,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # make lint-stt (ruff pinned there too; bump both together)
+      - name: Ruff lint
+        run: uvx ruff@0.17.6 check
+      - name: Ruff format check
+        run: uvx ruff@0.17.6 format --check
       - name: Endpoint tests (no model downloads)
         # make test-stt (this job already runs inside stt-server/)
         run: uv run --locked --extra test python -m pytest
