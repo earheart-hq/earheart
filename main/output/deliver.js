@@ -26,7 +26,8 @@
 // editor that may be showing one, and in any window that can't be identified
 // (all of Wayland). Keeping the transcript wins over restoring the old
 // clipboard. macOS with Secure Input on (a password field, a terminal's Secure
-// Keyboard Entry) drops the keystroke silently, so there none is sent at all.
+// Keyboard Entry) may drop the keystroke silently: it is still sent, but the
+// restore is skipped the same way.
 // Windows is not probed: an elevated window ignoring SendKeys goes unnoticed,
 // and History is the copy that remains.
 
@@ -121,12 +122,10 @@ const NO_KEYSTROKE_TOOL = {
   note: "No keystroke tool found",
   hint: "Install wtype, ydotool or xdotool for auto-paste; until then, paste with Ctrl+V",
 };
-// macOS Secure Input: System Events' keystroke would be dropped without an
-// error, so none is sent and the transcript stays on the clipboard.
-const SECURE_INPUT = {
-  note: "Secure input is on",
-  hint: "Secure input is on (a password field, or Secure Keyboard Entry in a terminal), so macOS blocks auto-paste. Paste it with ⌘V",
-};
+// macOS Secure Input may drop System Events' keystroke without an error. The
+// paste is still sent (it may land), but the transcript stays on the clipboard
+// and the card says why. `info` is the card's detail row, not a failure note.
+const SECURE_INPUT_INFO = "Secure input on · ⌘V if needed";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -482,6 +481,7 @@ async function secureInputOn(signal) {
  *   so nothing was pasted and the transcript is NOT on the clipboard.
  *   `note` is a one-line reason auto-paste fell back to the clipboard (short
  *   enough for the overlay); `hint` is the full instruction for a notification.
+ *   `info` is a one-line aside on a paste that went out (macOS Secure Input).
  */
 async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   if (signal?.aborted) return { method: "cancelled" };
@@ -532,11 +532,6 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     if (await clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
     return { method: "clipboard", ...ACCESSIBILITY_OFF };
   }
-  if (secure) {
-    logger.warn("auto-paste skipped:", SECURE_INPUT.hint);
-    if (await clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
-    return { method: "clipboard", ...SECURE_INPUT };
-  }
   // Last moment before the keystroke: is what we'd paste still ours? If not,
   // paste nothing and leave the newer copy alone — no restore either, the
   // clipboard is no longer ours to put back.
@@ -576,6 +571,11 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     return { method: "clipboard", ...MAC_PASTE_FAILED };
   }
 
+  if (secure) {
+    // Sent, but Secure Input may have swallowed it: keep the transcript.
+    logger.warn("auto-paste: Secure Input is on; kept the transcript on the clipboard");
+    return { method: "paste-copy", info: SECURE_INPUT_INFO };
+  }
   if (previous !== null && pasteUncertain(target)) {
     // The keystroke went out, but a terminal (or a window that may be one, or
     // one that couldn't be identified) may have ignored it: leave the

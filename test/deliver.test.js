@@ -1178,19 +1178,26 @@ test("Wayland: the focused window can't be identified, so the transcript stays o
 });
 
 for (const mode of ["paste", "paste-copy"]) {
-  test(`macOS ${mode}: Secure Input on means no keystroke and the transcript stays on the clipboard`, async (t) => {
+  // The keystroke may land (a terminal's Secure Keyboard Entry need not stop
+  // it), so it is still sent; it may not, so the transcript is kept.
+  test(`macOS ${mode}: Secure Input on still pastes, but the transcript stays on the clipboard`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     onMac(t);
     const { deliver, state } = loadDeliver({
       trusted: true,
+      clip: { text: "mine" },
       respond: (cmd, args) => (cmd === "osascript" && args[0] === "-l" ? "secure\n" : undefined),
     });
     const result = await pasteWithRestore(t, deliver, "hello", mode);
-    assert.strictEqual(result.method, "clipboard");
-    assert.match(result.note, /Secure/);
-    assert.ok(result.note.length <= 32, result.note);
-    assert.match(result.hint, /⌘V/);
-    assert.ok(!state.args.some((args) => args.includes("on run argv")), "the paste script never ran");
+    assert.strictEqual(result.method, "paste-copy");
+    // An aside on the card, not a failure: no note, no notification.
+    assert.match(result.info, /Secure input/);
+    assert.match(result.info, /⌘V/);
+    assert.ok(result.info.length <= 32, result.info);
+    assert.strictEqual(result.note, undefined);
+    assert.strictEqual(result.hint, undefined);
+    assert.ok(state.args.some((args) => args.includes("on run argv")), "the paste script ran");
+    assert.ok(state.probes.some((probe) => probe.some((a) => /IsSecureEventInputEnabled/.test(a))));
     t.mock.timers.tick(1000);
     await flush();
     assert.strictEqual(state.clip.text, "hello");

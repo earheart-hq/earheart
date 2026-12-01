@@ -97,8 +97,10 @@ editor that may be showing one, or can't be identified (all of Wayland). This
 keeps a paste that went nowhere from erasing the transcript. Keeping the
 transcript wins over putting your old clipboard back. On macOS,
 when Secure Input is on (a password field, or Secure Keyboard Entry in
-Terminal or iTerm2), Earheart sends no keystroke at all and says so. The
-transcript is on the clipboard for ⌘V.
+Terminal or iTerm2), macOS may drop the paste keystroke without telling
+anyone. Earheart still sends ⌘V but keeps the transcript on the clipboard, and
+the card says *Pasted & copied* with a Secure Input note. If nothing
+appeared, press ⌘V yourself.
 
 **Wayland: the global hotkey may not register.** GNOME and KDE on Wayland stop
 apps from grabbing global keys. Bind a system shortcut (GNOME Settings →

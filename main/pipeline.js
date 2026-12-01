@@ -1076,12 +1076,13 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
       preview: outgoing.length > 120 ? `${outgoing.slice(0, 120)}…` : outgoing,
       method: result.method,
       note: result.note,
+      info: result.info,
       // Same state the history entry records: the card outlives the
       // notification, so it must say the transcript is not the whole take.
       incomplete: partial,
       rawReason,
     });
-    hideOverlaySoon(sid, result.note ? 4000 : 1600);
+    hideOverlaySoon(sid, result.note || result.info ? 4000 : 1600);
   } catch (err) {
     if (stale()) return;
     logger.error("pipeline failed:", err);
