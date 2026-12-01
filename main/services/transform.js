@@ -51,7 +51,7 @@ async function transform({ instruction, selection = "" }, cfg, signal) {
   if (choice?.finish_reason === "length") throw new Error(TRANSFORM_TRUNCATED_MESSAGE);
   const content = choice?.message?.content;
   if (typeof content !== "string") throw new Error("Command service returned no message content");
-  const text = stripThinking(content, { preserveWhitespace: true });
+  const text = stripThinking(content, { preserveWhitespace: true, source: `${instruction}\n${selection}` });
   if (!text.trim()) throw new Error(TRANSFORM_EMPTY_MESSAGE);
   return text;
 }
