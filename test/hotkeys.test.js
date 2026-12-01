@@ -1668,3 +1668,51 @@ test("the Nth refused registration of a rotation through correction restores eve
     assert.deepStrictEqual(calls.events, [], `${label}: the old set is exactly what is held`);
   }
 });
+
+/* ---------------- the voice command hotkey ---------------- */
+
+// main/commands binds its own hotkey; applyAll is told which key it holds
+// (`command`) and refuses to move a dictation slot onto it, naming it.
+test("no slot can move onto the key the voice command hotkey holds, in any spelling", () => {
+  const K = "CommandOrControl+Alt+K";
+  const respelled = "Alt+CmdOrCtrl+K";
+  const base = { record: A, pause: B, discard: D, correct: C, palette: E };
+  const callbacks = { onRecord() {}, onPause() {}, onDiscard() {}, onCorrect() {}, onPalette() {} };
+  for (const slot of ["record", "pause", "discard", "correct", "palette"]) {
+    const { hotkeys, calls, bindings } = loadHotkeys();
+    hotkeys.applyAll({ ...base, ...callbacks, command: K });
+    clearCalls(calls);
+
+    const result = hotkeys.applyAll({ ...base, ...callbacks, command: K, [slot]: respelled });
+
+    assert.deepStrictEqual(result[slot], {
+      ok: false,
+      error: `"${prettyHotkey(respelled)}" is already used by the voice command hotkey`,
+    }, slot);
+    assert.ok(!calls.events.includes(`register:${respelled}`), `${slot}: no OS attempt`);
+    if (slot !== "discard") assert.ok(bindings.has(base[slot]), `${slot}: keeps its binding`);
+    for (const other of ["record", "pause", "discard", "correct", "palette"]) {
+      if (other !== slot) assert.strictEqual(result[other].ok, true, `${slot}: ${other} unaffected`);
+    }
+  }
+});
+
+test("a slot already on its key is not charged, and no command key means no claim", () => {
+  const { hotkeys } = loadHotkeys();
+  const cfg = { record: A, pause: B, discard: "", onRecord() {}, onPause() {}, onDiscard() {} };
+  hotkeys.applyAll(cfg);
+  assert.strictEqual(hotkeys.applyAll({ ...cfg, command: A }).record.ok, true);
+  assert.strictEqual(hotkeys.applyAll({ ...cfg, pause: C, command: "" }).pause.ok, true);
+});
+
+test("commandHotkeyClash names the dictation slot a command hotkey would collide with", () => {
+  const { hotkeys } = loadHotkeys();
+  const cfg = { hotkey: A, pauseHotkey: B, discardHotkey: D, correctHotkey: C, paletteHotkey: "" };
+  assert.strictEqual(hotkeys.commandHotkeyClash(cfg, A_SPELLINGS[0]), `"${prettyHotkey(A_SPELLINGS[0])}" is already used by the record hotkey`);
+  assert.match(hotkeys.commandHotkeyClash(cfg, B), /already used by the pause hotkey/);
+  assert.match(hotkeys.commandHotkeyClash(cfg, D), /already used by the discard hotkey/);
+  assert.match(hotkeys.commandHotkeyClash(cfg, C), /already used by the correction hotkey/);
+  assert.match(hotkeys.commandHotkeyClash({ ...cfg, paletteHotkey: E }, E), /already used by the palette hotkey/);
+  assert.strictEqual(hotkeys.commandHotkeyClash(cfg, E), null);
+  assert.strictEqual(hotkeys.commandHotkeyClash(cfg, ""), null);
+});

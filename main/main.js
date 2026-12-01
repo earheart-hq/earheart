@@ -122,6 +122,9 @@ function applyHotkeys(cfg) {
     discard: cfg.discardHotkey,
     correct: cfg.correctHotkey,
     palette: cfg.paletteHotkey,
+    // Held by main/commands, which binds it after a save lands: no slot may
+    // move onto it (it refuses a key a slot is saved with in turn).
+    command: commands.getAccelerator(),
     onPalette: () => palette?.open(),
     onCorrect: openLastCorrection,
     onRecord: recordPress,
