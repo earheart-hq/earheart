@@ -145,10 +145,14 @@ function syncEnterToStop() {
   const recording = capturing && pipeline.getState() === "recording";
   if (!recording) enterSpent = false;
   const want = !!settings.get().enterToStop && recording && !enterSpent;
-  hotkeys.armEnter(want, () => {
-    enterSpent = true;
-    pipeline.stopFromEnter();
-  });
+  hotkeys.armEnter(
+    want,
+    () => {
+      enterSpent = true;
+      pipeline.stopFromEnter();
+    },
+    commands.getAccelerator
+  );
 }
 
 // Startup notices; clicking one opens Settings (see setup-notices.js).
