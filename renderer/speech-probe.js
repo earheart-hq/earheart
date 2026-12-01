@@ -133,6 +133,40 @@ function containsSpeech(samples, sampleRate) {
   return false;
 }
 
+// Is this audio nothing but background — dead air, or room tone that holds one
+// level throughout? containsSpeech() can't tell steady room tone from a voice
+// that never pauses (see the top of this file), so a "no" from it alone is not
+// enough to drop a whole take. This asks the other question, on finer windows:
+// a voice, even a whisper with no pause in it, rises and falls with every
+// syllable; a fan or line hiss doesn't. Anything that moves — a voice, a
+// distant door, a keyboard — is NOT background, so the caller decodes it
+// (the decoder, not this, decides what was said). Used by
+// main/chunked-decode.js to skip a take with nothing to hear.
+//
+// 50 ms windows resolve a syllable (~250 ms); STEADY_SPREAD is how far the
+// loud windows may sit above the quiet ones (90th vs 10th percentile) and
+// still be one steady sound — 6 dB, where a voice swings 20 dB or more.
+const STEADY_WINDOW_SEC = 0.05;
+const STEADY_SPREAD = 2;
+
+function steadyBackground(samples, sampleRate) {
+  const size = Math.max(1, Math.floor(STEADY_WINDOW_SEC * sampleRate));
+  const series = [];
+  for (let start = 0; start + size <= samples.length; start += size) {
+    series.push(rms(samples, start, start + size));
+  }
+  if (!series.length && samples.length) series.push(rms(samples, 0, samples.length));
+  if (!series.length) return true;
+  const sorted = series.sort((a, b) => a - b);
+  const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+  const loud = at(0.9);
+  if (loud < SILENCE_RMS) return true; // dead air
+  // Dead air under the quiet windows is still quiet: measure the spread from
+  // the silence level up, so a take that is part digital silence, part steady
+  // hiss doesn't read as "moving".
+  return loud < Math.max(SILENCE_RMS, at(0.1)) * STEADY_SPREAD;
+}
+
 // The verdict that ships with a chunk on `audio:partial`. Only a committed
 // chunk is assembled into the final transcript, so only it is worth probing —
 // an in-progress tick is replaceable cosmetics, and probing one would run this
@@ -144,5 +178,5 @@ function chunkSpeechVerdict(final, samples, sampleRate) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { containsSpeech, chunkSpeechVerdict };
+  module.exports = { containsSpeech, chunkSpeechVerdict, steadyBackground };
 }

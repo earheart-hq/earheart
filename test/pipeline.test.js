@@ -1332,6 +1332,17 @@ for (const [name, rejectOnAbort] of [
   });
 }
 
+test("pipeline: a built-in take with nothing to hear says \"empty\" without a decode, and pastes nothing", async () => {
+  // The model would make "You." of it, and that would be cleaned and pasted.
+  let decodes = 0;
+  const rig = dictationRig({ engine: "builtin", transcribe: async () => (decodes++, "You.") });
+  await rig.dictate(encodeSilenceWav(2));
+  assert.strictEqual(decodes, 0);
+  assert.ok(rig.log.statuses.includes("empty"), JSON.stringify(rig.log.statuses));
+  assert.deepStrictEqual(rig.log.delivered, []);
+  assert.deepStrictEqual(rig.log.history, []);
+});
+
 test("pipeline: empty text says \"empty\", keeps nothing, and hides the overlay after 1.8 s", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const rig = dictationRig({ engine: "remote", transcribe: async () => "" });
@@ -2182,7 +2193,8 @@ test("pipeline: retranscribing with the built-in engine decodes the kept take wh
     transcribe: async (n, wav) => { seen.push(wavDurationSec(wav)); return n === 0 ? "first take" : "built-in again"; },
   });
   rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
-  await rig.dictate(encodeSilenceWav(2));
+  // Sound, not silence: a built-in take with nothing to hear isn't decoded.
+  await rig.dictate(loudWav(2));
   await settle();
   const id = rig.savedHistory()[0].id;
   const warmups = rig.log.warmups.length;
