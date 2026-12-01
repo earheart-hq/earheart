@@ -79,6 +79,35 @@ function cleanMaxTokens(transcriptTokens, outputRatio = 1) {
   return cleanOutputTokens(transcriptTokens, outputRatio) + CLEAN_CONTEXT_SLACK_TOKENS;
 }
 
+// A remote server's tokenizer is unknown, so its cap is sized from an estimate
+// of the transcript that errs high: the larger of the words at TOKENS_PER_WORD
+// and a token per REMOTE_CHARS_PER_TOKEN characters (text without spaces, code).
+// An undersized cap is the costly mistake: the reply stops at it and the
+// client delivers the raw transcript (finish_reason "length" in
+// main/services/cleanup.js).
+const REMOTE_CHARS_PER_TOKEN = 3;
+// Remote models may reason before answering (main/services/cleanup.js strips
+// the <think> block), and those tokens count against the same cap. The built-in
+// engine turns reasoning off (cleanupChatWrapperOptions); a server can't be
+// asked to, so it gets this much on top.
+const REMOTE_REASONING_TOKENS = 1024;
+
+/**
+ * The `max_tokens` a remote cleanup request sends: the built-in engine's cap
+ * (cleanMaxTokens) for an estimate of the transcript's tokens, plus room for
+ * reasoning. It bounds what a model that loops or answers the dictation can
+ * generate; the reply itself is still checked (main/util/cleanup-output.js).
+ * @param {string} transcript
+ * @param {number} [outputRatio] the style's output ratio (cleanOutputTokens)
+ * @returns {number}
+ */
+function remoteCleanMaxTokens(transcript, outputRatio = 1) {
+  const text = String(transcript || "");
+  const words = (text.match(/\S+/g) || []).length;
+  const estimate = Math.max(Math.ceil(words * TOKENS_PER_WORD), Math.ceil(text.length / REMOTE_CHARS_PER_TOKEN));
+  return cleanMaxTokens(estimate, outputRatio) + REMOTE_REASONING_TOKENS;
+}
+
 /**
  * The message for a turn that doesn't fit. It reaches the user verbatim (the
  * pipeline shows a cleanup-failed notification with the error text), so it says
@@ -179,5 +208,7 @@ module.exports = {
   cleanContextFor,
   cleanTranscriptBudget,
   cleanMaxTokens,
+  remoteCleanMaxTokens,
+  REMOTE_REASONING_TOKENS,
   cleanBudgetMessage,
 };

@@ -3,7 +3,9 @@
 // llama.cpp, LM Studio, vLLM, OpenRouter, OpenAI, or anything else compatible.
 
 const { resolveCleanup, remoteSamplingBody } = require("../cleanup-styles");
-const { CLEAN_RUNAWAY_MESSAGE } = require("../util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, remoteCleanMaxTokens } = require("../util/clean-budget");
+const { cleanupInstructions, fenceTranscript } = require("../util/cleanup-turn");
+const { checkCleanupOutput } = require("../util/cleanup-output");
 const { serviceUrl, authHeaders } = require("./service-url");
 const { requestJson } = require("./transport-error");
 
@@ -48,9 +50,12 @@ async function clean(transcript, cfg, signal) {
   const url = serviceUrl(cfg?.baseUrl, "/chat/completions");
   const headers = { "Content-Type": "application/json", ...authHeaders(cfg.apiKey) };
 
-  // The selected style supplies the system prompt (base + its directive) and
-  // the sampling profile; remoteSamplingBody emits only the portable fields.
-  const { systemPrompt, sampling } = resolveCleanup(cfg);
+  // The selected style supplies the system prompt (base + its directive), the
+  // sampling profile and the output ratio; remoteSamplingBody emits only the
+  // portable fields. The transcript goes fenced, with the same note the
+  // built-in turn carries (main/util/cleanup-turn.js), and the cap is the
+  // built-in one plus room for reasoning (remoteCleanMaxTokens).
+  const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
 
   const data = await requestJson(
     url,
@@ -60,9 +65,10 @@ async function clean(transcript, cfg, signal) {
       body: JSON.stringify({
         model: cfg.model,
         ...remoteSamplingBody(sampling),
+        max_tokens: remoteCleanMaxTokens(transcript, outputRatio),
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: transcript },
+          { role: "system", content: cleanupInstructions(systemPrompt) },
+          { role: "user", content: fenceTranscript(transcript) },
         ],
       }),
     },
@@ -79,7 +85,9 @@ async function clean(transcript, cfg, signal) {
   }
   const cleaned = stripThinking(content, { source: transcript });
   if (cleaned.length === 0) throw new Error("Cleanup returned no usable text");
-  return cleaned;
+  // An answer to the dictation rather than a cleanup of it throws, and the
+  // pipeline delivers the raw transcript (main/util/cleanup-output.js).
+  return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });
 }
 
 module.exports = { clean, stripThinking };
