@@ -45,6 +45,11 @@ let correctionWindow = null;
 let paletteWindow = null;
 let correctionText = "";
 let correctionDirty = false;
+// Settings holds edits it hasn't saved (the page reports it, settings:dirty),
+// and what to run once the page has answered a held close by closing (a quit
+// waiting on it). See requestSettingsClose().
+let settingsDirty = false;
+let afterSettingsClose = null;
 let commandWindow = null; // the voice command card (#344)
 let overlayCustomPosition = null; // set when the user drags the card
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
@@ -579,10 +584,49 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     title: t("window.settings.title"),
   });
   load(settingsWindow);
-  settingsWindow.on("closed", () => {
+  settingsDirty = false;
+  afterSettingsClose = null;
+  const win = settingsWindow;
+  win.on("close", (event) => {
+    if (!requestSettingsClose()) event.preventDefault();
+  });
+  // A page that reloads or dies holds no edits any more.
+  for (const gone of ["did-navigate", "render-process-gone"]) {
+    win.webContents.on(gone, () => { if (settingsWindow === win) settingsDirty = false; });
+  }
+  win.on("closed", () => {
+    if (settingsWindow !== win) return;
     settingsWindow = null;
+    settingsDirty = false;
+    const onClosed = afterSettingsClose;
+    afterSettingsClose = null;
+    onClosed?.();
   });
   return settingsWindow;
+}
+
+// The Settings page reports whether its form holds unsaved edits.
+function setSettingsDirty(sender, dirty) {
+  if (isSettingsSender(sender)) settingsDirty = dirty === true;
+}
+
+// The page's question ended with the window staying open (Cancel, or a Save
+// that failed): a quit waiting on the close is called off.
+function cancelSettingsClose(sender) {
+  if (isSettingsSender(sender)) afterSettingsClose = null;
+}
+
+// True when Settings may close now: not open, or nothing unsaved. Otherwise
+// the page is asked (settings:close-request: Save / Discard / Cancel, in-page,
+// since a native dialog in Settings breaks its <select> popups — see
+// renderer/confirm-dialog.js) and this returns false. The page closes the
+// window itself once the edits are saved or discarded; `then` runs after that
+// close (a quit or an update install waiting on it).
+function requestSettingsClose({ onClosed } = {}) {
+  if (!alive(settingsWindow) || !settingsDirty) return true;
+  afterSettingsClose = typeof onClosed === "function" ? onClosed : null;
+  settingsWindow.webContents.send("settings:close-request");
+  return false;
 }
 
 // Reopening keeps the current draft, even if a new dictation has arrived.
@@ -804,6 +848,9 @@ module.exports = {
   getCorrectionText,
   setCorrectionDirty,
   confirmCorrectionClose,
+  setSettingsDirty,
+  cancelSettingsClose,
+  requestSettingsClose,
   closeCorrection,
   isSettingsSender,
   openCommand,

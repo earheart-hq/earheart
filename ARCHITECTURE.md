@@ -132,7 +132,10 @@ goes to the platform's logs directory (`main/util/logger.js`).
 Form saves from Settings and the wizard go through `commitSettings` in
 `main/ipc/settings.js`, which keeps main-owned keys live and reconciles fields
 both sides write. Every save broadcasts `settings:changed`, so open windows
-and the tray update without losing unsaved edits.
+and the tray update without losing unsaved edits. Settings reports whether
+its form holds unsaved edits (`settings:dirty`); closing it then, from Close,
+the window's X, a quit or an update install, is held while the page asks
+Save / Discard / Cancel (`requestSettingsClose` in `main/windows.js`).
 
 ## Network
 

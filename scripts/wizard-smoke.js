@@ -1,5 +1,6 @@
 // Real renderer, controllable main-process transfers: no network or model files.
 const windows = require("../main/windows");
+const { discardAndCloseSettings } = require("./discard-settings");
 const engines = require("../main/engines");
 const settings = require("../main/settings");
 const { waitForLoad } = require("./wait-for-load");
@@ -140,10 +141,36 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     if (process.env.EARHEART_WIZARD_SCREENSHOTS) await form('renderHotkeyStatus({ hotkey: { ok: true }, pauseHotkey: { ok: true }, discardHotkey: { ok: true } }); undefined');
     await shot("settings-saved-setup", handoff);
     await form('document.getElementById("cleanup-prompt").value = "unsaved draft"');
+    // M1 (epic #427): edits held only in `current` — a captured hotkey and a
+    // snippet added but not saved — survive the hand-off too, on screen and
+    // in what Save would store.
+    await form(`(() => {
+      const field = document.getElementById("pause-hotkey");
+      field.click();
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "F7", code: "F7", ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+      field.blur();
+      const set = (id, value) => { const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+      document.getElementById("snippet-new").click();
+      set("snippet-triggers", "handoff trigger");
+      set("snippet-content", "Kept through the hand-off");
+      document.getElementById("snippet-apply").click();
+    })()`);
+    const heldBefore = await form('JSON.stringify({ pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value })');
     settings.save({ ...settings.get(), hotkey: "F8" });
     windows.openSettings({ fromWizard: true, section: "stt", model: true });
     await waitFor(() => form('document.getElementById("wizard-saved-message").textContent.includes("F8")'), "existing Settings did not receive handoff");
     check("existing Settings updates saved hotkey and preserves draft on navigation", await form('document.getElementById("cleanup-prompt").value === "unsaved draft" && document.getElementById("hotkey").value === "F8"'));
+    const held = JSON.parse(await form(`JSON.stringify({
+      pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value,
+      snippet: collect().snippets.some((r) => r.content === "Kept through the hand-off"),
+      listed: [...document.querySelectorAll("#snippet-list li")].some((li) => li.textContent.includes("handoff trigger")),
+      dirty: formDirty(),
+    })`));
+    const before = JSON.parse(heldBefore);
+    check("the hand-off keeps an unsaved hotkey on screen and in what Save stores, and an unsaved snippet",
+      /F7$/.test(held.pause) && held.pause === before.pause && held.shown === before.shown &&
+        held.snippet && held.listed && held.dirty && settings.get().pauseHotkey !== held.pause,
+      JSON.stringify({ before, held }));
     active.get(cleanupKey).finish();
 
     installed.clear(); starts.length = 0; aborts.length = 0;
@@ -228,13 +255,13 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     await waitFor(() => retryJs('typeof formReady !== "undefined" && formReady && !document.getElementById("wizard-banner").hidden'), "handoff banner did not initialize");
     check("a background cleanup failure before Settings loads still shows in the banner and row",
       await waitFor(() => retryJs('document.getElementById("wizard-cleanup-progress").textContent.includes("Cleanup download failed (offline fixture)") && [...document.querySelectorAll("#cleanup-model-manage button")].some((b) => b.textContent === "Retry download") && document.querySelector("#cleanup-model-manage .status").textContent === "offline fixture"'), "the failed retry was lost in the handoff"));
-    windows.closeSettings();
+    discardAndCloseSettings();
     await waitFor(() => retryForm.isDestroyed(), "Settings did not close");
     installed.clear();
 
     // A transfer begun by Settings is adopted, never cancelled by wizard Skip.
     // Use a real Settings renderer because contextBridge is immutable.
-    windows.closeSettings();
+    discardAndCloseSettings();
     await new Promise((resolve) => setImmediate(resolve));
     const sw = externalSettings = windows.openSettings(); await waitForLoad(sw.webContents);
     await sw.webContents.executeJavaScript('earheart.invoke("models:download", { kind: "stt", modelId: ' + JSON.stringify(speech) + ' }); undefined', true);
@@ -251,7 +278,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     // open Settings form before Finish. Ready fixtures keep this independent
     // of transfer timing; both saves use the real controls and IPC handlers.
     installed.add(key); installed.add(cleanupKey);
-    windows.closeSettings();
+    discardAndCloseSettings();
     await waitFor(() => sw.isDestroyed(), "Settings did not close before concurrent-save check");
     const editor = externalSettings = windows.openSettings();
     await waitForLoad(editor.webContents);
@@ -289,7 +316,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     check("Finish still commits the wizard's audio choices",
       disk.audio.duckOtherAudio === true && disk.audio.duckLevelPercent === 45);
   } finally {
-    windows.closeSettings();
+    discardAndCloseSettings();
     if (externalSettings) await waitFor(() => externalSettings.isDestroyed(), "Settings did not close");
     if (win && !win.isDestroyed()) windows.closeWizard();
     pendingAborts.splice(0).forEach((settle) => settle());

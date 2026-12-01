@@ -755,25 +755,26 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
+// The message moved to renderer/settings-form.js (epic #427 L1), which takes
+// the result object, so these drive it through that table.
 test("a coupled hotkey rollback gets a neutral save banner", () => {
-  const context = {};
-  require("node:vm").runInNewContext(
-    `${extractFunction(js, "hotkeySaveMessage")}; this.hotkeySaveMessage = hotkeySaveMessage;`,
-    context
-  );
+  const { hotkeyFailures, hotkeySaveMessage } = require("../renderer/settings-form");
+  const { t } = require("../renderer/i18n").createTranslator({ locale: "en" });
+  const message = (hotkey, pauseHotkey, discardHotkey) =>
+    hotkeySaveMessage(hotkeyFailures({ hotkey, pauseHotkey, discardHotkey }), t);
   const ok = { ok: true };
   const bad = { ok: false };
   const neutral = "Saved, but the hotkeys could not be changed";
   // When more than one slot fails, the banner must not blame either field.
-  assert.strictEqual(context.hotkeySaveMessage(bad, bad, ok), neutral);
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad, bad), neutral);
-  assert.strictEqual(context.hotkeySaveMessage(bad, ok, bad), neutral);
+  assert.strictEqual(message(bad, bad, ok), neutral);
+  assert.strictEqual(message(ok, bad, bad), neutral);
+  assert.strictEqual(message(bad, ok, bad), neutral);
   // One failure names its own field.
-  assert.strictEqual(context.hotkeySaveMessage(bad, ok, ok), "Saved, but the hotkey could not be registered");
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad, ok), "Saved, but the pause hotkey could not be registered");
-  assert.strictEqual(context.hotkeySaveMessage(ok, ok, bad), "Saved, but the discard hotkey could not be registered");
+  assert.strictEqual(message(bad, ok, ok), "Saved, but the hotkey could not be registered");
+  assert.strictEqual(message(ok, bad, ok), "Saved, but the pause hotkey could not be registered");
+  assert.strictEqual(message(ok, ok, bad), "Saved, but the discard hotkey could not be registered");
   // An older main that reports no discard result counts it as fine.
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad), "Saved, but the pause hotkey could not be registered");
+  assert.strictEqual(message(ok, bad), "Saved, but the pause hotkey could not be registered");
 });
 
 test("Live transcript is its own section, between General and Speech-to-text", () => {
@@ -828,7 +829,14 @@ test("Save never closes Settings; the footer's Close button does", () => {
   const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
   assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
   assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
-  assert.equal(js.match(/settings:close/g).length, 1, "only the Close button closes Settings");
+  // The other invoke answers a close main held for unsaved edits (epic #427
+  // M2): it runs only inside the settings:close-request handler, i.e. after
+  // the user's own Close, X or quit, once they chose Save or Discard.
+  const invokes = [...js.matchAll(/earheart\.invoke\("settings:close"\)/g)];
+  assert.equal(invokes.length, 2, "only the Close button and the close question close Settings");
+  const question = js.slice(js.indexOf('earheart.on("settings:close-request"'));
+  assert.ok(js.indexOf('earheart.on("settings:close-request"') > 0, "the close question exists");
+  assert.ok(question.indexOf('earheart.invoke("settings:close")') > 0 && invokes[1].index > js.indexOf('earheart.on("settings:close-request"'));
   // With the window staying open, a failed Save's clear-timer must not wipe
   // the next Save's "Saved".
   // \r?\n: Windows checkouts carry CRLF.

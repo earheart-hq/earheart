@@ -102,27 +102,63 @@ async function navigateSettings(destination) {
   const navigationVersion = ++settingsNavigation;
   if (!formReady) { pendingNavigation = destination; return; }
   if (destination.fromWizard) {
+    // The wizard saved: show what it saved, and keep every edit made here
+    // that isn't saved yet, on screen AND in what Save stores (M1). Edits
+    // live in three places: the controls (compared with formBaseline), the
+    // hotkeys held only in `current` (compared with cleanSettings), and the
+    // snippets (merged by id, like a change saved elsewhere).
     const before = formSnapshot();
     const dirty = new Map([...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id))));
-    const data = await earheart.invoke("settings:get");
+    const heldEdits = unsavedEdits(cleanSettings, collect());
+    const snippetBase = baseline.snippets;
+    const editedSnippets = snippetsList();
+    let data;
+    try {
+      data = await earheart.invoke("settings:get");
+      if (!data?.settings) throw new Error(data?.error || "settings:get returned nothing");
+    } catch (err) {
+      // The form keeps what it had; Save still merges with disk in main.
+      const status = $("save-status");
+      status.textContent = i18n.t("rt.setupReloadFailed", { message: err.message });
+      status.className = "status err";
+      return;
+    }
     savedSetup = data.settings;
-    current = savedSetup;
+    current = structuredClone(data.settings);
     baseline = sharedBaseline(current);
     adoptKeys(data);
     keyStorage = data.keyStorage || keyStorage;
     await refreshModels();
     populate();
-  renderPromptOffer();
-    formBaseline = formSnapshot();
+    renderPromptOffer();
+    // Disk as the wizard left it is the new "clean"; the edits go back on top.
+    markClean();
+    current = withEdits(current, heldEdits);
+    try {
+      current.snippets = SnippetsLib.mergeSnippets(snippetBase, editedSnippets, current.snippets);
+    } catch {
+      // The lists clash: keep this window's and the old baseline, so Save
+      // names the clash instead of dropping either side.
+      current.snippets = editedSnippets;
+      baseline.snippets = snippetBase;
+    }
     for (const [el, value] of dirty) {
       el.value = value.value;
       if ("checked" in el) el.checked = value.checked;
     }
+    showHotkeys();
+    renderSnippets();
+    // What the restored values drive.
+    $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
+    $("usage-off-hint").hidden = $("usage-enabled").checked;
+    updateVocabCount();
+    renderMicPolicy();
     renderKeyStorage();
     renderUrlWarnings();
     syncCleanupEnabled();
     renderStyleLabel(); syncStyleMode();
     syncEngine("stt"); syncEngine("cleanup");
+    reportDirty();
     $("wizard-banner").hidden = false;
   }
   renderSetupBanner();

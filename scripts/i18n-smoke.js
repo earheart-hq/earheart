@@ -13,6 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { app } = require("electron");
 const windows = require("../main/windows");
+const { discardAndCloseSettings } = require("./discard-settings");
 const settings = require("../main/settings");
 const i18n = require("../main/i18n");
 const locales = require("../renderer/locales");
@@ -121,7 +122,7 @@ async function checkI18n({ waitFor, check }) {
     windows.setCorrectionDirty(correctionWin?.webContents, false);
     windows.closeWizard();
     windows.closeCorrection();
-    windows.closeSettings();
+    discardAndCloseSettings();
   }
 }
 

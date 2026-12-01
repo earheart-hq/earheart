@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { ipcMain, nativeTheme } = require("electron");
 const windows = require("../main/windows");
+const { discardAndCloseSettings } = require("./discard-settings");
 const settings = require("../main/settings");
 const history = require("../main/history");
 const { createPalette } = require("../main/palette");
@@ -125,7 +126,7 @@ async function checkPalette({ waitFor, check, invokeHandlers }) {
     }
     // Queue navigation before the first Settings document is ready. Its empty
     // query is intentional and must not trigger a second render after focus.
-    windows.closeSettings();
+    discardAndCloseSettings();
     await waitFor(() => Promise.resolve(form.isDestroyed()), "previous Settings did not finish closing");
     const cold = windows.openSettings();
     const coldLoaded = waitForLoad(cold.webContents);
@@ -139,7 +140,7 @@ async function checkPalette({ waitFor, check, invokeHandlers }) {
     assert.equal(spoof.ok, false);
     check("Settings cannot impersonate the palette query sender", /window/.test(spoof.error));
   } finally {
-    palette.close(); windows.closeCorrection(); windows.closeSettings();
+    palette.close(); windows.closeCorrection(); discardAndCloseSettings();
     for (const channel of ["palette:open", "palette:query", "palette:execute", "palette:close"]) ipcMain.removeHandler(channel);
   }
 }

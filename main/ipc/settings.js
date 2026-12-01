@@ -404,6 +404,11 @@ function registerSettingsIpc(deps, hooks) {
 
   ipcMain.handle("settings:save", (event, request) => commitSettings(request).response);
 
+  // Whether the Settings form holds unsaved edits, so closing it (the X, the
+  // footer's Close, a quit) asks first (main/windows.js requestSettingsClose).
+  ipcMain.on("settings:dirty", (event, dirty) => windows.setSettingsDirty(event.sender, dirty));
+  ipcMain.on("settings:close-cancelled", (event) => windows.cancelSettingsClose(event.sender));
+
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.

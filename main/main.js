@@ -344,7 +344,9 @@ function main() {
           confirmInstall: () => {
             if (!windows.confirmCorrectionClose()) return false;
             windows.closeCorrection();
-            return true;
+            // Unsaved Settings edits: the page asks Save / Discard / Cancel
+            // and the install waits for the user to start it again.
+            return windows.requestSettingsClose();
           },
         });
       } catch (err) {
@@ -468,6 +470,13 @@ function main() {
   // it first so quitting from the tray actually exits.
   app.on("before-quit", (event) => {
     if (!windows.confirmCorrectionClose()) {
+      event.preventDefault();
+      return;
+    }
+    // Unsaved Settings edits: hold the quit (before the overlay goes) while
+    // the page asks Save / Discard / Cancel; it quits again once the page
+    // has saved or discarded and closed the window.
+    if (!windows.requestSettingsClose({ onClosed: () => app.quit() })) {
       event.preventDefault();
       return;
     }

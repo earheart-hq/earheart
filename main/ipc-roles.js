@@ -39,7 +39,7 @@ const ROLES = {
     INVOKE: ["palette:query", "palette:execute", "palette:close"],
   },
   settings: {
-    SEND: ["hotkeys:capture"],
+    SEND: ["hotkeys:capture", "settings:dirty", "settings:close-cancelled"],
     INVOKE: [
       "palette:open",
       "i18n:get",

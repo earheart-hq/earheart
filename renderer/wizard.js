@@ -558,14 +558,45 @@ async function finish() {
 
 /* ---------- init ---------- */
 
+// A failed load (a handler that threw, or the IPC guard's { ok: false, error }
+// refusal) must not leave a wizard that looks usable but does nothing: the
+// steps go inert, Back/Next are disabled, and the footer says why with a
+// Retry (a reload). Skip still works: main saves the defaults itself.
+function showLoadFailure(err) {
+  console.error("Setup failed to load:", err);
+  document.querySelector("main").inert = true;
+  $("back").disabled = true;
+  $("next").disabled = true;
+  const message = document.createElement("span");
+  message.className = "status err";
+  message.setAttribute("role", "alert");
+  message.textContent = i18n.t("rt.setupLoadFailed", { message: err?.message || String(err) });
+  const retry = document.createElement("button");
+  retry.textContent = i18n.t("rt.retry");
+  retry.addEventListener("click", () => location.reload());
+  $("next").parentElement.prepend(message, retry);
+}
+
+// A reply that should carry `field` but is the guard's refusal, or nothing.
+function loadedReply(reply, field, channel) {
+  if (reply && typeof reply === "object" && reply[field]) return reply;
+  throw new Error(reply?.error || `${channel} returned nothing`);
+}
+
 (async () => {
-  const data = await earheart.invoke("settings:get");
+  let data;
+  try {
+    data = loadedReply(await earheart.invoke("settings:get"), "settings", "settings:get");
+    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt", "models:status");
+  } catch (err) {
+    showLoadFailure(err);
+    return;
+  }
   current = data.settings;
   defaults = data.defaults;
   platform = data.platform;
   showForPlatform(document, { platform, wayland: data.wayland });
   cleanupStyles = data.cleanupStyles || [];
-  modelStatus = await earheart.invoke("models:status");
   baseline = sharedBaseline(current);
 
   hotkeyInput.value = displayHotkey(current.hotkey);
