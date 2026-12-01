@@ -4,7 +4,8 @@ behind the OpenAI-compatible audio transcription API.
 Endpoints:
     POST /v1/audio/transcriptions  - multipart upload, returns {"text": ...}
     GET  /v1/models                - lists the loaded model
-    GET  /health                   - liveness probe (the server only listens once the model is loaded)
+    GET  /health                   - liveness probe (the server only listens once the
+                                     model is loaded)
 """
 
 from __future__ import annotations
@@ -122,9 +123,7 @@ def resampled_frame_count(frames: int, src_rate: int, dst_rate: int) -> int:
     numerator = frames * dst_rate
     quotient, remainder = divmod(numerator, src_rate)
     doubled_remainder = remainder * 2
-    if doubled_remainder > src_rate or (
-        doubled_remainder == src_rate and quotient % 2
-    ):
+    if doubled_remainder > src_rate or (doubled_remainder == src_rate and quotient % 2):
         quotient += 1
     return max(1, quotient)
 
@@ -204,9 +203,7 @@ def decode_audio(data: bytes) -> tuple[np.ndarray, int]:
 
     buffer.seek(0)
     try:
-        waveform, sample_rate = sf.read(
-            buffer, dtype="float32", frames=max_frames + 1
-        )
+        waveform, sample_rate = sf.read(buffer, dtype="float32", frames=max_frames + 1)
     except Exception as exc:
         raise _undecodable(exc) from exc
 
@@ -295,9 +292,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             waveform = resample_linear(waveform, sample_rate, TARGET_SAMPLE_RATE)
             started = time.monotonic()
             try:
-                text = asr.recognize(
-                    waveform, sample_rate=TARGET_SAMPLE_RATE, **kwargs
-                )
+                text = asr.recognize(waveform, sample_rate=TARGET_SAMPLE_RATE, **kwargs)
             except Exception as exc:
                 if isinstance(exc, KeyError) and exc.args == (f"<|{language}|>",):
                     # e.g. a language code the model doesn't support.
@@ -305,9 +300,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
                         status_code=400, detail=f"Unsupported language {language[:32]!r}"
                     ) from None
                 logger.exception("Transcription failed")
-                raise HTTPException(
-                    status_code=500, detail="Transcription failed"
-                ) from None
+                raise HTTPException(status_code=500, detail="Transcription failed") from None
         elapsed = time.monotonic() - started
         audio_seconds = waveform.shape[0] / TARGET_SAMPLE_RATE
         logger.info(
@@ -324,9 +317,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             return {
                 "task": "transcribe",
                 "duration": audio_seconds,
-                "language": (
-                    language if (language and state["honours_language"]) else "auto"
-                ),
+                "language": (language if (language and state["honours_language"]) else "auto"),
                 "text": text,
             }
         return {"text": text}

@@ -53,11 +53,15 @@ test("each check target runs the same command as its CI step", () => {
   const targets = [
     "install",
     "test",
+    "typecheck",
+    "lint",
+    "coverage",
     "smoke",
     "engine-smoke",
     "overlay-smoke",
     "settings-smoke",
     "test-stt",
+    "lint-stt",
   ];
   for (const target of targets) {
     const commands = recipe(target).map((line) => line.replace(/^cd stt-server && /, ""));

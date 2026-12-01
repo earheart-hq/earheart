@@ -85,7 +85,7 @@ function dataBlock(selection, nonce) {
 
 /**
  * The prompt for a command.
- * @param {{instruction: string, selection?: string, random?: Function}} args
+ * @param {{instruction: string, selection?: string, random?: typeof import("node:crypto").randomBytes}} args
  * @returns {{rules: string, data: string|null, instruction: string, nonce: string|null}}
  */
 function transformParts({ instruction, selection = "", random }) {

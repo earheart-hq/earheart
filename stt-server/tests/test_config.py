@@ -120,9 +120,7 @@ def test_valid_env_values_reach_config(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["earheart-stt"])
 
     configs = []
-    monkeypatch.setattr(
-        cli, "create_app", lambda config: (configs.append(config), object())[1]
-    )
+    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
     run_kwargs = {}
 
     def fake_run(app, **kwargs):
@@ -142,9 +140,7 @@ def test_cli_flags_override_env(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["earheart-stt", "--provider", "cuda"])
 
     configs = []
-    monkeypatch.setattr(
-        cli, "create_app", lambda config: (configs.append(config), object())[1]
-    )
+    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
 
     cli.main()

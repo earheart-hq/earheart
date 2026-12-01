@@ -66,6 +66,7 @@ const PREAMBLES = [
 // cleanup may drop a few fillers before it ("um so sure").
 const PREAMBLE_WINDOW_WORDS = 8;
 
+/** @type {Array<[RegExp, string]>} */
 const CONTRACTIONS = [
   [/\bcan't\b/g, "cannot"],
   [/\bcan not\b/g, "cannot"],

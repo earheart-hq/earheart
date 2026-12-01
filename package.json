@@ -20,14 +20,20 @@
     "start": "electron .",
     "icons": "node scripts/gen-icons.js",
     "test": "node --test --test-timeout=30000",
+    "test:coverage": "node --test --test-timeout=30000 --experimental-test-coverage --test-coverage-include=\"main/**\" --test-coverage-include=\"renderer/**\" --test-coverage-include=preload.js",
+    "typecheck": "tsc -p .",
+    "lint": "biome lint --error-on-warnings .",
     "dist": "electron-builder",
     "dist:linux": "electron-builder --linux",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^22.20.7",
     "electron": "^45.5.0",
-    "electron-builder": "^26.4.0"
+    "electron-builder": "^26.4.0",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "node-llama-cpp": "^3.22.3",

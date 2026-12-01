@@ -24,6 +24,9 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make deps-update` | Install with `npm install`, which may update `package-lock.json` (commit the result) |
 | `make run` | Run the app in development |
 | `make test` | Run unit tests (`node --test`, 30 s per-test timeout) |
+| `make typecheck` | Type-check the JavaScript with `tsc` (`npm run typecheck`) |
+| `make lint` | Lint with Biome (`npm run lint`) |
+| `make coverage` | Run unit tests with Node's built-in coverage report (`npm run test:coverage`) |
 | `make smoke` | Boot the app headlessly and exit (CI-style sanity check) |
 | `make engine-smoke` | Boot the engine worker, round-trip a ping, and load both native addons |
 | `make overlay-smoke` | Drive the overlay with a fake mic and check capture/UI sync |
@@ -38,6 +41,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make dist-win-docker` | Cross-build Windows packages from Linux via Docker+Wine |
 | `make install-stt` | Create the stt-server virtualenv and install it (uv) |
 | `make test-stt` | Run the stt-server endpoint tests (no model downloads) |
+| `make lint-stt` | Lint and format-check the stt-server with ruff |
 | `make run-stt` | Run the local Parakeet STT server |
 | `make run-stt-int8` | Run the STT server with the smaller/faster int8 model |
 | `make clean` | Remove build output |
@@ -103,6 +107,25 @@ every check above (everything but double-tap-check on every platform); it cannot
 or paste, which are checked by hand per OS ([docs/commands.md](docs/commands.md)).
 Built-in models download to Electron's `userData/models` on first use; the
 smoke checks don't need them present.
+
+### Static checks and coverage
+
+```bash
+npm run typecheck              # tsc over the JS (no build step, nothing emitted)
+npm run lint                   # Biome linter
+npm run test:coverage          # unit tests plus a coverage table for main/ and renderer/
+```
+
+The code stays plain JavaScript: `tsconfig.json` sets `checkJs`, so JSDoc
+annotations are what `tsc` checks. It covers `main/util/` and `preload.js` for
+now (non-strict); widen its `include` as more directories come clean. Biome's
+formatter is off until one dedicated reformat commit, and each rule switched off
+in `biome.jsonc` is debt to pay down, not a style choice. `.editorconfig` sets
+the basics (2-space indent, LF, final newline). Coverage has no threshold. CI
+runs all three on Linux, plus `make lint-stt` for the Python server.
+
+There are no pre-commit hooks: hook managers install into `.git/hooks`, which
+every worktree of a clone shares, so run the checks yourself (or rely on CI).
 
 The optional Python STT server has endpoint tests too: run `make test-stt`
 (or, from `stt-server/`, `uv run --locked --extra test python -m pytest`). CI
