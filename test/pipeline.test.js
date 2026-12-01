@@ -541,6 +541,21 @@ test("pipeline: discard presses the overlay's ✕ while a dictation is live, and
   assert.strictEqual(discards(), 2, "idle again: nothing to discard");
 });
 
+// The pipeline link of each overlay key's keyboard route
+// (test/helpers/keyboard-routes.js): the entry its hotkey and CLI flag call
+// pushes the channel that runs the key's own overlay handler.
+test("pipeline: each overlay key's keyboard entry pushes that key's channel to a live take", () => {
+  const { KEYBOARD_ROUTES } = require("./helpers/keyboard-routes");
+  for (const route of Object.values(KEYBOARD_ROUTES)) {
+    const rig = dictationRig({ engine: "remote", transcribe: async () => "unused" });
+    rig.pipeline.toggle();
+    assert.strictEqual(rig.pipeline.getState(), "recording");
+    const from = rig.log.overlaySent.length;
+    rig.pipeline[route.entry]();
+    assert.deepStrictEqual(rig.log.overlaySent.slice(from), [route.channel], `pipeline.${route.entry}`);
+  }
+});
+
 test("pipeline: overlay renderer loss rejects stale capture and allows the next hotkey", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   const states = [];
@@ -754,6 +769,8 @@ test("pipeline: an STT worker death mid-transcription delivers what decoded, the
   assert.strictEqual(rig.log.history[0].incomplete, true);
   assert.strictEqual(rig.log.done.incomplete, true, "the overlay's done card says so too");
   assert.deepStrictEqual(rig.log.settingsEvents, ["history:changed"]);
+  // A new entry carries no { updated }, so Settings resets to the newest page.
+  assert.deepStrictEqual(rig.log.settingsPayloads, [{ channel: "history:changed", payload: undefined }]);
   assert.ok(!rig.log.statuses.includes("error") && !rig.log.statuses.includes("empty"));
 
   // Dictation 2: the worker is back; a normal dictation, nothing stale carried over.
@@ -2580,10 +2597,29 @@ test("pipeline: only a delivered dictation counts — retranscribe and the live 
     if (count) callers.push([String(file), count]);
   }
   assert.deepStrictEqual(callers, [["pipeline.js", 1]]);
-  const source = fs.readFileSync(pipelinePath, "utf8");
-  const processBody = source.slice(source.indexOf("async function processTake("), source.indexOf("function retranscribe("));
-  const recordAt = processBody.indexOf("usage.record(");
-  assert.ok(recordAt > processBody.indexOf("await deliver("), "counted after delivery");
+});
+
+test("pipeline: a take is counted only once its delivery has finished", async () => {
+  let finishDelivery;
+  const usageAtDelivery = [];
+  const rig = dictationRig({
+    engine: "remote",
+    transcribe: async () => "two words",
+    deliver: () => {
+      usageAtDelivery.push(rig.log.usage.length);
+      return new Promise((resolve) => (finishDelivery = resolve));
+    },
+  });
+  rig.pipeline.toggle();
+  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(2) });
+  while (!finishDelivery) await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(usageAtDelivery, [0], "nothing counted when delivery starts");
+  assert.strictEqual(rig.log.usage.length, 0, "nothing counted while delivery is in flight");
+  finishDelivery({ method: "paste" });
+  await idle;
+  assert.strictEqual(rig.log.usage.length, 1);
 });
 
 test("pipeline: record and retry dismiss Commands without beginning a take", async () => {

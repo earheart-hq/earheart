@@ -313,8 +313,9 @@ test("every file that registers an IPC handler registers it on a guarded ipcMain
   }
 });
 
-test("every window main creates is registered with its role", () => {
+// That each window is registered with its role is exercised on the real
+// openers in windows.test.js; this sweep keeps any new window on that path.
+test("every window main creates goes through the one registering factory", () => {
   const src = fs.readFileSync(path.join(ROOT, "main", "windows.js"), "utf8");
-  assert.match(src, /function createAppWindow\(role,[\s\S]*?registerWindow\(win\.webContents, role\);[\s\S]*?return win;/);
   assert.strictEqual((src.match(/new BrowserWindow\(/g) || []).length, 1, "every window goes through createAppWindow");
 });
