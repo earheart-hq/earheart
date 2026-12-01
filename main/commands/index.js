@@ -80,9 +80,9 @@ function init({ pipeline: pipelineModule }) {
     startRecording: (handlers) => pipeline.startCommandRecording(handlers),
     stopRecording: () => pipeline.stopRecording(),
     cancelRecording: () => pipeline.cancel(),
-    writeClipboard: (text) => {
-      clipboard.writeText(text);
-      deliver.forgetOwnPrimary(text);
+    writeClipboard: async (text) => {
+      await clipboard.writeText(text);
+      await deliver.forgetOwnPrimary(text);
     },
     paste,
     onView: (view) => {

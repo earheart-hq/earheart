@@ -34,12 +34,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {object} deps
- * @param {{readText(): string, writeText(t: string): void, clear(): void}} deps.clipboard
- * @param {() => object|null} deps.snapshot   deliver.snapshotClipboard
- * @param {(snap: object) => void} deps.restore deliver.restoreSnapshot
+ * @param {{readText(): Promise<string>, writeText(t: string): Promise<void>, clear(): void}} deps.clipboard
+ * @param {() => Promise<object|null>} deps.snapshot   deliver.snapshotClipboard
+ * @param {(snap: object) => Promise<void>} deps.restore deliver.restoreSnapshot
  * @param {ReturnType<import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
- * @param {(text: string) => void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
+ * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  */
 function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {} }) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
@@ -57,11 +57,11 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
 
   // Put the user's clipboard back, but only if it still holds one of our own
   // values. Never throws: a failed restore must not hide the capture result.
-  function restoreIfOurs(snap, ours) {
+  async function restoreIfOurs(snap, ours) {
     try {
-      const current = clipboard.readText();
+      const current = await clipboard.readText();
       if (!ours.includes(current)) return;
-      if (snap) restore(snap);
+      if (snap) await restore(snap);
       else clipboard.clear();
     } catch {
       // Best effort; the clipboard is a courtesy, not the result.
@@ -83,7 +83,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
     };
 
     // Linux: the PRIMARY selection, without sending anything anywhere.
-    const primary = platform.primarySelection?.() ?? null;
+    const primary = (await platform.primarySelection?.()) ?? null;
     if (primary !== null && primary.trim() !== "") return checked(primary);
 
     const support = platform.captureSupport();
@@ -107,7 +107,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       }
     }
 
-    const snap = snapshot();
+    const snap = await snapshot();
     const marker = sentinel();
     const ours = [marker];
     try {
@@ -118,8 +118,8 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
         return fail("modifiers-held", "Release the hotkey's keys and try again");
       }
       if (signal?.aborted) return fail("cancelled", "Cancelled");
-      clipboard.writeText(marker);
-      forgetPrimary(marker);
+      await clipboard.writeText(marker);
+      await forgetPrimary(marker);
       try {
         await platform.sendCopy(signal);
       } catch (err) {
@@ -131,7 +131,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       let text = marker;
       while (Date.now() < deadline) {
         if (signal?.aborted) return fail("cancelled", "Cancelled");
-        text = clipboard.readText();
+        text = await clipboard.readText();
         if (text !== marker) break;
         await sleep(POLL_MS);
       }
@@ -140,7 +140,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       if (text.trim() === "") return fail("empty", "Nothing is selected");
       return checked(text);
     } finally {
-      restoreIfOurs(snap, ours);
+      await restoreIfOurs(snap, ours);
     }
   }
 

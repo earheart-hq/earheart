@@ -52,7 +52,7 @@ function classify(err, { timedOut, timeoutMs }) {
  * @param {(handlers: {onTranscript: Function, onEnd: Function}) => number|false} deps.startRecording  pipeline: returns the recording sid
  * @param {() => void} deps.stopRecording
  * @param {() => void} deps.cancelRecording
- * @param {(text: string) => void} deps.writeClipboard
+ * @param {(text: string) => Promise<void>} deps.writeClipboard
  * @param {(text: string, signal: AbortSignal) => Promise<{method: string, note?: string}>} deps.paste  replaces the selection
  * @param {(view: object|null) => void} deps.onView
  * @param {{info(...a: any[]): void, warn(...a: any[]): void}} [deps.logger]
@@ -308,10 +308,10 @@ function createCommandSession(deps) {
     return { ok: true };
   }
 
-  function copy(commandId) {
+  async function copy(commandId) {
     const c = current(commandId);
     if (!c || c.output === null || (c.phase !== "ready" && c.phase !== "applied")) return { ok: false, stale: !c };
-    deps.writeClipboard(c.output);
+    await deps.writeClipboard(c.output);
     set({ notice: "Copied to the clipboard" });
     return { ok: true };
   }

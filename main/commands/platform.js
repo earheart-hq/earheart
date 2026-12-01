@@ -89,7 +89,9 @@ function isTerminal(names) {
 }
 
 // Electron's PRIMARY selection, loaded lazily so plain-node tests never touch it.
-const electronPrimary = () => require("electron").clipboard.readText("selection");
+// Electron 44+ exposes it as clipboard.selection, with a Promise-returning
+// readText(); readText("selection") would read CLIPBOARD.
+const electronPrimary = () => require("electron").clipboard.selection.readText();
 
 function createPlatform({
   platform = process.platform,
@@ -138,12 +140,13 @@ function createPlatform({
   /**
    * The PRIMARY selection (the text last selected, on X11 and on Wayland
    * compositors with primary-selection), read with no keystroke and without
-   * touching the clipboard. null where there is no such thing.
+   * touching the clipboard. Resolves to null where there is no such thing.
+   * @returns {Promise<string|null>}
    */
-  function primarySelection() {
+  async function primarySelection() {
     if (platform !== "linux" || typeof readPrimary !== "function") return null;
     try {
-      const text = readPrimary();
+      const text = await readPrimary();
       return typeof text === "string" ? text : null;
     } catch {
       return null;

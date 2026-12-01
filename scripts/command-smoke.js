@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
       startRecording: (handlers) => { state.handlers = handlers; return 7; },
       stopRecording() {},
       cancelRecording: () => { state.cancels++; },
-      writeClipboard: (text) => state.copied.push(text),
+      writeClipboard: async (text) => { state.copied.push(text); },
       paste: async (text) => { state.pasted.push(text); return { method: "paste" }; },
       onView: (view) => { if (view) windows.sendToCommand("command:state", view); else windows.closeCommand(); },
     });

@@ -25,22 +25,27 @@ const { createPlatform, isTerminal } = withStubs(
 // (29 = LeftCtrl, 46 = C), SendKeys and System Events.
 const COPY_KEYS = /ctrl\+c|-k c|46:1|\^c|keystroke "c"/i;
 
-// CLIPBOARD plus the PRIMARY selection, modelled on Electron under X11
+// CLIPBOARD plus the PRIMARY selection, modelled on Electron 45 under X11
 // (checked under Xvfb): Earheart's own text writes are copied into PRIMARY
-// too, and clear() leaves PRIMARY alone unless asked for "selection".
+// too, and only clipboard.selection.clear() clears PRIMARY.
 function fakeClipboard({ text = "USER-CLIPBOARD", primary = "", mirror = true } = {}) {
   const state = { text, primary, writes: 0 };
   return {
     state,
-    readText: (type) => (type === "selection" ? state.primary : state.text),
-    writeText(value) {
+    readText: async () => state.text,
+    async writeText(value) {
       state.writes++;
       state.text = value;
       if (mirror) state.primary = value;
     },
-    clear(type) {
-      if (type === "selection") state.primary = "";
-      else state.text = "";
+    clear() {
+      state.text = "";
+    },
+    selection: {
+      readText: async () => state.primary,
+      clear() {
+        state.primary = "";
+      },
     },
   };
 }
@@ -51,7 +56,7 @@ function fakeClipboard({ text = "USER-CLIPBOARD", primary = "", mirror = true } 
 function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"], primary = "", clip = "USER-CLIPBOARD", windowClass = "", comm = "", winProcess = "", copies } = {}) {
   const clipboard = fakeClipboard({ text: clip, primary, mirror: platform === "linux" });
   // deliver.forgetOwnPrimary, over the fake.
-  const forgetPrimary = (text) => { if (clipboard.readText("selection") === text) clipboard.clear("selection"); };
+  const forgetPrimary = async (text) => { if ((await clipboard.selection.readText()) === text) clipboard.selection.clear(); };
   const calls = [];
   const exec = async (cmd, args) => {
     calls.push(`${cmd} ${args.join(" ")}`);
@@ -70,17 +75,17 @@ function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"]
     wayland: () => wayland,
     hasCommand: (c) => tools.includes(c),
     accessibilityTrusted: () => true,
-    readPrimary: platform === "linux" ? () => clipboard.readText("selection") : null,
+    readPrimary: platform === "linux" ? () => clipboard.selection.readText() : null,
     readFile: (file) => { assert.strictEqual(file, "/proc/777/comm"); return `${comm}\n`; },
   });
   const selection = createSelectionCapture({
     clipboard,
-    snapshot: () => (clipboard.state.text ? { text: clipboard.state.text } : null),
+    snapshot: async () => (clipboard.state.text ? { text: clipboard.state.text } : null),
     // deliver.restoreSnapshot: a write (mirrored into PRIMARY), then forgotten.
-    restore: (snap) => {
+    restore: async (snap) => {
       clipboard.state.text = snap.text;
       if (platform === "linux") clipboard.state.primary = snap.text;
-      forgetPrimary(snap.text);
+      await forgetPrimary(snap.text);
     },
     forgetPrimary,
     platform: p,
@@ -182,11 +187,11 @@ test("Linux: PRIMARY works even with no keystroke tool installed", async () => {
   assert.deepStrictEqual(await r.selection.capture(), { ok: true, text: "selected" });
 });
 
-test("primarySelection is Linux-only and an unreadable PRIMARY is null", () => {
-  assert.strictEqual(rig({ platform: "darwin" }).p.primarySelection(), null);
-  assert.strictEqual(rig({ platform: "win32" }).p.primarySelection(), null);
-  const broken = createPlatform({ platform: "linux", exec: async () => "", wayland: () => false, hasCommand: () => false, readPrimary: () => { throw new Error("no display"); } });
-  assert.strictEqual(broken.primarySelection(), null);
+test("primarySelection is Linux-only and an unreadable PRIMARY is null", async () => {
+  assert.strictEqual(await rig({ platform: "darwin" }).p.primarySelection(), null);
+  assert.strictEqual(await rig({ platform: "win32" }).p.primarySelection(), null);
+  const broken = createPlatform({ platform: "linux", exec: async () => "", wayland: () => false, hasCommand: () => false, readPrimary: async () => { throw new Error("no display"); } });
+  assert.strictEqual(await broken.primarySelection(), null);
 });
 
 test("isTerminal matches names case-insensitively, without .exe, and not ordinary apps", () => {

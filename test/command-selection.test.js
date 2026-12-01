@@ -13,8 +13,8 @@ function fakeClipboard(initial = { text: "USER-CLIPBOARD", other: "image-bytes" 
   const state = { ...initial };
   return {
     state,
-    readText: () => state.text ?? "",
-    writeText(text) { state.text = text; delete state.other; },
+    readText: async () => state.text ?? "",
+    async writeText(text) { state.text = text; delete state.other; },
     clear() { delete state.text; delete state.other; },
   };
 }
@@ -35,11 +35,11 @@ function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs
   };
   const capture = createSelectionCapture({
     clipboard,
-    snapshot: () => {
+    snapshot: async () => {
       calls.snapshots++;
       return clipboard.state.text !== undefined || clipboard.state.other !== undefined ? { ...clipboard.state } : null;
     },
-    restore: (snap) => { calls.restores++; for (const k of Object.keys(clipboard.state)) delete clipboard.state[k]; Object.assign(clipboard.state, snap); },
+    restore: async (snap) => { calls.restores++; for (const k of Object.keys(clipboard.state)) delete clipboard.state[k]; Object.assign(clipboard.state, snap); },
     platform: fakePlatform,
     copyTimeoutMs,
     modifierWaitMs: 10,
@@ -166,8 +166,8 @@ test("another app's copy during the capture is never overwritten by the restore"
   // Between the capture and the restore, something else copies.
   const realRead = r.clipboard.readText;
   let reads = 0;
-  r.clipboard.readText = () => {
-    const value = realRead();
+  r.clipboard.readText = async () => {
+    const value = await realRead();
     // The final check before restoring sees a foreign copy.
     return ++reads > 1 ? "FOREIGN COPY" : value;
   };
