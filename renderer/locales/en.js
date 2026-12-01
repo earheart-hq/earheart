@@ -134,6 +134,10 @@
     "pipeline.failedKept.bodyMac":
       "Retry it from the menu bar icon or the overlay, or run earheart --retry, within {remaining}. {reason}",
     "pipeline.failedNothing.title": "Earheart: dictation failed, nothing was delivered",
+    "pipeline.overlayFailed.title": "Earheart: recording didn't start",
+    "pipeline.overlayFailed.body": "The recording window failed to load. Press the shortcut to try again.",
+    "pipeline.stopLost.title": "Earheart: recording lost",
+    "pipeline.stopLost.body": "The recording window stopped responding, so the take was discarded. Press the shortcut to try again.",
     "pipeline.lessThanMinute": "less than a minute",
     "pipeline.minutes": { one: "{count} minute", other: "{count} minutes" },
     "export.title": "Export recording",

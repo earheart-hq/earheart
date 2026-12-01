@@ -326,7 +326,10 @@ function armIdleUnload(delayMs) {
 function setState(next) {
   state = next;
   // Capture ends with the recording state, whichever way it leaves.
-  if (next !== "recording") setCapturing(false);
+  if (next !== "recording") {
+    setCapturing(false);
+    clearStopWatchdog();
+  }
   // Models should stay resident while a dictation is active; only count idle
   // time once we're back to idle. Re-arming on each return to idle resets the
   // window after every dictation.
@@ -649,6 +652,33 @@ function primeCleanupLogged(cfg, sid, prefix) {
   });
 }
 
+// Run `onReady` once the overlay page has loaded, or `onFail` if that load
+// fails. Exactly one runs (neither, if the load never settles), and each lets
+// go of the other's listener: a listener left behind would fire on the
+// overlay's NEXT load — a renderer-crash reload, minutes later.
+function whenOverlayReady(win, onReady, onFail) {
+  const contents = win.webContents;
+  if (!contents.isLoading()) {
+    onReady();
+    return;
+  }
+  let settled = false;
+  const loaded = () => {
+    contents.removeListener("did-fail-load", failed);
+    if (settled) return;
+    settled = true;
+    onReady();
+  };
+  const failed = () => {
+    contents.removeListener("did-finish-load", loaded);
+    if (settled) return;
+    settled = true;
+    onFail();
+  };
+  contents.once("did-finish-load", loaded);
+  contents.once("did-fail-load", failed);
+}
+
 function hideOverlaySoon(sid, ms) {
   setTimeout(() => {
     // Only hide if no new session started in the meantime.
@@ -711,7 +741,10 @@ function retryFailedTake() {
   retryPending = sid;
   const win = windows.createOverlay();
   const begin = () => {
-    if (retryPending === sid) retryPending = null;
+    // This attempt's own reservation, not just "nothing else started": a
+    // retry whose load already failed is over.
+    if (retryPending !== sid) return;
+    retryPending = null;
     if (session !== sid || state !== "idle") return;
     const formatting = heldFormatting; // before take() releases it
     const wav = failedTake.take();
@@ -719,15 +752,11 @@ function retryFailedTake() {
     windows.showOverlay();
     processTake(sid, wav, { retry: true, formatting });
   };
-  if (win.webContents.isLoading()) {
-    win.webContents.once("did-finish-load", begin);
-    // A load that fails never finishes: don't let it block every later retry.
-    win.webContents.once("did-fail-load", () => {
-      if (retryPending === sid) retryPending = null;
-    });
-  } else {
-    begin();
-  }
+  // A load that fails never finishes: don't let it block every later retry.
+  // The take stays held for one.
+  whenOverlayReady(win, begin, () => {
+    if (retryPending === sid) retryPending = null;
+  });
   return true;
 }
 
@@ -836,12 +865,18 @@ function startRecording(command = null) {
     });
   };
   // The overlay may still be loading right after launch (or after a renderer
-  // crash); sending into a loading page would silently drop the message.
-  if (win.webContents.isLoading()) {
-    win.webContents.once("did-finish-load", begin);
-  } else {
-    begin();
-  }
+  // crash); sending into a loading page would silently drop the message. A
+  // load that fails would leave the take "recording" with no overlay to stop
+  // it, so it ends here instead.
+  whenOverlayReady(win, begin, () => {
+    if (session !== sid || state !== "recording") return;
+    logger.error("overlay failed to load; the recording did not start");
+    endCommand(sid, "error", "The recording window failed to load");
+    session++;
+    livePreview.cancel();
+    setState("idle");
+    notify({ title: t("pipeline.overlayFailed.title"), body: t("pipeline.overlayFailed.body") });
+  });
   return sid;
 }
 
@@ -856,11 +891,44 @@ function stopFromEnter() {
   return true;
 }
 
+// How long the overlay has to answer record:stop. Its answer is the encoded
+// take, ready in well under a second even for a long one; a stop that lands
+// while the mic is still starting waits for it to go live first. Past this,
+// the renderer is taken to be hung (busy, or stalled in getUserMedia) and the
+// take is abandoned rather than holding the hotkeys and ducking forever.
+const STOP_WATCHDOG_MS = 15000;
+let stopWatchdog = null;
+
+function clearStopWatchdog() {
+  if (stopWatchdog) clearTimeout(stopWatchdog);
+  stopWatchdog = null;
+}
+
 function stopRecording() {
   // The overlay answers with `audio:captured` — or `record:cancelled` when
   // the mic never went live (nothing captured, nothing to transcribe), or
-  // `record:error`.
+  // `record:error`. Any of them leaves "recording", which disarms the
+  // watchdog; a second press keeps the first press's deadline.
   windows.sendToOverlay("record:stop");
+  if (state !== "recording" || stopWatchdog) return;
+  const sid = session;
+  stopWatchdog = setTimeout(() => {
+    stopWatchdog = null;
+    if (session !== sid || state !== "recording") return;
+    logger.error(`overlay never answered record:stop within ${STOP_WATCHDOG_MS} ms; abandoning the take`);
+    const message = t("pipeline.stopLost.body");
+    endCommand(sid, "error", message);
+    session++; // a late answer from the hung renderer is stale
+    livePreview.cancel();
+    // Let go of the mic, should the renderer come back.
+    windows.sendToOverlay("record:cancel");
+    setState("idle");
+    overlayStatus("error", { message });
+    hideOverlaySoon(session, 5000);
+    // A hung overlay may never paint its card.
+    notify({ title: t("pipeline.stopLost.title"), body: message });
+  }, STOP_WATCHDOG_MS);
+  stopWatchdog.unref?.();
 }
 
 // Report the end of a command take that produced no transcript (cancelled,
