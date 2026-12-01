@@ -15,6 +15,7 @@
 // output resolves to []. Callers read the cache and refresh in the background.
 
 const { execFileAsync } = require("./util/exec-file");
+const { guardIpc } = require("./ipc-guard");
 
 const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
 
@@ -167,7 +168,8 @@ function createProbe({
 // waits on a slow tool.
 let probe = null;
 
-function init(ipcMain) {
+function init(rawIpcMain) {
+  const ipcMain = guardIpc(rawIpcMain);
   probe = createProbe();
   probe.refresh();
   ipcMain.handle("mics:classes", async (event, request) => {

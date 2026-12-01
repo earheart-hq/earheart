@@ -1,0 +1,141 @@
+// Every renderer → main IPC handler is registered through guardIpc(ipcMain),
+// which checks two things before the handler runs:
+//
+// 1. The sender. preload.js gives each window only its own channels, but that
+//    is the renderer's half: a compromised page, a frame inside one, or a
+//    window of another role must get nothing from main either. A request is
+//    accepted only from the top frame of a window main created
+//    (registerWindow, from main/windows.js), whose role may use the channel
+//    (main/ipc-roles.js) and which still shows that role's own page.
+// 2. The payload's shape (main/ipc-payloads.js), so malformed input is refused
+//    at the boundary instead of throwing deep inside a handler.
+//
+// A refused invoke is answered `{ ok: false, error }` with a generic error
+// (the shape the handlers answer failures in, and main/commands/ipc.js's
+// refusals), so it never runs any of the handler; a refused send is dropped.
+// Both are logged with the channel and the reason, never the payload or the
+// page's query (which can carry History search text).
+
+const path = require("node:path");
+const { fileURLToPath } = require("node:url");
+const { rolesFor, PAGES } = require("./ipc-roles");
+const { validPayload } = require("./ipc-payloads");
+
+const RENDERER = path.join(__dirname, "..", "renderer");
+const NOT_ALLOWED = { ok: false, error: "Not available from this window" };
+const INVALID = { ok: false, error: "Invalid request" };
+
+// webContents → role, for the windows main created.
+const windowRoles = new WeakMap();
+
+function registerWindow(contents, role) {
+  if (!Object.hasOwn(PAGES, role)) throw new Error(`unknown window role: ${role}`);
+  windowRoles.set(contents, role);
+}
+
+function warn(message) {
+  try {
+    require("./util/logger").warn(message);
+  } catch {
+    // Logging must never turn a refusal into a crash.
+  }
+}
+
+const samePath = (a, b) =>
+  process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+
+// Whether `url` is `role`'s own page: a file:// URL of renderer/<page>, with
+// any query or fragment (Settings opens on ?section=…).
+function isRolePage(url, role) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "file:" || (parsed.host && parsed.host !== "localhost")) return false;
+  let file;
+  try {
+    file = fileURLToPath(parsed);
+  } catch {
+    return false;
+  }
+  return samePath(path.normalize(file), path.join(RENDERER, PAGES[role]));
+}
+
+// The role of the window that sent `event`, or a reason it has none: the
+// sender must be a live window main registered, the frame its top frame, and
+// the frame's document that role's page.
+function senderRole(event) {
+  const contents = event?.sender;
+  if (!contents || typeof contents !== "object") return { reason: "no sender" };
+  if (typeof contents.isDestroyed === "function" && contents.isDestroyed()) return { reason: "destroyed sender" };
+  const role = windowRoles.get(contents);
+  if (!role) return { reason: "unknown window" };
+  // Null once the frame has navigated away or been destroyed.
+  const frame = event.senderFrame;
+  const top = contents.mainFrame;
+  if (!frame || !top) return { role, reason: "no frame" };
+  if (frame !== top && (frame.processId !== top.processId || frame.routingId !== top.routingId)) {
+    return { role, reason: "subframe" };
+  }
+  if (!isRolePage(frame.url, role)) return { role, reason: "foreign page" };
+  return { role };
+}
+
+// Why `event` may not use `channel` (a "SEND" or "INVOKE" channel), or null.
+function refusal(kind, channel, event, payload) {
+  const { role, reason } = senderRole(event);
+  if (reason) return `${reason}${role ? ` (${role})` : ""}`;
+  if (!rolesFor(kind, channel).includes(role)) return `not allowed for ${role}`;
+  if (!validPayload(channel, payload)) return `malformed payload from ${role}`;
+  return null;
+}
+
+// A registration-time check: every guarded channel must be in the role table,
+// or it could never be used and its preload entry (if any) is out of sync.
+function requireKnown(kind, channel) {
+  if (!rolesFor(kind, channel).length) {
+    throw new Error(`${channel} is not an allowed ${kind} channel for any window (main/ipc-roles.js)`);
+  }
+}
+
+const guarded = new WeakMap();
+const GUARD = Symbol("ipc-guard");
+
+// `ipcMain` with handle() and on() that check the sender and payload first.
+// Idempotent: guarding a guarded ipcMain returns it unchanged.
+function guardIpc(ipcMain) {
+  if (ipcMain?.[GUARD]) return ipcMain;
+  if (guarded.has(ipcMain)) return guarded.get(ipcMain);
+  const facade = {
+    [GUARD]: true,
+    handle(channel, fn) {
+      requireKnown("INVOKE", channel);
+      return ipcMain.handle(channel, (event, ...args) => {
+        const why = refusal("INVOKE", channel, event, args[0]);
+        if (why) {
+          warn(`ipc: refused ${channel}: ${why}`);
+          return { ...(why.startsWith("malformed") ? INVALID : NOT_ALLOWED) };
+        }
+        return fn(event, ...args);
+      });
+    },
+    on(channel, fn) {
+      requireKnown("SEND", channel);
+      return ipcMain.on(channel, (event, ...args) => {
+        const why = refusal("SEND", channel, event, args[0]);
+        if (why) {
+          warn(`ipc: dropped ${channel}: ${why}`);
+          return;
+        }
+        fn(event, ...args);
+      });
+    },
+    removeHandler: (channel) => ipcMain.removeHandler?.(channel),
+  };
+  guarded.set(ipcMain, facade);
+  return facade;
+}
+
+module.exports = { guardIpc, registerWindow, senderRole, isRolePage, NOT_ALLOWED, INVALID };

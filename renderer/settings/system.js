@@ -108,7 +108,7 @@ async function navigateSettings(destination) {
     savedSetup = data.settings;
     current = savedSetup;
     baseline = sharedBaseline(current);
-    keys = data.keys || {};
+    adoptKeys(data);
     keyStorage = data.keyStorage || keyStorage;
     await refreshModels();
     populate();

@@ -5,7 +5,9 @@
 // capture signal and awaits its restore on quit.
 
 const path = require("node:path");
-const { app, ipcMain } = require("electron");
+const electron = require("electron");
+const { app } = electron;
+const { guardIpc } = require("../ipc-guard");
 const settings = require("../settings");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
@@ -32,6 +34,7 @@ function init() {
     },
     logger,
   });
+  const ipcMain = guardIpc(electron.ipcMain);
   ipcMain.handle("ducking:status", () => ducker.getStatus());
   ducker.recover();
   // Probe the tool (and start the Windows helper) now, not at the first take.

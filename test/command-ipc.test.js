@@ -9,6 +9,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { registerCommandIpc, REJECTED, INVALID } = require("../main/commands/ipc");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const CHANNELS = ["command:get", "command:stop", "command:cancel", "command:retry", "command:restart", "command:apply", "command:copy", "command:close"];
 
@@ -28,7 +29,7 @@ function rig() {
   };
   let closed = 0;
   registerCommandIpc({
-    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
+    ipcMain: { handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); } },
     session,
     isCommandSender: (sender) => sender === card,
     closeWindow: () => { closed++; },
@@ -103,7 +104,7 @@ test("get returns the current command to the card only", async () => {
 test("a throwing session answers with a plain failure and doesn't leak the error", async () => {
   const handlers = {};
   registerCommandIpc({
-    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
+    ipcMain: { handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); } },
     session: { apply: () => { throw new Error("SECRET internal detail"); } },
     isCommandSender: () => true,
     closeWindow() {},

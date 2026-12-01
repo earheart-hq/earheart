@@ -1,7 +1,10 @@
 // Runtime memory/GPU metrics, idle model unloading, and self-updater IPC handlers.
 
+const { guardIpc } = require("../ipc-guard");
+
 function registerRuntimeIpc(deps, hooks) {
-  const { ipcMain, app, engines, updates, logger } = deps;
+  const { ipcMain: rawIpcMain, app, engines, updates, logger } = deps;
+  const ipcMain = guardIpc(rawIpcMain);
   const { canUnloadModels = () => true } = hooks;
 
   ipcMain.handle("usage:runtime", async () => {

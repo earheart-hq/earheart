@@ -18,6 +18,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const WINDOWS = require.resolve("../main/windows");
 
@@ -174,7 +175,7 @@ function loadWindows({
     dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
     ipcMain: {
       on: (channel, handler) => {
-        ipc[channel] = handler;
+        ipc[channel] = fromAllowedWindow(channel, handler);
       },
     },
     screen: {

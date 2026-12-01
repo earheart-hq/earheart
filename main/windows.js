@@ -2,11 +2,13 @@
 // also owns the microphone), Settings, the first-run wizard, correction editor
 // and the voice command card.
 
-const { BrowserWindow, ipcMain, screen, dialog, nativeTheme } = require("electron");
+const electron = require("electron");
+const { BrowserWindow, screen, dialog, nativeTheme } = electron;
 const path = require("node:path");
 const settings = require("./settings");
 const logger = require("./util/logger");
 const { guardNavigation } = require("./window-guard");
+const { guardIpc, registerWindow } = require("./ipc-guard");
 const { t } = require("./i18n");
 
 const PRELOAD = path.join(__dirname, "..", "preload.js");
@@ -96,6 +98,9 @@ function createAppWindow(role, { webPreferences, ...options }) {
   guardNavigation(win.webContents, {
     onBlocked: (what, url) => logger.warn(`${role} window: blocked ${what}${url ? ` to ${url}` : ""}`),
   });
+  // Main's half of the role: IPC handlers answer this window only on its
+  // role's channels (main/ipc-guard.js).
+  registerWindow(win.webContents, role);
   return win;
 }
 
@@ -168,6 +173,7 @@ let initialized = false;
 function init() {
   if (initialized) return;
   initialized = true;
+  const ipcMain = guardIpc(electron.ipcMain);
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.

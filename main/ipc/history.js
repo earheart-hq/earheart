@@ -2,10 +2,11 @@
 
 const path = require("node:path");
 const { isPlainObject } = require("./settings");
+const { guardIpc } = require("../ipc-guard");
 
 function registerHistoryIpc(deps, hooks) {
   const {
-    ipcMain, app, dialog, BrowserWindow, settings, history, recordings,
+    ipcMain: rawIpcMain, app, dialog, BrowserWindow, settings, history, recordings,
     windows, i18n, tray, deliver, deliverText, logger,
     rememberVocabulary, rememberAlias, normalizeAliases, wrap,
   } = deps;
@@ -17,6 +18,7 @@ function registerHistoryIpc(deps, hooks) {
     onHistoryEntryDeleted = () => {},
     retranscribe = async () => ({ ok: false, error: "unavailable" }),
   } = hooks;
+  const ipcMain = guardIpc(rawIpcMain);
 
   ipcMain.handle("correction:open", wrap((event, entry) => {
     if (!canCorrect()) throw new Error("Finish the current dictation before correcting a transcript.");
