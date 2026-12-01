@@ -171,3 +171,13 @@ test("a stopped take's held tail finishes under its own SID after a new take sta
   assert.equal(second.sid, 382);
   assert.deepEqual(wavInts(second.wav), Array.from({ length: 512 }, (_, f) => rig.marker(768 + f)));
 });
+
+test("overlay does not create an AudioContext until recording actually starts", async (t) => {
+  const rig = createOverlayVm();
+  cleanup(t, rig);
+  await rig.settle();
+  assert.equal(rig.contexts.length, 0, "no AudioContext at page load");
+  start(rig, 383);
+  await rig.settle();
+  assert.equal(rig.contexts.length, 1, "AudioContext created on first recording");
+});

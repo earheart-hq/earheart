@@ -47,10 +47,14 @@ async function transform(request, signal) {
       throw new Error("The local text model isn't downloaded yet. Download it in Settings → Cleanup, or set up a remote service in Settings → Commands.");
     }
   }
-  return route.transform(request, cfg, signal, {
-    cleanupModelId: all.cleanup.builtin.model,
-    maxRecordingSeconds: all.audio?.maxRecordingSeconds,
-  });
+  try {
+    return await route.transform(request, cfg, signal, {
+      cleanupModelId: all.cleanup.builtin.model,
+      maxRecordingSeconds: all.audio?.maxRecordingSeconds,
+    });
+  } finally {
+    if (cfg.engine === "builtin") pipeline?.touchEngines?.();
+  }
 }
 
 // Replace the selection: the ordinary paste, restoring the user's clipboard.

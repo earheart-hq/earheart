@@ -196,7 +196,7 @@ function main() {
       settings,
       systemLanguages: () => i18n.systemLanguagesOf(app),
     });
-    windows.init();
+    windows.init({ onOverlayRendererGone: pipeline.onOverlayRendererGone });
     pipeline.init({ isDownloading: ipc.isDownloading });
     commands.init({ pipeline });
     usage.init();
@@ -220,6 +220,7 @@ function main() {
     });
     ipc.init({
       onCleanupDownloaded: pipeline.onCleanupDownloaded,
+      onEnginesUsed: pipeline.touchEngines,
       onHistoryCleared: () => pipeline.clearUndelivered(),
       onHistoryEntryDeleted: (id) => pipeline.clearUndelivered(id),
       retranscribe: (id) => pipeline.retranscribe(id),
@@ -251,7 +252,9 @@ function main() {
     // Kept recordings (#343) past their limits, or whose History entry is
     // gone, are deleted now and hourly — whether or not keeping is still on.
     recordings.startPruning(settings.get, () => windows.sendToSettings("history:changed", { updated: true }));
-    windows.createOverlay({ onOverlayRendererGone: pipeline.onOverlayRendererGone });
+    // The overlay window is created lazily on the first dictation (or update
+    // prompt) and destroyed after idle, so a quiet tray app doesn't hold a
+    // hidden Chromium renderer, AudioService, or VideoCaptureService in RAM.
     // macOS: after sleep or unlock, re-join the hidden overlay to every Space so
     // the next dictation shows on the Space the user is on (#353). Deferred to
     // the next show while a dictation is in progress; no-op elsewhere.

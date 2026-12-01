@@ -105,6 +105,7 @@ for (const [label, change] of [
 
 test("clock recovery requires a full frozen second after resume actually resolves", async (t) => {
   const rig = fixture(t);
+  await rig.eval("ensureAudioEngine()");
   await rig.settle();
   let resume;
   rig.contexts[0].resume = () => {
@@ -289,6 +290,7 @@ test("a late replacement suspend completion cannot resurrect a timed-out take or
 
 test("a late initial resume completion after cancellation cannot restart recovery", async (t) => {
   const rig = fixture(t);
+  await rig.eval("ensureAudioEngine()");
   await rig.settle();
   const ctx = rig.contexts[0];
   let resumed;

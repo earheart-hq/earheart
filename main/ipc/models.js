@@ -128,14 +128,18 @@ function createModelsIpc(deps) {
     );
   }
 
-  function register({ onCleanupDownloaded: completed = () => {} } = {}) {
+  function register({ onCleanupDownloaded: completed = () => {}, onEnginesUsed = () => {} } = {}) {
     onCleanupDownloaded = completed;
 
     // Round-trip a short silent WAV through the configured STT service (or the
     // in-process engine) to verify it actually works.
     ipcMain.handle("stt:test", wrap(async (event, cfg) => {
       const wav = encodeSilenceWav(0.5);
-      await route.transcribe(wav, cfg);
+      try {
+        await route.transcribe(wav, cfg);
+      } finally {
+        if (cfg?.engine === "builtin") onEnginesUsed();
+      }
       return { ok: true };
     }));
 
@@ -202,9 +206,14 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("cleanup:test", wrap(async (event, cfg) => {
       const sample = "um so this is uh a test of the cleanup service";
-      const result = await route.clean(sample, cfg, undefined, {
-        maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
-      });
+      let result;
+      try {
+        result = await route.clean(sample, cfg, undefined, {
+          maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
+        });
+      } finally {
+        if (cfg?.engine === "builtin") onEnginesUsed();
+      }
       return { ok: true, sample: result.slice(0, 200) };
     }));
 

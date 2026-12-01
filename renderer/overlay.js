@@ -102,13 +102,11 @@ function stepCue(event, startContext = null) {
   }
 }
 
-// Persistent audio engine. Opening the audio stack is the latency-critical path
-// of every dictation — whatever the user says before samples flow is lost — so
-// the 16 kHz AudioContext and worklet module are warmed at page load and
-// normally reused across sessions (a stalled engine can be replaced): suspended while
-// idle, resumed per dictation. That leaves getUserMedia as the only real cost
-// between the hotkey and a live microphone.
-let audioContext = null; // set once the warm-up below resolves
+// Shared audio engine. Created lazily on the first recording (in parallel with
+// getUserMedia) and reused across back-to-back sessions — suspended between
+// takes, resumed per dictation — so opening the overlay for an update prompt
+// or failed-take retry never spawns Chromium's AudioService process.
+let audioContext = null; // set once ensureAudioEngine() starts
 let audioEngineReady = null; // Promise<AudioContext>
 
 function ensureAudioEngine() {
@@ -137,7 +135,6 @@ function ensureAudioEngine() {
   }
   return audioEngineReady;
 }
-ensureAudioEngine();
 
 // Drop (and close) the cached engine so a retry or next session rebuilds it from
 // scratch. The escape hatch for a context that died AFTER a successful
@@ -822,18 +819,27 @@ async function pickMicrophone(mic, savedId) {
 
 // Refresh the cached labels now that a stream is open, and whenever the set of
 // devices changes (plug/unplug) so the next take ranks what is really there.
+// Registered lazily on the first recording rather than at page load: touching
+// navigator.mediaDevices at startup makes Chromium spawn VideoCaptureService
+// (~20 MiB PSS / ~67 MiB RSS) even when the app is idle.
 function rememberMicrophoneLabels() {
   listMicrophones().catch(() => {});
 }
-try {
-  navigator.mediaDevices.addEventListener?.("devicechange", () => {
-    rememberMicrophoneLabels();
-    // A track that died without its "ended" event reaching us: recover now.
-    if (recording?.stream.getAudioTracks()[0]?.readyState === "ended") recording.onTrackLost?.();
-  });
-} catch {}
+let deviceChangeBound = false;
+function bindDeviceChange() {
+  if (deviceChangeBound) return;
+  deviceChangeBound = true;
+  try {
+    navigator.mediaDevices.addEventListener?.("devicechange", () => {
+      rememberMicrophoneLabels();
+      // A track that died without its "ended" event reaching us: recover now.
+      if (recording?.stream.getAudioTracks()[0]?.readyState === "ended") recording.onTrackLost?.();
+    });
+  } catch {}
+}
 
 async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: live, discardHotkey, sounds }) {
+  bindDeviceChange();
   // A new session always supersedes whatever was running.
   teardown();
   const myGeneration = ++generation;

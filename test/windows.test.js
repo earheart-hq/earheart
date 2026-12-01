@@ -943,3 +943,43 @@ test("History navigation requested during Settings load reaches its ready docume
     fromWizard: false, section: "history", model: false, query: "", entryId: "selected",
   }]);
 });
+
+test("hidden overlay is destroyed after OVERLAY_IDLE_DESTROY_MS and cancelled by show", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows, calls } = loadWindows();
+  const destroys = () => calls.filter(([name]) => name === "destroy").length;
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  windows.hideOverlay();
+  t.mock.timers.tick(200); // fade-out completes -> window hides and arms idle destroy
+  assert.strictEqual(win.isVisible(), false);
+  assert.strictEqual(destroys(), 0);
+  // Showing again before the idle window elapses cancels destruction.
+  t.mock.timers.tick(windows.OVERLAY_IDLE_DESTROY_MS - 1000);
+  windows.showOverlay();
+  t.mock.timers.tick(5000);
+  assert.strictEqual(destroys(), 0);
+  // Hiding again and letting the full idle window elapse destroys the hidden overlay.
+  windows.hideOverlay();
+  t.mock.timers.tick(200);
+  assert.strictEqual(destroys(), 0);
+  t.mock.timers.tick(windows.OVERLAY_IDLE_DESTROY_MS);
+  assert.strictEqual(destroys(), 1);
+});
+
+test("windows.init remembers onOverlayRendererGone for lazy createOverlay calls", () => {
+  const { windows, calls, webContentsHandlers } = loadWindows();
+  windows.init({ onOverlayRendererGone: () => calls.push(["default-renderer-gone"]) });
+  windows.createOverlay();
+  webContentsHandlers["render-process-gone"]();
+  assert.ok(calls.some(([name]) => name === "default-renderer-gone"));
+});
+
+test("an overlay created hidden and never shown is still destroyed after idle", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows, calls } = loadWindows();
+  windows.createOverlay();
+  assert.strictEqual(calls.filter(([name]) => name === "destroy").length, 0);
+  t.mock.timers.tick(windows.OVERLAY_IDLE_DESTROY_MS);
+  assert.strictEqual(calls.filter(([name]) => name === "destroy").length, 1);
+});

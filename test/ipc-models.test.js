@@ -44,6 +44,23 @@ test("cleanup:test passes the saved max dictation length to the cleanup route", 
   assert.deepStrictEqual(seen, [900]);
 });
 
+test("stt:test and cleanup:test notify onEnginesUsed only for builtin engines", async () => {
+  let touched = 0;
+  const { handlers } = loadIpcHandlers({ audio: { maxRecordingSeconds: 600 } }, {
+    route: {
+      transcribe: async () => "ok",
+      clean: async () => "cleaned",
+    },
+    init: { onEnginesUsed: () => { touched++; } },
+  });
+  await handlers["stt:test"]({}, { engine: "http" });
+  await handlers["cleanup:test"]({}, { engine: "http" });
+  assert.strictEqual(touched, 0, "remote tests do not load local workers");
+  await handlers["stt:test"]({}, { engine: "builtin" });
+  await handlers["cleanup:test"]({}, { engine: "builtin" });
+  assert.strictEqual(touched, 2, "builtin tests arm idle unload");
+});
+
 function loadIpcHandlers(cfg, {
   engines = {},
   hf = {},

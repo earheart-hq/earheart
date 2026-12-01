@@ -224,7 +224,10 @@ function reconcileCompletedCleanup() {
   backgroundPrime = prime;
   engines.primeCleanup(cfg, "", cleanupLimits()).catch((err) => {
     if (err?.name !== "AbortError" && err?.message !== "cleanup cancelled") logger.warn("cleanup warm-up failed:", { model: id }, err);
-  }).finally(() => { if (backgroundPrime === prime) backgroundPrime = false; });
+  }).finally(() => {
+    if (backgroundPrime === prime) backgroundPrime = false;
+    if (state === "idle") armIdleUnload();
+  });
 }
 function onCleanupDownloaded(id) {
   completedCleanup.add(id);
@@ -1286,6 +1289,12 @@ function onSettingsChanged() {
   armIdleUnload(idleUnloadRetrying ? IDLE_UNLOAD_RETRY_MS : undefined);
 }
 
+// Restart the idle-unload window after out-of-band engine use (Settings tests,
+// voice commands) so those paths never leave a local model pinned in RAM.
+function touchEngines() {
+  if (state === "idle") armIdleUnload();
+}
+
 module.exports = {
   init,
   setPaletteGuard,
@@ -1310,4 +1319,5 @@ module.exports = {
   onCaptureChange,
   onSettingsChanged,
   onCleanupDownloaded,
+  touchEngines,
 };

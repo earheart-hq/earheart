@@ -25,6 +25,9 @@ const OVERLAY_WIDTH = 500;
 const OVERLAY_HEIGHT = 95;
 // Matches the card's fade-out transition in overlay.css.
 const OVERLAY_FADE_MS = 200;
+// Reclaim the hidden overlay renderer after this much idle time so a quiet
+// tray app doesn't keep a Chromium renderer process alive indefinitely.
+const OVERLAY_IDLE_DESTROY_MS = 60 * 1000;
 // Match --ink in each palette of renderer/tokens.css (which every framed
 // window loads), so no window flashes the other palette before its stylesheet
 // paints (test/theme-contract.test.js pins both).
@@ -47,9 +50,11 @@ let commandWindow = null; // the voice command card (#344)
 let overlayCustomPosition = null; // set when the user drags the card
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
 let overlayHideTimer = null;
+let overlayIdleTimer = null;
 let overlayPinned = false; // update prompt holds the card on screen
 let overlayRendererReloading = false;
 let pendingOverlayStatus = null;
+let defaultOnOverlayRendererGone = null;
 // The wake event (#353) whose all-Spaces re-join could not run when it fired,
 // because a dictation was in progress or the card was on screen. The next show
 // performs it while the window is still hidden. See rejoinOverlayAfterWake().
@@ -158,7 +163,10 @@ function overlayPosition() {
 // composition root (main/main.js), like every other module's handlers, not
 // as a side effect of requiring this file (#204). Idempotent.
 let initialized = false;
-function init() {
+function init({ onOverlayRendererGone } = {}) {
+  if (typeof onOverlayRendererGone === "function") {
+    defaultOnOverlayRendererGone = onOverlayRendererGone;
+  }
   if (initialized) return;
   initialized = true;
   // Click-and-drag for the overlay card. The renderer streams absolute screen
@@ -223,8 +231,27 @@ function init() {
   });
 }
 
+function clearOverlayIdleTimer() {
+  if (overlayIdleTimer) {
+    clearTimeout(overlayIdleTimer);
+    overlayIdleTimer = null;
+  }
+}
+
+function armOverlayIdleDestroy() {
+  clearOverlayIdleTimer();
+  overlayIdleTimer = setTimeout(() => {
+    overlayIdleTimer = null;
+    const w = getOverlay();
+    if (!overlayPinned && w && !w.isVisible()) destroyOverlay();
+  }, OVERLAY_IDLE_DESTROY_MS);
+  overlayIdleTimer?.unref?.();
+}
+
 function createOverlay({ onOverlayRendererGone } = {}) {
+  clearOverlayIdleTimer();
   if (alive(overlayWindow)) return overlayWindow;
+  const onGone = onOverlayRendererGone ?? defaultOnOverlayRendererGone;
   restoreOverlayPosition();
   const { x, y } = overlayPosition();
   overlayWindow = createAppWindow("overlay", {
@@ -279,7 +306,7 @@ function createOverlay({ onOverlayRendererGone } = {}) {
     overlayRendererReloading = true;
     pendingOverlayStatus = null;
     const win = overlayWindow;
-    onOverlayRendererGone?.();
+    onGone?.();
     if (!alive(win)) return;
     win.webContents.once("did-finish-load", () => {
       overlayRendererReloading = false;
@@ -291,11 +318,15 @@ function createOverlay({ onOverlayRendererGone } = {}) {
     win.webContents.reload();
   });
   overlayWindow.on("closed", () => {
+    clearOverlayIdleTimer();
     overlayRendererReloading = false;
     pendingOverlayStatus = null;
     overlayWakeRejoin = null;
     overlayWindow = null;
   });
+  // Created hidden: if the caller cancels before showOverlay() runs, don't
+  // leave an unshown renderer alive forever. showOverlay() cancels this timer.
+  armOverlayIdleDestroy();
   return overlayWindow;
 }
 
@@ -307,6 +338,7 @@ function getOverlay() {
 // Windows (electron#5891): quit tries to close every window and the overlay
 // refuses. destroy() bypasses the closable check; call this from before-quit.
 function destroyOverlay() {
+  clearOverlayIdleTimer();
   if (overlayHideTimer) {
     clearTimeout(overlayHideTimer);
     overlayHideTimer = null;
@@ -431,6 +463,7 @@ function rejoinOverlayAfterWake(reason, { deferOnly = false } = {}) {
 }
 
 function showOverlay() {
+  clearOverlayIdleTimer();
   const win = getOverlay();
   if (!win) return;
   if (overlayHideTimer) {
@@ -471,6 +504,7 @@ function showOverlay() {
 // down with it. Whoever unpins is responsible for hiding when appropriate.
 function setOverlayPinned(pinned) {
   overlayPinned = Boolean(pinned);
+  if (overlayPinned) clearOverlayIdleTimer();
 }
 
 // "Visible" for the update prompt's purposes: a card mid fade-out counts as
@@ -490,7 +524,10 @@ function hideOverlay() {
   overlayHideTimer = setTimeout(() => {
     overlayHideTimer = null;
     const w = getOverlay();
-    if (w && w.isVisible()) w.hide();
+    if (w && w.isVisible()) {
+      w.hide();
+      armOverlayIdleDestroy();
+    }
   }, OVERLAY_FADE_MS);
 }
 
@@ -770,6 +807,7 @@ module.exports = {
   isSettingsContents,
   init,
   INK_COLORS,
+  OVERLAY_IDLE_DESTROY_MS,
   inkColor,
   refreshInk,
   createOverlay,
