@@ -17,6 +17,7 @@
     "main/engines/**/*.js",
     "main/services/**/*.js",
     "main/output/**/*.js",
+    "main/dictation/state.js",
     "preload.js"
   ]
 }
