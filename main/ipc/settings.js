@@ -402,12 +402,25 @@ function registerSettingsIpc(deps, hooks) {
     suspendHotkeys?.(capturing.size > 0);
   });
 
-  ipcMain.handle("settings:save", (event, request) => commitSettings(request).response);
+  // Encrypt the keys a commit will save before it runs (safeStorage is
+  // async-only): commitSettings itself stays synchronous from reading the
+  // live settings to the save and any hotkey rollback, so no other save can
+  // interleave. Also retries a saved key that failed to encrypt earlier.
+  const sealCommitKeys = async (request) => {
+    const { next, clearKeys } = parseCommitRequest(request);
+    await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
+  };
+
+  ipcMain.handle("settings:save", async (event, request) => {
+    await sealCommitKeys(request);
+    return commitSettings(request).response;
+  });
 
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", (event, request) => {
+  ipcMain.handle("wizard:complete", async (event, request) => {
+    await sealCommitKeys(request);
     const { response, hotkeyResults } = commitSettings(request, { wizard: true });
     if (hotkeyResults.hotkey.ok) {
       windows.openSettings({ fromWizard: true });

@@ -69,6 +69,7 @@ function loadIpcHandlers(cfg, {
     cleanupPromptOffer: () => null,
     DEFAULTS: {},
     keyStorage: () => ({ secure: true, backend: null, unreadable: [] }),
+    sealKeys: async () => {},
     get: () => stored,
     onChanged: (fn) => {
       changeListeners.add(fn);
@@ -1204,7 +1205,7 @@ test("a save still succeeds when start-on-boot can't be applied", async () => {
     init: { applyHotkeys: () => ({ hotkey: ok, pauseHotkey: ok }) },
   });
 
-  const reply = handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
+  const reply = await handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
 
   assert.strictEqual(reply.settings.hotkey, "F10");
   assert.strictEqual(saved.length, 1);

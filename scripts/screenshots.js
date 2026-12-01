@@ -151,6 +151,8 @@ async function main() {
   // The shipped permission policy, so the microphone grant below is proven
   // through the same handler the app installs (main/window-guard.js).
   installPermissionHandler(session.defaultSession);
+  // As main.js does: settings loaded, keys decrypted, before anything saves.
+  await require(path.join(ROOT, "main", "settings.js")).init();
   // Start on boot reads and writes the OS login item, not the profile: show
   // the demo's value, and never touch the real entry.
   const autostart = require(path.join(ROOT, "main", "autostart.js"));

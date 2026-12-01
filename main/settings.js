@@ -589,13 +589,20 @@ function appReady() {
 }
 
 // Stored ciphertext that couldn't be decrypted, by section (see
-// secret-store.js decodeSecrets), and whether keys are encrypted at rest.
-// Both are settled by the first load after `ready`.
+// secret-store.js lockedSecrets), whether keys are encrypted at rest, and the
+// ciphertext for each key in memory (key → base64), so a save reuses it
+// instead of encrypting. All settled by init(), which decrypts the keys once:
+// Electron's safeStorage is async-only from Electron 46, and get()/save()
+// stay synchronous for their many callers.
 let unreadableSecrets = {};
-// Sections whose key the last write had to leave plaintext because encrypting
-// it failed: reported to Settings until a later write encrypts it.
+// Sections whose key the last write had to leave plaintext although storage
+// is secure (encrypting it failed, or it was never sealed): reported to
+// Settings until a later write encrypts it.
 let unencryptedSecrets = [];
+let sealedSecrets = new Map();
 let keyStorageStatus = { secure: false, backend: null };
+let initialized = false;
+let initializing = null;
 
 // Move an unparseable settings.json aside, so starting from defaults never
 // destroys the user's only copy (custom models, prompts, keys). Same naming as
@@ -639,37 +646,110 @@ function readStored() {
   return {};
 }
 
-function load() {
-  if (cached) return cached;
-  const ready = appReady();
-  const stored = readStored();
-  const status = ready
-    ? secretStore.storageStatus(safeStorage, process.platform)
-    : { secure: false, backend: null };
-  const decoded = secretStore.decodeSecrets(stored, ready ? safeStorage : null);
-  const merged = normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, migrateLegacy(decoded.stored)))))))));
-  // Before `ready` encrypted keys read as "", so the result is not cached:
-  // the first load after `ready` decrypts them. Nothing saves before then
-  // (save() refuses).
-  if (!ready) return merged;
-  cached = merged;
-  unreadableSecrets = decoded.unreadable;
-  keyStorageStatus = status;
+function mergeStored(stored) {
+  return normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, migrateLegacy(stored)))))))));
+}
+
+function warnUnreadable() {
   for (const section of Object.keys(unreadableSecrets)) {
     logger.warn(`the saved ${section} API key could not be decrypted; it is kept on disk until a new key is saved`);
   }
-  // A key saved in plaintext (an older version, or a keyring that has since
-  // become available) moves to ciphertext now rather than on the next save.
-  if (status.secure && secretStore.hasPlaintextSecrets(stored)) {
-    try {
-      writeFile(merged);
-      // A key that failed to encrypt was logged by writeFile and stays plaintext.
-      if (!unencryptedSecrets.length) logger.info("encrypted the saved API keys with the system's secure storage");
-    } catch (err) {
-      logger.warn(`could not encrypt the saved API keys: ${err.message}`);
-    }
+}
+
+// Without Electron's safeStorage at all (unit tests, plain node) there is
+// nothing to wait for: settle as init() would with storage unavailable.
+function canInitWithoutStorage() {
+  return !initialized && !safeStorage && appReady();
+}
+
+function initWithoutStorage() {
+  const decoded = secretStore.lockedSecrets(readStored());
+  cached = mergeStored(decoded.stored);
+  unreadableSecrets = decoded.unreadable;
+  keyStorageStatus = { secure: false, backend: null };
+  initialized = true;
+  warnUnreadable();
+}
+
+// Load settings and decrypt the stored API keys, once, after app `ready`.
+// Startup awaits this before anything reads a key or saves. A key stored in
+// plaintext (an older version, or a keyring that has since become available)
+// moves to ciphertext here, and one safeStorage asks to re-encrypt
+// (`shouldReEncrypt`) is re-encrypted and saved.
+function init() {
+  if (initialized) return Promise.resolve();
+  if (!appReady()) return Promise.reject(new Error("settings cannot be loaded before the app is ready"));
+  if (canInitWithoutStorage()) {
+    initWithoutStorage();
+    return Promise.resolve();
   }
-  return cached;
+  initializing ??= (async () => {
+    const stored = readStored();
+    const status = await secretStore.storageStatus(safeStorage, process.platform);
+    const decoded = await secretStore.decodeSecrets(stored, safeStorage);
+    cached = mergeStored(decoded.stored);
+    unreadableSecrets = decoded.unreadable;
+    sealedSecrets = decoded.sealed;
+    keyStorageStatus = status;
+    warnUnreadable();
+    const migrate = status.secure && secretStore.hasPlaintextSecrets(stored);
+    const reEncrypt = status.secure ? decoded.reEncrypt : [];
+    if (migrate || reEncrypt.length) {
+      await sealKeysNow(cached, reEncrypt);
+      try {
+        writeFile(cached);
+        // A key that failed to encrypt was logged and stays plaintext.
+        if (migrate && !unencryptedSecrets.length) logger.info("encrypted the saved API keys with the system's secure storage");
+        if (reEncrypt.length) logger.info(`re-encrypted the saved API keys (${reEncrypt.join(", ")}) as secure storage asked`);
+      } catch (err) {
+        logger.warn(`could not encrypt the saved API keys: ${err.message}`);
+      }
+    }
+    initialized = true;
+  })().finally(() => {
+    initializing = null;
+  });
+  return initializing;
+}
+
+// Encrypt the keys in `next` that have no ciphertext yet (secret-store.js
+// sealSecrets), keeping the result for the next write. Only ciphertext for
+// the saved keys and those in `next` (about to be saved) is kept: pruning
+// here rather than on write, so a save landing while this awaits can't drop
+// the ciphertext `next` is about to need.
+async function sealKeysNow(next, force = []) {
+  const fresh = await secretStore.sealSecrets(next, {
+    status: keyStorageStatus,
+    safeStorage,
+    sealed: sealedSecrets,
+    force,
+    onError: (section, err) =>
+      logger.warn(`could not encrypt the ${section} API key, saving it unencrypted: ${err.message}`),
+  });
+  for (const [key, blob] of fresh) sealedSecrets.set(key, blob);
+  const inUse = new Set(secretStore.SECRET_SECTIONS.flatMap((section) => [cached?.[section]?.apiKey, next?.[section]?.apiKey]));
+  for (const key of sealedSecrets.keys()) if (!inUse.has(key)) sealedSecrets.delete(key);
+}
+
+// Encrypt the API keys in `next` ahead of save(next). save() is synchronous
+// and writes only ciphertext made beforehand, so whatever saves a key the
+// user just entered awaits this first; a key saved without it is written
+// plaintext and reported as unencrypted. Also retries a key that failed to
+// encrypt earlier. A no-op before init() or without secure storage.
+async function sealKeys(next) {
+  if (!initialized) return;
+  await sealKeysNow(next);
+}
+
+// Before init() nothing is decrypted: encrypted keys read as "" and the
+// result is not cached (save() refuses until then).
+function load() {
+  if (cached) return cached;
+  if (canInitWithoutStorage()) {
+    initWithoutStorage();
+    return cached;
+  }
+  return mergeStored(secretStore.lockedSecrets(readStored()).stored);
 }
 
 // Write `merged` (plaintext keys) to settings.json: keys encrypted where
@@ -679,10 +759,8 @@ function load() {
 function writeFile(merged, unreadable = unreadableSecrets) {
   const { disk, unencrypted } = secretStore.encodeSecrets(merged, {
     status: keyStorageStatus,
-    safeStorage,
+    sealed: sealedSecrets,
     unreadable,
-    onError: (section, err) =>
-      logger.warn(`could not encrypt the ${section} API key, saving it unencrypted: ${err.message}`),
   });
   const file = settingsPath();
   const tmp = `${file}.${process.pid}.tmp`;
@@ -699,6 +777,9 @@ function writeFile(merged, unreadable = unreadableSecrets) {
       fs.closeSync(fd);
     }
     fs.renameSync(tmp, file);
+    for (const section of unencrypted) {
+      if (!unencryptedSecrets.includes(section)) logger.warn(`the ${section} API key is saved unencrypted`);
+    }
     unencryptedSecrets = unencrypted;
   } catch (err) {
     try {
@@ -714,13 +795,17 @@ function writeFile(merged, unreadable = unreadableSecrets) {
 // write fails, and memory then still equals the file, so callers that must
 // not fail (startup, bookkeeping) guard it. Only after a successful write does
 // the cache change and onChanged fire. Returns a detached copy of what was
-// saved. Refuses before app `ready`: keys couldn't be encrypted yet, and a
-// stored key that hasn't been decrypted would be overwritten.
+// saved. Refuses before init() (and so before app `ready`): keys couldn't be
+// encrypted yet, and a stored key that hasn't been decrypted would be
+// overwritten. Writes only ciphertext made beforehand: await sealKeys(next)
+// first when `next` may carry a newly entered key.
 // `forgetKeys` names sections whose stored key must go even if it could not
 // be decrypted (by default an undecryptable key stays on disk until a new key
 // replaces it): the user removed it, or moved the section to another server.
 function save(next, { forgetKeys = [] } = {}) {
   if (!appReady()) throw new Error("settings cannot be saved before the app is ready");
+  if (canInitWithoutStorage()) initWithoutStorage();
+  if (!initialized) throw new Error("settings cannot be saved before they are loaded (settings.init)");
   const previous = load();
   const merged = normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, next))))))));
   // Fail closed (#343): recordings are only ever kept encrypted, so keeping
@@ -804,8 +889,10 @@ function isFirstRun() {
 }
 
 module.exports = {
+  init,
   get,
   save,
+  sealKeys,
   onChanged,
   effectiveOutputMode,
   isFirstRun,
