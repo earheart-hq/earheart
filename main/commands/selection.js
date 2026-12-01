@@ -40,8 +40,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {ReturnType<import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
+ * @param {() => Promise<void>} [deps.settleClipboard] deliver.settlePendingRestore: a dictation's pending restore, kept first
  */
-function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {} }) {
+function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {}, settleClipboard = async () => {} }) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
   let pending = Promise.resolve();
 
@@ -107,6 +108,11 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       }
     }
 
+    // A dictation pasted within the last second still owes the user their
+    // clipboard. Settle that first, or this would snapshot the transcript and
+    // the dictation's restore, finding our marker on the clipboard, would
+    // stand down: the user's own contents would be gone (#427).
+    await settleClipboard();
     const snap = await snapshot();
     const marker = sentinel();
     const ours = [marker];

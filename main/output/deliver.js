@@ -15,6 +15,17 @@
 //   Windows - PowerShell SendKeys
 //   Linux   - wtype or ydotool on Wayland, xdotool on X11; if none of those
 //             tools exist we degrade to clipboard-only and tell the caller.
+//             A terminal emulator gets Ctrl+Shift+V (its paste; Ctrl+V is ^V
+//             there), which needs the focused window identified: X11 only.
+//
+// None of these tools can tell whether the paste landed: they exit 0 when the
+// keystroke was sent, not when it was used. Where that is known to be shaky,
+// plain "paste" skips its restore and leaves the transcript on the clipboard,
+// reported as "paste-copy", rather than erase the one copy the user could
+// still paste: a terminal or an editor that may be showing one, and any Linux
+// window that can't be identified (all of Wayland). macOS with Secure Input on
+// (a password field, a terminal's Secure Keyboard Entry) drops the keystroke
+// silently, so there no keystroke is sent at all.
 
 const { clipboard, ClipboardItem } = require("electron");
 const { isWaylandSession } = require("../util/session");
@@ -23,6 +34,7 @@ const { t } = require("../i18n");
 const fs = require("node:fs");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
+const { terminalKind, x11Identity, macSecureInputActive } = require("../util/focus-target");
 const {
   accessibilityTrusted, automationStatus, resetMacPermission,
   fixPastePermissions, checkPastePermissions, repairPastePermissions,
@@ -106,6 +118,12 @@ const NO_KEYSTROKE_TOOL = {
   note: "No keystroke tool found",
   hint: "Install wtype, ydotool or xdotool for auto-paste; until then, paste with Ctrl+V",
 };
+// macOS Secure Input: System Events' keystroke would be dropped without an
+// error, so none is sent and the transcript stays on the clipboard.
+const SECURE_INPUT = {
+  note: "Secure input is on",
+  hint: "Secure input is on (a password field, or Secure Keyboard Entry in a terminal), so macOS blocks auto-paste. Paste it with ⌘V",
+};
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -127,17 +145,26 @@ function isWayland() {
   return isWaylandSession();
 }
 
-async function simulatePasteLinux() {
+// An error that says the keystroke was never sent because of Cancel.
+const abortedError = () => Object.assign(new Error("Cancelled"), { aborted: true });
+
+// `terminal`: the focused window is a terminal emulator, which pastes on
+// Ctrl+Shift+V. Only X11 can tell, but the Wayland chords follow suit.
+async function simulatePasteLinux(signal, { terminal = false } = {}) {
   // Each candidate either succeeds or we move on to the next one.
   const candidates = [];
   if (isWayland()) {
     // wtype: works on wlroots compositors (Sway, Hyprland, ...)
-    candidates.push(["wtype", ["-M", "ctrl", "-k", "v", "-m", "ctrl"]]);
-    // ydotool: works anywhere its daemon runs (29 = LeftCtrl, 47 = V)
-    candidates.push(["ydotool", ["key", "29:1", "47:1", "47:0", "29:0"]]);
+    candidates.push(["wtype", terminal
+      ? ["-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
+      : ["-M", "ctrl", "-k", "v", "-m", "ctrl"]]);
+    // ydotool: works anywhere its daemon runs (29 = LeftCtrl, 42 = LeftShift, 47 = V)
+    candidates.push(["ydotool", terminal
+      ? ["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]
+      : ["key", "29:1", "47:1", "47:0", "29:0"]]);
   }
   // X11, or XWayland apps after the Wayland candidates.
-  candidates.push(["xdotool", ["key", "--clearmodifiers", "ctrl+v"]]);
+  candidates.push(["xdotool", ["key", "--clearmodifiers", terminal ? "ctrl+shift+v" : "ctrl+v"]]);
 
   const available = candidates.filter(([cmd]) => commandExists(cmd));
   if (available.length === 0) {
@@ -148,10 +175,14 @@ async function simulatePasteLinux() {
   }
   let lastErr = null;
   for (const [cmd, args] of available) {
+    // Checked right before each keystroke: Cancel must not be overtaken by a
+    // paste into whatever has focus. The signal also kills one in flight.
+    if (signal?.aborted) throw abortedError();
     try {
-      await execFileAsync(cmd, args);
+      await execFileAsync(cmd, args, { signal });
       return;
     } catch (err) {
+      if (signal?.aborted || err.aborted) throw err;
       lastErr = err;
     }
   }
@@ -195,8 +226,8 @@ function explainPasteError(err) {
 }
 
 // → "pasted" | "restored" | "lost" on macOS ("lost": no keystroke was sent);
-// "pasted" elsewhere.
-async function simulatePaste(signal, targetApp) {
+// "pasted" elsewhere. `target` is what pasteTarget() found.
+async function simulatePaste(signal, targetApp, target = {}) {
   if (process.platform === "darwin") {
     // The first run can pop the Automation permission dialog, and osascript
     // blocks until the user answers it — give them time to read it. The
@@ -210,14 +241,15 @@ async function simulatePaste(signal, targetApp) {
     const outcome = String(out ?? "").trim();
     return outcome === "lost" || outcome === "restored" ? outcome : "pasted";
   } else if (process.platform === "win32") {
+    if (signal?.aborted) throw abortedError();
     await execFileAsync("powershell.exe", [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
       "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-    ]);
+    ], { signal });
   } else {
-    await simulatePasteLinux();
+    await simulatePasteLinux(signal, { terminal: target.kind === "terminal" });
   }
   return "pasted";
 }
@@ -233,6 +265,21 @@ const URI_LIST_FORMAT = "text/uri-list";
 // copies of them ("electron application/osclipboard;...") are left out.
 const SNAPSHOT_FORMATS = new Set(["text/plain", "text/html", "text/rtf", URI_LIST_FORMAT]);
 const isImageFormat = (format) => format.startsWith("image/");
+
+// The markers password managers put next to a secret they copy, so clipboard
+// history skips it and their own timer can clear it (the nspasteboard.org
+// convention on macOS, Windows' clipboard-history formats, KDE's hint). A
+// restore that dropped them would hand the secret back as an ordinary copy.
+// They travel as raw platform formats, which Electron 45 lists and writes as
+// `electron application/osclipboard;format="<name>"` (checked under Xvfb with
+// x-kde-passwordManagerHint; the macOS and Windows names are untried). Kept
+// even when empty: ConcealedType is often set with no data.
+const SECRET_MARKERS = [
+  "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType",
+  "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard",
+  "x-kde-passwordManagerHint",
+].map((name) => `electron application/osclipboard;format="${name}"`);
+const isSecretMarker = (format) => SECRET_MARKERS.includes(format);
 
 // How long the target app gets to consume the pasted transcript before the
 // previous clipboard contents are put back.
@@ -253,12 +300,14 @@ async function snapshotClipboard() {
   const snap = {};
   for (const item of await clipboard.read()) {
     for (const format of item.types) {
-      if (format in snap || !(SNAPSHOT_FORMATS.has(format) || isImageFormat(format))) continue;
+      const marker = isSecretMarker(format);
+      if (format in snap || !(marker || SNAPSHOT_FORMATS.has(format) || isImageFormat(format))) continue;
       const data = await item.getType(format);
-      if (data.size > 0) snap[format] = data;
+      if (data.size > 0 || marker) snap[format] = data;
     }
   }
-  return Object.keys(snap).length > 0 ? snap : null;
+  // Markers alone are nothing to put back.
+  return Object.keys(snap).some((format) => !isSecretMarker(format)) ? snap : null;
 }
 
 /**
@@ -284,12 +333,13 @@ async function forgetOwnPrimary(text) {
 /** Put a snapshotClipboard() result back, as one write. */
 async function restoreSnapshot(snap) {
   const { [URI_LIST_FORMAT]: uris, ...data } = snap;
+  const markers = Object.fromEntries(Object.entries(data).filter(([format]) => isSecretMarker(format)));
   // A file copy also lists the paths as plain text, but the references are
   // what a paste into a file manager uses. Anything richer (an image, HTML,
   // RTF) alongside them wins instead.
-  const richer = Object.keys(data).some((format) => format !== "text/plain");
+  const richer = Object.keys(data).some((format) => format !== "text/plain" && !isSecretMarker(format));
   if (uris && !richer) {
-    await clipboard.write([new ClipboardItem({ [URI_LIST_FORMAT]: uris })]);
+    await clipboard.write([new ClipboardItem({ [URI_LIST_FORMAT]: uris, ...markers })]);
     return;
   }
   await clipboard.write([new ClipboardItem(data)]);
@@ -364,6 +414,58 @@ let pendingRestore = null;
 let restoring = Promise.resolve();
 
 /**
+ * Keep the promise of the last paste's restore now instead of in up to a
+ * second: put the user's clipboard back if the transcript is still on it, and
+ * wait for a restore already under way. Anything that snapshots the clipboard
+ * runs this first (a new dictation, a voice command's selection capture), or
+ * it would snapshot the transcript, and the restore, finding the clipboard
+ * changed under it, would stand down. The trade: a target app still reading
+ * that paste gets the restored contents instead. There is no signal for when
+ * a paste has been consumed, and the keystroke has long been sent. Never
+ * rejects.
+ */
+async function settlePendingRestore() {
+  if (pendingRestore) {
+    const { timer, text, snap } = pendingRestore;
+    clearTimeout(timer);
+    pendingRestore = null;
+    await restoreIfUnchanged(snap, text);
+  }
+  await restoring;
+}
+
+// What has the keyboard, for the chord and for whether the paste can be
+// trusted: { kind: "terminal" | "terminal-host" | "other" | "unknown" }.
+// Linux only, where both depend on it; elsewhere "other". Never rejects:
+// Cancel reads as "unknown" and is caught by the abort check that follows.
+async function pasteTarget(signal) {
+  if (process.platform !== "linux") return { kind: "other" };
+  if (isWayland() || !commandExists("xdotool")) return { kind: "unknown" };
+  try {
+    const names = await x11Identity({ exec: execFileAsync, hasCommand: commandExists, readFile: fs.readFileSync }, signal);
+    if (names.length === 0) return { kind: "unknown" };
+    return { kind: terminalKind(names) ?? "other" };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+// Whether a paste the tool reported sent may still have gone nowhere, so the
+// transcript must stay on the clipboard.
+const pasteUncertain = (target) => target.kind !== "other";
+
+// macOS Secure Input; false elsewhere or when the check fails. Never rejects.
+async function secureInputOn(signal) {
+  // Untrusted, no keystroke is sent anyway, and nothing is run to ask.
+  if (process.platform !== "darwin" || !accessibilityTrusted()) return false;
+  try {
+    return await macSecureInputActive(execFileAsync, signal);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Deliver text to the user.
  * @param {string} text
  * @param {object} cfg - settings.output slice
@@ -381,20 +483,10 @@ let restoring = Promise.resolve();
 async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   if (signal?.aborted) return { method: "cancelled" };
   // A restore scheduled by a previous dictation must not fire under this one,
-  // but its promise still stands: if that transcript is still on the
-  // clipboard, put the user's contents back now, before this dictation takes
-  // its own snapshot — otherwise re-dictating within the second loses them.
-  // The trade: a target app still reading that paste gets the restored
-  // contents instead. There is no signal for when a paste has been consumed,
-  // and the previous keystroke has long been sent (dictations are serialized),
-  // so the window is cut short rather than the snapshot dropped.
-  if (pendingRestore) {
-    const { timer, text: previousText, snap } = pendingRestore;
-    clearTimeout(timer);
-    pendingRestore = null;
-    await restoreIfUnchanged(snap, previousText);
-  }
-  await restoring;
+  // but its promise still stands: put the user's contents back now, before
+  // this dictation takes its own snapshot — otherwise re-dictating within the
+  // second loses them.
+  await settlePendingRestore();
   const pasting = cfg.mode === "paste" || cfg.mode === "paste-copy";
   // Only plain "paste" mode restores; "paste-copy" exists precisely to keep
   // the transcript on the clipboard after pasting. `null` means no restore —
@@ -410,7 +502,11 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
 
   // Give the target app a moment to be focused (the overlay never takes
   // focus, but the clipboard write itself can need a beat on some systems).
+  // The focused window and Secure Input are asked meanwhile, so the probes
+  // cost the paste no time beyond the delay they share.
+  const checks = Promise.all([pasteTarget(signal), secureInputOn(signal)]);
   await sleep(cfg.pasteDelayMs ?? 150);
+  const [target, secure] = await checks;
   if (signal?.aborted) {
     // Plain paste promises to put the previous clipboard back. Cancellation
     // before the keystroke should keep that promise too, but only if another
@@ -433,6 +529,11 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     if (await clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
     return { method: "clipboard", ...ACCESSIBILITY_OFF };
   }
+  if (secure) {
+    logger.warn("auto-paste skipped:", SECURE_INPUT.hint);
+    if (await clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
+    return { method: "clipboard", ...SECURE_INPUT };
+  }
   // Last moment before the keystroke: is what we'd paste still ours? If not,
   // paste nothing and leave the newer copy alone — no restore either, the
   // clipboard is no longer ours to put back.
@@ -442,7 +543,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   }
   let outcome;
   try {
-    outcome = await simulatePaste(signal, targetApp);
+    outcome = await simulatePaste(signal, targetApp, target);
   } catch (err) {
     if (signal?.aborted || err.aborted) return { method: "cancelled" };
     // Text is already on the clipboard, so the user can paste manually. The
@@ -466,6 +567,13 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     return { method: "clipboard", ...MAC_PASTE_FAILED };
   }
 
+  if (previous !== null && pasteUncertain(target)) {
+    // The keystroke went out, but a terminal (or a window that may be one, or
+    // one that couldn't be identified) may have ignored it: leave the
+    // transcript where the user can still paste it, and say so.
+    logger.info(`auto-paste: kept the transcript on the clipboard (focused window: ${target.kind})`);
+    return { method: "paste-copy" };
+  }
   if (previous !== null) {
     // Wait for the target app to consume the clipboard before restoring it,
     // and only restore if nothing else has written to it since.
@@ -487,6 +595,7 @@ module.exports = {
   // user's clipboard exactly as it found it.
   snapshotClipboard,
   restoreSnapshot,
+  settlePendingRestore,
   forgetOwnPrimary,
   commandExists,
   isWayland,
