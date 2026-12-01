@@ -7,8 +7,10 @@
 // the desktop environment at login, so on Linux we write (or remove) that file
 // ourselves.
 //
-// Either way the app is launched with --hidden so logging in lands you in the
-// tray with the hotkey ready, not in a settings window.
+// Logging in should land you in the tray with the hotkey ready, not in a
+// settings window. Windows and Linux launch the app with --hidden for that;
+// macOS ignores the login item's arguments, so there wasOpenedAtLogin() asks
+// Electron whether this launch came from the login item instead.
 
 const { app } = require("electron");
 const fs = require("node:fs");
@@ -109,6 +111,24 @@ function loginItemEnabled(item) {
   return item.executableWillLaunchAtLogin ?? item.openAtLogin ?? false;
 }
 
+// Whether this launch came from the macOS login item. macOS starts the app
+// without the --hidden argument (setLoginItemSettings' args are Windows-only,
+// and Electron 45 removed openAsHidden/wasOpenedAsHidden), so main.js asks
+// here as well. Electron reads it from the launch's Apple event
+// (keyAELaunchedAsLogInItem). Windows and Linux pass --hidden instead and are
+// never asked; a failing query reads as a visible launch.
+function wasOpenedAtLogin({
+  platform = process.platform,
+  getSettings = () => app.getLoginItemSettings(),
+} = {}) {
+  if (platform !== "darwin") return false;
+  try {
+    return getSettings()?.wasOpenedAtLogin === true;
+  } catch {
+    return false;
+  }
+}
+
 // Whether autostart is currently registered with the OS. Used as the source of
 // truth so the settings UI reflects reality even if it drifted.
 function isEnabled() {
@@ -119,6 +139,7 @@ function isEnabled() {
 module.exports = {
   apply,
   isEnabled,
+  wasOpenedAtLogin,
   // Exported for unit tests (pure, no Electron).
   loginItemEnabled,
   linuxDesktopEntry,

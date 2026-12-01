@@ -85,9 +85,13 @@ terminal's preferences, or pick **Copy to clipboard only** under Settings →
 General → *Where the text goes* and paste yourself. macOS (Cmd+V) and Windows
 are unaffected.
 
-**Wayland: the global hotkey may not register.** GNOME and KDE on Wayland stop
-apps from grabbing global keys. Bind a system shortcut (GNOME Settings →
-Keyboard → Custom Shortcuts) to:
+**Wayland: the global hotkey may need approval, or a system shortcut.** On
+GNOME and KDE Plasma, Earheart binds its hotkeys through the desktop's
+global-shortcuts portal: GNOME asks you to approve them once, KDE binds them
+silently. The portal finds Earheart by its `earheart.desktop` entry (installed
+by the `.deb`; a bare AppImage may be refused), and compositors without the
+portal (Sway, Hyprland) can't bind them at all. If the hotkey does nothing,
+bind a system shortcut (GNOME Settings → Keyboard → Custom Shortcuts) to:
 
 ```bash
 earheart --toggle
@@ -129,7 +133,7 @@ The one thing to remember is the same everywhere — you press Enter.
 | Nothing pastes | Check Settings → General isn't set to clipboard-only; on Linux install `xdotool`/`wtype`; on macOS grant Accessibility (Settings → General → **Fix auto-paste permission**, which also clears a grant left stale by updating from an unsigned release) and Automation (Privacy & Security → Automation → Earheart → System Events); the overlay and `earheart.log` name which one blocked the paste. |
 | Prompt submitted itself halfway | Line breaks in a terminal — see the line-break note above. |
 | Identifiers come out wrong | Add them to the dictionary; switch the style to **Verbatim** for a take that is mostly code. |
-| Hotkey does nothing | Another app grabbed the combo, or you're on Wayland — use `earheart --toggle` from a system shortcut. |
+| Hotkey does nothing | Another app grabbed the combo, or Wayland's shortcuts portal refused it or is missing (GNOME: approve the shortcuts prompt) — use `earheart --toggle` from a system shortcut. |
 | Paste went to the wrong window | The transcript is still in Settings → History; nothing is lost. |
 
 ## What Earheart doesn't do yet

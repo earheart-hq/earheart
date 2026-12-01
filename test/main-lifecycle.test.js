@@ -55,6 +55,9 @@ async function loadMain(
     ducking = {},
     sttReadiness = { ok: true },
     cleanupReadiness = { ok: true },
+    windowsInit = () => {}, // throws to fail startup part-way
+    openedAtLogin = false, // macOS: launched by the login item
+    logPath = "/home/u/.config/Earheart/logs/earheart.log",
   } = {}
 ) {
   const events = [];
@@ -70,6 +73,7 @@ async function loadMain(
   let state = pipelineState;
   let wizardOpen = false;
   let openCommands;
+  const repairChecks = [];
 
   class FakeNotification {
     static isSupported() {
@@ -98,6 +102,9 @@ async function loadMain(
           appHandlers[event] = handler;
         },
         whenReady: () => Promise.resolve(),
+      },
+      dialog: {
+        showErrorBox: (title, content) => events.push(`errorBox:${title}:${content}`),
       },
       session: {
         defaultSession: {
@@ -133,7 +140,10 @@ async function loadMain(
     },
     "./settings": { isFirstRun: () => firstRun, get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
     "./windows": {
-      init: () => events.push("windows.init"),
+      init: () => {
+        events.push("windows.init");
+        windowsInit();
+      },
       isWizardOpen: () => wizardOpen,
       createPaletteWindow: () => {
         events.push("palette.create");
@@ -211,7 +221,7 @@ async function loadMain(
       getCleanupReadiness: () => cleanupReadiness,
       stop: () => events.push("engines.stop"),
     },
-    "./autostart": { apply: () => events.push("autostart.apply") },
+    "./autostart": { apply: () => events.push("autostart.apply"), wasOpenedAtLogin: () => openedAtLogin },
     "./mic-probe": { init: () => events.push("micProbe.init") },
     "./ducking": {
       init: () => events.push("ducking.init"),
@@ -234,10 +244,14 @@ async function loadMain(
       init: () => events.push("logger.init"),
       info: () => {},
       warn: (...args) => events.push(`warn:${args.join(" ")}`),
-      error: () => {},
+      error: (...args) => events.push(`error:${args.map((a) => a?.message ?? a).join(" ")}`),
+      getLogPath: () => logPath,
     },
     "./output/deliver": {
-      shouldRepairAtStartup: () => false,
+      shouldRepairAtStartup: (opts) => {
+        repairChecks.push(opts);
+        return false;
+      },
       repairPastePermissions: async () => {},
     },
     "./engines/host": {
@@ -273,6 +287,7 @@ async function loadMain(
     changeCapture: (live) => captureListener(live),
     cfg,
     powerHandlers,
+    repairChecks,
     setPipelineState: (next) => { state = next; },
   };
 }
@@ -402,6 +417,56 @@ test("hotkeys still register when updates.init throws", async () => {
     events.some((e) => e.startsWith("warn:") && e.includes("EACCES")),
     "the update failure is logged"
   );
+});
+
+// A throw part-way through startup used to escape as an unhandled rejection
+// (logged, nothing more): the app stayed up with no hotkeys, no tray and no
+// word to the user.
+test("a startup failure is logged, shown with the log path, and the app exits", async () => {
+  const { events } = await loadMain({
+    windowsInit: () => {
+      throw new Error("boom: overlay preload missing");
+    },
+  });
+  assert.ok(!events.includes("tray.init"), "startup stopped at the failure");
+  assert.ok(
+    events.some((e) => e.startsWith("error:") && e.includes("boom: overlay preload missing")),
+    `the failure is logged: ${events.join(", ")}`
+  );
+  const box = events.find((e) => e.startsWith("errorBox:"));
+  assert.ok(box, "the user is told");
+  assert.ok(box.includes("boom: overlay preload missing"), box);
+  assert.ok(box.includes("/home/u/.config/Earheart/logs/earheart.log"), "the dialog names the log file");
+  before(events, box, "app.exit:1");
+  // Whatever did register before the failure is released on the way out.
+  before(events, "unregisterAll", "app.exit:1");
+});
+
+test("a startup failure in a smoke test exits non-zero without a blocking dialog", async (t) => {
+  const errors = [];
+  t.mock.method(console, "error", (...args) => errors.push(args.join(" ")));
+  const { events } = await loadMain({
+    argv: ["--smoke-test"],
+    windowsInit: () => {
+      throw new Error("boom");
+    },
+  });
+  assert.ok(!events.some((e) => e.startsWith("errorBox:")), "CI has nobody to click OK");
+  assert.ok(events.includes("app.exit:1"), events.join(", "));
+  assert.ok(errors.some((line) => line.includes("startup failed") && line.includes("boom")), errors.join("\n"));
+});
+
+// macOS ignores the login item's --hidden argument; Electron reports a login
+// launch through getLoginItemSettings().wasOpenedAtLogin instead.
+test("a macOS login launch counts as hidden: no ready notice, no permission repair", async () => {
+  const { events, repairChecks } = await loadMain({ openedAtLogin: true });
+  assert.ok(!events.includes("notify:Earheart is ready"), events.join(", "));
+  assert.strictEqual(repairChecks.length, 1);
+  assert.strictEqual(repairChecks[0].hidden, true);
+
+  const visible = await loadMain();
+  assert.ok(visible.events.includes("notify:Earheart is ready"));
+  assert.strictEqual(visible.repairChecks[0].hidden, false);
 });
 
 test("a smoke-test launch skips updates and notices, then quits", async (t) => {

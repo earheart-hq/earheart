@@ -786,6 +786,26 @@ test("loginItemEnabled trusts Windows' run key even when openAtLogin lies", () =
   assert.strictEqual(autostart.loginItemEnabled({}), false);
 });
 
+test("wasOpenedAtLogin reads macOS's login-launch flag and nothing else", () => {
+  const settings = (item) => () => item;
+  // macOS ignores the login item's args, so --hidden never arrives there.
+  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: true }) }), true);
+  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: false }) }), false);
+  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({}) }), false);
+  // A failing query is a visible launch, never a crash.
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: () => { throw new Error("no SMAppService"); } }),
+    false
+  );
+  // Windows and Linux pass --hidden on the command line; the flag is not asked.
+  for (const platform of ["win32", "linux"]) {
+    assert.strictEqual(
+      autostart.wasOpenedAtLogin({ platform, getSettings: () => { throw new Error("must not be called"); } }),
+      false
+    );
+  }
+});
+
 test("linux autostart path honours XDG_CONFIG_HOME", () => {
   const path = require("node:path");
   const saved = process.env.XDG_CONFIG_HOME;

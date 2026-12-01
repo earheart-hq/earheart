@@ -288,3 +288,20 @@ test("releases ship SHA256SUMS and build provenance from the publish job only", 
   }
   assert.doesNotMatch(releaseWorkflow.slice(0, publishAt), /id-token: write|attestations: write/);
 });
+
+// Electron 45 binds global shortcuts on GNOME/KDE Wayland through the
+// GlobalShortcuts portal, which identifies the app by its desktop file name:
+// it must name the .desktop file the Linux packages install, or GNOME denies
+// every bind without telling the app.
+test("package.json desktopName names the .desktop file the Linux packages install", () => {
+  const pkg = JSON.parse(readText("package.json"));
+  const builder = readText("electron-builder.yml");
+  // electron-builder names the deb's desktop file after the executable, which
+  // defaults to package.json's name, unless linux.executableName overrides it
+  // or linux.syncDesktopName renames it after desktopName.
+  assert.doesNotMatch(builder, /^\s*executableName:/m);
+  assert.doesNotMatch(builder, /^\s*syncDesktopName:/m);
+  assert.strictEqual(pkg.desktopName, `${pkg.name}.desktop`);
+  // The window's app_id / WM_CLASS follows desktopName; the entry must agree.
+  assert.match(builder, /^\s*StartupWMClass: earheart$/m);
+});

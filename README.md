@@ -761,9 +761,21 @@ checksum-verified. Only add models from repos you trust.
   sudo apt install wtype          # wlroots Wayland (Sway, Hyprland, …)
   ```
 
-- **Global hotkeys on Wayland**: GNOME and KDE on Wayland prevent apps from
-  grabbing global keys. Instead, bind a system keyboard shortcut (GNOME
-  Settings → Keyboard → Custom Shortcuts) to:
+- **Global hotkeys on Wayland**: Wayland doesn't let apps grab keys
+  directly. On GNOME and KDE Plasma, Earheart's hotkeys go through the desktop's
+  global-shortcuts portal instead. GNOME asks once, the first time Earheart
+  binds them, with a dialog listing the keys; approve it, and later launches
+  re-bind silently. KDE binds without asking, and the keys show up in System
+  Settings → Shortcuts. The portal finds Earheart by its `earheart.desktop`
+  entry, which the `.deb` installs. A bare AppImage has no installed entry, so
+  the portal may refuse it; integrate the AppImage (for example with
+  AppImageLauncher) or use the system shortcut below. A refused bind can
+  still look registered to Earheart, so if the hotkey does nothing, use the
+  fallback. Compositors without that portal (Sway, Hyprland and other
+  wlroots desktops) need the fallback too.
+
+  The fallback: bind a system keyboard shortcut (GNOME Settings → Keyboard →
+  Custom Shortcuts) to:
 
   ```bash
   earheart --toggle
