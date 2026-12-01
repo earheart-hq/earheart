@@ -118,7 +118,7 @@ goes to the platform's logs directory (`main/util/logger.js`).
 
 | File | Owner | Notes |
 | --- | --- | --- |
-| `settings.json` | `main/settings.js` | Defaults deep-merged on load; atomic, owner-only (`0600`) writes; a damaged file is kept as `settings.json.corrupt-<timestamp>`. Remote API keys are encrypted with `safeStorage` where the OS provides it (`main/secret-store.js`). |
+| `settings.json` | `main/settings.js` | Defaults deep-merged on load; atomic, owner-only (`0600`) writes; a damaged file is kept as `settings.json.corrupt-<timestamp>`. Remote API keys are encrypted with `safeStorage` where the OS provides it (`main/secret-store.js`); key values never leave the main process (Settings receives only whether each key is set). |
 | `history.json` | `main/history.js` | Recent transcripts with stable ids; optional. |
 | `usage.json` | `main/usage.js` | Per-day counts, never text. |
 | `audio/` | `main/audio-store.js` | Kept recordings, AES-256-GCM, opt-in. |

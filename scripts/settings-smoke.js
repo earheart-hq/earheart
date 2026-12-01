@@ -359,6 +359,26 @@ app.whenReady().then(async () => {
       onDiskOk && settings.get().stt.apiKey === smokeKey,
       `backend=${keyStorage.backend}`
     );
+    // The window learns only that a key is set, never the key itself.
+    const seen = await js(`earheart.invoke("settings:get").then((data) => JSON.stringify(data))`);
+    check(
+      "settings:get tells the window a key is set without sending the key",
+      !seen.includes(smokeKey) && JSON.parse(seen).keys?.stt === true
+    );
+    // An untouched key field saves as "keep the saved key".
+    // (The form's own request, without Save's model-download step.)
+    await js(`earheart.invoke("settings:save", { settings: collect(), baseline, clearKeys: clearedKeys() }).then(() => true)`);
+    check("saving the form with an empty key field keeps the saved key", settings.get().stt.apiKey === smokeKey);
+    const urlWarning = await js(`(() => {
+      const url = document.getElementById("stt-url");
+      url.value = "http://192.168.1.20:8484/v1";
+      url.dispatchEvent(new Event("input", { bubbles: true }));
+      const remote = !document.getElementById("stt-url-warning").hidden;
+      url.value = "http://127.0.0.1:8484/v1";
+      url.dispatchEvent(new Event("input", { bubbles: true }));
+      return remote && document.getElementById("stt-url-warning").hidden;
+    })()`);
+    check("a plain-http address on another computer shows a warning, a local one doesn't", urlWarning);
 
     // The window lock: Settings stays on its page and its bridge carries only
     // its own channels (main/window-guard.js, preload.js roles).
@@ -2050,6 +2070,58 @@ app.whenReady().then(async () => {
         persisted.cleanup === registry.DEFAULT_CLEANUP_MODEL &&
         persisted.customModels.length === 0,
       JSON.stringify(persisted)
+    );
+
+    // API key fields through the real Save: a saved key shows as set, a
+    // typed one replaces it and leaves the field, Remove clears it.
+    const clickSave = async (label) => {
+      const before = rendererSaves;
+      settings.save = (next) => {
+        rendererSaves++;
+        return saveSettings(next);
+      };
+      await js(`document.getElementById("save").click(); true`);
+      await waitFor(() => rendererSaves > before, `${label} did not reach main`);
+      await waitFor(() => js(`!document.getElementById("save").disabled`), `${label} did not finish`);
+      settings.save = saveSettings;
+    };
+    const keyUi = () => js(`JSON.stringify({
+      value: document.getElementById("stt-key").value,
+      placeholder: document.getElementById("stt-key").placeholder,
+      removeShown: !document.getElementById("stt-key-saved").hidden,
+      status: document.getElementById("save-status").textContent,
+    })`).then(JSON.parse);
+    settings.save({ ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } });
+    await js(`earheart.invoke("settings:get").then((d) => { keys = d.keys; keyStorage = d.keyStorage; resetKeyFields(); return true; })`);
+    const shownSaved = await keyUi();
+    check(
+      "a saved key shows as set, with an empty field and a Remove button",
+      shownSaved.value === "" && shownSaved.placeholder !== "" && shownSaved.removeShown,
+      JSON.stringify(shownSaved)
+    );
+    await js(`(() => {
+      const field = document.getElementById("stt-key");
+      field.value = "sk-smoke-typed";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await clickSave("Save with a typed key");
+    const afterTyped = await keyUi();
+    check(
+      "Save stores a typed key in main and empties the field",
+      settings.get().stt.apiKey === "sk-smoke-typed" && afterTyped.value === "" && afterTyped.removeShown,
+      JSON.stringify(afterTyped)
+    );
+    await js(`document.getElementById("stt-key-remove").click(); true`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const afterRemoveClick = await keyUi();
+    check("choosing Remove counts as an unsaved change", afterRemoveClick.status !== "Saved", JSON.stringify(afterRemoveClick));
+    await clickSave("Save after Remove");
+    const afterRemoveSave = await keyUi();
+    check(
+      "Save after Remove clears the stored key",
+      settings.get().stt.apiKey === "" && !afterRemoveSave.removeShown && afterRemoveSave.placeholder === "",
+      JSON.stringify(afterRemoveSave)
     );
 
     // 14. A microphone chosen while permission or enumeration is pending

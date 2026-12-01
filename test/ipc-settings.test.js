@@ -42,6 +42,7 @@ function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy 
       },
       remove,
       isInstalled: () => false,
+      getSttReadiness: () => ({ ok: true }),
     },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
@@ -53,6 +54,7 @@ function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy 
       openCorrection: (entry) => calls.corrections.push(entry),
       setCorrectionDirty() {},
       closeWizard() {},
+      closeSettings() {},
       sendToSettings: (channel, payload) => calls.broadcasts.push({ channel, payload }),
     },
     [resolveFrom("./tray")]: {
@@ -696,6 +698,9 @@ test("a stale wizard does not overwrite an appearance saved in Settings", (t) =>
 
 // #373: the wizard owns leaves, not the full settings snapshot or sections.
 const { sharedBaseline } = require("../renderer/settings-sync");
+// What a form receives of `cfg`: replies leave every API key in main.
+const { withoutSecrets } = require("../main/secret-store");
+const shown = (cfg) => withoutSecrets(cfg).settings;
 const wizardSettingsOnly = {
   pauseHotkey: "F6", discardHotkey: "F7", correctHotkey: "F8", startOnBoot: true,
   appearance: "light", engines: { idleUnloadMinutes: 9 },
@@ -732,7 +737,7 @@ for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
     assert.notDeepStrictEqual(live[section], wizard[section], "fixture must change the live setting");
     if (section === "recordings") assert.strictEqual(live.recordings.keep, true);
     const reply = handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: sharedBaseline(wizard) });
-    assert.deepStrictEqual(reply.settings[section], live[section]);
+    assert.deepStrictEqual(reply.settings[section], shown(live)[section]);
     // Secret fields are encrypted on disk; reading via settings.get checks their plaintext value.
     const diskSection = readFile()[section];
     if (section === "stt" || section === "cleanup") {
@@ -764,7 +769,7 @@ test("wizard applies all 11 owned leaves without replacing their live siblings",
     cleanup: { ...live.cleanup, ...owned.cleanup, builtin: { ...live.cleanup.builtin, ...owned.cleanup.builtin } },
     audio: { ...live.audio, ...owned.audio },
   };
-  assert.deepStrictEqual(reply.settings, expected);
+  assert.deepStrictEqual(reply.settings, shown(expected));
   assert.deepStrictEqual(readFile(), expected);
 });
 
@@ -773,7 +778,7 @@ for (const malformed of [undefined, null, [], "invalid", 7]) {
     const { handlers, settings, readFile } = loadIpc(t);
     const live = settings.save(settings.get());
     const reply = handlers["wizard:complete"]({}, { settings: { stt: malformed, cleanup: malformed, audio: malformed, output: malformed } });
-    assert.deepStrictEqual(reply.settings, live);
+    assert.deepStrictEqual(reply.settings, shown(live));
     assert.deepStrictEqual(readFile(), live);
   });
 }
@@ -782,7 +787,7 @@ test("wizard ignores malformed nested builtin while applying valid cleanup sibli
   const { handlers, settings } = loadIpc(t);
   const live = settings.get();
   const reply = handlers["wizard:complete"]({}, { settings: { cleanup: { builtin: null, enabled: false } } });
-  assert.deepStrictEqual(reply.settings.cleanup, { ...live.cleanup, enabled: false });
+  assert.deepStrictEqual(reply.settings.cleanup, { ...shown(live).cleanup, enabled: false });
 });
 
 for (const baseline of [undefined, { outputMode: "paste-copy" }, { outputMode: "paste" }]) {
@@ -806,7 +811,7 @@ test("wizard cannot resurrect vocabulary or aliases removed after it opened", (t
   handlers["settings:save"]({}, { settings: { ...editor, cleanup: { ...editor.cleanup, dictionary: ["New"], aliases: [{ term: "New", heard: ["new word"] }] } }, baseline: sharedBaseline(editor) });
   const live = settings.get().cleanup;
   const reply = handlers["wizard:complete"]({}, { settings: wizard, baseline: sharedBaseline(wizard) });
-  assert.deepStrictEqual(reply.settings.cleanup, live);
+  assert.deepStrictEqual(reply.settings.cleanup, shown({ cleanup: live }).cleanup);
   assert.deepStrictEqual(readFile().cleanup, live);
 });
 
@@ -894,4 +899,78 @@ test("the wizard passes snippets saved elsewhere through its stale copy", async 
   settings.save({ ...settings.get(), snippets: [snip("snp_a", ["alpha"])] });
   await handlers["settings:save"]({}, { settings: wizard.snapshot, baseline: wizard.baseline });
   assert.deepStrictEqual(readFile().snippets, [snip("snp_a", ["alpha"])]);
+});
+
+/* ---------- API keys stay in main ---------- */
+
+const KEYS = { stt: "sk-stt-kept-in-main", cleanup: "sk-cleanup-kept-in-main", commands: "sk-commands-kept-in-main" };
+
+function seedKeys(settings) {
+  const cur = settings.get();
+  const next = { ...cur };
+  for (const [section, apiKey] of Object.entries(KEYS)) next[section] = { ...cur[section], apiKey };
+  settings.save(next);
+}
+
+function assertNoKeys(payload, label) {
+  const text = JSON.stringify(payload);
+  for (const key of Object.values(KEYS)) assert.ok(!text.includes(key), `${label} carries no key value`);
+  assert.ok(!/apiKey"/.test(JSON.stringify(payload.settings)), `${label} settings carry no apiKey field`);
+}
+
+// What a Settings window holds once it opened: the settings:get payload.
+function openRedactedForm(handlers) {
+  const data = handlers["settings:get"]();
+  return { data, snapshot: structuredClone(data.settings), baseline: sharedBaseline(data.settings) };
+}
+
+for (const [name, safeStorage] of [["with secure storage", keyring()], ["without secure storage", null]]) {
+  test(`no renderer-bound settings reply carries an API key (${name})`, async (t) => {
+    const { settings, handlers } = loadIpc(t, { safeStorage });
+    seedKeys(settings);
+    const { data, snapshot, baseline } = openRedactedForm(handlers);
+    assertNoKeys(data, "settings:get");
+    assert.deepStrictEqual(data.keys, { stt: true, cleanup: true, commands: true });
+    const saved = await handlers["settings:save"]({}, { settings: { ...snapshot, hotkey: "F10" }, baseline });
+    assertNoKeys(saved, "settings:save");
+    assert.deepStrictEqual(saved.keys, { stt: true, cleanup: true, commands: true });
+    assert.ok(saved.keyStorage, "the save reply carries the fresh key storage status");
+    const wizard = await handlers["wizard:complete"]({}, { settings: { ...snapshot, hotkey: "F11" }, baseline });
+    assertNoKeys(wizard, "wizard:complete");
+    assertNoKeys(await handlers["wizard:skip"](), "wizard:skip");
+    // Main still holds every key.
+    for (const [section, key] of Object.entries(KEYS)) assert.strictEqual(settings.get()[section].apiKey, key);
+  });
+
+  test(`saving other settings from the opened form keeps every stored key (${name})`, async (t) => {
+    const { settings, handlers, readFile } = loadIpc(t, { safeStorage });
+    seedKeys(settings);
+    const { snapshot, baseline } = openRedactedForm(handlers);
+    snapshot.stt.apiKey = ""; // an untouched key field
+    await handlers["settings:save"]({}, { settings: { ...snapshot, hotkey: "F10" }, baseline });
+    for (const [section, key] of Object.entries(KEYS)) assert.strictEqual(settings.get()[section].apiKey, key, section);
+    assert.strictEqual(readFile().hotkey, "F10");
+  });
+}
+
+test("a typed key replaces the stored one and an explicit clear removes it", async (t) => {
+  const { settings, handlers } = loadIpc(t, { safeStorage: keyring() });
+  seedKeys(settings);
+  const { snapshot, baseline } = openRedactedForm(handlers);
+  snapshot.stt.apiKey = "sk-new-stt";
+  const reply = await handlers["settings:save"]({}, { settings: snapshot, baseline, clearKeys: ["cleanup"] });
+  assert.strictEqual(settings.get().stt.apiKey, "sk-new-stt");
+  assert.strictEqual(settings.get().cleanup.apiKey, "");
+  assert.strictEqual(settings.get().commands.apiKey, KEYS.commands);
+  assert.deepStrictEqual(reply.keys, { stt: true, cleanup: false, commands: true });
+  assert.ok(!JSON.stringify(reply).includes("sk-new-stt"));
+});
+
+test("a key status sent back by a form is not persisted", async (t) => {
+  const { settings, handlers, readFile } = loadIpc(t, { safeStorage: keyring() });
+  seedKeys(settings);
+  const { snapshot, baseline } = openRedactedForm(handlers);
+  snapshot.stt.apiKeySet = true;
+  await handlers["settings:save"]({}, { settings: snapshot, baseline });
+  assert.ok(!("apiKeySet" in readFile().stt));
 });

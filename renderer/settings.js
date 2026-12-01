@@ -8,6 +8,10 @@ let defaults = null;
 let platform = "linux";
 let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
 let keyStorage = null; // how main stores API keys (settings:get keyStorage)
+// Section → whether main holds an API key for it (settings:get keys). The key
+// itself never reaches this window: its field stays empty unless the user
+// types a new key, and an empty field saves as "keep the saved key".
+let keys = {};
 let formattingStyles = []; // [{ id, label, hint }] — destination formatting styles
 let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
 
@@ -454,14 +458,12 @@ function populate() {
   commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
   $("commands-engine").value = current.commands?.engine === "remote" ? "remote" : "builtin";
   $("commands-url").value = current.commands?.baseUrl || "";
-  $("commands-key").value = current.commands?.apiKey || "";
   $("commands-model").value = current.commands?.model || "";
   $("commands-allow-apply").checked = current.commands?.allowApply !== false;
   renderCommandsEngine();
   showOutputMode(current.output);
 
   $("stt-url").value = current.stt.baseUrl;
-  $("stt-key").value = current.stt.apiKey;
   $("stt-model").value = current.stt.model;
   $("stt-language").value = current.stt.language;
   selectEngine("stt", current.stt.engine);
@@ -470,7 +472,6 @@ function populate() {
 
   $("cleanup-enabled").checked = current.cleanup.enabled;
   $("cleanup-url").value = current.cleanup.baseUrl;
-  $("cleanup-key").value = current.cleanup.apiKey;
   $("cleanup-model").value = current.cleanup.model;
   populateCleanupStyle();
   $("cleanup-dictionary").value = (current.cleanup.dictionary || []).join("\n");
@@ -480,7 +481,8 @@ function populate() {
   renderSnippets();
   $("cleanup-prompt").value = current.cleanup.systemPrompt;
   selectEngine("cleanup", current.cleanup.engine);
-  renderKeyStorage();
+  resetKeyFields();
+  renderUrlWarnings();
   $("cleanup-builtin-model").value = current.cleanup.builtin.model;
   syncCleanupEnabled();
   syncEngine("stt");
@@ -895,7 +897,7 @@ function unchangedSinceSave(el) {
 function applySettingsChange({ previous, current: saved }) {
   // Main already saved this change (the tray, the correction window, an
   // overlay drag), so a form that matched the last Save still matches disk.
-  const matchedSave = savedForm !== null && JSON.stringify(collect()) === savedForm;
+  const matchedSave = savedForm !== null && formState() === savedForm;
   const flipped = [];
   if (Array.isArray(saved.dictionary) && JSON.stringify(previous.dictionary) !== JSON.stringify(saved.dictionary)) {
     const field = $("cleanup-dictionary");
@@ -984,7 +986,7 @@ function applySettingsChange({ previous, current: saved }) {
   }
   // Re-take the snapshot so the next click doesn't clear "Saved"; a form that
   // already held unsaved edits drops it.
-  if (matchedSave) savedForm = JSON.stringify(collect());
+  if (matchedSave) savedForm = formState();
   clearStaleSaved();
   announceSettingsChange(flipped.join(" "));
 }
@@ -1009,14 +1011,16 @@ const settingsChangesReady = followSettingsChanges(applySettingsChange);
 // Say under each API key field how the key is kept on disk. Main encrypts keys
 // with OS-backed storage when it can (main/secret-store.js); where it can't —
 // typically Linux without a keyring, where Electron's fallback is a hardcoded
-// password — the key is saved unencrypted and the note says so plainly. A
-// stored key that couldn't be decrypted reads as empty, so ask for it again
-// until the field holds something.
+// password — or where encrypting this key failed, the key is saved
+// unencrypted and the note says so plainly. A stored key that couldn't be
+// decrypted reads as not set, so ask for it again until the field holds
+// something. `value` is a key typed in the field, if any.
 function keyStorageNote(section, value) {
   if (!keyStorage) return "";
   if (keyStorage.unreadable?.includes(section) && !value) {
     return "Your saved key couldn't be decrypted — the system keyring may be locked or was reset. Enter the key again.";
   }
+  if (keyStorage.unencrypted?.includes(section) && !value) return i18n.t("settings.keyNotEncrypted");
   if (keyStorage.secure) {
     if (platform === "darwin") return "Saved encrypted with your macOS Keychain.";
     if (platform === "win32") return "Saved encrypted with your Windows account.";
@@ -1028,15 +1032,62 @@ function keyStorageNote(section, value) {
   return "Saved unencrypted: your system's secure storage isn't available. The settings file is readable only by your user account.";
 }
 
-function renderKeyStorage() {
-  $("stt-key-storage").textContent = keyStorageNote("stt", $("stt-key").value.trim());
-  $("cleanup-key-storage").textContent = keyStorageNote("cleanup", $("cleanup-key").value.trim());
-  $("commands-key-storage").textContent = keyStorageNote("commands", $("commands-key").value.trim());
+const KEY_SECTIONS = ["stt", "cleanup", "commands"];
+
+// Whether the user chose "Remove saved key" for `section`: a hidden input, so
+// it counts as a form edit like any other control.
+const keyCleared = (section) => $(`${section}-key-clear`).value === "1";
+
+// The sections whose saved key a save removes: chosen for removal, with no
+// new key typed instead (a typed key replaces the saved one anyway).
+function clearedKeys() {
+  return KEY_SECTIONS.filter((section) => keyCleared(section) && !$(`${section}-key`).value.trim());
 }
 
-$("commands-key").addEventListener("input", renderKeyStorage);
-$("stt-key").addEventListener("input", renderKeyStorage);
-$("cleanup-key").addEventListener("input", renderKeyStorage);
+// Each key field's placeholder, its "Remove saved key" button and its note.
+function renderKeyStorage() {
+  for (const section of KEY_SECTIONS) {
+    const field = $(`${section}-key`);
+    const value = field.value.trim();
+    const saved = keys[section] === true;
+    const cleared = saved && keyCleared(section);
+    field.placeholder = saved && !cleared ? i18n.t("settings.savedKeyPlaceholder") : "";
+    $(`${section}-key-saved`).hidden = !saved || Boolean(value);
+    $(`${section}-key-remove`).textContent = i18n.t(cleared ? "settings.keepSavedKey" : "settings.removeSavedKey");
+    $(`${section}-key-storage`).textContent = cleared && !value
+      ? i18n.t("settings.keyRemovedOnSave")
+      : keyStorageNote(section, value);
+  }
+}
+
+// Back to "nothing typed, nothing to remove": on open and after a save.
+function resetKeyFields(sections = KEY_SECTIONS) {
+  for (const section of sections) {
+    $(`${section}-key`).value = "";
+    $(`${section}-key-clear`).value = "";
+  }
+  renderKeyStorage();
+}
+
+for (const section of KEY_SECTIONS) {
+  $(`${section}-key`).addEventListener("input", renderKeyStorage);
+  $(`${section}-key-remove`).addEventListener("click", () => {
+    $(`${section}-key-clear`).value = keyCleared(section) ? "" : "1";
+    renderKeyStorage();
+  });
+}
+
+// Plain http:// to another machine sends the key, audio and transcripts
+// unencrypted. Allowed, since a server on the local network is a real setup,
+// but said under the field (renderer/url-safety.js).
+function renderUrlWarnings() {
+  for (const section of KEY_SECTIONS) {
+    $(`${section}-url-warning`).hidden = !plainHttpToRemote($(`${section}-url`).value);
+  }
+}
+
+for (const section of KEY_SECTIONS) $(`${section}-url`).addEventListener("input", renderUrlWarnings);
+i18n.onChange(renderKeyStorage);
 
 // Show each hotkey's registration failure under its field: the launch result
 // (from settings:get) when the window opens, then each Save's. A result is shown
@@ -1158,10 +1209,14 @@ saveButton.addEventListener("click", async () => {
 // (hotkey capture, Reset, "Start from preset") set values directly and fire
 // no input event, so after any interaction compare the form itself.
 let savedForm = null;
+// What a Save would send: the settings plus the saved keys it would remove.
+function formState() {
+  return JSON.stringify({ settings: collect(), clearKeys: clearedKeys() });
+}
 function clearStaleSaved() {
   const save = $("save-status");
   if (savedForm === null || save.className !== "status ok") return;
-  if (JSON.stringify(collect()) === savedForm) return;
+  if (formState() === savedForm) return;
   savedForm = null;
   save.textContent = "";
 }
@@ -1224,7 +1279,7 @@ async function saveSettings() {
     // The same save broadcasts before replying. Protect later edits in both
     // paths while still letting broadcasts advance the saved baseline.
     pendingSaveSnapshot = sent;
-    result = await earheart.invoke("settings:save", { settings: current, baseline });
+    result = await earheart.invoke("settings:save", { settings: current, baseline, clearKeys: clearedKeys() });
     // The Hugging Face add-model fields aren't settings: a Find versions
     // lookup landing meanwhile changes nothing Save stores.
     const returned = formSnapshot();
@@ -1234,6 +1289,12 @@ async function saveSettings() {
     );
     current = result.settings;
     baseline = sharedBaseline(current);
+    // A typed key is in main now: empty its field (unless edited meanwhile)
+    // so the key leaves this window, and show the new status.
+    if (result.keys) keys = result.keys;
+    if (result.keyStorage) keyStorage = result.keyStorage;
+    resetKeyFields(KEY_SECTIONS.filter((section) =>
+      unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`))));
     renderSnippets();
     // Main may have kept its own value for a shared field (a tray change this
     // form hadn't seen yet), so show what was actually saved unless the user
@@ -1281,7 +1342,7 @@ async function saveSettings() {
       } else {
         save.textContent = saved;
         save.className = "status ok";
-        savedForm = JSON.stringify(collect());
+        savedForm = formState();
       }
       renderHotkeyStatus(hotkeyStatus);
       saveButton.disabled = false;

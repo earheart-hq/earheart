@@ -76,13 +76,16 @@ function decodeSecrets(stored, safeStorage) {
 
 // The on-disk form of `settings` (plaintext keys in memory). With secure
 // storage each non-empty key becomes ciphertext; otherwise, or if encrypting
-// fails, it stays plaintext — the key keeps working either way. An empty key
-// whose stored ciphertext was unreadable keeps that ciphertext (see
-// decodeSecrets). Returns `{ disk, encrypted }`, `encrypted` listing the
-// sections written as ciphertext.
+// fails, it stays plaintext — the key keeps working either way, as it does
+// without secure storage. An empty key whose stored ciphertext was unreadable
+// keeps that ciphertext (see decodeSecrets). Returns `{ disk, encrypted,
+// unencrypted }`: the sections written as ciphertext, and those whose key
+// secure storage failed to encrypt (written plaintext, so Settings must not
+// call them encrypted).
 function encodeSecrets(settings, { status, safeStorage, unreadable = {}, onError } = {}) {
   const disk = { ...settings };
   const encrypted = [];
+  const unencrypted = [];
   for (const section of SECRET_SECTIONS) {
     if (!isObject(disk[section])) continue;
     const { [ENCRYPTED_FIELD]: _ignored, ...rest } = disk[section];
@@ -103,10 +106,11 @@ function encodeSecrets(settings, { status, safeStorage, unreadable = {}, onError
       rest[ENCRYPTED_FIELD] = blob;
       encrypted.push(section);
     } catch (err) {
+      unencrypted.push(section);
       onError?.(section, err);
     }
   }
-  return { disk, encrypted };
+  return { disk, encrypted, unencrypted };
 }
 
 // True when the stored file holds a key in plaintext — what a load with secure
@@ -118,6 +122,23 @@ function hasPlaintextSecrets(stored) {
   );
 }
 
+// What a renderer may see of `settings`: a copy without any section's key,
+// plus `keys`, section → whether a key is set. Keys stay in main: the forms
+// show "a key is saved", send a new key only when one is typed, and the Test
+// buttons use the saved key in main (main/ipc/models.js).
+function withoutSecrets(settings) {
+  const keys = {};
+  if (!isObject(settings)) return { settings, keys };
+  const out = { ...settings };
+  for (const section of SECRET_SECTIONS) {
+    keys[section] = typeof out[section]?.apiKey === "string" && out[section].apiKey !== "";
+    if (!isObject(out[section])) continue;
+    const { apiKey: _key, [ENCRYPTED_FIELD]: _blob, ...rest } = out[section];
+    out[section] = rest;
+  }
+  return { settings: out, keys };
+}
+
 module.exports = {
   SECRET_SECTIONS,
   ENCRYPTED_FIELD,
@@ -125,4 +146,5 @@ module.exports = {
   decodeSecrets,
   encodeSecrets,
   hasPlaintextSecrets,
+  withoutSecrets,
 };
