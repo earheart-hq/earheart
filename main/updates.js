@@ -305,6 +305,10 @@ async function check({ manual = false } = {}) {
       setState({ status: "idle", latest: null, progress: null, notes: [] });
       return;
     }
+    if (macosTooOld()) {
+      refuseForOldMacos(info.version, manual);
+      return;
+    }
     const skipped = settings.get().updates.skippedVersion;
     if (!manual && skipped && feed.compareVersions(info.version, skipped) === 0) {
       logger.info(`update ${info.version} available but skipped by user`);
@@ -334,6 +338,44 @@ async function check({ manual = false } = {}) {
     // for a check they asked for.
     if (manual) setState({ status: "error", error: err.message });
     else setState({ status: "idle" });
+  }
+}
+
+// Electron's own reading of the OS version ("12.7.4" on macOS); empty under
+// plain Node, where nothing is gated.
+const systemVersion = () =>
+  typeof process.getSystemVersion === "function" ? process.getSystemVersion() : "";
+
+const macosTooOld = () =>
+  feed.macosTooOld({ platform: process.platform, systemVersion: systemVersion() });
+
+// The version the too-old-macOS notice has already been shown for this run.
+let osNoticeVersion = null;
+
+/**
+ * The build on offer won't open on this Mac (its Info.plist sets a newer
+ * LSMinimumSystemVersion), so it is never offered, downloaded or installed:
+ * the app the user has keeps working. Said once per version — a toast for a
+ * background check, Settings' status line for a manual one.
+ */
+function refuseForOldMacos(version, manual) {
+  const min = feed.MIN_MACOS.replace(/\.0$/, "");
+  const message =
+    `Earheart ${version} needs macOS ${min} or later; this Mac runs macOS ${systemVersion()}. ` +
+    `Earheart ${state.current} keeps working — update macOS to get newer versions.`;
+  logger.info(`update ${version} not offered: ${message}`);
+  pendingInfo = null;
+  if (manual) {
+    setState({ status: "error", latest: null, progress: null, notes: [], error: message });
+    return;
+  }
+  setState({ status: "idle", latest: null, progress: null, notes: [] });
+  if (osNoticeVersion === version || settings.get().updates.remind === false) return;
+  osNoticeVersion = version;
+  try {
+    updateNotifier.show({ title: `This update needs macOS ${min} or later`, body: message });
+  } catch (err) {
+    logger.warn(`update notification failed: ${err.message}`);
   }
 }
 
