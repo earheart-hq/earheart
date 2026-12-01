@@ -42,24 +42,32 @@ const FORMAT_OF = {
 // The clipboard model follows the OS (checked against Electron 42 under Xvfb):
 // writeText(), writeBuffer() and write() each replace every format with what
 // they are given, so a text write over an image clipboard destroys the image.
-function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "" }) {
-  const state = { clip: { ...clip }, prompts: 0, execs: [], args: [], logs: [] };
+// PRIMARY ("selection") follows Chromium on Linux: every text write is copied
+// into it, and clear() leaves it alone unless asked for "selection".
+function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "" }) {
+  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], args: [], logs: [] };
   const electron = {
     clipboard: {
       availableFormats: () =>
         Object.keys(state.clip)
           .filter((key) => state.clip[key] !== undefined)
           .map((key) => FORMAT_OF[key]),
-      readText: () => state.clip.text ?? "",
+      readText: (type) => (type === "selection" ? state.primary : state.clip.text ?? ""),
       readHTML: () => state.clip.html ?? "",
       readRTF: () => state.clip.rtf ?? "",
       readImage: () => state.clip.image ?? EMPTY_IMAGE,
       readBuffer: (format) => state.clip[format] ?? Buffer.alloc(0),
+      clear: (type) => {
+        if (type === "selection") state.primary = "";
+        else state.clip = {};
+      },
       writeText: (t) => {
         state.clip = { text: t };
+        state.primary = t;
       },
       write: (data) => {
         state.clip = { ...data };
+        if (data.text !== undefined) state.primary = data.text;
       },
       writeBuffer: (format, buffer) => {
         state.clip = { [format]: buffer };
@@ -298,6 +306,40 @@ test("cancelling paste-copy keeps the transcript on the clipboard", async () => 
 
   assert.deepStrictEqual(await pending, { method: "cancelled" });
   assert.strictEqual(state.clip.text, "new transcript");
+});
+
+// Voice commands read PRIMARY as the user's selection (#427), so Earheart's
+// own writes must not be left there on Linux.
+test("Linux: neither the transcript nor the restored clipboard is left in PRIMARY", async (t) => {
+  onPlatform(t, "linux");
+  const { deliver, state } = loadDeliver({ trusted: true });
+  const controller = new AbortController();
+  const pending = deliver("new transcript", { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 }, controller.signal);
+  assert.strictEqual(state.clip.text, "new transcript", "the paste still has its text on the clipboard");
+  assert.strictEqual(state.primary, "");
+  controller.abort();
+  await pending;
+  assert.strictEqual(state.clip.text, "old");
+  assert.strictEqual(state.primary, "", "the restore is not left in PRIMARY either");
+
+  const copyOnly = loadDeliver({ trusted: true });
+  await copyOnly.deliver("copied transcript", { mode: "clipboard" });
+  assert.strictEqual(copyOnly.state.clip.text, "copied transcript");
+  assert.strictEqual(copyOnly.state.primary, "");
+});
+
+test("Linux: a selection the user made after Earheart's write stays in PRIMARY", (t) => {
+  onPlatform(t, "linux");
+  const { forgetOwnPrimary, state } = loadDeliver({ trusted: true, primary: "user selection" });
+  forgetOwnPrimary("transcript");
+  assert.strictEqual(state.primary, "user selection");
+});
+
+test("outside Linux PRIMARY is never touched", (t) => {
+  onMac(t);
+  const { forgetOwnPrimary, state } = loadDeliver({ trusted: true, primary: "same" });
+  forgetOwnPrimary("same");
+  assert.strictEqual(state.primary, "same");
 });
 
 // A failed paste leaves the text on the clipboard. The note fits the overlay's

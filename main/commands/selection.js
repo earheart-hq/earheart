@@ -1,4 +1,10 @@
-// Read the text selected in another app (#344) by sending it a copy.
+// Read the text selected in another app (#344).
+//
+// On Linux the PRIMARY selection is read first: no keystroke, no clipboard
+// loan. Only when it is empty is the app sent a copy, and only if the focused
+// window is known not to be a terminal, where Ctrl+C is SIGINT (#427). The
+// same path serves Apply's re-read, so Apply never adds a keystroke that
+// capture didn't need.
 //
 // The user's clipboard is borrowed, never taken: it is snapshotted first and
 // put back on EVERY path out (success, empty selection, timeout, cancel, a
@@ -15,7 +21,7 @@
 // reports "modifiers-held" rather than guessing if they never do.
 //
 // Failures carry a `reason` the session turns into copy for the user:
-//   unavailable | secure | modifiers-held | timeout | empty | too-long | cancelled
+//   unavailable | terminal | secure | modifiers-held | timeout | empty | too-long | cancelled
 // A secure-field check exists on macOS only; elsewhere an unreadable password
 // field shows up as "empty" at best. See docs/commands.md.
 
@@ -33,8 +39,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {(snap: object) => void} deps.restore deliver.restoreSnapshot
  * @param {ReturnType<import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
+ * @param {(text: string) => void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  */
-function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs }) {
+function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {} }) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
   let pending = Promise.resolve();
 
@@ -68,8 +75,37 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
   async function captureOnce(signal) {
     const fail = (reason, message) => ({ ok: false, reason, message });
     if (signal?.aborted) return fail("cancelled", "Cancelled");
+    const checked = (text) => {
+      if (text.length > MAX_SELECTION_CHARS) {
+        return fail("too-long", `The selection is longer than ${MAX_SELECTION_CHARS.toLocaleString("en-US")} characters`);
+      }
+      return { ok: true, text };
+    };
+
+    // Linux: the PRIMARY selection, without sending anything anywhere.
+    const primary = platform.primarySelection?.() ?? null;
+    if (primary !== null && primary.trim() !== "") return checked(primary);
+
     const support = platform.captureSupport();
     if (!support.ok) return fail("unavailable", support.reason);
+
+    // Never type a copy chord where it could interrupt a terminal.
+    if (platform.copyTarget) {
+      let target;
+      try {
+        target = await platform.copyTarget(signal);
+      } catch (err) {
+        if (signal?.aborted || err.aborted) return fail("cancelled", "Cancelled");
+        target = { ok: false, reason: "unknown" };
+      }
+      if (signal?.aborted) return fail("cancelled", "Cancelled");
+      if (!target.ok && target.reason === "terminal") {
+        return fail("terminal", "A terminal has the keyboard and Copy there could stop the running program, so Earheart didn't send it");
+      }
+      if (!target.ok) {
+        return fail("unavailable", "Earheart can't tell which app has the keyboard, so it didn't send Copy (it could stop a program running in a terminal)");
+      }
+    }
 
     const snap = snapshot();
     const marker = sentinel();
@@ -83,6 +119,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       }
       if (signal?.aborted) return fail("cancelled", "Cancelled");
       clipboard.writeText(marker);
+      forgetPrimary(marker);
       try {
         await platform.sendCopy(signal);
       } catch (err) {
@@ -101,10 +138,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       if (text === marker) return fail("empty", "Nothing is selected, or the app doesn't allow copying it");
       ours.push(text);
       if (text.trim() === "") return fail("empty", "Nothing is selected");
-      if (text.length > MAX_SELECTION_CHARS) {
-        return fail("too-long", `The selection is longer than ${MAX_SELECTION_CHARS.toLocaleString("en-US")} characters`);
-      }
-      return { ok: true, text };
+      return checked(text);
     } finally {
       restoreIfOurs(snap, ours);
     }

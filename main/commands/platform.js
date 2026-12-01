@@ -10,10 +10,19 @@
 // What each OS can honestly do:
 //   macOS    copy + modifiers + app fingerprint + secure-input check
 //   Windows  copy + modifiers + window fingerprint (secure fields NOT detectable)
-//   X11      copy + window fingerprint (xdotool); modifiers are cleared by the tool
-//   Wayland  copy via wtype/ydotool where it works; no window fingerprint, so
-//            a result can only be copied, never applied
+//   X11      PRIMARY selection, else copy + window fingerprint (xdotool);
+//            modifiers are cleared by the tool
+//   Wayland  PRIMARY selection only (no keystroke: the focused window can't be
+//            identified, so it could be a terminal); a result can only be
+//            copied, never applied
+//
+// Ctrl+C in a terminal is SIGINT: it would kill the agent or dev server the
+// user is talking to. So a copy keystroke is only sent where the focused
+// window is known NOT to be a terminal (copyTarget). Ctrl+Shift+C is no way
+// out: xterm, urxvt and st pass it through as ^C, and browsers open DevTools
+// on it. macOS is exempt: Cmd+C never reaches a terminal's program.
 
+const fs = require("node:fs");
 const { execFileAsync } = require("../util/exec-file");
 const deliver = require("../output/deliver");
 
@@ -48,12 +57,48 @@ while ((Number($.NSEvent.modifierFlags) & mask) !== 0 && left > 0) { $.NSThread.
 ((Number($.NSEvent.modifierFlags) & mask) === 0) ? 'released' : 'held';
 `;
 
+// Focused apps where a copy keystroke may land in a terminal: terminal
+// emulators, and editors with an integrated terminal (whose pane can't be told
+// apart from the editor's). Matched, lowercased and without ".exe", against
+// the X11 WM_CLASS, the window's process name (/proc comm is cut to 15
+// characters, hence "gnome-terminal-") or the Windows process name.
+const TERMINALS = new Set([
+  // Linux
+  "gnome-terminal", "gnome-terminal-", "gnome-terminal-server", "kgx", "ptyxis", "konsole",
+  "xterm", "uxterm", "urxvt", "rxvt", "urxvtd", "st", "st-256color", "kitty", "alacritty",
+  "foot", "footclient", "wezterm", "wezterm-gui", "org.wezfurlong.wezterm", "tilix", "terminator",
+  "xfce4-terminal", "lxterminal", "qterminal", "mate-terminal", "terminology", "sakura", "guake",
+  "tilda", "yakuake", "ghostty", "com.mitchellh.ghostty", "warp", "warp-terminal", "dev.warp.warp",
+  "hyper", "tabby", "cool-retro-term", "contour", "rio", "blackbox", "deepin-terminal",
+  "cosmic-term", "x-terminal-emulator", "eterm", "wave", "waveterm", "termite",
+  // Windows
+  "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wsl", "wslhost",
+  "bash", "mintty", "conemu", "conemu64", "conemuc", "conemuc64", "cmder", "fluentterminal",
+  // Editors with an integrated terminal
+  "code", "code-oss", "codium", "vscodium", "code - insiders", "cursor", "windsurf", "zed", "zed-editor",
+]);
+// JetBrains IDEs: WM_CLASS "jetbrains-idea" on Linux, idea64.exe on Windows.
+const TERMINAL_PREFIXES = ["jetbrains-", "idea", "pycharm", "webstorm", "goland", "clion", "phpstorm", "rider", "rubymine", "datagrip", "rustrover"];
+
+/** Whether any of the focused window's names is a terminal, or hosts one. */
+function isTerminal(names) {
+  return names.some((raw) => {
+    const name = String(raw || "").trim().toLowerCase().replace(/\.exe$/, "");
+    return name !== "" && (TERMINALS.has(name) || TERMINAL_PREFIXES.some((p) => name.startsWith(p)));
+  });
+}
+
+// Electron's PRIMARY selection, loaded lazily so plain-node tests never touch it.
+const electronPrimary = () => require("electron").clipboard.readText("selection");
+
 function createPlatform({
   platform = process.platform,
   exec = execFileAsync,
   wayland = deliver.isWayland,
   hasCommand = deliver.commandExists,
   accessibilityTrusted = deliver.accessibilityTrusted,
+  readPrimary = electronPrimary,
+  readFile = fs.readFileSync,
 } = {}) {
   const x11 = platform === "linux" && !wayland() && hasCommand("xdotool");
 
@@ -88,6 +133,72 @@ function createPlatform({
     if (platform === "win32") return { ok: true, grain: "window" };
     if (x11) return { ok: true, grain: "window" };
     return { ok: false, reason: "This desktop cannot identify the focused window, so results can only be copied" };
+  }
+
+  /**
+   * The PRIMARY selection (the text last selected, on X11 and on Wayland
+   * compositors with primary-selection), read with no keystroke and without
+   * touching the clipboard. null where there is no such thing.
+   */
+  function primarySelection() {
+    if (platform !== "linux" || typeof readPrimary !== "function") return null;
+    try {
+      const text = readPrimary();
+      return typeof text === "string" ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The X11 focused window's WM_CLASS names and process name; [] if unreadable.
+  async function x11Identity(signal) {
+    const id = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
+    if (!id) return [];
+    const names = [];
+    const attempt = async (fn) => {
+      try {
+        await fn();
+      } catch (err) {
+        if (signal?.aborted || err.aborted) throw err;
+      }
+    };
+    if (hasCommand("xprop")) {
+      await attempt(async () => {
+        // WM_CLASS(STRING) = "gnome-terminal-server", "Gnome-terminal-server"
+        const out = String(await exec("xprop", ["-id", id, "WM_CLASS"], { timeout: 3000, signal }));
+        for (const m of out.matchAll(/"([^"]*)"/g)) names.push(m[1]);
+      });
+    }
+    // xdotool before 3.2021 has no getwindowclassname; the pid works everywhere
+    // the window sets _NET_WM_PID.
+    await attempt(async () => {
+      const pid = String(await exec("xdotool", ["getwindowpid", id], { timeout: 3000, signal })).trim();
+      if (/^\d+$/.test(pid)) names.push(String(readFile(`/proc/${pid}/comm`, "utf8")).trim());
+    });
+    return names.filter(Boolean);
+  }
+
+  /**
+   * Whether a copy keystroke may be sent to the focused window: only where it
+   * is positively known not to be a terminal, or on macOS, where Cmd+C is
+   * never an interrupt. Otherwise `reason` is "terminal" or "unknown".
+   */
+  async function copyTarget(signal) {
+    if (platform === "darwin") return { ok: true };
+    let names = [];
+    try {
+      if (platform === "win32") {
+        const found = await fingerprint(signal);
+        if (found?.label) names = [found.label];
+      } else if (x11) {
+        names = await x11Identity(signal);
+      }
+    } catch (err) {
+      if (signal?.aborted || err.aborted) throw err;
+    }
+    if (!names.length) return { ok: false, reason: "unknown" };
+    if (isTerminal(names)) return { ok: false, reason: "terminal" };
+    return { ok: true };
   }
 
   async function sendCopy(signal) {
@@ -181,7 +292,7 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
     }
   }
 
-  return { captureSupport, fingerprintSupport, sendCopy, waitForModifiersReleased, fingerprint, secureInputActive };
+  return { captureSupport, fingerprintSupport, primarySelection, copyTarget, sendCopy, waitForModifiersReleased, fingerprint, secureInputActive };
 }
 
-module.exports = { createPlatform, MODIFIER_WAIT_MS };
+module.exports = { createPlatform, isTerminal, MODIFIER_WAIT_MS };
