@@ -11,7 +11,8 @@
 // Protocol: the parent posts { id, type, ...args }; we reply with
 // { id, ok: true, result } or { id, ok: false, error }. Long-running handlers
 // may post interim { id, progress } messages before the reply; the host routes
-// them to the caller's onProgress without settling the request.
+// them to the caller's onProgress without settling the request. Every pending
+// request also gets a periodic { id, heartbeat: true } (see startHeartbeat).
 //
 // Cleanup load, disposal, prefill and generation share one lifecycle queue.
 // Each clean/prime carries its own model descriptor so overlapping callers
@@ -67,6 +68,7 @@ let sttRuntime = null; // { numThreads, provider } the recognizer was built with
 
 let llama = null; // node-llama-cpp instance
 let llamaGpuMode; // undefined until first load; null = auto, false = CPU
+let gpuFailed = false; // a model failed on the GPU and loaded on the CPU (see loadCleanup)
 let llamaModel = null;
 let llamaContext = null;
 let llamaSession = null;
@@ -92,6 +94,23 @@ function reply(id, promise) {
 const PROGRESS_INTERVAL_MS = 100;
 // Streamed cleanup progress never claims completion — only the reply does.
 const CLEAN_PROGRESS_CAP = 0.99;
+
+// While a request is pending the worker says it is alive every
+// HEARTBEAT_INTERVAL_MS with { id, heartbeat: true }, which re-arms the host's
+// silence deadline without moving the caller's progress (host.js). A cleanup
+// queued behind another, a cold model load and a long prompt evaluation have
+// no progress to report, and on a big model on the CPU they outlast that
+// deadline: the worker was retired mid-load, retried, and the dictation fell
+// back to the raw text minutes later. A synchronous native call (an STT
+// decode) blocks this timer too, so a wedged decode still times out.
+const HEARTBEAT_INTERVAL_MS = 10000;
+
+function startHeartbeat(id) {
+  const timer = setInterval(() => port.postMessage({ id, heartbeat: true }), HEARTBEAT_INTERVAL_MS);
+  // The parent port keeps the process alive; this timer never should.
+  if (timer && typeof timer.unref === "function") timer.unref();
+  return () => clearInterval(timer);
+}
 
 function makeProgressEmitter(id) {
   let lastSentAt = 0;
@@ -243,12 +262,20 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
   // set on an emulated Windows-on-ARM / Rosetta host (see index.js), where the
   // GPU probe faults hard enough to kill this process — an uncatchable crash
   // the retry below can't rescue. EARHEART_LLAMA_GPU=off forces the same path.
+  //
+  // A GPU that failed where the CPU then succeeded is remembered for this
+  // worker's lifetime (gpuFailed): every model switch or reload would
+  // otherwise repeat the slow failing GPU load. A worker restart (idle
+  // eviction, a crash) probes again. A model that fails on the CPU too proved
+  // nothing about the GPU, so it doesn't count.
   const forceCpu = cpuOnly === true || process.env.EARHEART_LLAMA_GPU === "off";
-  const attempts = forceCpu ? [false] : [null, false];
+  const attempts = forceCpu || gpuFailed ? [false] : [null, false];
   let lastErr = null;
+  let failedOnGpu = false;
   for (const gpu of attempts) {
     try {
       if (!llama || llamaGpuMode !== gpu) {
+        await disposeLlama(); // the other backend's runtime, if any
         llama = await mod.getLlama(gpu === false ? { gpu: false } : {});
         llamaGpuMode = gpu;
       }
@@ -258,6 +285,7 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
       cleanupModelPath = modelPath;
       if (modelId) port.postMessage({ loadedModel: modelId });
       cleanupContextSize = wanted;
+      if (gpu === false && failedOnGpu) gpuFailed = true;
       return { ready: true };
     } catch (err) {
       lastErr = err;
@@ -266,11 +294,28 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
         console.error(
           `[engine-worker] cleanup load on GPU failed (${err.message}); retrying on CPU`
         );
-        llama = null; // force a fresh CPU-only getLlama on the retry
+        failedOnGpu = true;
+        // Release the failed backend (driver and VRAM state) before the CPU
+        // retry builds its own.
+        await disposeLlama();
       }
     }
   }
   throw lastErr;
+}
+
+// Drop the llama.cpp runtime itself (its backend, and the GPU driver state a
+// GPU one holds). Only ever after disposeCleanup(): no model may outlive it.
+async function disposeLlama() {
+  const old = llama;
+  llama = null;
+  llamaGpuMode = undefined;
+  if (!old || typeof old.dispose !== "function") return;
+  try {
+    await old.dispose();
+  } catch {
+    // Best effort; the replacement is built either way.
+  }
 }
 
 // The cleanup session is single-instance mutable state (resetChatHistory +
@@ -650,5 +695,7 @@ port.on("message", (event) => {
     port.postMessage({ id, ok: false, error: `Unknown request: ${type}` });
     return;
   }
-  reply(id, handler(args, makeProgressEmitter(id)));
+  const result = handler(args, makeProgressEmitter(id));
+  const stopHeartbeat = startHeartbeat(id);
+  reply(id, Promise.resolve(result).finally(stopHeartbeat));
 });

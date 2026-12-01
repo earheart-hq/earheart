@@ -18,12 +18,17 @@ const drain = () => new Promise((resolve) => setImmediate(resolve));
 // Options beyond the gates: `env` replaces the worker's process.env (CPU-only
 // by default, so the GPU attempt is skipped), `gpuFails` makes a model load on
 // a GPU-mode runtime throw, and `stopReason` is what generation reports.
+// `gpuFails` may be a function of the model path, to fail only some models;
+// `timers` replaces the worker's setInterval/clearInterval (its heartbeat).
 function worker({
   loadGate, promptGate, promptStarted, preloadGate, preloadStarted,
   env = { EARHEART_LLAMA_GPU: "off" }, gpuFails = false, stopReason = "eogToken",
-  contextFailsAbove = Infinity, trainContextSize, responseText,
+  contextFailsAbove = Infinity, trainContextSize, responseText, timers,
 } = {}) {
   const events = [];
+  // Heartbeat message ids and runtime disposals, apart from the pinned `events`.
+  const heartbeats = [];
+  const runtimeEvents = [];
   // Kept apart from `events`, whose exact sequence the older tests pin.
   const contextEvents = [];
   const loadedModels = [];
@@ -35,8 +40,10 @@ function worker({
       // Normalized: the worker builds this object in its own vm realm.
       getLlamaCalls.push(JSON.parse(JSON.stringify(options)));
       const gpu = options?.gpu !== false;
+      const runtimeName = `runtime${getLlamaCalls.length}:${gpu ? "gpu" : "cpu"}`;
       return {
         gpu: gpu ? "cuda" : false,
+        async dispose() { runtimeEvents.push(`dispose:${runtimeName}`); },
         async getVramState() {
           return { total: 10 * 2 ** 30, used: 3 * 2 ** 30, free: 7 * 2 ** 30, unifiedSize: 0 };
         },
@@ -44,7 +51,7 @@ function worker({
           events.push(`load:${modelPath}`);
           if (loadGate) await loadGate.promise;
           if (modelPath === "bad") throw new Error("bad model");
-          if (gpu && gpuFails) throw new Error("out of VRAM");
+          if (gpu && (typeof gpuFails === "function" ? gpuFails(modelPath) : gpuFails)) throw new Error("out of VRAM");
           return {
             tokenize: (text) => text.split(/\s+/),
             trainContextSize,
@@ -108,6 +115,8 @@ function worker({
         postMessage(msg) {
           if ("loadedModel" in msg) {
             loadedModels.push(msg.loadedModel);
+          } else if (msg.heartbeat) {
+            heartbeats.push(msg.id);
           } else if (typeof msg.progress !== "number") {
             pending.get(msg.id)(msg);
             pending.delete(msg.id);
@@ -116,6 +125,8 @@ function worker({
       },
     },
     console,
+    setInterval: timers ? timers.setInterval : setInterval,
+    clearInterval: timers ? timers.clearInterval : clearInterval,
     AbortController,
     Buffer,
     loadRuntime: async () => runtime,
@@ -127,7 +138,7 @@ function worker({
       onMessage({ data: { id, type, ...args } });
     });
   }
-  return { send, events, loadedModels, contextEvents, getLlamaCalls, promptOptions };
+  return { send, events, loadedModels, contextEvents, getLlamaCalls, promptOptions, heartbeats, runtimeEvents };
 }
 const model = (modelPath) => ({ modelPath, contextSize: 4096, cpuOnly: true });
 const turn = (modelPath) => ({ model: model(modelPath), transcript: "hello", systemPrompt: "rules" });
@@ -530,4 +541,79 @@ test("memory answers while a cleanup generation is running", async () => {
   assert.equal(result.gpuLayers, 35);
   promptGate.resolve();
   assert.equal((await active).ok, true);
+});
+
+/* ---------------- heartbeat (silent phases) ---------------- */
+
+// Intervals the test fires by hand.
+function fakeTimers() {
+  const live = new Map();
+  let next = 1;
+  return {
+    live,
+    setInterval(fn, ms) {
+      const handle = { id: next++, ms, unref() {} };
+      live.set(handle.id, { fn, ms });
+      return handle;
+    },
+    clearInterval(handle) {
+      if (handle) live.delete(handle.id);
+    },
+    tick() {
+      for (const { fn } of [...live.values()]) fn();
+    },
+  };
+}
+
+test("cleanup worker: a request queued or loading sends heartbeats until it is answered", async () => {
+  // A cold load and a long prompt evaluation report no progress, and a clean
+  // queued behind another reports nothing at all; the host's silence deadline
+  // used to retire the worker mid-load.
+  const loadGate = deferred();
+  const timers = fakeTimers();
+  const w = worker({ loadGate, timers });
+  const loading = w.send("clean", turn("A"));
+  const queued = w.send("clean", turn("A"));
+  await drain();
+  assert.ok([...timers.live.values()].every(({ ms }) => ms > 0 && ms <= 30000), "well inside the host's 180 s deadline");
+  timers.tick();
+  assert.deepEqual([...w.heartbeats].sort(), [1, 2]);
+  loadGate.resolve();
+  assert.equal((await loading).result, "A");
+  assert.equal((await queued).result, "A");
+  assert.equal(timers.live.size, 0, "no heartbeat outlives its request");
+  timers.tick();
+  assert.equal(w.heartbeats.length, 2);
+});
+
+test("cleanup worker: a failed request stops its heartbeat too", async () => {
+  const timers = fakeTimers();
+  const w = worker({ timers });
+  assert.equal((await w.send("clean", turn("bad"))).ok, false);
+  assert.equal(timers.live.size, 0);
+});
+
+/* ---------------- GPU fallback ---------------- */
+
+test("cleanup worker: a GPU that failed is disposed and not probed again for the next model", async () => {
+  const w = worker({ env: {}, gpuFails: true });
+  assert.equal((await w.send("load-cleanup", { modelPath: "A", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }]);
+  assert.deepEqual(w.runtimeEvents, ["dispose:runtime1:gpu"], "the failed GPU runtime is released");
+  // Another model: straight to the CPU runtime it already has.
+  assert.equal((await w.send("load-cleanup", { modelPath: "B", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }]);
+  assert.deepEqual(w.events.filter((e) => e.startsWith("load:")), ["load:A", "load:A", "load:B"]);
+});
+
+test("cleanup worker: a model that fails on the CPU too doesn't pin the worker to the CPU", async () => {
+  // The failure was the model's, not the GPU's: the next model gets the GPU.
+  const w = worker({ env: {} });
+  assert.equal((await w.send("load-cleanup", { modelPath: "bad", contextSize: 4096, cpuOnly: false })).ok, false);
+  assert.equal((await w.send("load-cleanup", { modelPath: "A", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }, {}]);
+  assert.ok(w.runtimeEvents.includes("dispose:runtime1:gpu"));
+  assert.ok(w.runtimeEvents.includes("dispose:runtime2:cpu"), "the replaced CPU runtime is released");
+  const { result } = await w.send("memory");
+  assert.equal(result.backend, "cuda");
 });
