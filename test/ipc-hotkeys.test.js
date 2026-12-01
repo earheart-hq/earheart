@@ -36,6 +36,8 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
       calls.saved.push(next);
       if (saveError) throw saveError;
       current = { normalized: true, ...next };
+      // settings.save() tells its change listeners (main's reactions).
+      calls.settingsChanged += 1;
       return current;
     },
   };
@@ -95,9 +97,6 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
         return typeof hotkeyResults === "function"
           ? hotkeyResults(cfg, calls.applied.length)
           : hotkeyResults;
-      },
-      onSettingsChanged() {
-        calls.settingsChanged += 1;
       },
       suspendHotkeys(on) {
         calls.suspended.push(on);

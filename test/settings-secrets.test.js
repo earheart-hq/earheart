@@ -11,6 +11,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { stubModules } = require("./helpers/stub-modules");
 const secretStore = require("../main/secret-store");
+const { SCHEMA_VERSION } = require("../main/settings-schema");
 const { asyncOnly } = require("./helpers/safe-storage");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
@@ -279,7 +280,8 @@ test("plaintext keys from an older version are encrypted on load without losing 
 
 test("without secure storage keys stay plaintext, keep working, and the status says so", async (t) => {
   const dir = makeDir(t);
-  const raw = JSON.stringify({ stt: { engine: "remote", apiKey: "sk-plain" } });
+  // Current format, so no schema migration writes it back either.
+  const raw = JSON.stringify({ schemaVersion: SCHEMA_VERSION, stt: { engine: "remote", apiKey: "sk-plain" } });
   writeFile(dir, raw);
   const { settings } = await loadSettings(t, dir, { safeStorage: fakeSafeStorage({ available: false }) });
 
@@ -454,6 +456,153 @@ test("a malformed settings file is preserved as a backup before defaults are use
     settings.save(settings.get());
     assert.strictEqual(fs.readFileSync(path.join(dir, backups[0]), "utf8"), content);
   }
+});
+
+test("a malformed settings file is reported once, with where it was kept", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, "{ not json");
+  const { settings } = await loadSettings(t, dir);
+  const problem = settings.takeLoadProblem();
+  assert.strictEqual(problem.reason, "corrupt");
+  assert.ok(problem.backup.startsWith(path.join(dir, "settings.json.corrupt-")), problem.backup);
+  assert.strictEqual(fs.readFileSync(problem.backup, "utf8"), "{ not json");
+  assert.strictEqual(settings.takeLoadProblem(), null, "told once");
+});
+
+test("a settings file that can't be read is moved aside, not overwritten", async (t) => {
+  const dir = makeDir(t);
+  // Something that exists but can't be read as a file (EISDIR), holding data.
+  fs.mkdirSync(fileOf(dir));
+  fs.writeFileSync(path.join(fileOf(dir), "keep.txt"), "mine");
+  const { settings, state } = await loadSettings(t, dir);
+
+  const problem = settings.takeLoadProblem();
+  assert.strictEqual(problem.reason, "unreadable");
+  assert.strictEqual(fs.readFileSync(path.join(problem.backup, "keep.txt"), "utf8"), "mine");
+  assert.ok(state.warnings.some((line) => line.includes(problem.backup)), state.warnings.join("\n"));
+  settings.save({ ...settings.get(), hotkey: "Fresh" });
+  assert.strictEqual(readFile(dir).hotkey, "Fresh");
+  assert.strictEqual(fs.readFileSync(path.join(problem.backup, "keep.txt"), "utf8"), "mine");
+});
+
+test("a settings file without read permission is moved aside intact before defaults load", async (t) => {
+  if (process.getuid?.() === 0 || process.platform === "win32") {
+    t.skip("root reads any file; Windows has no mode bits");
+    return;
+  }
+  const dir = makeDir(t);
+  const content = JSON.stringify({ hotkey: "Mine", stt: { apiKey: "sk-mine" } });
+  writeFile(dir, content);
+  fs.chmodSync(fileOf(dir), 0o000);
+  const { settings } = await loadSettings(t, dir);
+
+  const problem = settings.takeLoadProblem();
+  assert.strictEqual(problem.reason, "unreadable");
+  assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
+  settings.save({ ...settings.get(), hotkey: "Fresh" });
+  fs.chmodSync(problem.backup, 0o600);
+  assert.strictEqual(fs.readFileSync(problem.backup, "utf8"), content, "the user's file survives the next save");
+});
+
+// The one-time stamp write at init must carry every key as it was: sealed
+// ciphertext, ciphertext that couldn't be decrypted, and a plaintext key where
+// there is no secure storage.
+test("stamping an unversioned file at init keeps every saved key", async (t) => {
+  const stamped = (dir) => readFile(dir).schemaVersion === SCHEMA_VERSION;
+  const sealed = ciphertextOf("sk-sealed");
+
+  const readable = makeDir(t);
+  writeFile(readable, { hotkey: "A", stt: { engine: "remote", apiKey: "", apiKeyEncrypted: sealed } });
+  const one = await loadSettings(t, readable);
+  assert.ok(stamped(readable));
+  assert.strictEqual(readFile(readable).stt.apiKeyEncrypted, sealed);
+  assert.strictEqual(one.settings.get().stt.apiKey, "sk-sealed");
+  assert.doesNotMatch(readRaw(readable), /sk-sealed/);
+
+  const locked = makeDir(t);
+  writeFile(locked, { stt: { engine: "remote", apiKey: "", apiKeyEncrypted: sealed } });
+  await loadSettings(t, locked, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+  assert.ok(stamped(locked));
+  assert.strictEqual(readFile(locked).stt.apiKeyEncrypted, sealed, "an undecryptable key stays on disk");
+
+  const plain = makeDir(t);
+  writeFile(plain, { stt: { engine: "remote", apiKey: "sk-plain" } });
+  const three = await loadSettings(t, plain, { safeStorage: fakeSafeStorage({ available: false }) });
+  assert.ok(stamped(plain));
+  assert.strictEqual(readFile(plain).stt.apiKey, "sk-plain");
+  assert.strictEqual(three.settings.get().stt.apiKey, "sk-plain");
+});
+
+test("a settings file that can be neither read nor moved aside is never written over", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, "{ not json");
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
+  };
+  let settings;
+  try {
+    ({ settings } = await loadSettings(t, dir));
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  assert.deepStrictEqual(settings.takeLoadProblem(), { reason: "corrupt", backup: null });
+  assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
+  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), /not overwritten/);
+  assert.strictEqual(readRaw(dir), "{ not json");
+});
+
+// M3: an older file is migrated once and written back at the current schema
+// version; from then on a deliberate value that happens to equal an old
+// default (60 s cleanup timeout) is the user's, not a leftover to lift.
+test("an unversioned file is migrated once, stamped, and never second-guessed after", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, fs.readFileSync(path.join(__dirname, "fixtures", "settings", "v0.8.0.json"), "utf8"));
+  const { settings } = await loadSettings(t, dir);
+  assert.strictEqual(settings.get().cleanup.timeoutMs, 120000, "the old default is lifted");
+  assert.strictEqual(settings.get().stt.livePreview.chunkSeconds, 10);
+  const disk = readFile(dir);
+  assert.strictEqual(disk.schemaVersion, SCHEMA_VERSION, "written back at the current version on load");
+  assert.strictEqual(disk.cleanup.timeoutMs, 120000);
+  assert.strictEqual(disk.cleanup.style, "custom");
+  assert.strictEqual(disk.cleanup.temperature, undefined);
+
+  // The user sets 60 s by hand; it survives every later load.
+  writeFile(dir, { ...disk, cleanup: { ...disk.cleanup, timeoutMs: 60000 } });
+  const again = await loadSettings(t, dir);
+  assert.strictEqual(again.settings.get().cleanup.timeoutMs, 60000);
+  const third = await loadSettings(t, dir);
+  assert.strictEqual(third.settings.get().cleanup.timeoutMs, 60000);
+});
+
+test("save() stamps the current schema version whatever the caller passes", async (t) => {
+  const dir = makeDir(t);
+  const { settings } = await loadSettings(t, dir);
+  settings.save({ ...settings.get(), schemaVersion: 1 });
+  assert.strictEqual(readFile(dir).schemaVersion, SCHEMA_VERSION);
+  settings.save({ ...settings.get(), schemaVersion: SCHEMA_VERSION + 7 });
+  assert.strictEqual(readFile(dir).schemaVersion, SCHEMA_VERSION);
+});
+
+// M3: the save path is sanitized too (a renderer payload, any main writer).
+test("save() holds every field to its rules: a bad history limit or enum never reaches disk", async (t) => {
+  const dir = makeDir(t);
+  const { settings } = await loadSettings(t, dir);
+  const cfg = settings.get();
+  const saved = settings.save({
+    ...cfg,
+    history: { ...cfg.history, limit: -1 },
+    output: { ...cfg.output, mode: "type-it", pasteDelayMs: 1e9 },
+    stt: { ...cfg.stt, engine: "cloud" },
+  });
+  assert.strictEqual(saved.history.limit, 100);
+  assert.strictEqual(saved.output.mode, "paste");
+  assert.strictEqual(saved.output.pasteDelayMs, 5000);
+  assert.strictEqual(saved.stt.engine, "builtin");
+  assert.deepStrictEqual(
+    [readFile(dir).history.limit, readFile(dir).output.mode, readFile(dir).stt.engine],
+    [100, "paste", "builtin"]
+  );
 });
 
 test("a missing settings file is a first run, not a corrupt one", async (t) => {
