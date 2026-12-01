@@ -284,10 +284,12 @@ test("chunked decode: a cancelled session stops between pieces", async () => {
   assert.strictEqual(r2.stale, true);
 });
 
-test("chunked decode: an empty recording is one (empty) decode", async () => {
+test("chunked decode: an empty recording is one piece, empty, with nothing to decode", async () => {
   const w = fakeWorker();
   const r = await transcribeChunked(encodeWav(new Int16Array(0)), { runTranscribe: w.runTranscribe });
-  assert.strictEqual(w.inputs.length, 1);
+  assert.strictEqual(r.pieces.length, 1);
+  assert.strictEqual(w.inputs.length, 0);
+  assert.strictEqual(r.text, "");
   assert.strictEqual(r.partial, false);
 });
 
@@ -372,7 +374,9 @@ test("chunked decode: speech that yields no text anywhere is never a silent empt
 test("chunked decode: silence that decodes to no text is fine, with no second try", async () => {
   const silent = encodeWav(new Int16Array(10 * SR));
   let calls = 0;
-  const r = await transcribeChunked(silent, { runTranscribe: async () => (calls++, "") });
+  // Noise gating off, so the silent take reaches the decoder (with it on, a
+  // silent take isn't decoded at all; see "a one-piece take of ...").
+  const r = await transcribeChunked(silent, { runTranscribe: async () => (calls++, ""), minSoundSec: 0 });
   assert.deepStrictEqual([r.text, r.partial, r.pieces[0].ok, calls], ["", false, true, 1]);
 });
 
@@ -685,4 +689,76 @@ test("chunked decode: a quiet voice below the silence level is still decoded", a
   });
   assert.ok(r.pieces.every((p) => !p.noise || !(p.fromFrame < 9 * SR && p.toFrame > 6 * SR)), "the voiced stretch was not gated");
   assert.ok(w.inputs.length >= 1);
+});
+
+/* ---------------- a whole take with nothing to hear ---------------- */
+
+// Deterministic noise in [-amp, amp]: steady room tone, no pauses, no voice.
+function noiseSamples(seconds, amp, seed = 1) {
+  const samples = new Int16Array(Math.round(seconds * SR));
+  let s = seed;
+  for (let i = 0; i < samples.length; i++) {
+    s = (s * 1103515245 + 12345) % 2 ** 31;
+    samples[i] = Math.round((s / 2 ** 31 - 0.5) * 2 * amp);
+  }
+  return samples;
+}
+
+// A voice with no pause in it: a carrier whose loudness rises and falls at a
+// syllable rate (~4 Hz), the way speech does and steady room tone doesn't.
+function voicedSamples(seconds, peakAmp, floorAmp = 0) {
+  const samples = new Int16Array(Math.round(seconds * SR));
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SR;
+    const envelope = 0.5 - 0.5 * Math.cos(2 * Math.PI * 4 * t); // 0..1 per syllable
+    const carrier = Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t);
+    samples[i] = Math.round(peakAmp * envelope * carrier * 0.66) + (i % 2 ? floorAmp : -floorAmp);
+  }
+  return samples;
+}
+
+for (const [name, samples] of [
+  ["digital silence", new Int16Array(2 * SR)],
+  ["a short take of dead air", new Int16Array(Math.round(0.4 * SR))],
+  ["low steady room noise", noiseSamples(3, 60)],
+  ["louder steady room noise", noiseSamples(2, 150, 7)],
+]) {
+  test(`chunked decode: a one-piece take of ${name} is an empty dictation, never decoded`, async () => {
+    // Nothing upstream checks a whole take for speech, and the model invents
+    // a word from silence ("You.") that would be cleaned and pasted.
+    const w = fakeWorker();
+    const r = await transcribeChunked(encodeWav(samples, SR), { runTranscribe: w.runTranscribe });
+    assert.strictEqual(r.pieces.length, 1);
+    assert.deepStrictEqual([w.inputs.length, r.text, r.partial], [0, "", false]);
+    assert.strictEqual(r.pieces[0].noise, true);
+  });
+}
+
+for (const [name, samples] of [
+  ["a tone burst", (() => {
+    const s = new Int16Array(2 * SR);
+    for (let i = Math.round(0.5 * SR); i < Math.round(1.2 * SR); i++) s[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / SR));
+    return s;
+  })()],
+  ["normal speech with no pause", voicedSamples(1.5, 6000)],
+  ["a whisper with no pause, below the silence level", voicedSamples(1.5, 250)],
+  ["a whisper over room noise, wall to wall", voicedSamples(2, 300, 40)],
+  ["a whisper after a breath of quiet", (() => {
+    const s = new Int16Array(3 * SR);
+    s.set(voicedSamples(2, 200), SR);
+    return s;
+  })()],
+]) {
+  test(`chunked decode: a one-piece take of ${name} is still decoded`, async () => {
+    const w = fakeWorker();
+    const r = await transcribeChunked(encodeWav(samples, SR), { runTranscribe: w.runTranscribe });
+    assert.strictEqual(w.inputs.length, 1, `decodes ${w.inputs.length}`);
+    assert.strictEqual(r.text, "a0");
+  });
+}
+
+test("chunked decode: noise gating off decodes a silent one-piece take as before", async () => {
+  const w = fakeWorker();
+  const r = await transcribeChunked(encodeWav(new Int16Array(2 * SR), SR), { runTranscribe: w.runTranscribe, minSoundSec: 0 });
+  assert.deepStrictEqual([w.inputs.length, r.text], [1, "a0"]);
 });

@@ -35,7 +35,7 @@ const { joinText } = require("./util/join-text");
 // The overlay loads renderer/speech-probe.js as a plain <script>
 // (renderer/overlay.html); its CommonJS export guard lets the main process
 // apply the same speech verdict.
-const { containsSpeech } = require("../renderer/speech-probe");
+const { containsSpeech, steadyBackground } = require("../renderer/speech-probe");
 const { encodeWav, toPcm16, wavSlice, wavToFloat32, wavSampleFrames, SAMPLE_RATE } = require("./util/wav");
 
 // Longest audio one worker decode may receive when the speech has no pause to
@@ -197,7 +197,9 @@ function assemble(pieces, owners) {
  * is that snapshot's whole text, the last resort when nothing else came back.
  *
  * Throws only when nothing at all was recovered, so a model that isn't
- * installed still surfaces as an error rather than as an empty dictation.
+ * installed still surfaces as an error rather than as an empty dictation. A
+ * take with nothing to hear (dead air, steady room tone) is never decoded and
+ * comes back as empty text.
  *
  * @param {Buffer} wav mono PCM16
  * @param {object} deps
@@ -262,7 +264,7 @@ async function transcribeChunked(
         continue;
       }
       const pieceSamples = plan.samples.subarray(piece.fromFrame, piece.toFrame);
-      const needsSoundCheck = minSoundSec > 0 && pieces.length > 1;
+      const needsSoundCheck = minSoundSec > 0;
       const needsSqueeze = Number.isFinite(keepPauseSec);
       const merged =
         needsSoundCheck || needsSqueeze
@@ -271,13 +273,22 @@ async function transcribeChunked(
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
       // The speech probe has the last say, so a low-gain voice that never
-      // clears the silence level still reaches the decoder. A recording that is
-      // one piece is always decoded: its answer, or its error (a model not yet
-      // downloaded), is the dictation's.
+      // clears the silence level still reaches the decoder.
+      //
+      // A recording that is one piece — an accidental tap, a take of room
+      // noise — is gated too, or "You." gets cleaned and pasted; the empty
+      // text is the pipeline's "nothing heard". It needs one more proof,
+      // though: the probe can't tell a voice that never pauses from steady
+      // room tone, and with no other piece around it a wrong "no" costs the
+      // whole dictation. So a whole take is dropped only when it is dead air
+      // or holds one steady level throughout (steadyBackground); a whisper,
+      // which rises and falls with every syllable, is decoded. A model that
+      // isn't downloaded still surfaces: callers load it (ensureStt) first.
       if (
         needsSoundCheck &&
         soundSecondsFromMerged(merged.runs) < minSoundSec &&
-        !containsSpeech(pieceSamples, SAMPLE_RATE)
+        !containsSpeech(pieceSamples, SAMPLE_RATE) &&
+        (pieces.length > 1 || steadyBackground(pieceSamples, SAMPLE_RATE))
       ) {
         Object.assign(piece, { ok: true, text: "", noise: true });
         continue;

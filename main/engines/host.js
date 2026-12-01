@@ -13,13 +13,23 @@ const path = require("node:path");
 const logger = require("../util/logger");
 
 // Default silence deadline: a request is rejected after this long with no
-// reply AND no progress. Interim progress messages re-arm it (see request()),
-// so this bounds a wedged worker, not a slow-but-progressing one — model loads
-// and long transcriptions emit nothing and must still fit under it. Missing it
-// is treated as a wedge: the worker is retired, so a silent phase that runs
-// past it also fails the worker's other requests (they fall back as
-// ENGINE_EXITED).
+// reply, no progress AND no heartbeat. Interim messages re-arm it (see
+// request()), so this bounds a wedged worker, not a slow-but-progressing one.
+// Missing it is treated as a wedge: the worker is retired, so a silent phase
+// that runs past it also fails the worker's other requests (they fall back as
+// ENGINE_EXITED). A synchronous native call (an STT decode, a recognizer
+// load) blocks the worker's heartbeat too, so those must still fit under it.
 const DEFAULT_REQUEST_TIMEOUT_MS = 180000;
+// The worker sends { id, heartbeat: true } while a request is pending (queued
+// behind another, a cold model load, a long prompt evaluation: phases with no
+// progress to report). A heartbeat proves the worker's event loop runs, not
+// that its native work does — a wedged llama.cpp call keeps the loop free —
+// so heartbeats alone keep a request open only this long after it started or
+// last made real progress. Generous: a 16k-token prefill of a large model on
+// a slow CPU, behind a cold load, has to fit.
+const HEARTBEAT_CEILING_MS = 20 * 60 * 1000;
+// Longest stop() waits for a killed worker's exit before resolving anyway.
+const STOP_WAIT_MS = 5000;
 // A status read (peek) that a worker doesn't answer this fast reads as null.
 const PEEK_TIMEOUT_MS = 1000;
 
@@ -138,6 +148,12 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
       }
       const entry = msg && pending.get(msg.id);
       if (!entry) return; // late progress/reply for a finished request: drop
+      if (msg.heartbeat !== undefined) {
+        // Alive but nothing to report: re-arm the deadline (within the
+        // heartbeat ceiling), never the caller's progress.
+        if (msg.heartbeat === true) entry.keepAlive();
+        return;
+      }
       if (msg.progress !== undefined) {
         // Interim progress: the request is still in flight. The protocol
         // promises a finite number; anything else is dropped like an unknown
@@ -145,7 +161,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
         // caller. Valid progress proves the worker is alive, so push the
         // inactivity deadline out.
         if (!Number.isFinite(msg.progress)) return;
-        entry.touch();
+        entry.progressed();
         if (entry.onProgress) entry.onProgress(msg.progress);
         return;
       }
@@ -187,12 +203,16 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
    * but visibly progressing inference is never cut off. A request that misses
    * it rejects with ENGINE_TIMEOUT and retires the worker: its other requests
    * reject with ENGINE_EXITED, and the next request forks a fresh one.
+   *
+   * `{ id, heartbeat: true }` messages re-arm the timeout too, but only within
+   * `heartbeatCeilingMs` of the request's start or its last progress, and
+   * never reach `onProgress`.
    * @param {string} type
    * @param {object} [args]
-   * @param {{timeoutMs?: number, onProgress?: (progress: number) => void}} [opts]
+   * @param {{timeoutMs?: number, heartbeatCeilingMs?: number, onProgress?: (progress: number) => void}} [opts]
    */
   function request(type, args = {}, opts = {}) {
-    const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onProgress } = opts;
+    const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, heartbeatCeilingMs = HEARTBEAT_CEILING_MS, onProgress } = opts;
     const child = spawn();
     const id = nextId++;
     lastRequest = { type, at: Date.now() };
@@ -215,10 +235,17 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
         }, timeoutMs);
       };
       arm();
+      let progressAt = Date.now();
       pending.set(id, {
         type,
         onProgress,
-        touch: arm,
+        progressed: () => {
+          progressAt = Date.now();
+          arm();
+        },
+        keepAlive: () => {
+          if (Date.now() - progressAt < heartbeatCeilingMs) arm();
+        },
         resolve: (v) => {
           clearTimeout(timer);
           resolve(v);
@@ -271,16 +298,29 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
   // the engines' native allocators hold on to their pages for the life of the
   // process (see unloadIdle in ../index.js) — so it is used for idle eviction,
   // not just for quitting. The next request() forks a fresh worker.
+  //
+  // Resolves once the process has really exited (or after STOP_WAIT_MS), for a
+  // caller that must not race its open files — deleting a model on Windows.
+  // Everyone else can ignore the promise: the host's state is reset at once.
   function stop() {
-    if (!child) return;
+    if (!child) return Promise.resolve();
     const proc = child;
     child = null; // any request from here on forks a successor
+    const exited = new Promise((resolve) => {
+      const timer = setTimeout(resolve, STOP_WAIT_MS);
+      if (typeof timer.unref === "function") timer.unref();
+      proc.on("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
     try {
       proc.kill();
     } catch {
       // already gone
     }
     handleGone(); // now, so the async "exit" can't land on the successor
+    return exited;
   }
 
   return {

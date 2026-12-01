@@ -2670,3 +2670,111 @@ test("engines.transform cancels only its own worker operation", async () => {
   release("late");
   await assert.rejects(pending, /aborted/);
 });
+
+/* ---------------- removing a model a worker holds ---------------- */
+
+// Two worker hosts whose loaded model and busy state the test sets, and a
+// model manager that records deletions, all on one event timeline.
+function removalRig() {
+  const timeline = [];
+  const hosts = {};
+  const hostModule = {
+    createHost: ({ serviceName }) => {
+      const name = serviceName.replace("earheart-", "");
+      const host = {
+        loaded: null,
+        inFlight: 0,
+        exitFns: [],
+        request: async () => ({}),
+        busy() { return this.inFlight > 0; },
+        getLoadedModel() { return this.loaded; },
+        // Resolves once the process is gone, as the real host's does.
+        stop() {
+          timeline.push(`stop:${name}`);
+          this.loaded = null;
+          for (const fn of this.exitFns) fn();
+          return new Promise((resolve) => setImmediate(() => { timeline.push(`exited:${name}`); resolve(); }));
+        },
+        onExit(fn) { this.exitFns.push(fn); },
+      };
+      hosts[name] = host;
+      return host;
+    },
+  };
+  const managerStub = {
+    ...installedManager(),
+    remove: async (base, model) => { timeline.push(`delete:${model.id}`); },
+  };
+  const facade = loadFacadeWith({ host: hostModule, manager: managerStub });
+  return { facade, hosts, timeline };
+}
+
+const CLEANUP_ID = registry.DEFAULT_CLEANUP_MODEL;
+const STT_ID = registry.DEFAULT_STT_MODEL;
+
+for (const [kind, id] of [["cleanup", CLEANUP_ID], ["stt", STT_ID]]) {
+  test(`engines.remove: an idle ${kind} worker holding the model exits before its files are deleted`, async () => {
+    // On Windows an open or mapped file can't be deleted, and the holder was
+    // Earheart's own worker.
+    const { facade, hosts, timeline } = removalRig();
+    hosts[kind].loaded = id;
+    await facade.remove(kind, id);
+    assert.deepStrictEqual(timeline, [`stop:${kind}`, `exited:${kind}`, `delete:${id}`]);
+  });
+
+  test(`engines.remove: a busy ${kind} worker holding (or loading) the model refuses, deleting nothing`, async () => {
+    for (const loaded of [id, null]) {
+      const { facade, hosts, timeline } = removalRig();
+      hosts[kind].loaded = loaded;
+      hosts[kind].inFlight = 1;
+      await assert.rejects(facade.remove(kind, id), (err) => err.code === "MODEL_IN_USE" && /in use/.test(err.message));
+      assert.deepStrictEqual(timeline, [], `loaded ${loaded}`);
+    }
+  });
+}
+
+test("engines.remove: a model no worker holds is deleted without stopping anything", async () => {
+  const { facade, hosts, timeline } = removalRig();
+  hosts.cleanup.loaded = "other-model";
+  hosts.cleanup.inFlight = 1; // busy, but on another model
+  hosts.stt.loaded = STT_ID;
+  await facade.remove("cleanup", CLEANUP_ID);
+  assert.deepStrictEqual(timeline, [`delete:${CLEANUP_ID}`]);
+});
+
+test("engines.removeFiles: a replaced definition's files are released by the worker first", async () => {
+  const { facade, hosts, timeline } = removalRig();
+  hosts.cleanup.loaded = "custom-x";
+  await facade.removeFiles({ kind: "cleanup", id: "custom-x", files: [] });
+  assert.deepStrictEqual(timeline, ["stop:cleanup", "exited:cleanup", "delete:custom-x"]);
+  hosts.cleanup.loaded = "custom-x";
+  hosts.cleanup.inFlight = 1;
+  await assert.rejects(facade.removeFiles({ kind: "cleanup", id: "custom-x", files: [] }), { code: "MODEL_IN_USE" });
+});
+
+test("manager.remove deletes the completion marker before the files", async () => {
+  // A delete that fails part-way (a locked file on Windows) must leave the
+  // model "not installed", never a marker over missing files.
+  await withTmp(async (dir) => {
+    const model = { kind: "cleanup", id: "custom-m", files: [{ name: "m.gguf" }] };
+    const target = manager.modelDir(dir, model);
+    await fsp.mkdir(target, { recursive: true });
+    await fsp.writeFile(path.join(target, "m.gguf"), "weights");
+    await fsp.writeFile(path.join(target, manager.MARKER), "");
+    const realRm = fsp.rm;
+    const calls = [];
+    fsp.rm = async (p, opts) => {
+      calls.push(p);
+      if (p === target) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      return realRm(p, opts);
+    };
+    try {
+      await assert.rejects(manager.remove(dir, model), { code: "EBUSY" });
+    } finally {
+      fsp.rm = realRm;
+    }
+    assert.strictEqual(calls[0], path.join(target, manager.MARKER));
+    assert.strictEqual(fs.existsSync(path.join(target, manager.MARKER)), false);
+    assert.strictEqual(manager.isInstalled(dir, model), false);
+  });
+});

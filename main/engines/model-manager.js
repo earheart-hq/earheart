@@ -126,9 +126,15 @@ function isInstalled(baseDir, model) {
   });
 }
 
+// The marker goes first, on its own: a delete that fails part-way (a file
+// still locked on Windows) then leaves a model that reads "not installed" and
+// re-downloads, never a marker over missing files. Retries ride out the
+// moment a just-exited worker's handles take to close on Windows.
 /** Free a model's disk space. */
 async function remove(baseDir, model) {
-  await fsp.rm(modelDir(baseDir, model), { recursive: true, force: true });
+  const dir = modelDir(baseDir, model);
+  await fsp.rm(path.join(dir, MARKER), { force: true });
+  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 // A pass-through stream that counts and hashes bytes as they are written.
