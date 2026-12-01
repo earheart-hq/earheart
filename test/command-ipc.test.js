@@ -112,15 +112,10 @@ test("a throwing session answers with a plain failure and doesn't leak the error
   assert.deepStrictEqual(await handlers["command:apply"]({ sender: {} }, { id: 1 }), { ok: false, error: "The command failed" });
 });
 
-test("no handler is added without the sender check (source pin)", () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "main", "commands", "ipc.js"), "utf8");
-  const handles = source.split("ipcMain.handle(").slice(1);
-  assert.strictEqual(handles.length, CHANNELS.length);
-  for (const body of handles) {
-    const handler = body.slice(0, body.indexOf("\n  ipcMain.handle(") === -1 ? body.length : body.indexOf("\n  ipcMain.handle("));
-    assert.ok(/guarded\(|isCommandSender\(/.test(handler), `unguarded handler: ${handler.slice(0, 60)}`);
-  }
-});
+// No handler is added without the sender check: the registered set must equal
+// CHANNELS ("every command channel is registered, and only those"), and each of
+// those refuses a foreign sender before touching the session ("senders that
+// aren't the command card are rejected on every channel…").
 
 test("the preload gives the command card exactly the command channels and nothing of the other windows'", () => {
   // Windows checks files out with CRLF; the patterns below match LF.

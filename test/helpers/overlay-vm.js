@@ -57,6 +57,10 @@ function fakeParam() {
 //                                     stream); `calls` are the constraints so far
 //   enumerateDevices()                absent → the page sees no such function
 //   invoke(channel, payload)          the IPC invoke bridge (mics:classes …)
+//   elements                          true → getElementById returns one stable
+//                                     node per id whose click listeners
+//                                     click(id) runs, read back by element(id)
+//   platform                          earheart.platform, as the preload sets it
 function createOverlayVm({
   outputLatency = 0.04,
   baseLatency = 0.01,
@@ -67,6 +71,8 @@ function createOverlayVm({
   getUserMedia = null,
   enumerateDevices = null,
   invoke = async () => {},
+  elements = false,
+  platform = "linux",
 } = {}) {
   const sent = [];
   const handlers = {};
@@ -75,6 +81,21 @@ function createOverlayVm({
   const queue = []; // { owner, data }: posts not yet delivered to the page
   let node = null;
   let deviceChange = null;
+  // elements: true — each id's node, and the click listeners bound to it.
+  const nodes = new Map();
+  const clicks = new Map();
+  const elementById = (id) => {
+    if (!elements) return inert();
+    if (!nodes.has(id)) {
+      const el = inert();
+      clicks.set(id, []);
+      el.addEventListener = (type, fn) => {
+        if (type === "click") clicks.get(id).push(fn);
+      };
+      nodes.set(id, el);
+    }
+    return nodes.get(id);
+  };
 
   // ---- the real worklet, in its own scope ----
   function processorFor(owner) {
@@ -231,7 +252,7 @@ function createOverlayVm({
     },
     AudioContext: FakeAudioContext,
     AudioWorkletNode: FakeWorkletNode,
-    document: { getElementById: () => inert(), createElement: () => inert(), body: inert(), documentElement: inert() },
+    document: { getElementById: elementById, createElement: () => inert(), body: inert(), documentElement: inert() },
     // Root custom properties read like the stylesheet's; anything else "".
     getComputedStyle: (element) => {
       const tokens = element === context.document.documentElement ? rootTokens() : {};
@@ -260,6 +281,7 @@ function createOverlayVm({
       },
     },
     earheart: {
+      platform,
       on: (channel, fn) => (handlers[channel] = fn),
       send: (channel, payload) => sent.push({ channel, payload }),
       invoke: (channel, payload) => invoke(channel, payload),
@@ -299,6 +321,11 @@ function createOverlayVm({
     },
     send(channel, payload) {
       handlers[channel](payload);
+    },
+    // elements: true only. The node #id is bound to, and a click on it.
+    element: (id) => elementById(id),
+    click(id) {
+      for (const fn of clicks.get(id) || []) fn(inert());
     },
     eval: (code) => vm.runInContext(code, context),
     settle,

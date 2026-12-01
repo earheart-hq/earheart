@@ -199,6 +199,7 @@ async function loadMain(
       toggle: () => events.push("pipeline.toggle"),
       pauseToggle: () => events.push("pipeline.pauseToggle"),
       discard: () => events.push("pipeline.discard"),
+      retryFailedTake: () => events.push("pipeline.retryFailedTake"),
       stopFromEnter: () => events.push("pipeline.stopFromEnter"),
       onStateChange: (listener) => { stateListener = listener; },
       onCaptureChange: (listener) => { captureListener = listener; },
@@ -385,6 +386,33 @@ test("discard is armed during a dictation and released on idle", async () => {
   assert.ok(shortcuts.has(discardHotkey), "processing remains discardable");
   changeState("idle");
   assert.ok(!shortcuts.has(discardHotkey));
+});
+
+// The main link of each overlay key's keyboard route
+// (test/helpers/keyboard-routes.js): the key's hotkey setting and its
+// `earheart --<flag>` reach the pipeline entry that drives the key, and a
+// failed take's flags reach theirs.
+test("each overlay key's hotkey and CLI flag, and the failed take's flags, reach their pipeline entry", async () => {
+  const { KEYBOARD_ROUTES, PANEL_ROUTES } = require("./helpers/keyboard-routes");
+  const accelerators = {};
+  for (const route of Object.values(KEYBOARD_ROUTES)) {
+    accelerators[route.setting] = `CommandOrControl+Alt+F${Object.keys(accelerators).length + 1}`;
+  }
+  const { events, shortcuts, appHandlers, changeState } = await loadMain({ cfg: makeCfg(accelerators) });
+  changeState("recording"); // discard is held only while a dictation is live
+  for (const route of Object.values(KEYBOARD_ROUTES)) {
+    events.length = 0;
+    shortcuts.get(accelerators[route.setting])();
+    assert.deepStrictEqual(events, [`pipeline.${route.entry}`], `the ${route.setting} hotkey`);
+    events.length = 0;
+    appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", route.flag]);
+    assert.deepStrictEqual(events, [`pipeline.${route.entry}`], `earheart ${route.flag}`);
+  }
+  for (const route of Object.values(PANEL_ROUTES)) {
+    events.length = 0;
+    appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", route.flag]);
+    assert.deepStrictEqual(events, [`pipeline.${route.flagEntry}`], `earheart ${route.flag}`);
+  }
 });
 
 test("a record hotkey that fails to register opens Settings instead of a ready notice", async () => {
