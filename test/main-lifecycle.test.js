@@ -309,11 +309,12 @@ test("a healthy launch registers both hotkeys and announces ready", async () => 
 
   assert.strictEqual(events[1], "logger.init", "logging starts before anything can fail");
   before(events, "pipeline.init", "ipc.init");
-  // The overlay's IPC is registered before the overlay exists (#204).
-  before(events, "windows.init", "createOverlay");
+  // The overlay's IPC is registered before the tray or any window exists (#204).
+  // The overlay itself is created lazily on first use, never eagerly at launch.
+  assert.ok(!events.includes("createOverlay"), "overlay is not created eagerly at launch");
   // The palette is set before any window exists, so none paints the wrong one.
   before(events, "appearance.init", "windows.init");
-  before(events, "createOverlay", "tray.init");
+  before(events, "windows.init", "tray.init");
   before(events, `register:${RECORD}`, "notify:Earheart is ready");
   assert.ok(events.includes(`register:${PAUSE}`));
   assert.ok(events.includes("updates.init"));
@@ -538,11 +539,11 @@ function onPlatform(t, platform) {
   t.after(() => Object.defineProperty(process, "platform", original));
 }
 
-test("darwin: waking re-joins the overlay after it is created, deferred while a dictation runs", async (t) => {
+test("darwin: waking re-joins the overlay after windows init, deferred while a dictation runs", async (t) => {
   onPlatform(t, "darwin");
   const { events, powerHandlers, setPipelineState } = await loadMain();
-  before(events, "createOverlay", "powerMonitor.on:resume");
-  before(events, "createOverlay", "powerMonitor.on:unlock-screen");
+  before(events, "windows.init", "powerMonitor.on:resume");
+  before(events, "windows.init", "powerMonitor.on:unlock-screen");
   events.length = 0;
   powerHandlers.resume();
   powerHandlers["unlock-screen"]();

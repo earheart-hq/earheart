@@ -420,9 +420,12 @@ function raisePrompt(kind) {
   showPrompt();
 }
 
+let promptGen = 0;
+
 function showPrompt() {
   promptPending = false;
   promptShowing = true;
+  const gen = ++promptGen;
   // Solo when nothing else is on the card: the overlay comes up for the prompt
   // alone (this is what the user sees shortly after launch). Otherwise it
   // attaches under a dictation that has just finished.
@@ -430,8 +433,20 @@ function showPrompt() {
   // Pin first: the pipeline's post-dictation auto-hide is already ticking, and
   // it must not fade the card out from under the banner.
   windows.setOverlayPinned(true);
-  if (promptSolo) windows.showOverlay();
-  sendPrompt();
+  const present = () => {
+    if (!promptShowing || gen !== promptGen) return;
+    if (promptSolo) windows.showOverlay();
+    sendPrompt();
+  };
+  const win = promptSolo && typeof windows.createOverlay === "function" ? windows.createOverlay() : null;
+  if (win?.webContents?.isLoading?.()) {
+    win.webContents.once("did-finish-load", present);
+    win.webContents.once("did-fail-load", () => {
+      if (promptShowing && gen === promptGen) hidePrompt();
+    });
+  } else {
+    present();
+  }
 }
 
 function hidePrompt() {
