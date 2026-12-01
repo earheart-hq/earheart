@@ -59,6 +59,7 @@ async function loadMain(
     getSttReadiness = () => sttReadiness, // throws to fail startup late
     openedAtLogin = false, // macOS: launched by the login item
     logPath = "/home/u/.config/Earheart/logs/earheart.log",
+    settingsInit = async () => {}, // settings.init(): startup awaits it
   } = {}
 ) {
   const events = [];
@@ -141,7 +142,7 @@ async function loadMain(
         },
       },
     },
-    "./settings": { isFirstRun: () => firstRun, init: async () => {}, get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
+    "./settings": { isFirstRun: () => firstRun, init: () => settingsInit(), get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
     "./windows": {
       init: () => {
         events.push("windows.init");
@@ -320,6 +321,26 @@ test("the first instance forwards a second instance's --toggle and --pause", asy
   // Launched again with no action (e.g. from the app menu): show Settings.
   secondInstance({}, ["/opt/Earheart/earheart"]);
   assert.deepStrictEqual(events, ["pipeline.toggle", "pipeline.pauseToggle", "openSettings"]);
+});
+
+// Startup awaits settings.init() (async safeStorage; a keyring may prompt):
+// a relaunch in that window must not reach a pipeline, windows or hotkeys
+// that aren't wired yet, nor be lost.
+test("a second instance launched while settings still load is answered once startup is done", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { events, appHandlers } = await loadMain({ settingsInit: () => gate });
+  assert.ok(!events.includes("windows.init"), "startup is waiting on settings");
+  appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--toggle"]);
+  assert.ok(!events.includes("pipeline.toggle"), "nothing runs before the app is wired");
+
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(events.filter((e) => e === "pipeline.toggle").length, 1);
+  before(events, "windows.init", "pipeline.toggle");
+  before(events, `register:${RECORD}`, "pipeline.toggle");
 });
 
 test("a healthy launch registers both hotkeys and announces ready", async () => {

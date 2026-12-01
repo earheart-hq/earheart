@@ -43,8 +43,36 @@ async function storageStatus(safeStorage, platform) {
   } catch {
     // Treated like "unknown" below.
   }
-  const secure = available && Boolean(backend) && !INSECURE_LINUX_BACKENDS.has(backend);
+  const secure =
+    available && Boolean(backend) && !INSECURE_LINUX_BACKENDS.has(backend) && !(await usesHardcodedKey(safeStorage));
   return { secure, backend };
+}
+
+// Chromium's Linux ciphertext starts with its key version: "v10" is sealed
+// with the password hardcoded into Chromium (what basic_text uses), "v11"
+// with a key from the keyring. The async encryptor can name a keyring
+// backend yet seal with the hardcoded password when the keyring can't be
+// reached (seen under Electron 45 with no Secret Service running), where the
+// deprecated isEncryptionAvailable() said no. So one probe encryption per
+// safeStorage object decides; the encryptor is set up once per process, so
+// the answer holds. A probe that fails proves nothing either way (saving
+// reports a key it can't encrypt) and isn't kept.
+const HARDCODED_KEY_PREFIX = Buffer.from("v10", "latin1");
+const hardcodedKeyProbes = new WeakMap();
+
+function usesHardcodedKey(safeStorage) {
+  if (hardcodedKeyProbes.has(safeStorage)) return hardcodedKeyProbes.get(safeStorage);
+  const probe = (async () => {
+    try {
+      const blob = await safeStorage.encryptStringAsync("earheart key storage probe");
+      return Buffer.from(blob).subarray(0, HARDCODED_KEY_PREFIX.length).equals(HARDCODED_KEY_PREFIX);
+    } catch {
+      hardcodedKeyProbes.delete(safeStorage);
+      return false;
+    }
+  })();
+  hardcodedKeyProbes.set(safeStorage, probe);
+  return probe;
 }
 
 function isObject(value) {

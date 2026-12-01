@@ -2105,7 +2105,9 @@ app.whenReady().then(async () => {
       removeShown: !document.getElementById("stt-key-saved").hidden,
       status: document.getElementById("save-status").textContent,
     })`).then(JSON.parse);
-    settings.save({ ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } });
+    const withSavedKey = { ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } };
+    await settings.sealKeys(withSavedKey);
+    settings.save(withSavedKey);
     await js(`earheart.invoke("settings:get").then((d) => { keys = d.keys; keyStorage = d.keyStorage; resetKeyFields(); return true; })`);
     const shownSaved = await keyUi();
     check(

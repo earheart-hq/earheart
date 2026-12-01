@@ -554,6 +554,38 @@ test("usage counting is on by default, and its typing baseline is clamped to 10â
 
 /* ---------- async safeStorage (Electron 45+) ---------- */
 
+// Chromium's Linux "v10" ciphertext: AES-128-CBC under the password
+// hardcoded into Chromium ("peanuts"), what basic_text writes.
+function hardcodedKeyCiphertext(text) {
+  const crypto = require("node:crypto");
+  const key = crypto.pbkdf2Sync("peanuts", "saltysalt", 1, 16, "sha1");
+  const cipher = crypto.createCipheriv("aes-128-cbc", key, Buffer.alloc(16, 0x20));
+  return Buffer.concat([Buffer.from("v10"), cipher.update(text, "utf8"), cipher.final()]);
+}
+
+// Seen under Electron 45 with --password-store=gnome-libsecret and no
+// reachable keyring: the backend is named, async encryption is "available",
+// but the async encryptor seals with the hardcoded password. The deprecated
+// sync isEncryptionAvailable() said no there; secure must stay false.
+test("a keyring backend whose async encryptor falls back to the hardcoded key is not secure", async () => {
+  const fallback = asyncOnly({
+    backend: () => "gnome_libsecret",
+    encrypt: hardcodedKeyCiphertext,
+    decrypt: () => {
+      throw new Error("unused");
+    },
+  });
+  const status = await secretStore.storageStatus(fallback, "linux");
+  assert.deepStrictEqual(status, { secure: false, backend: "gnome_libsecret" });
+  // Real keyring ciphertext ("v11") is.
+  const keyring = asyncOnly({
+    backend: () => "gnome_libsecret",
+    encrypt: (text) => Buffer.concat([Buffer.from("v11"), Buffer.from(text)]),
+    decrypt: () => "",
+  });
+  assert.strictEqual((await secretStore.storageStatus(keyring, "linux")).secure, true);
+});
+
 // A keyring that rotated its key: blobs from the old key ("old:") still
 // decrypt but ask for re-encryption; new ones are "new:".
 function rotatedSafeStorage({ failEncrypt = false } = {}) {
@@ -602,7 +634,7 @@ test("an unchanged key is not encrypted again on later saves: its ciphertext is 
   let encryptions = 0;
   const encrypt = storage.encryptStringAsync;
   storage.encryptStringAsync = async (text) => {
-    encryptions++;
+    if (text === "sk-saved") encryptions++;
     return encrypt(text);
   };
   writeFile(dir, { stt: { apiKey: "", apiKeyEncrypted: ciphertextOf("sk-saved") } });

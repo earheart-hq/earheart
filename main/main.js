@@ -44,37 +44,47 @@ const startPalette = process.argv.includes("--palette");
 // (see main/hotkeys.js): add a system keyboard shortcut that runs
 // `earheart --toggle`.
 const gotLock = app.requestSingleInstanceLock();
+// Startup awaits settings.init() (the keyring may take a while), so a second
+// instance can arrive before the pipeline, windows and hotkeys are wired. Its
+// request (the latest, if several) waits until startup is done.
+let started = false;
+let pendingLaunch = null;
 if (!gotLock) {
   app.exit(0);
 } else {
   app.on("second-instance", (event, argv) => {
-    if (argv.includes("--toggle")) {
-      pipeline.toggle();
-    } else if (argv.includes("--tap")) {
-      // Wayland: bind a system shortcut to `earheart --tap` to get the same
-      // activation as the built-in hotkey, double-tap included. The press is
-      // timestamped on arrival here, so process-spawn time is not in the gap.
-      recordPress();
-    } else if (argv.includes("--pause")) {
-      pipeline.pauseToggle();
-    } else if (argv.includes("--discard")) {
-      pipeline.discard();
-    } else if (argv.includes("--retry")) {
-      pipeline.retryFailedTake();
-    } else if (argv.includes("--stats")) {
-      windows.openSettings({ section: "usage" });
-    } else if (argv.includes("--palette")) {
-      palette?.open();
-    } else if (argv.includes("--command")) {
-      // A voice command (#344) for desktops where global hotkeys are blocked.
-      commands.begin();
-    } else if (argv.includes("--correct-last")) {
-      openLastCorrection();
-    } else {
-      windows.openSettings();
-    }
+    if (started) onSecondInstance(argv);
+    else pendingLaunch = argv;
   });
   main();
+}
+
+function onSecondInstance(argv) {
+  if (argv.includes("--toggle")) {
+    pipeline.toggle();
+  } else if (argv.includes("--tap")) {
+    // Wayland: bind a system shortcut to `earheart --tap` to get the same
+    // activation as the built-in hotkey, double-tap included. The press is
+    // timestamped on arrival here, so process-spawn time is not in the gap.
+    recordPress();
+  } else if (argv.includes("--pause")) {
+    pipeline.pauseToggle();
+  } else if (argv.includes("--discard")) {
+    pipeline.discard();
+  } else if (argv.includes("--retry")) {
+    pipeline.retryFailedTake();
+  } else if (argv.includes("--stats")) {
+    windows.openSettings({ section: "usage" });
+  } else if (argv.includes("--palette")) {
+    palette?.open();
+  } else if (argv.includes("--command")) {
+    // A voice command (#344) for desktops where global hotkeys are blocked.
+    commands.begin();
+  } else if (argv.includes("--correct-last")) {
+    openLastCorrection();
+  } else {
+    windows.openSettings();
+  }
 }
 
 // Double-tap activation (main/double-tap.js). Only the record hotkey and
@@ -432,6 +442,14 @@ function main() {
           }
         },
       });
+    }
+
+    // Wired: answer a second instance that arrived during startup.
+    started = true;
+    if (pendingLaunch) {
+      const argv = pendingLaunch;
+      pendingLaunch = null;
+      onSecondInstance(argv);
     }
 
     if (isSmokeTest) {
