@@ -12,7 +12,9 @@
 const registry = require("./registry");
 
 /**
- * @param {{ get: () => object, onChanged: (fn: (change: {current: object}) => void) => () => void }} settings
+ * @typedef {{ customModels?: object[] }} CustomModelSettings
+ * @param {{ get: () => CustomModelSettings,
+ *   onChanged: (fn: (change: { previous?: CustomModelSettings, current: CustomModelSettings }) => void) => () => void }} settings
  * @returns {() => void} unbinds
  */
 function bindCustomModels(settings) {

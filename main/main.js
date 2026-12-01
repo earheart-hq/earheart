@@ -44,37 +44,47 @@ const startPalette = process.argv.includes("--palette");
 // (see main/hotkeys.js): add a system keyboard shortcut that runs
 // `earheart --toggle`.
 const gotLock = app.requestSingleInstanceLock();
+// Startup awaits settings.init() (the keyring may take a while), so a second
+// instance can arrive before the pipeline, windows and hotkeys are wired. Its
+// request (the latest, if several) waits until startup is done.
+let started = false;
+let pendingLaunch = null;
 if (!gotLock) {
   app.exit(0);
 } else {
   app.on("second-instance", (event, argv) => {
-    if (argv.includes("--toggle")) {
-      pipeline.toggle();
-    } else if (argv.includes("--tap")) {
-      // Wayland: bind a system shortcut to `earheart --tap` to get the same
-      // activation as the built-in hotkey, double-tap included. The press is
-      // timestamped on arrival here, so process-spawn time is not in the gap.
-      recordPress();
-    } else if (argv.includes("--pause")) {
-      pipeline.pauseToggle();
-    } else if (argv.includes("--discard")) {
-      pipeline.discard();
-    } else if (argv.includes("--retry")) {
-      pipeline.retryFailedTake();
-    } else if (argv.includes("--stats")) {
-      windows.openSettings({ section: "usage" });
-    } else if (argv.includes("--palette")) {
-      palette?.open();
-    } else if (argv.includes("--command")) {
-      // A voice command (#344) for desktops where global hotkeys are blocked.
-      commands.begin();
-    } else if (argv.includes("--correct-last")) {
-      openLastCorrection();
-    } else {
-      windows.openSettings();
-    }
+    if (started) onSecondInstance(argv);
+    else pendingLaunch = argv;
   });
   main();
+}
+
+function onSecondInstance(argv) {
+  if (argv.includes("--toggle")) {
+    pipeline.toggle();
+  } else if (argv.includes("--tap")) {
+    // Wayland: bind a system shortcut to `earheart --tap` to get the same
+    // activation as the built-in hotkey, double-tap included. The press is
+    // timestamped on arrival here, so process-spawn time is not in the gap.
+    recordPress();
+  } else if (argv.includes("--pause")) {
+    pipeline.pauseToggle();
+  } else if (argv.includes("--discard")) {
+    pipeline.discard();
+  } else if (argv.includes("--retry")) {
+    pipeline.retryFailedTake();
+  } else if (argv.includes("--stats")) {
+    windows.openSettings({ section: "usage" });
+  } else if (argv.includes("--palette")) {
+    palette?.open();
+  } else if (argv.includes("--command")) {
+    // A voice command (#344) for desktops where global hotkeys are blocked.
+    commands.begin();
+  } else if (argv.includes("--correct-last")) {
+    openLastCorrection();
+  } else {
+    windows.openSettings();
+  }
 }
 
 // Double-tap activation (main/double-tap.js). Only the record hotkey and
@@ -112,6 +122,9 @@ function applyHotkeys(cfg) {
     discard: cfg.discardHotkey,
     correct: cfg.correctHotkey,
     palette: cfg.paletteHotkey,
+    // Held by main/commands, which binds it after a save lands: no slot may
+    // move onto it (it refuses a key a slot is saved with in turn).
+    command: commands.getAccelerator(),
     onPalette: () => palette?.open(),
     onCorrect: openLastCorrection,
     onRecord: recordPress,
@@ -132,10 +145,14 @@ function syncEnterToStop() {
   const recording = capturing && pipeline.getState() === "recording";
   if (!recording) enterSpent = false;
   const want = !!settings.get().enterToStop && recording && !enterSpent;
-  hotkeys.armEnter(want, () => {
-    enterSpent = true;
-    pipeline.stopFromEnter();
-  });
+  hotkeys.armEnter(
+    want,
+    () => {
+      enterSpent = true;
+      pipeline.stopFromEnter();
+    },
+    commands.getAccelerator
+  );
 }
 
 // Startup notices; clicking one opens Settings (see setup-notices.js).
@@ -211,7 +228,7 @@ function onStartupFailure(err) {
 }
 
 function main() {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Open the log file and start capturing uncaught errors before anything
     // else can fail.
     logger.init();
@@ -220,6 +237,9 @@ function main() {
     // Check before anything can write the settings file: no file yet means
     // this is a fresh install and the user gets the setup wizard.
     const firstRun = settings.isFirstRun();
+    // Decrypt the saved API keys (async-only safeStorage) before anything
+    // reads a key or saves; settings.get() and save() are synchronous after.
+    await settings.init();
     const cfg = settings.get();
     // A login launch: --hidden on Windows and Linux, the login item's own
     // flag on macOS (main/autostart.js).
@@ -289,17 +309,27 @@ function main() {
       getCommandCapabilities: commands.capabilities,
       // The tray rebuilds itself on every settings save (main/ipc.js).
       getHotkeyStatus: () => (lastHotkeyStatus ? { ...lastHotkeyStatus, commandsHotkey: commands.getHotkeyStatus() } : lastHotkeyStatus),
-      onSettingsChanged: () => {
-        pipeline.onSettingsChanged();
-        doubleTap.reset();
-        updates.onSettingsChanged();
-        // New limits apply at once (#343), and History redraws so a
-        // recording they removed (even one playing) leaves the page.
-        if (recordings.prune(settings.get()).length) windows.sendToSettings("history:changed", { updated: true });
-        ducking.refresh();
-        syncEnterToStop();
-        return { commandsHotkey: commands.applyHotkey(settings.get().commands?.hotkey) };
-      },
+    });
+    // Main's reactions to a settings change, from every writer (the forms,
+    // the tray, the updater, an overlay drag, the model and correction
+    // handlers): settings.save() emits, so none can skip them. Each is cheap
+    // or keyed on the slice it depends on, since bookkeeping saves land here
+    // too.
+    settings.onChanged(({ previous, current }) => {
+      const changed = (pick) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
+      pipeline.onSettingsChanged();
+      doubleTap.reset();
+      // Only a change to the update preferences re-arms the update timers: the
+      // updater's own bookkeeping saves must not restart its schedule.
+      if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
+      // New limits apply at once (#343), and History redraws so a
+      // recording they removed (even one playing) leaves the page.
+      if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current).length) {
+        windows.sendToSettings("history:changed", { updated: true });
+      }
+      ducking.refresh();
+      syncEnterToStop();
+      commands.applyHotkey(current.commands?.hotkey);
     });
     // Kept recordings (#343) past their limits, or whose History entry is
     // gone, are deleted now and hourly — whether or not keeping is still on.
@@ -416,6 +446,18 @@ function main() {
     }
     if (!isSmokeTest && !firstRun && startStats) windows.openSettings({ section: "usage" });
     if (!isSmokeTest && !firstRun && startPalette) palette.open();
+    // A settings file that couldn't be used was moved aside and the app
+    // started from defaults: say so, and where the old file is, rather than
+    // let the user find their settings silently gone.
+    const settingsProblem = settings.takeLoadProblem?.();
+    if (settingsProblem && !isSmokeTest) {
+      notifier.show({
+        title: i18n.t("notice.settingsReset.title"),
+        body: settingsProblem.backup
+          ? i18n.t("notice.settingsReset.body", { path: settingsProblem.backup })
+          : i18n.t("notice.settingsReset.kept"),
+      }, { critical: true });
+    }
     // A new default cleanup prompt is announced once (setup-notices.js).
     if (!isSmokeTest && !firstRun) {
       announcePromptOffer({
@@ -431,6 +473,14 @@ function main() {
           }
         },
       });
+    }
+
+    // Wired: answer a second instance that arrived during startup.
+    started = true;
+    if (pendingLaunch) {
+      const argv = pendingLaunch;
+      pendingLaunch = null;
+      onSecondInstance(argv);
     }
 
     if (isSmokeTest) {

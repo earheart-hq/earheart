@@ -11,5 +11,12 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["main/util/**/*.js", "preload.js"]
+  "include": [
+    "main/util/**/*.js",
+    "main/ducking/**/*.js",
+    "main/engines/**/*.js",
+    "main/services/**/*.js",
+    "main/output/**/*.js",
+    "preload.js"
+  ]
 }

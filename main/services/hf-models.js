@@ -138,6 +138,11 @@ async function hfJson(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
 // Fetch a repo's file listing pinned to an immutable commit, so the files we
 // download match what we listed even if the repo is updated in between.
 // Returns { commit, files: [{ path, name, bytes, sha256 }] }.
+/**
+ * @param {{ owner: string, repo: string, ref?: string }} id
+ * @param {typeof fetch} fetchImpl
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [opts]
+ */
 async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } = {}) {
   const base = `https://huggingface.co/api/models/${owner}/${repo}`;
   const info = await hfJson(

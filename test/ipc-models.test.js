@@ -69,6 +69,7 @@ function loadIpcHandlers(cfg, {
     cleanupPromptOffer: () => null,
     DEFAULTS: {},
     keyStorage: () => ({ secure: true, backend: null, unreadable: [] }),
+    sealKeys: async () => {},
     get: () => stored,
     onChanged: (fn) => {
       changeListeners.add(fn);
@@ -132,7 +133,7 @@ function loadIpcHandlers(cfg, {
     require("../main/engines/catalog").bindCustomModels(settings);
     require(ipcPath).init({ applyHotkeys: () => ({}), onSettingsChanged() {}, ...init });
   });
-  return { handlers, saved, broadcasts, warnings, windowCalls };
+  return { handlers, saved, broadcasts, warnings, windowCalls, onSettingsChanged: settings.onChanged };
 }
 
 test("models:status retains removal identity and unknown custom sizes", () => {
@@ -187,6 +188,23 @@ test("removing the selected custom cleanup model falls back to Granite 4.0 Micro
   assert.deepStrictEqual(saved[0].customModels, []);
   // The STT selection is not touched by a cleanup removal.
   assert.strictEqual(saved[0].stt.builtin.model, "parakeet-tdt-0.6b-v3-int8");
+});
+
+// M6: the removal switches the selected model outside the form's commit path.
+// It still reaches every settings.onChanged subscriber, which is where main.js
+// hangs the pipeline's reaction (ready notice, background prime of the newly
+// selected cleanup model; see test/main-lifecycle.test.js).
+test("removing the selected custom model reports the switch to settings change listeners", async (t) => {
+  t.after(() => registry.setCustomModels([]));
+  const { handlers, onSettingsChanged } = loadIpcHandlers(configWith(customCleanup.id));
+  const changes = [];
+  onSettingsChanged((change) => changes.push(change));
+
+  await handlers["models:remove-custom"]({}, { modelId: customCleanup.id });
+
+  assert.strictEqual(changes.length, 1);
+  assert.strictEqual(changes[0].previous.cleanup.builtin.model, customCleanup.id);
+  assert.strictEqual(changes[0].current.cleanup.builtin.model, "granite-4.0-micro");
 });
 
 test("removing a custom cleanup model that isn't selected keeps the selection", async (t) => {
@@ -1206,7 +1224,7 @@ test("a save still succeeds when start-on-boot can't be applied", async () => {
     init: { applyHotkeys: () => ({ hotkey: ok, pauseHotkey: ok }) },
   });
 
-  const reply = handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
+  const reply = await handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
 
   assert.strictEqual(reply.settings.hotkey, "F10");
   assert.strictEqual(saved.length, 1);

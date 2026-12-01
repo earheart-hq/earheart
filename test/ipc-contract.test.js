@@ -65,7 +65,7 @@ function bridgeFor(argv) {
 
 // Every channel-shaped literal in the preload or main: the universe the
 // probe below tries, so any entry a role allows is found.
-const CHANNEL_LITERAL = /"([a-z]+:[a-z-]+)"/g;
+const CHANNEL_LITERAL = /"([a-z0-9]+:[a-z0-9-]+)"/g;
 
 // What one bridge lets through, per method.
 function probe(bridge, universe) {
@@ -116,21 +116,21 @@ const INVOKE = union("INVOKE");
 // below holds that assumption.
 const invokedBy = (source) =>
   new Set([
-    ...channels(source, /earheart\.invoke\(\s*"([a-z:-]+)"/g),
+    ...channels(source, /earheart\.invoke\(\s*"([a-z0-9:-]+)"/g),
     // Settings' invokeSafe (renderer/settings/models.js) wraps earheart.invoke.
-    ...channels(source, /invokeSafe\(\s*"([a-z:-]+)"/g),
-    ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z:-]+)"/g),
-    ...channels(source, /channel:\s*"([a-z:-]+)"/g),
+    ...channels(source, /invokeSafe\(\s*"([a-z0-9:-]+)"/g),
+    ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z0-9:-]+)"/g),
+    ...channels(source, /channel:\s*"([a-z0-9:-]+)"/g),
   ]);
-const listenedBy = (source) => channels(source, /earheart\.on\(\s*"([a-z:-]+)"/g);
-const sentBy = (source) => channels(source, /earheart\.send\(\s*"([a-z:-]+)"/g);
+const listenedBy = (source) => channels(source, /earheart\.on\(\s*"([a-z0-9:-]+)"/g);
+const sentBy = (source) => channels(source, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
 const invoked = invokedBy(renderer);
-const handled = channels(main, /ipcMain\.handle\(\s*"([a-z:-]+)"/g);
+const handled = channels(main, /ipcMain\.handle\(\s*"([a-z0-9:-]+)"/g);
 
 // Main → renderer pushes: every send helper and raw webContents.send that
 // names its channel as a literal. The helper bodies in main/windows.js pass a
 // variable, so they are (correctly) not collected here.
-const PUSHED_RE = /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z:-]+)"/g;
+const PUSHED_RE = /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z0-9:-]+)"/g;
 const pushed = channels(main, PUSHED_RE);
 const listened = listenedBy(renderer);
 
@@ -138,7 +138,7 @@ const listened = listenedBy(renderer);
 // today, so a rotted regex or a renamed property would change no outcome
 // above. Pin its output, as the `action:` scan below pins its own.
 test("the overlay's action tables name exactly the update channels", () => {
-  const tabled = [...channels(renderer, /channel:\s*"([a-z:-]+)"/g)].sort();
+  const tabled = [...channels(renderer, /channel:\s*"([a-z0-9:-]+)"/g)].sort();
   assert.deepStrictEqual(tabled, ["updates:apply", "updates:cancel", "updates:dismiss", "updates:install"]);
 });
 
@@ -301,9 +301,9 @@ test("every models:remove-custom result field Settings reads is one main returns
 });
 
 test("every channel the renderers send is in SEND and has an ipcMain.on", () => {
-  const sent = channels(renderer, /earheart\.send\(\s*"([a-z:-]+)"/g);
+  const sent = channels(renderer, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
   assert.ok(sent.size > 5, `expected many sent channels, got ${sent.size}`);
-  const received = channels(main, /ipcMain\.on\(\s*"([a-z:-]+)"/g);
+  const received = channels(main, /ipcMain\.on\(\s*"([a-z0-9:-]+)"/g);
   const unlisted = [...sent].filter((c) => !SEND.has(c)).sort();
   assert.deepStrictEqual(unlisted, [], `preload SEND is missing: ${unlisted.join(", ")}`);
   const unreceived = [...sent].filter((c) => !received.has(c)).sort();
@@ -314,8 +314,8 @@ test("every channel the renderers send is in SEND and has an ipcMain.on", () => 
 // above: an allowlist entry or an ipcMain.on nothing in a renderer uses is
 // a channel that was renamed or removed on one side only.
 test("SEND, LISTEN and ipcMain.on carry no channel the renderers no longer use", () => {
-  const sent = channels(renderer, /earheart\.send\(\s*"([a-z:-]+)"/g);
-  const received = channels(main, /ipcMain\.on\(\s*"([a-z:-]+)"/g);
+  const sent = channels(renderer, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
+  const received = channels(main, /ipcMain\.on\(\s*"([a-z0-9:-]+)"/g);
   const deadSend = [...SEND].filter((c) => !sent.has(c)).sort();
   assert.deepStrictEqual(deadSend, [], `SEND allows channels no renderer sends: ${deadSend.join(", ")}`);
   const deadListen = [...LISTEN].filter((c) => !listened.has(c)).sort();
@@ -431,7 +431,7 @@ test("channels main pushes to one window are in that window's LISTEN", () => {
     ["sendToCommand", ["command"]],
   ];
   for (const [helper, roles] of targets) {
-    const pushedBy = channels(main, new RegExp(`${helper}\\(\\s*"([a-z:-]+)"`, "g"));
+    const pushedBy = channels(main, new RegExp(`${helper}\\(\\s*"([a-z0-9:-]+)"`, "g"));
     assert.ok(pushedBy.size, `main should push through ${helper}`);
     for (const channel of pushedBy) {
       const heard = roles.filter((r) => ROLES[r].LISTEN.has(channel));
@@ -441,15 +441,12 @@ test("channels main pushes to one window are in that window's LISTEN", () => {
 });
 
 // Every role windows.js assigns must be one the preload knows, or that window
-// silently gets the empty allowlist.
-test("every window main creates is given a role the preload knows", () => {
+// silently gets the empty allowlist. The roles the real openers assign are
+// exercised in windows.test.js (against main/ipc-roles.js, which
+// ipc-guard.test.js holds equal to the preload's).
+test("every window main creates is built by the one factory", () => {
   const windowsJs = fs.readFileSync(path.join(ROOT, "main", "windows.js"), "utf8");
-  const assigned = [
-    ...channels(windowsJs, /createAppWindow\(\s*"([a-z]+)"/g),
-    ...channels(windowsJs, /createFormWindow\(\s*"([a-z]+)"/g),
-  ].sort();
-  assert.deepStrictEqual(assigned, [...ROLE_NAMES].sort());
-  // ...and no window is built around the factory (and its navigation guard).
+  // No window is built around the factory (and its navigation guard).
   assert.strictEqual(windowsJs.match(/new BrowserWindow\(/g)?.length, 1, "only createAppWindow constructs windows");
 });
 

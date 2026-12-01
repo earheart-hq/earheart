@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
 const { deepMerge, migrateLegacy, DEFAULTS } = require("../main/settings");
+const { SCHEMA_VERSION } = require("../main/settings-schema");
 
 // Warnings settings.js logs (e.g. a throwing change listener), captured instead
 // of written to a real log file.
@@ -233,10 +234,42 @@ test("save clamps the dictation length and idle unload to the Settings ranges", 
   assert.deepStrictEqual(limits(settings.DEFAULTS), { maxSeconds: 600, idle: 2 });
 });
 
+// The History recording limits (#343) and the Usage typing speed (#347): save
+// keeps each field's own bounds and clamps just outside them to those bounds,
+// so the field and main's clamp can't drift apart.
+test("save clamps the recording limits and typing speed to exactly their fields' ranges", (t) => {
+  const settings = loadSettings(makeSettingsDir(t));
+  for (const [id, section, key] of [
+    ["recordings-days", "recordings", "maxAgeDays"],
+    ["recordings-mb", "recordings", "maxMegabytes"],
+    ["typing-wpm", "usage", "typingWpm"],
+  ]) {
+    const { min, max } = fieldRange(id);
+    for (const [input, expected] of [[min, min], [max, max], [min - 1, min], [max + 1, max]]) {
+      const saved = settings.save({ [section]: { [key]: input } });
+      assert.strictEqual(saved[section][key], expected, `#${id} ${input}`);
+    }
+  }
+});
+
+// Settings keeps exactly the appearances main/appearance.js hands Electron as
+// themeSource (appearance.test.js pins that list): each is kept as saved,
+// anything else reads as "system".
+test("save keeps exactly the system, light and dark appearances", (t) => {
+  const settings = loadSettings(makeSettingsDir(t));
+  for (const value of ["system", "light", "dark"]) assert.strictEqual(settings.save({ appearance: value }).appearance, value);
+  for (const value of ["sepia", "Dark", "", null, 1]) {
+    assert.strictEqual(settings.save({ appearance: "dark" }).appearance, "dark");
+    assert.strictEqual(settings.save({ appearance: value }).appearance, "system", String(value));
+  }
+});
+
 test("a hand-edited settings file can't load an out-of-range limit", (t) => {
   const dir = makeSettingsDir(t);
   const file = path.join(dir, "settings.json");
-  const raw = JSON.stringify({ hotkey: "Mine", audio: { maxRecordingSeconds: -5 }, engines: { idleUnloadMinutes: 99999 } });
+  // A current-format file: an older one is written back once at the new
+  // schema version (see the migration tests below).
+  const raw = JSON.stringify({ schemaVersion: SCHEMA_VERSION, hotkey: "Mine", audio: { maxRecordingSeconds: -5 }, engines: { idleUnloadMinutes: 99999 } });
   fs.writeFileSync(file, raw);
   const settings = loadSettings(dir);
 

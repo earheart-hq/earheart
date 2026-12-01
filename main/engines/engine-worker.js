@@ -343,6 +343,7 @@ function queuedCleanupOp(fn, operationId, cancellable = true) {
   return run;
 }
 
+/** @param {{ operationId?: string | number }} [opts] */
 async function cancelClean({ operationId } = {}) {
   let cancelled = 0;
   for (const [ac, id] of cleanupAborts) {

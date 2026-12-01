@@ -29,12 +29,15 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
     DEFAULTS: {},
     get: () => current,
     keyStorage: () => ({ secure: true, backend: null, unreadable: [] }),
+    sealKeys: async () => {},
     cleanupPromptOffer: () => null,
     onChanged: () => () => {},
     save: (next) => {
       calls.saved.push(next);
       if (saveError) throw saveError;
       current = { normalized: true, ...next };
+      // settings.save() tells its change listeners (main's reactions).
+      calls.settingsChanged += 1;
       return current;
     },
   };
@@ -95,9 +98,6 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
           ? hotkeyResults(cfg, calls.applied.length)
           : hotkeyResults;
       },
-      onSettingsChanged() {
-        calls.settingsChanged += 1;
-      },
       suspendHotkeys(on) {
         calls.suspended.push(on);
       },
@@ -132,12 +132,12 @@ function submitted(overrides = {}) {
   };
 }
 
-test("successful settings save persists and returns both hotkeys", () => {
+test("successful settings save persists and returns both hotkeys", async () => {
   const attempt = submitted();
   const results = { hotkey: { ok: true }, pauseHotkey: { ok: true } };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, attempt.hotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, attempt.pauseHotkey);
@@ -149,7 +149,7 @@ test("successful settings save persists and returns both hotkeys", () => {
   assert.strictEqual(calls.settingsChanged, 1);
 });
 
-test("settings save keeps a rejected record off disk but in the reply", () => {
+test("settings save keeps a rejected record off disk but in the reply", async () => {
   const attempt = submitted();
   const results = {
     hotkey: { ok: false, error: "record rejected" },
@@ -157,7 +157,7 @@ test("settings save keeps a rejected record off disk but in the reply", () => {
   };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved.length, 1);
   assert.strictEqual(calls.saved[0].hotkey, working.hotkey);
@@ -172,7 +172,7 @@ test("settings save keeps a rejected record off disk but in the reply", () => {
   assert.strictEqual(calls.settingsChanged, 1);
 });
 
-test("settings save keeps a rejected pause off disk but in the reply", () => {
+test("settings save keeps a rejected pause off disk but in the reply", async () => {
   const attempt = submitted();
   const results = {
     hotkey: { ok: true },
@@ -180,7 +180,7 @@ test("settings save keeps a rejected pause off disk but in the reply", () => {
   };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, attempt.hotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, working.pauseHotkey);
@@ -189,7 +189,7 @@ test("settings save keeps a rejected pause off disk but in the reply", () => {
   assert.strictEqual(reply.pauseHotkey.error, "pause rejected");
 });
 
-test("settings save keeps a rejected discard hotkey off disk but in the reply", () => {
+test("settings save keeps a rejected discard hotkey off disk but in the reply", async () => {
   const before = { ...working, discardHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ discardHotkey: "CommandOrControl+Alt+K" });
   const results = {
@@ -199,7 +199,7 @@ test("settings save keeps a rejected discard hotkey off disk but in the reply", 
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].discardHotkey, before.discardHotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, attempt.pauseHotkey, "the other slots still save");
@@ -208,7 +208,7 @@ test("settings save keeps a rejected discard hotkey off disk but in the reply", 
 });
 
 // #286: record moved onto the old discard key while discard's new key failed.
-test("a pair slot rolled back for a failed discard move keeps distinct keys on disk", () => {
+test("a pair slot rolled back for a failed discard move keeps distinct keys on disk", async () => {
   const before = { ...working, discardHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ hotkey: "CommandOrControl+Alt+D", discardHotkey: "CommandOrControl+Alt+E" });
   const results = {
@@ -217,14 +217,14 @@ test("a pair slot rolled back for a failed discard move keeps distinct keys on d
     discardHotkey: { ok: false, error: "discard rejected" },
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
-  handlers["settings:save"]({}, request(attempt));
+  await handlers["settings:save"]({}, request(attempt));
   const disk = calls.saved[0];
   assert.strictEqual(disk.hotkey, working.hotkey);
   assert.strictEqual(disk.discardHotkey, before.discardHotkey);
   assert.notStrictEqual(disk.hotkey, disk.discardHotkey);
 });
 
-test("a discard hotkey that yielded its key saves as unbound, not as the clashing old key", () => {
+test("a discard hotkey that yielded its key saves as unbound, not as the clashing old key", async () => {
   const before = { ...working, discardHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ hotkey: "CommandOrControl+Alt+D", discardHotkey: "CommandOrControl+Alt+E" });
   const results = {
@@ -233,12 +233,12 @@ test("a discard hotkey that yielded its key saves as unbound, not as the clashin
     discardHotkey: { ok: false, cleared: true, error: "now unbound" },
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
-  handlers["settings:save"]({}, request(attempt));
+  await handlers["settings:save"]({}, request(attempt));
   assert.strictEqual(calls.saved[0].hotkey, "CommandOrControl+Alt+D");
   assert.strictEqual(calls.saved[0].discardHotkey, "");
 });
 
-test("a discard hotkey left unbound by a failed live restore keeps its saved key", () => {
+test("a discard hotkey left unbound by a failed live restore keeps its saved key", async () => {
   // `unbound` means the saved key stands until the next save or launch.
   const before = { ...working, discardHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ discardHotkey: "CommandOrControl+Alt+C" });
@@ -248,11 +248,11 @@ test("a discard hotkey left unbound by a failed live restore keeps its saved key
     discardHotkey: { ok: false, unbound: true, error: "could not restore" },
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
-  handlers["settings:save"]({}, request(attempt));
+  await handlers["settings:save"]({}, request(attempt));
   assert.strictEqual(calls.saved[0].discardHotkey, before.discardHotkey);
 });
 
-test("a cleared discard hotkey saves as unbound", () => {
+test("a cleared discard hotkey saves as unbound", async () => {
   const before = { ...working, discardHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ discardHotkey: "" });
   const results = {
@@ -262,13 +262,13 @@ test("a cleared discard hotkey saves as unbound", () => {
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].discardHotkey, "");
   assert.deepStrictEqual(reply.discardHotkey, { ok: true, empty: true });
 });
 
-test("an atomic pair rollback keeps both previous hotkeys on disk", () => {
+test("an atomic pair rollback keeps both previous hotkeys on disk", async () => {
   const attempt = submitted();
   const results = {
     hotkey: { ok: false, error: "Not changed: pause failed" },
@@ -276,7 +276,7 @@ test("an atomic pair rollback keeps both previous hotkeys on disk", () => {
   };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, working.hotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, working.pauseHotkey);
@@ -284,7 +284,7 @@ test("an atomic pair rollback keeps both previous hotkeys on disk", () => {
   assert.strictEqual(reply.settings.pauseHotkey, attempt.pauseHotkey);
 });
 
-test("an intentionally empty record remains persisted as a misconfiguration", () => {
+test("an intentionally empty record remains persisted as a misconfiguration", async () => {
   const attempt = submitted({ hotkey: "" });
   const results = {
     hotkey: { ok: false, empty: true, error: "No hotkey configured" },
@@ -292,13 +292,13 @@ test("an intentionally empty record remains persisted as a misconfiguration", ()
   };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, "");
   assert.strictEqual(reply.settings.hotkey, "");
 });
 
-test("wizard completion reconciles a record failure and stays open", () => {
+test("wizard completion reconciles a record failure and stays open", async () => {
   const attempt = submitted();
   const results = {
     hotkey: { ok: false, error: "record rejected" },
@@ -306,7 +306,7 @@ test("wizard completion reconciles a record failure and stays open", () => {
   };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["wizard:complete"]({}, request(attempt));
+  const reply = await handlers["wizard:complete"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, working.hotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, working.pauseHotkey);
@@ -315,12 +315,12 @@ test("wizard completion reconciles a record failure and stays open", () => {
   assert.strictEqual(calls.closed, 0);
 });
 
-test("successful wizard completion persists its hotkey, keeps Settings hotkeys and hands off", () => {
+test("successful wizard completion persists its hotkey, keeps Settings hotkeys and hands off", async () => {
   const attempt = submitted();
   const results = { hotkey: { ok: true }, pauseHotkey: { ok: true } };
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: results });
 
-  const reply = handlers["wizard:complete"]({}, request(attempt));
+  const reply = await handlers["wizard:complete"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].hotkey, attempt.hotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, working.pauseHotkey);
@@ -330,7 +330,7 @@ test("successful wizard completion persists its hotkey, keeps Settings hotkeys a
 });
 
 for (const channel of ["settings:save", "wizard:complete"]) {
-  test(`${channel} write failure restores the hotkeys that remain on disk`, () => {
+  test(`${channel} write failure restores the hotkeys that remain on disk`, async () => {
     const attempt = submitted();
     const writeError = new Error("disk full");
     const results = { hotkey: { ok: true }, pauseHotkey: { ok: true } };
@@ -340,7 +340,7 @@ for (const channel of ["settings:save", "wizard:complete"]) {
       saveError: writeError,
     });
 
-    assert.throws(() => handlers[channel]({}, request(attempt)), /disk full/);
+    await assert.rejects(async () => handlers[channel]({}, request(attempt)), /disk full/);
     assert.strictEqual(calls.applied.length, 2);
     assert.deepStrictEqual(calls.applied[0].overlay, working.overlay);
     assert.deepStrictEqual(calls.applied[1], working);
@@ -351,7 +351,7 @@ for (const channel of ["settings:save", "wizard:complete"]) {
   });
 }
 
-test("a failed write keeps its error when hotkey rollback reports a failure", () => {
+test("a failed write keeps its error when hotkey rollback reports a failure", async () => {
   const attempt = submitted();
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
@@ -366,12 +366,12 @@ test("a failed write keeps its error when hotkey rollback reports a failure", ()
     },
   });
 
-  assert.throws(() => handlers["settings:save"]({}, request(attempt)), /disk full/);
+  await assert.rejects(async () => handlers["settings:save"]({}, request(attempt)), /disk full/);
   assert.strictEqual(calls.warnings.length, 1);
   assert.match(calls.warnings[0], /could not restore hotkeys.*record restore failed/);
 });
 
-test("a failed write keeps its error when hotkey rollback throws", () => {
+test("a failed write keeps its error when hotkey rollback throws", async () => {
   const attempt = submitted();
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
@@ -382,14 +382,14 @@ test("a failed write keeps its error when hotkey rollback throws", () => {
     },
   });
 
-  assert.throws(() => handlers["settings:save"]({}, request(attempt)), /disk full/);
+  await assert.rejects(async () => handlers["settings:save"]({}, request(attempt)), /disk full/);
   assert.strictEqual(calls.warnings.length, 1);
   assert.match(calls.warnings[0], /could not restore hotkeys.*rollback blew up/);
 });
 
 // Settings renders the startup registration result when it opens, before any
 // Save — so settings:get has to carry it, and reading it must never re-register.
-test("settings:get reports the last hotkey registration without re-registering", () => {
+test("settings:get reports the last hotkey registration without re-registering", async () => {
   const status = {
     hotkey: { ok: false, error: "Could not register", accelerator: working.hotkey },
     pauseHotkey: { ok: true, accelerator: working.pauseHotkey },
@@ -408,7 +408,7 @@ test("settings:get reports the last hotkey registration without re-registering",
   assert.deepStrictEqual(calls.applied, []);
 });
 
-test("settings:get reports a later registration result", () => {
+test("settings:get reports a later registration result", async () => {
   let status = { hotkey: { ok: false, error: "taken", accelerator: "A" }, pauseHotkey: { ok: true } };
   const { handlers } = loadIpcHandlers({
     previous: working,
@@ -422,7 +422,7 @@ test("settings:get reports a later registration result", () => {
   assert.strictEqual(handlers["settings:get"]().hotkeyStatus.hotkey.ok, true);
 });
 
-test("settings:get reports no hotkey status when none is wired", () => {
+test("settings:get reports no hotkey status when none is wired", async () => {
   const { handlers } = loadIpcHandlers({
     previous: working,
     hotkeyResults: { hotkey: { ok: true }, pauseHotkey: { ok: true } },
@@ -449,7 +449,7 @@ function fakeSender() {
   };
 }
 
-test("hotkey capture suspends the global hotkeys until it ends", () => {
+test("hotkey capture suspends the global hotkeys until it ends", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
   const sender = fakeSender();
 
@@ -459,7 +459,7 @@ test("hotkey capture suspends the global hotkeys until it ends", () => {
   assert.deepStrictEqual(calls.suspended, [true, false]);
 });
 
-test("hotkeys stay suspended while any window is still capturing", () => {
+test("hotkeys stay suspended while any window is still capturing", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
   const settingsWindow = fakeSender();
   const wizardWindow = fakeSender();
@@ -473,7 +473,7 @@ test("hotkeys stay suspended while any window is still capturing", () => {
   assert.strictEqual(calls.suspended.at(-1), false);
 });
 
-test("a window closed mid-capture restores the global hotkeys", () => {
+test("a window closed mid-capture restores the global hotkeys", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
   const sender = fakeSender();
 
@@ -484,7 +484,7 @@ test("a window closed mid-capture restores the global hotkeys", () => {
 });
 
 for (const gone of ["render-process-gone", "did-navigate"]) {
-  test(`a page lost to ${gone} mid-capture restores the global hotkeys`, () => {
+  test(`a page lost to ${gone} mid-capture restores the global hotkeys`, async () => {
     const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
     const sender = fakeSender();
 
@@ -495,7 +495,7 @@ for (const gone of ["render-process-gone", "did-navigate"]) {
   });
 }
 
-test("each window's cleanup is wired once, however many captures it runs", () => {
+test("each window's cleanup is wired once, however many captures it runs", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
   const sender = fakeSender();
 
@@ -510,7 +510,7 @@ test("each window's cleanup is wired once, however many captures it runs", () =>
   assert.deepStrictEqual(calls.suspended, [], "a window that is not capturing changes nothing");
 });
 
-test("anything but true ends a capture, so a malformed payload cannot strand the hotkeys", () => {
+test("anything but true ends a capture, so a malformed payload cannot strand the hotkeys", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous: working, hotkeyResults: {} });
   const sender = fakeSender();
 
@@ -522,7 +522,7 @@ test("anything but true ends a capture, so a malformed payload cannot strand the
 });
 
 
-test("settings save keeps a rejected correction hotkey off disk but in the reply", () => {
+test("settings save keeps a rejected correction hotkey off disk but in the reply", async () => {
   const before = { ...working, correctHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ correctHotkey: "CommandOrControl+Alt+K" });
   const results = {
@@ -532,7 +532,7 @@ test("settings save keeps a rejected correction hotkey off disk but in the reply
   };
   const { handlers, calls } = loadIpcHandlers({ previous: before, hotkeyResults: results });
 
-  const reply = handlers["settings:save"]({}, request(attempt));
+  const reply = await handlers["settings:save"]({}, request(attempt));
 
   assert.strictEqual(calls.saved[0].correctHotkey, before.correctHotkey);
   assert.strictEqual(calls.saved[0].pauseHotkey, attempt.pauseHotkey, "the other slots still save");
@@ -540,22 +540,22 @@ test("settings save keeps a rejected correction hotkey off disk but in the reply
   assert.strictEqual(reply.correctHotkey.error, "correction rejected");
 });
 
-test("rejected palette shortcut stays off disk and reports beside its attempted value", () => {
+test("rejected palette shortcut stays off disk and reports beside its attempted value", async () => {
   const previous = { ...working, paletteHotkey: "Control+Shift+K" };
   const attempted = submitted({ paletteHotkey: working.hotkey });
   const { handlers, calls } = loadIpcHandlers({ previous, hotkeyResults: {
     hotkey: { ok: true }, pauseHotkey: { ok: true }, paletteHotkey: { ok: false, error: "already used by record" },
   } });
-  const reply = handlers["settings:save"]({}, request(attempted));
+  const reply = await handlers["settings:save"]({}, request(attempted));
   assert.equal(calls.saved[0].paletteHotkey, previous.paletteHotkey);
   assert.equal(reply.settings.paletteHotkey, attempted.paletteHotkey);
   assert.equal(reply.paletteHotkey.ok, false);
 });
-test("palette shortcut is restored when saving settings fails", () => {
+test("palette shortcut is restored when saving settings fails", async () => {
   const previous = { ...working, paletteHotkey: "Control+Shift+K" };
   const { handlers, calls } = loadIpcHandlers({ previous, saveError: new Error("read-only"), hotkeyResults: {
     hotkey: { ok: true }, pauseHotkey: { ok: true }, paletteHotkey: { ok: true },
   } });
-  assert.throws(() => handlers["settings:save"]({}, request(submitted({ paletteHotkey: "Control+Alt+K" }))), /read-only/);
+  await assert.rejects(async () => handlers["settings:save"]({}, request(submitted({ paletteHotkey: "Control+Alt+K" }))), /read-only/);
   assert.equal(calls.applied.at(-1).paletteHotkey, previous.paletteHotkey);
 });

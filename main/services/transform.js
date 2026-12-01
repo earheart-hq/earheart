@@ -20,7 +20,7 @@ const {
 
 /**
  * @param {{instruction: string, selection?: string}} request
- * @param {object} cfg - settings.commands slice (remote fields)
+ * @param {import("./service-url").ServiceConfig} cfg - settings.commands slice (remote fields)
  * @param {AbortSignal} [signal]
  * @returns {Promise<string>} the transformed text
  */

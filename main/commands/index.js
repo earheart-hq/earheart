@@ -14,6 +14,7 @@ const route = require("../services/route");
 const engines = require("../engines");
 const deliver = require("../output/deliver");
 const logger = require("../util/logger");
+const hotkeys = require("../hotkeys");
 const { prettyHotkey, registrationHint } = require("../util/hotkey-label");
 const { createPlatform } = require("./platform");
 const { createSelectionCapture } = require("./selection");
@@ -141,13 +142,27 @@ function register(accelerator) {
 }
 
 // Bind the command hotkey ("" = none). The old binding is released only after
-// the new one registers; a failure keeps the old one and reports why.
+// the new one registers; a failure keeps the old one and reports why. A key a
+// dictation hotkey is saved with is refused by name (main/hotkeys refuses the
+// reverse), and the held key in another spelling is unchanged.
 function applyHotkey(accelerator) {
   const next = typeof accelerator === "string" ? accelerator.trim() : "";
   if (next === hotkey.accelerator) return hotkey.status;
   if (!next) {
     if (hotkey.accelerator && !suspended) globalShortcut.unregister(hotkey.accelerator);
     hotkey = { accelerator: "", status: { ok: true, empty: true } };
+    return hotkey.status;
+  }
+  const clash = hotkeys.commandHotkeyClash(settings.get(), next);
+  if (clash) {
+    logger.warn(`command hotkey: ${clash}`);
+    hotkey = { ...hotkey, status: { ok: false, error: clash, accelerator: next } };
+    return hotkey.status;
+  }
+  if (hotkeys.sameAccelerator(next, hotkey.accelerator)) {
+    // Still held under the spelling it was registered with; the status names
+    // the new one, which is what Settings shows.
+    hotkey = { ...hotkey, status: { ok: true, accelerator: next } };
     return hotkey.status;
   }
   const result = suspended ? { ok: true } : register(next);
@@ -180,10 +195,15 @@ function getHotkeyStatus() {
   return hotkey.status;
 }
 
+// The key the command hotkey holds ("" for none), for main/hotkeys' collision check.
+function getAccelerator() {
+  return hotkey.accelerator;
+}
+
 // What this OS can do, for Settings: capture the selection, and apply a result.
 function capabilities() {
   if (!platform) return { capture: { ok: false }, apply: { ok: false } };
   return { capture: platform.captureSupport(), apply: platform.fingerprintSupport() };
 }
 
-module.exports = { init, transform, paste, isRecording: () => session?.isRecording() ?? false, begin, cancel, applyHotkey, suspend, getHotkeyStatus, capabilities, commandConfig };
+module.exports = { init, transform, paste, isRecording: () => session?.isRecording() ?? false, begin, cancel, applyHotkey, suspend, getHotkeyStatus, getAccelerator, capabilities, commandConfig };

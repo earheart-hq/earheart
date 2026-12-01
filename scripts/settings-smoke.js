@@ -244,6 +244,8 @@ app.whenReady().then(async () => {
     // The shipped permission policy, so the microphone grant below is proven
     // through the same handler the app installs (main/window-guard.js).
     installPermissionHandler(session.defaultSession);
+    // As main.js does: keys decrypted (async safeStorage) before any save.
+    await settings.init();
     // Saved pause and discard hotkeys, so check 13 can show their launch
     // failures too.
     settings.save({
@@ -384,14 +386,17 @@ app.whenReady().then(async () => {
     );
     const smokeKey = "sk-settings-smoke-key";
     const beforeKey = settings.get();
-    settings.save({ ...beforeKey, stt: { ...beforeKey.stt, apiKey: smokeKey } });
+    const withSmokeKey = { ...beforeKey, stt: { ...beforeKey.stt, apiKey: smokeKey } };
+    // As the form commit does: the key encrypted (async) before the save.
+    await settings.sealKeys(withSmokeKey);
+    settings.save(withSmokeKey);
     const storedStt = JSON.parse(
       fs.readFileSync(path.join(userData, "settings.json"), "utf8")
     ).stt;
     const { safeStorage } = require("electron");
     const onDiskOk = keyStorage.secure
       ? !JSON.stringify(storedStt).includes(smokeKey) &&
-        safeStorage.decryptString(Buffer.from(storedStt.apiKeyEncrypted, "base64")) === smokeKey
+        (await safeStorage.decryptStringAsync(Buffer.from(storedStt.apiKeyEncrypted, "base64"))).result === smokeKey
       : storedStt.apiKey === smokeKey && !("apiKeyEncrypted" in storedStt);
     check(
       keyStorage.secure
@@ -400,6 +405,14 @@ app.whenReady().then(async () => {
       onDiskOk && settings.get().stt.apiKey === smokeKey,
       `backend=${keyStorage.backend}`
     );
+    // Ciphertext the deprecated sync encryptString wrote before Electron 45
+    // still decrypts with the async API. On Linux without a keyring that was
+    // Chromium's "v10" format (AES-128-CBC under its fixed "peanuts" key),
+    // which the async encryptor still writes there too.
+    if (process.platform === "linux" && keyStorage.backend === "basic_text") {
+      const legacy = await safeStorage.decryptStringAsync(Buffer.from("djEwifdJMBTm6Jqwl+TUAIFPTA==", "base64"));
+      check("a key the sync safeStorage API wrote decrypts with the async one", legacy.result === "sk-legacy-sync", JSON.stringify(legacy));
+    }
     // The window learns only that a key is set, never the key itself.
     const seen = await js(`earheart.invoke("settings:get").then((data) => JSON.stringify(data))`);
     check(
@@ -906,11 +919,12 @@ app.whenReady().then(async () => {
     const recordings = require("../main/recordings");
     const { createAudioStore } = require("../main/audio-store");
     const { encodeWav } = require("../main/util/wav");
+    // Async methods only, as Electron 46 has them.
     const keyring = {
-      isEncryptionAvailable: () => true,
+      isAsyncEncryptionAvailable: async () => true,
       getSelectedStorageBackend: () => "gnome_libsecret",
-      encryptString: (text) => Buffer.from(`k:${text}`),
-      decryptString: (buf) => buf.toString().slice(2),
+      encryptStringAsync: async (text) => Buffer.from(`k:${text}`),
+      decryptStringAsync: async (buf) => ({ shouldReEncrypt: false, result: buf.toString().slice(2) }),
     };
     const smokeStore = createAudioStore({ dir: () => path.join(app.getPath("userData"), "audio"), safeStorage: () => keyring });
     const realGetStore = recordings.getStore;
@@ -922,7 +936,7 @@ app.whenReady().then(async () => {
     try {
       const keptEntry = history.list().find((e) => e.text === "whole dictation");
       const tone = encodeWav(Float32Array.from({ length: 16000 * 3 }, (_, i) => 0.2 * Math.sin(i / 8)));
-      smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       // Both entries on one page: the pager items above fill the newest one.
       await searchFor("o");
       const rowWith = (text) => `[...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === ${JSON.stringify(text)})`;
@@ -1002,7 +1016,7 @@ app.whenReady().then(async () => {
         JSON.stringify({ expired, afterExpiry })
       );
       // Kept again, and playing, for the delete check below.
-      smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       win.webContents.send("history:changed", { updated: true });
       await waitFor(() => js(`!!${rowWith("whole dictation")}?.querySelector("button.play")`), "the kept-again recording never offered Play");
       await js(`${rowWith("whole dictation")}.querySelector("button.play").click(); true`);
@@ -1046,7 +1060,7 @@ app.whenReady().then(async () => {
       // and the page stays put. The pipeline is stood in for (it would need
       // an engine): it answers the way pipeline.retranscribe does.
       const olderEntry = history.list().find((e) => e.text === "recovered words");
-      smokeStore.save(olderEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(olderEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       await searchFor("");
       await waitFor(() => js(`!document.getElementById("history-older").disabled`), "History never offered an older page");
       await js(`document.getElementById("history-older").click(); true`);
@@ -1167,7 +1181,7 @@ app.whenReady().then(async () => {
       // Two Plays in a row, the first one's recording arriving last: only
       // the second plays, and the late one never becomes a stray player.
       const ecoleEntry = history.list().find((e) => e.text === "École ΟΔΟΣ notes");
-      smokeStore.save(ecoleEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(ecoleEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       win.webContents.send("history:changed", { updated: true });
       await waitFor(() => js(`!!${rowWith("École ΟΔΟΣ notes")}?.querySelector("button.play")`), "the second kept recording never offered Play");
       const realAudioGet = invokeHandlers.get("history:audio-get");
@@ -1208,7 +1222,7 @@ app.whenReady().then(async () => {
       // back — the guidance says to restart, as docs/retained-audio.md does.
       const lockedStore = createAudioStore({
         dir: () => path.join(app.getPath("userData"), "audio"),
-        safeStorage: () => ({ ...keyring, decryptString: () => { throw new Error("keyring locked"); } }),
+        safeStorage: () => ({ ...keyring, decryptStringAsync: async () => { throw new Error("keyring locked"); } }),
       });
       recordings.getStore = () => lockedStore;
       await js(`document.getElementById("history-enabled").dispatchEvent(new Event("change")); true`);
@@ -2207,7 +2221,9 @@ app.whenReady().then(async () => {
       removeShown: !document.getElementById("stt-key-saved").hidden,
       status: document.getElementById("save-status").textContent,
     })`).then(JSON.parse);
-    settings.save({ ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } });
+    const withSavedKey = { ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } };
+    await settings.sealKeys(withSavedKey);
+    settings.save(withSavedKey);
     await js(`earheart.invoke("settings:get").then((d) => { keys = d.keys; keyStorage = d.keyStorage; resetKeyFields(); return true; })`);
     const shownSaved = await keyUi();
     check(

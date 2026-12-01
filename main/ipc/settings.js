@@ -200,7 +200,7 @@ function registerSettingsIpc(deps, hooks) {
     logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
     validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
   } = deps;
-  const { applyHotkeys, suspendHotkeys, onSettingsChanged, getHotkeyStatus, getCommandCapabilities } = hooks;
+  const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
 
   const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
@@ -356,7 +356,6 @@ function registerSettingsIpc(deps, hooks) {
     // the user can see each error and correct the field without re-entering it.
     const responseSettings = withoutSecrets(withFields(saved, candidate, rejectedFields));
     applyAutostart(saved);
-    const afterSave = onSettingsChanged?.();
     return {
       hotkeyResults,
       response: {
@@ -371,10 +370,11 @@ function registerSettingsIpc(deps, hooks) {
         discardHotkey: hotkeyResults.discardHotkey,
         correctHotkey: hotkeyResults.correctHotkey,
         paletteHotkey: hotkeyResults.paletteHotkey,
-        // The voice command hotkey (#344) is bound by main/commands after the
-        // save lands, so its result comes back from onSettingsChanged. A key
-        // that fails to register stays saved, as one that fails at launch does.
-        commandsHotkey: afterSave?.commandsHotkey,
+        // The voice command hotkey (#344) is bound by main's settings.onChanged
+        // reaction (main/main.js), which ran inside save(), so its result is
+        // the current status. A key that fails to register stays saved, as one
+        // that fails at launch does.
+        commandsHotkey: getHotkeyStatus?.()?.commandsHotkey,
       },
     };
   };
@@ -402,7 +402,19 @@ function registerSettingsIpc(deps, hooks) {
     suspendHotkeys?.(capturing.size > 0);
   });
 
-  ipcMain.handle("settings:save", (event, request) => commitSettings(request).response);
+  // Encrypt the keys a commit will save before it runs (safeStorage is
+  // async-only): commitSettings itself stays synchronous from reading the
+  // live settings to the save and any hotkey rollback, so no other save can
+  // interleave. Also retries a saved key that failed to encrypt earlier.
+  const sealCommitKeys = async (request) => {
+    const { next, clearKeys } = parseCommitRequest(request);
+    await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
+  };
+
+  ipcMain.handle("settings:save", async (event, request) => {
+    await sealCommitKeys(request);
+    return commitSettings(request).response;
+  });
 
   // Whether the Settings form holds unsaved edits, so closing it (the X, the
   // footer's Close, a quit) asks first (main/windows.js requestSettingsClose).
@@ -412,7 +424,8 @@ function registerSettingsIpc(deps, hooks) {
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", (event, request) => {
+  ipcMain.handle("wizard:complete", async (event, request) => {
+    await sealCommitKeys(request);
     const { response, hotkeyResults } = commitSettings(request, { wizard: true });
     if (hotkeyResults.hotkey.ok) {
       windows.openSettings({ fromWizard: true });

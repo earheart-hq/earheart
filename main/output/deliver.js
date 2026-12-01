@@ -301,7 +301,9 @@ async function snapshotClipboard() {
     for (const format of item.types) {
       const marker = isSecretMarker(format);
       if (format in snap || !(marker || SNAPSHOT_FORMATS.has(format) || isImageFormat(format))) continue;
-      const data = await item.getType(format);
+      // Only a bookmark format yields a ClipboardBookmark; the filter above
+      // never lets that one through, so every value here is a Blob.
+      const data = /** @type {Blob} */ (await item.getType(format));
       if (data.size > 0 || marker) snap[format] = data;
     }
   }
@@ -470,13 +472,15 @@ async function secureInputOn(signal) {
 /**
  * Deliver text to the user.
  * @param {string} text
- * @param {object} cfg - settings.output slice
+ * @param {{ mode?: "paste" | "paste-copy" | "clipboard", restoreClipboard?: boolean,
+ *   pasteDelayMs?: number }} cfg - settings.output slice
  * @param {AbortSignal} [signal]
  * @param {{targetApp?: string|null}} [opts] - macOS: bundle id of the app
  *   that was frontmost when the take started, passed only when the overlay
  *   was pressed. If Earheart is in front at paste time, the front is handed
  *   back to it before the keystroke.
- * @returns {Promise<{method: "paste"|"paste-copy"|"clipboard"|"clipboard-changed"|"cancelled", note?: string, hint?: string}>}
+ * @returns {Promise<{method: "paste"|"paste-copy"|"clipboard"|"clipboard-changed"|"cancelled", note?: string, hint?: string,
+ *   info?: string}>}
  *   "clipboard-changed": another app took the clipboard over before the paste,
  *   so nothing was pasted and the transcript is NOT on the clipboard.
  *   `note` is a one-line reason auto-paste fell back to the clipboard (short

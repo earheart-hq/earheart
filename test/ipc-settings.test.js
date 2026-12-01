@@ -20,7 +20,7 @@ const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPa
 
 // `realHistory` loads the real main/history.js against this test's userData
 // instead of the stub, for the handlers that search and delete entries.
-function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy = canCorrect, clearResult = { ok: true }, realHistory = false, safeStorage = null, saveDialog = async () => ({ canceled: true }), retranscribe } = {}) {
+async function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy = canCorrect, clearResult = { ok: true }, realHistory = false, safeStorage = null, saveDialog = async () => ({ canceled: true }), retranscribe } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-ipc-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   const handlers = {};
@@ -106,6 +106,8 @@ function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy 
     if (realHistory && savedHistory) require.cache[historyPath] = savedHistory;
   }
   const file = path.join(userData, "settings.json");
+  // As main.js does at startup: keys decrypted before anything saves.
+  await settings.init();
   return { handlers, settings, calls, history, recordings, userData, readFile: () => JSON.parse(fs.readFileSync(file, "utf8")) };
 }
 
@@ -135,14 +137,14 @@ function writeMainSide(settings) {
 for (const channel of ["settings:save", "wizard:complete"]) {
   // #190: the form save spread the snapshot taken when the window opened and
   // re-injected only `overlay`, rolling back every other main-side write.
-  test(`${channel} keeps main-side writes made while the form was open`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t);
+  test(`${channel} keeps main-side writes made while the form was open`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t);
     settings.save(settings.get());
     const { snapshot, baseline } = openForm(settings);
     writeMainSide(settings);
 
     const edited = { ...snapshot, hotkey: "F9", history: { ...snapshot.history, enabled: false } };
-    const reply = handlers[channel]({}, { settings: edited, baseline });
+    const reply = await handlers[channel]({}, { settings: edited, baseline });
 
     // The reply carries what was saved, which the form then shows.
     assert.strictEqual(reply.settings.output.mode, "clipboard");
@@ -158,8 +160,8 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     assert.strictEqual(disk.history.enabled, channel === "wizard:complete", "only Settings edits history");
   });
 
-  test(`${channel} applies a form change to a shared field main left alone`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t);
+  test(`${channel} applies a form change to a shared field main left alone`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t);
     settings.save(settings.get());
     const { snapshot, baseline } = openForm(settings);
 
@@ -168,15 +170,15 @@ for (const channel of ["settings:save", "wizard:complete"]) {
       output: { ...snapshot.output, mode: "paste-copy" },
       updates: { ...snapshot.updates, remind: false },
     };
-    handlers[channel]({}, { settings: edited, baseline });
+    await handlers[channel]({}, { settings: edited, baseline });
 
     assert.strictEqual(readFile().output.mode, "paste-copy");
     assert.strictEqual(readFile().updates.remind, channel === "wizard:complete", "only Settings edits reminders");
   });
 }
 
-test("a form that already reflects a main change can change it again", (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+test("a form that already reflects a main change can change it again", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
   settings.save(settings.get());
   writeMainSide(settings);
   // The form applied the settings:changed broadcast: its baseline is now the
@@ -184,7 +186,7 @@ test("a form that already reflects a main change can change it again", (t) => {
   const { snapshot, baseline } = openForm(settings);
   const edited = { ...snapshot, output: { ...snapshot.output, mode: "paste" } };
 
-  handlers["settings:save"]({}, { settings: edited, baseline });
+  await handlers["settings:save"]({}, { settings: edited, baseline });
 
   assert.strictEqual(readFile().output.mode, "paste");
 });
@@ -193,8 +195,8 @@ test("a form that already reflects a main change can change it again", (t) => {
 // paste-copy. A tray click that retires it to real paste changes only
 // restoreClipboard, so main must compare modes as delivery sees them or the
 // open form's stale paste-copy wins.
-test("a form save keeps a tray click that retired the legacy paste-copy encoding", (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+test("a form save keeps a tray click that retired the legacy paste-copy encoding", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
   const legacy = settings.get();
   settings.save({ ...legacy, output: { ...legacy.output, mode: "paste", restoreClipboard: false } });
   const snapshot = settings.get();
@@ -204,20 +206,20 @@ test("a form save keeps a tray click that retired the legacy paste-copy encoding
 
   // The form never touched its radio: it still shows (and sends) paste-copy.
   const stale = { ...snapshot, output: { ...snapshot.output, mode: "paste-copy", restoreClipboard: true } };
-  handlers["settings:save"]({}, { settings: stale, baseline });
+  await handlers["settings:save"]({}, { settings: stale, baseline });
 
   assert.strictEqual(readFile().output.mode, "paste");
   assert.strictEqual(readFile().output.restoreClipboard, true);
 });
 
 for (const channel of ["settings:save", "wizard:complete"]) {
-  test(`a malformed ${channel} request is rejected without writing`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t);
+  test(`a malformed ${channel} request is rejected without writing`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t);
     settings.save({ ...settings.get(), hotkey: "Kept" });
 
     // Refused at the IPC boundary (main/ipc-guard.js) before the handler runs.
-    assert.deepStrictEqual(handlers[channel]({}, null), { ok: false, error: "Invalid request" });
-    assert.deepStrictEqual(handlers[channel]({}, { settings: "nope" }), { ok: false, error: "Invalid request" });
+    assert.deepStrictEqual(await handlers[channel]({}, null), { ok: false, error: "Invalid request" });
+    assert.deepStrictEqual(await handlers[channel]({}, { settings: "nope" }), { ok: false, error: "Invalid request" });
     assert.strictEqual(readFile().hotkey, "Kept");
   });
 }
@@ -225,8 +227,8 @@ for (const channel of ["settings:save", "wizard:complete"]) {
 // A baseline value of the wrong type is not something the form saw from main,
 // so it must not let main overwrite the form's choice; a well-typed field next
 // to it still reconciles.
-test("baseline fields of the wrong type leave the form's value in place", (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+test("baseline fields of the wrong type leave the form's value in place", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
   settings.save(settings.get());
   const { snapshot } = openForm(settings);
   writeMainSide(settings); // main: mode clipboard, remind false
@@ -236,18 +238,18 @@ test("baseline fields of the wrong type leave the form's value in place", (t) =>
     output: { ...snapshot.output, mode: "paste-copy" },
     updates: { ...snapshot.updates, remind: true },
   };
-  handlers["settings:save"]({}, { settings: edited, baseline: { outputMode: 7, remind: "yes" } });
+  await handlers["settings:save"]({}, { settings: edited, baseline: { outputMode: 7, remind: "yes" } });
   assert.strictEqual(readFile().output.mode, "paste-copy");
   assert.strictEqual(readFile().updates.remind, true);
 
   writeMainSide(settings);
-  handlers["settings:save"]({}, { settings: edited, baseline: { outputMode: "paste", remind: "yes" } });
+  await handlers["settings:save"]({}, { settings: edited, baseline: { outputMode: "paste", remind: "yes" } });
   assert.strictEqual(readFile().output.mode, "clipboard", "the well-typed field still reconciles");
   assert.strictEqual(readFile().updates.remind, true);
 });
 
-test("every successful save broadcasts settings:changed and refreshes the tray", (t) => {
-  const { settings, calls } = loadIpc(t);
+test("every successful save broadcasts settings:changed and refreshes the tray", async (t) => {
+  const { settings, calls } = await loadIpc(t);
   settings.save(settings.get());
   calls.broadcasts.length = 0;
   calls.trayRefresh = 0;
@@ -285,8 +287,8 @@ test("every successful save broadcasts settings:changed and refreshes the tray",
 
 // #190: Clear history left "Copy last transcription" enabled (and silently
 // doing nothing) because the tray was never rebuilt.
-test("history:clear refreshes the tray", (t) => {
-  const { handlers, calls } = loadIpc(t);
+test("history:clear refreshes the tray", async (t) => {
+  const { handlers, calls } = await loadIpc(t);
   calls.trayRefresh = 0;
 
   assert.deepStrictEqual(handlers["history:clear"](), { ok: true });
@@ -297,9 +299,9 @@ test("history:clear refreshes the tray", (t) => {
 });
 
 // #287: a failed delete reached Settings as success.
-test("history:clear hands a failed delete back to Settings", (t) => {
+test("history:clear hands a failed delete back to Settings", async (t) => {
   const failed = { ok: false, error: "EPERM" };
-  const { handlers } = loadIpc(t, { clearResult: failed });
+  const { handlers } = await loadIpc(t, { clearResult: failed });
   assert.deepStrictEqual(handlers["history:clear"](), failed);
 });
 
@@ -309,7 +311,7 @@ test("removing a custom model keeps settings written while its files were delete
   let finishRemove;
   let beginRemove;
   const removing = new Promise((resolve) => (beginRemove = resolve));
-  const { handlers, settings, readFile } = loadIpc(t, {
+  const { handlers, settings, readFile } = await loadIpc(t, {
     remove: () => new Promise((resolve) => {
       finishRemove = resolve;
       beginRemove();
@@ -329,7 +331,7 @@ test("removing a custom model keeps settings written while its files were delete
 });
 
 test("remembered spellings survive a stale Settings save with independent dictionary edits", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, dictionary: ["remove", "keep"] } });
   const snapshot = settings.get();
   const baseline = require("../renderer/settings-sync").sharedBaseline(snapshot);
@@ -340,7 +342,7 @@ test("remembered spellings survive a stale Settings save with independent dictio
 });
 
 test("remember with heard words saves the spelling and its alias together", async (t) => {
-  const { handlers, readFile } = loadIpc(t);
+  const { handlers, readFile } = await loadIpc(t);
   const result = await handlers["correction:remember"]({}, { spelling: "Earheart", heard: "air heart" });
   assert.strictEqual(result.ok, true);
   assert.strictEqual(result.alias, true);
@@ -352,7 +354,7 @@ test("remember with heard words saves the spelling and its alias together", asyn
 });
 
 test("remember refuses an alias another term owns and saves nothing", async (t) => {
-  const { handlers, readFile } = loadIpc(t);
+  const { handlers, readFile } = await loadIpc(t);
   await handlers["correction:remember"]({}, { spelling: "Earheart", heard: "air heart" });
   const before = readFile().cleanup;
   const result = await handlers["correction:remember"]({}, { spelling: "Airheart", heard: "Air Heart" });
@@ -367,7 +369,7 @@ test("remember refuses an alias another term owns and saves nothing", async (t) 
 });
 
 test("an alias remembered while Settings is open survives its stale save with independent edits", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, aliases: [{ term: "Earheart", heard: ["air heart", "old"] }] } });
   const snapshot = settings.get();
   const baseline = require("../renderer/settings-sync").sharedBaseline(snapshot);
@@ -381,7 +383,7 @@ test("an alias remembered while Settings is open survives its stale save with in
 });
 
 test("a stale Settings save that conflicts with a remembered alias fails and keeps it", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   const snapshot = settings.get();
   const baseline = require("../renderer/settings-sync").sharedBaseline(snapshot);
   assert.strictEqual((await handlers["correction:remember"]({}, { spelling: "Other", heard: "Earheart" })).ok, true);
@@ -391,7 +393,7 @@ test("a stale Settings save that conflicts with a remembered alias fails and kee
 });
 
 test("remember failure preserves existing dictionary and reports failure", async (t) => {
-  const { settings, handlers } = loadIpc(t);
+  const { settings, handlers } = await loadIpc(t);
   const before = settings.get().cleanup.dictionary;
   const originalSave = settings.save;
   settings.save = () => { throw new Error("disk full"); };
@@ -405,14 +407,14 @@ test("remember failure preserves existing dictionary and reports failure", async
 // #68: with "Deliver as one line" on, a copy is one line too — it is how a
 // corrected prompt reaches a terminal agent.
 test("transcript copies follow Deliver as one line", async (t) => {
-  const { handlers, settings, calls } = loadIpc(t);
+  const { handlers, settings, calls } = await loadIpc(t);
   settings.save({ ...settings.get(), output: { ...settings.get().output, singleLine: true } });
   await handlers["transcript:copy"]({}, "first part\n\nsecond part");
   assert.deepStrictEqual(calls.deliveries.at(-1), { text: "first part second part", cfg: { mode: "clipboard" } });
 });
 
 test("explicit transcript copies use clipboard-only delivery and reject invalid payloads", async (t) => {
-  const { handlers, calls } = loadIpc(t);
+  const { handlers, calls } = await loadIpc(t);
   assert.deepStrictEqual(await handlers["transcript:copy"]({}, "corrected prompt"), { ok: true });
   assert.deepStrictEqual(calls.deliveries, [{ text: "corrected prompt", cfg: { mode: "clipboard" } }]);
   for (const value of [null, {}, " ", "x".repeat(1000001)]) {
@@ -422,7 +424,7 @@ test("explicit transcript copies use clipboard-only delivery and reject invalid 
 });
 
 test("correction and copying cannot interrupt an active dictation", async (t) => {
-  const { handlers, calls } = loadIpc(t, { canCorrect: () => false });
+  const { handlers, calls } = await loadIpc(t, { canCorrect: () => false });
   for (const channel of ["correction:open", "transcript:copy"]) {
     const result = await handlers[channel]({}, "text");
     assert.strictEqual(result.ok, false);
@@ -433,7 +435,7 @@ test("correction and copying cannot interrupt an active dictation", async (t) =>
 
 
 test("an unavailable History entry cannot open a correction while idle", async (t) => {
-  const { handlers, calls, history } = loadIpc(t, { realHistory: true });
+  const { handlers, calls, history } = await loadIpc(t, { realHistory: true });
   history.add({ text: "saved words" }, { enabled: true, limit: 100 });
   const [entry] = history.list();
   // Matching words and timestamp are not enough any more: only the entry id.
@@ -446,7 +448,7 @@ test("an unavailable History entry cannot open a correction while idle", async (
 });
 
 test("correction:open opens the saved History entry with that id", async (t) => {
-  const { handlers, calls, history } = loadIpc(t, { realHistory: true });
+  const { handlers, calls, history } = await loadIpc(t, { realHistory: true });
   const id = history.add({ text: "fix my spelling" }, { enabled: true, limit: 100 });
   assert.deepStrictEqual(await handlers["correction:open"]({}, { id, text: "forged words" }), { ok: true });
   assert.deepStrictEqual(calls.corrections.map((entry) => entry.text), ["fix my spelling"]);
@@ -458,7 +460,7 @@ const HISTORY_CFG = { enabled: true, limit: 100 };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("history:search answers one filtered page from saved History", async (t) => {
-  const { handlers, history } = loadIpc(t, { realHistory: true });
+  const { handlers, history } = await loadIpc(t, { realHistory: true });
   for (const text of ["deploy the app", "write the tests", "deploy again"]) history.add({ text }, HISTORY_CFG);
   const result = await handlers["history:search"]({}, { query: "DEPLOY", offset: 0, limit: 1 });
   assert.strictEqual(result.ok, true);
@@ -469,7 +471,7 @@ test("history:search answers one filtered page from saved History", async (t) =>
 });
 
 test("history:search refuses a malformed request instead of guessing", async (t) => {
-  const { handlers } = loadIpc(t, { realHistory: true });
+  const { handlers } = await loadIpc(t, { realHistory: true });
   for (const request of [null, "deploy", 5, { query: 5 }, { query: ["deploy"] }]) {
     const result = await handlers["history:search"]({}, request);
     assert.strictEqual(result.ok, false, JSON.stringify(request));
@@ -478,7 +480,7 @@ test("history:search refuses a malformed request instead of guessing", async (t)
 });
 
 test("history:delete removes one entry, refreshes the tray and drops its held-back copy", async (t) => {
-  const { handlers, calls, history, userData } = loadIpc(t, { realHistory: true });
+  const { handlers, calls, history, userData } = await loadIpc(t, { realHistory: true });
   history.add({ text: "older" }, HISTORY_CFG);
   const id = history.add({ text: "private" }, HISTORY_CFG);
   history.add({ text: "newer" }, HISTORY_CFG);
@@ -494,7 +496,7 @@ test("history:delete removes one entry, refreshes the tray and drops its held-ba
 });
 
 test("history:delete refuses an id that is not one, and an unknown id deletes nothing", async (t) => {
-  const { handlers, calls, history } = loadIpc(t, { realHistory: true });
+  const { handlers, calls, history } = await loadIpc(t, { realHistory: true });
   history.add({ text: "keep me" }, HISTORY_CFG);
   calls.trayRefresh = 0;
   for (const id of [undefined, null, 42, "", "../history", "x".repeat(65), { id: "x" }]) {
@@ -507,7 +509,7 @@ test("history:delete refuses an id that is not one, and an unknown id deletes no
 });
 
 test("history:delete hands a failed write back to Settings and keeps the entry", async (t) => {
-  const { handlers, calls, history } = loadIpc(t, { realHistory: true });
+  const { handlers, calls, history } = await loadIpc(t, { realHistory: true });
   const id = history.add({ text: "still here" }, HISTORY_CFG);
   await settle();
   calls.trayRefresh = 0;
@@ -528,13 +530,13 @@ test("history:delete hands a failed write back to Settings and keeps the entry",
 });
 
 test("copying is allowed while recording even though correction cannot open", async (t) => {
-  const { handlers, calls } = loadIpc(t, { canCorrect: () => false, canCopy: () => true });
+  const { handlers, calls } = await loadIpc(t, { canCorrect: () => false, canCopy: () => true });
   assert.strictEqual((await handlers["transcript:copy"]({}, "previous prompt")).ok, true);
   assert.strictEqual(calls.deliveries.length, 1);
 });
 
 test("cleanup:prompt-offer saves the answer at once and is not offered again", async (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+  const { handlers, settings, readFile } = await loadIpc(t);
   const own = "My own rules.";
   settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, systemPrompt: own } });
   const offer = settings.cleanupPromptOffer(settings.get());
@@ -557,28 +559,21 @@ test("cleanup:prompt-offer saves the answer at once and is not offered again", a
 
 /* ---- Kept recordings (#343) ---- */
 
-function keyring() {
-  return {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => "gnome_libsecret",
-    encryptString: (text) => Buffer.from(`k:${text}`),
-    decryptString: (buf) => buf.toString().slice(2),
-  };
-}
+const { keyring } = require("./helpers/safe-storage");
 
 const LIMITS = { maxAgeDays: 30, maxMegabytes: 1024 };
 const WAV = Buffer.from("RIFF\x24\x00\x00\x00WAVEfmt fake audio");
 
-function withRecording(t, opts = {}) {
-  const rig = loadIpc(t, { realHistory: true, safeStorage: keyring(), ...opts });
+async function withRecording(t, opts = {}) {
+  const rig = await loadIpc(t, { realHistory: true, safeStorage: keyring(), ...opts });
   const id = rig.history.add({ text: "kept words" }, HISTORY_CFG);
   const other = rig.history.add({ text: "no audio" }, HISTORY_CFG);
-  assert.deepStrictEqual(rig.recordings.getStore().save(id, WAV, { limits: LIMITS }), { ok: true });
+  assert.deepStrictEqual(await rig.recordings.getStore().save(id, WAV, { limits: LIMITS }), { ok: true });
   return { ...rig, id, other, file: path.join(rig.userData, "audio", `${id}.wav.enc`) };
 }
 
 test("history:search marks which entries have a kept recording", async (t) => {
-  const { handlers, id, other, file } = withRecording(t);
+  const { handlers, id, other, file } = await withRecording(t);
   let result = await handlers["history:search"]({}, {});
   assert.strictEqual(result.entries.find((e) => e.id === id).audio, "kept");
   assert.strictEqual("audio" in result.entries.find((e) => e.id === other), false);
@@ -591,7 +586,7 @@ test("history:search marks which entries have a kept recording", async (t) => {
 });
 
 test("history:audio-get returns the original WAV, and only for an entry in History", async (t) => {
-  const { handlers, id, other } = withRecording(t);
+  const { handlers, id, other } = await withRecording(t);
   const got = await handlers["history:audio-get"]({}, id);
   assert.strictEqual(got.ok, true);
   assert.ok(Buffer.from(got.wav).equals(WAV));
@@ -601,7 +596,7 @@ test("history:audio-get returns the original WAV, and only for an entry in Histo
 });
 
 test("history:audio-get reports damaged audio as unreadable", async (t) => {
-  const { handlers, id, file } = withRecording(t);
+  const { handlers, id, file } = await withRecording(t);
   const bytes = fs.readFileSync(file);
   bytes[bytes.length - 1] ^= 1;
   fs.writeFileSync(file, bytes);
@@ -611,7 +606,7 @@ test("history:audio-get reports damaged audio as unreadable", async (t) => {
 test("history:audio-export saves the original WAV where the user picks; cancel writes nothing", async (t) => {
   let answer = { canceled: true };
   const asked = [];
-  const { handlers, id, other, userData } = withRecording(t, { saveDialog: async (opts) => { asked.push(opts); return answer; } });
+  const { handlers, id, other, userData } = await withRecording(t, { saveDialog: async (opts) => { asked.push(opts); return answer; } });
   assert.deepStrictEqual(await handlers["history:audio-export"]({ sender: {} }, id), { ok: false, cancelled: true });
   assert.match(asked[0].defaultPath, /earheart-.*\.wav$/);
   const dest = path.join(userData, "export.wav");
@@ -629,21 +624,21 @@ test("history:audio-export saves the original WAV where the user picks; cancel w
 });
 
 test("history:delete removes the entry's kept recording too", async (t) => {
-  const { handlers, id, file, recordings } = withRecording(t);
+  const { handlers, id, file, recordings } = await withRecording(t);
   assert.ok(fs.existsSync(file));
   assert.deepStrictEqual(handlers["history:delete"]({}, id), { ok: true, removed: true });
   assert.strictEqual(fs.existsSync(file), false);
-  assert.strictEqual(recordings.getStore().status().count, 0);
+  assert.strictEqual((await recordings.getStore().status()).count, 0);
 });
 
 test("history:clear removes every kept recording and the key", async (t) => {
-  const { handlers, userData } = withRecording(t);
+  const { handlers, userData } = await withRecording(t);
   assert.deepStrictEqual(handlers["history:clear"](), { ok: true });
   assert.deepStrictEqual(fs.readdirSync(path.join(userData, "audio")), []);
 });
 
 test("recordings:status and recordings:clear: History text stays", async (t) => {
-  const { handlers, history, calls } = withRecording(t);
+  const { handlers, history, calls } = await withRecording(t);
   const status = await handlers["recordings:status"]();
   assert.strictEqual(status.secure, true);
   assert.strictEqual(status.count, 1);
@@ -658,7 +653,7 @@ test("recordings:status and recordings:clear: History text stays", async (t) => 
 });
 
 test("recordings:status says why without secure storage", async (t) => {
-  const { handlers } = loadIpc(t, { realHistory: true, safeStorage: { ...keyring(), getSelectedStorageBackend: () => "basic_text", isEncryptionAvailable: () => false } });
+  const { handlers } = await loadIpc(t, { realHistory: true, safeStorage: keyring({ backend: "basic_text", available: false }) });
   const status = await handlers["recordings:status"]();
   assert.strictEqual(status.secure, false);
   assert.match(status.reason, /can't be encrypted/);
@@ -666,7 +661,7 @@ test("recordings:status says why without secure storage", async (t) => {
 
 test("history:retranscribe hands a valid id to the pipeline and refuses anything else", async (t) => {
   const seen = [];
-  const { handlers } = loadIpc(t, { realHistory: true, retranscribe: async (id) => { seen.push(id); return { ok: true, stored: true }; } });
+  const { handlers } = await loadIpc(t, { realHistory: true, retranscribe: async (id) => { seen.push(id); return { ok: true, stored: true }; } });
   const id = "4a1b2c3d-0000-4000-8000-000000000000";
   assert.deepStrictEqual(await handlers["history:retranscribe"]({}, id), { ok: true, stored: true });
   assert.deepStrictEqual(await handlers["history:retranscribe"]({}, "../x"), { ok: false, error: "missing" });
@@ -676,9 +671,9 @@ test("history:retranscribe hands a valid id to the pipeline and refuses anything
 // #348: Appearance is edited only in Settings, but the wizard's save spreads
 // the snapshot it opened with. A stale wizard completing after Settings saved
 // Light must not put the old appearance back.
-test("a stale wizard does not overwrite an appearance saved in Settings", (t) => {
+test("a stale wizard does not overwrite an appearance saved in Settings", async (t) => {
   const { sharedBaseline } = require("../renderer/settings-sync");
-  const { handlers, settings, readFile } = loadIpc(t);
+  const { handlers, settings, readFile } = await loadIpc(t);
   settings.save(settings.get());
   // Both forms open on the same snapshot, with the baseline the pages send.
   const wizard = settings.get();
@@ -686,17 +681,17 @@ test("a stale wizard does not overwrite an appearance saved in Settings", (t) =>
   const editor = settings.get();
   assert.strictEqual(wizardBaseline.appearance, "system");
 
-  handlers["settings:save"]({}, { settings: { ...editor, appearance: "light" }, baseline: sharedBaseline(editor) });
+  await handlers["settings:save"]({}, { settings: { ...editor, appearance: "light" }, baseline: sharedBaseline(editor) });
   assert.strictEqual(readFile().appearance, "light");
 
-  const reply = handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: wizardBaseline });
+  const reply = await handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: wizardBaseline });
   assert.strictEqual(readFile().appearance, "light", "the live appearance wins over the wizard's stale copy");
   assert.strictEqual(reply.settings.appearance, "light");
   assert.strictEqual(readFile().hotkey, "F9", "the wizard's own edit still lands");
 
   // And Settings can still change it: its baseline matches the live value.
   const again = settings.get();
-  handlers["settings:save"]({}, { settings: { ...again, appearance: "dark" }, baseline: sharedBaseline(again) });
+  await handlers["settings:save"]({}, { settings: { ...again, appearance: "dark" }, baseline: sharedBaseline(again) });
   assert.strictEqual(readFile().appearance, "dark");
 });
 
@@ -730,17 +725,17 @@ const wizardSettingsOnly = {
 };
 
 for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
-  test(`wizard preserves concurrent Settings-only ${section} changes on disk and in its reply`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t, { safeStorage: keyring() });
+  test(`wizard preserves concurrent Settings-only ${section} changes on disk and in its reply`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t, { safeStorage: keyring() });
     const wizard = settings.get();
     const editor = settings.get();
     const value = patch && typeof patch === "object" ? { ...editor[section], ...patch } : patch;
-    handlers["settings:save"]({}, { settings: { ...editor, [section]: value }, baseline: sharedBaseline(editor) });
+    await handlers["settings:save"]({}, { settings: { ...editor, [section]: value }, baseline: sharedBaseline(editor) });
     const live = settings.get();
     const liveDisk = readFile()[section];
     assert.notDeepStrictEqual(live[section], wizard[section], "fixture must change the live setting");
     if (section === "recordings") assert.strictEqual(live.recordings.keep, true);
-    const reply = handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: sharedBaseline(wizard) });
+    const reply = await handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: sharedBaseline(wizard) });
     assert.deepStrictEqual(reply.settings[section], shown(live)[section]);
     // Secret fields are encrypted on disk; reading via settings.get checks their plaintext value.
     const diskSection = readFile()[section];
@@ -754,8 +749,8 @@ for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
   });
 }
 
-test("wizard applies all 11 owned leaves without replacing their live siblings", (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+test("wizard applies all 11 owned leaves without replacing their live siblings", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
   const wizard = settings.get();
   const live = settings.save({ ...wizard, stt: { ...wizard.stt, engine: "remote" }, cleanup: { ...wizard.cleanup, engine: "remote" } });
   const owned = {
@@ -765,7 +760,7 @@ test("wizard applies all 11 owned leaves without replacing their live siblings",
     cleanup: { enabled: false, engine: "builtin", builtin: { model: "wizard-cleanup" }, style: "custom" },
     audio: { deviceId: "wizard-mic", duckOtherAudio: true, duckLevelPercent: 35 },
   };
-  const reply = handlers["wizard:complete"]({}, { settings: owned, baseline: sharedBaseline(wizard) });
+  const reply = await handlers["wizard:complete"]({}, { settings: owned, baseline: sharedBaseline(wizard) });
   const expected = {
     ...live, ...owned,
     output: { ...live.output, ...owned.output },
@@ -778,70 +773,70 @@ test("wizard applies all 11 owned leaves without replacing their live siblings",
 });
 
 for (const malformed of [undefined, null, [], "invalid", 7]) {
-  test(`wizard ignores absent or malformed sections (${JSON.stringify(malformed)})`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t);
+  test(`wizard ignores absent or malformed sections (${JSON.stringify(malformed)})`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t);
     const live = settings.save(settings.get());
-    const reply = handlers["wizard:complete"]({}, { settings: { stt: malformed, cleanup: malformed, audio: malformed, output: malformed } });
+    const reply = await handlers["wizard:complete"]({}, { settings: { stt: malformed, cleanup: malformed, audio: malformed, output: malformed } });
     assert.deepStrictEqual(reply.settings, shown(live));
     assert.deepStrictEqual(readFile(), live);
   });
 }
 
-test("wizard ignores malformed nested builtin while applying valid cleanup siblings", (t) => {
-  const { handlers, settings } = loadIpc(t);
+test("wizard ignores malformed nested builtin while applying valid cleanup siblings", async (t) => {
+  const { handlers, settings } = await loadIpc(t);
   const live = settings.get();
-  const reply = handlers["wizard:complete"]({}, { settings: { cleanup: { builtin: null, enabled: false } } });
+  const reply = await handlers["wizard:complete"]({}, { settings: { cleanup: { builtin: null, enabled: false } } });
   assert.deepStrictEqual(reply.settings.cleanup, { ...shown(live).cleanup, enabled: false });
 });
 
 for (const baseline of [undefined, { outputMode: "paste-copy" }, { outputMode: "paste" }]) {
-  test(`wizard output reconciliation retains legacy semantics (${JSON.stringify(baseline)})`, (t) => {
-    const { handlers, settings, readFile } = loadIpc(t);
+  test(`wizard output reconciliation retains legacy semantics (${JSON.stringify(baseline)})`, async (t) => {
+    const { handlers, settings, readFile } = await loadIpc(t);
     const initial = settings.get();
     settings.save({ ...initial, output: { ...initial.output, mode: "paste", restoreClipboard: false } });
     const wizard = settings.get();
     settings.save({ ...wizard, output: { ...wizard.output, restoreClipboard: true, singleLine: true } });
-    handlers["wizard:complete"]({}, { settings: wizard, baseline });
+    await handlers["wizard:complete"]({}, { settings: wizard, baseline });
     assert.strictEqual(readFile().output.restoreClipboard, baseline?.outputMode === "paste-copy");
     assert.strictEqual(readFile().output.singleLine, true);
   });
 }
 
-test("wizard cannot resurrect vocabulary or aliases removed after it opened", (t) => {
-  const { handlers, settings, readFile } = loadIpc(t);
+test("wizard cannot resurrect vocabulary or aliases removed after it opened", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
   const initial = settings.get();
   const wizard = settings.save({ ...initial, cleanup: { ...initial.cleanup, dictionary: ["Old"], aliases: [{ term: "Old", heard: ["old word"] }] } });
   const editor = settings.get();
-  handlers["settings:save"]({}, { settings: { ...editor, cleanup: { ...editor.cleanup, dictionary: ["New"], aliases: [{ term: "New", heard: ["new word"] }] } }, baseline: sharedBaseline(editor) });
+  await handlers["settings:save"]({}, { settings: { ...editor, cleanup: { ...editor.cleanup, dictionary: ["New"], aliases: [{ term: "New", heard: ["new word"] }] } }, baseline: sharedBaseline(editor) });
   const live = settings.get().cleanup;
-  const reply = handlers["wizard:complete"]({}, { settings: wizard, baseline: sharedBaseline(wizard) });
+  const reply = await handlers["wizard:complete"]({}, { settings: wizard, baseline: sharedBaseline(wizard) });
   assert.deepStrictEqual(reply.settings.cleanup, shown({ cleanup: live }).cleanup);
   assert.deepStrictEqual(readFile().cleanup, live);
 });
 
 // #349: like appearance, the UI language is edited only in Settings.
-test("a stale wizard does not overwrite a UI language saved in Settings", (t) => {
+test("a stale wizard does not overwrite a UI language saved in Settings", async (t) => {
   const locales = require("../renderer/locales");
   locales.ro = { "meta.name": "Română" };
   t.after(() => { delete locales.ro; });
   const { sharedBaseline } = require("../renderer/settings-sync");
-  const { handlers, settings, readFile } = loadIpc(t);
+  const { handlers, settings, readFile } = await loadIpc(t);
   settings.save(settings.get());
   const wizard = settings.get();
   const wizardBaseline = sharedBaseline(wizard);
   const editor = settings.get();
   assert.strictEqual(wizardBaseline.uiLanguage, "system");
 
-  handlers["settings:save"]({}, { settings: { ...editor, uiLanguage: "ro" }, baseline: sharedBaseline(editor) });
+  await handlers["settings:save"]({}, { settings: { ...editor, uiLanguage: "ro" }, baseline: sharedBaseline(editor) });
   assert.strictEqual(readFile().uiLanguage, "ro");
 
-  const reply = handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: wizardBaseline });
+  const reply = await handlers["wizard:complete"]({}, { settings: { ...wizard, hotkey: "F9" }, baseline: wizardBaseline });
   assert.strictEqual(readFile().uiLanguage, "ro", "the live language wins over the wizard's stale copy");
   assert.strictEqual(reply.settings.uiLanguage, "ro");
   assert.strictEqual(readFile().hotkey, "F9");
 
   const again = settings.get();
-  handlers["settings:save"]({}, { settings: { ...again, uiLanguage: "system" }, baseline: sharedBaseline(again) });
+  await handlers["settings:save"]({}, { settings: { ...again, uiLanguage: "system" }, baseline: sharedBaseline(again) });
   assert.strictEqual(readFile().uiLanguage, "system");
 });
 
@@ -853,7 +848,7 @@ const withBaseline = (settings) => {
 };
 
 test("two Settings windows adding different snippets both keep theirs", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   const first = withBaseline(settings);
   const second = withBaseline(settings);
   first.snapshot.snippets = [snip("snp_a", ["alpha"])];
@@ -865,7 +860,7 @@ test("two Settings windows adding different snippets both keep theirs", async (t
 });
 
 test("two windows giving different snippets one trigger: the second save fails and keeps the first", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   const first = withBaseline(settings);
   const second = withBaseline(settings);
   first.snapshot.snippets = [snip("snp_a", ["My Address"])];
@@ -879,7 +874,7 @@ test("two windows giving different snippets one trigger: the second save fails a
 });
 
 test("an invalid snippet list is refused before hotkeys or disk are touched", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   settings.save(settings.get());
   const before = JSON.stringify(readFile());
   const { snapshot, baseline } = withBaseline(settings);
@@ -889,7 +884,7 @@ test("an invalid snippet list is refused before hotkeys or disk are touched", as
 });
 
 test("a save from a form that has no snippets key keeps the saved snippets", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   settings.save({ ...settings.get(), snippets: [snip("snp_a", ["alpha"])] });
   const { snapshot } = withBaseline(settings);
   delete snapshot.snippets;
@@ -898,7 +893,7 @@ test("a save from a form that has no snippets key keeps the saved snippets", asy
 });
 
 test("the wizard passes snippets saved elsewhere through its stale copy", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t);
+  const { settings, handlers, readFile } = await loadIpc(t);
   const wizard = withBaseline(settings); // opens with none
   settings.save({ ...settings.get(), snippets: [snip("snp_a", ["alpha"])] });
   await handlers["settings:save"]({}, { settings: wizard.snapshot, baseline: wizard.baseline });
@@ -930,7 +925,7 @@ function openRedactedForm(handlers) {
 
 for (const [name, safeStorage] of [["with secure storage", keyring()], ["without secure storage", null]]) {
   test(`no renderer-bound settings reply carries an API key (${name})`, async (t) => {
-    const { settings, handlers } = loadIpc(t, { safeStorage });
+    const { settings, handlers } = await loadIpc(t, { safeStorage });
     seedKeys(settings);
     const { data, snapshot, baseline } = openRedactedForm(handlers);
     assertNoKeys(data, "settings:get");
@@ -947,7 +942,7 @@ for (const [name, safeStorage] of [["with secure storage", keyring()], ["without
   });
 
   test(`saving other settings from the opened form keeps every stored key (${name})`, async (t) => {
-    const { settings, handlers, readFile } = loadIpc(t, { safeStorage });
+    const { settings, handlers, readFile } = await loadIpc(t, { safeStorage });
     seedKeys(settings);
     const { snapshot, baseline } = openRedactedForm(handlers);
     snapshot.stt.apiKey = ""; // an untouched key field
@@ -958,7 +953,7 @@ for (const [name, safeStorage] of [["with secure storage", keyring()], ["without
 }
 
 test("a typed key replaces the stored one and an explicit clear removes it", async (t) => {
-  const { settings, handlers } = loadIpc(t, { safeStorage: keyring() });
+  const { settings, handlers } = await loadIpc(t, { safeStorage: keyring() });
   seedKeys(settings);
   const { snapshot, baseline } = openRedactedForm(handlers);
   snapshot.stt.apiKey = "sk-new-stt";
@@ -971,7 +966,7 @@ test("a typed key replaces the stored one and an explicit clear removes it", asy
 });
 
 test("a key status sent back by a form is not persisted", async (t) => {
-  const { settings, handlers, readFile } = loadIpc(t, { safeStorage: keyring() });
+  const { settings, handlers, readFile } = await loadIpc(t, { safeStorage: keyring() });
   seedKeys(settings);
   const { snapshot, baseline } = openRedactedForm(handlers);
   snapshot.stt.apiKeySet = true;

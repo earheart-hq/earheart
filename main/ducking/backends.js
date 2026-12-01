@@ -569,6 +569,11 @@ function createWindowsBackend(helper) {
 // The backends to try on `platform`, best first; the first whose probe answers
 // is used.
 // `spawn` (child_process.spawn) starts the Windows helper.
+/**
+ * @param {string} platform
+ * @param {Function} run
+ * @param {{ spawn?: Function, timeoutMs?: number }} [opts]
+ */
 function candidates(platform, run, { spawn = require("node:child_process").spawn, timeoutMs } = {}) {
   if (platform === "darwin") return [createMacBackend(run)];
   if (platform === "win32") return [createWindowsBackend(createWinHelper(spawn, { timeoutMs }))];

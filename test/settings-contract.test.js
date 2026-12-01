@@ -15,6 +15,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { createOverlayVm } = require("./helpers/overlay-vm");
 
 const { DEFAULTS } = require("../main/settings");
 
@@ -186,13 +187,8 @@ test("the always-visible History section stays live (no active-tab guard)", () =
     /earheart\.on\("history:changed", \(change\) => \{ if \(!change\?\.updated\) historyPage = 0; renderHistory\(\);/,
     "history:changed must rerender unconditionally, resetting to the newest page unless the change is an update"
   );
-  // And the one sender that announces a new entry doesn't mark it an update.
-  const pipelineJs = fs.readFileSync(path.join(__dirname, "..", "main", "pipeline.js"), "utf8");
-  assert.match(
-    pipelineJs,
-    /history\.add\([^\n]*\n\s*windows\.sendToSettings\("history:changed"\);/,
-    "a new dictation's history:changed must carry no { updated } so Settings shows the newest page"
-  );
+  // That a new dictation's history:changed carries no { updated } is
+  // exercised in pipeline.test.js.
   // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
   const init = js.slice(js.lastIndexOf("async function bootSettings()"));
   assert.ok(
@@ -831,14 +827,8 @@ test("Save never closes Settings; the footer's Close button does", () => {
   const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
   assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
   assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
-  // The other invoke answers a close main held for unsaved edits (epic #427
-  // M2): it runs only inside the settings:close-request handler, i.e. after
-  // the user's own Close, X or quit, once they chose Save or Discard.
-  const invokes = [...js.matchAll(/earheart\.invoke\("settings:close"\)/g)];
-  assert.equal(invokes.length, 2, "only the Close button and the close question close Settings");
-  const question = js.slice(js.indexOf('earheart.on("settings:close-request"'));
-  assert.ok(js.indexOf('earheart.on("settings:close-request"') > 0, "the close question exists");
-  assert.ok(question.indexOf('earheart.invoke("settings:close")') > 0 && invokes[1].index > js.indexOf('earheart.on("settings:close-request"'));
+  // The close question's own Save / Discard (epic #427 M2) is exercised in
+  // settings-smoke.js and test/windows.test.js, not pinned here.
   // With the window staying open, a failed Save's clear-timer must not wipe
   // the next Save's "Saved".
   // \r?\n: Windows checkouts carry CRLF.
@@ -945,25 +935,16 @@ test("Save names each limit it stored differently from what was typed", () => {
   ]);
 });
 
-test("the recording limit fields offer exactly the range main clamps to", () => {
-  const settingsJs = fs.readFileSync(path.join(__dirname, "..", "main", "settings.js"), "utf8");
-  for (const [id, key] of [["recordings-days", "maxAgeDays"], ["recordings-mb", "maxMegabytes"]]) {
-    const match = settingsJs.match(new RegExp(`section: "recordings", key: "${key}", min: (\\d+), max: (\\d+)`));
-    assert.ok(match, key);
-    const range = inputRange(id);
-    assert.deepStrictEqual([String(range.min), String(range.max)], [match[1], match[2]], id);
-  }
-});
+// That the recording limit and typing-speed fields offer exactly the range
+// main clamps to is exercised against the real save in
+// settings-persistence.test.js.
 
 test("the overlay's recording cap accepts exactly the max-seconds field's range", () => {
   // overlay.js re-validates the cap it is sent; its bounds must not drift
   // from the field's, or a value Settings saved would be overridden.
-  const overlayJs = fs.readFileSync(path.join(RENDERER, "overlay.js"), "utf8");
-  const context = {};
-  require("node:vm").runInNewContext(
-    `${extractFunction(overlayJs, "recordingCapSeconds")}; this.cap = recordingCapSeconds;`,
-    context
-  );
+  // The real overlay page's validator (overlay-contract.test.js drives it
+  // through record:start).
+  const context = { cap: createOverlayVm().eval("recordingCapSeconds") };
   const { min, max } = inputRange("max-seconds");
   assert.strictEqual(context.cap(Number(min)), Number(min));
   assert.strictEqual(context.cap(Number(max)), Number(max));
@@ -984,12 +965,7 @@ test("the overlay's recording cap accepts exactly the max-seconds field's range"
 test("the overlay counts down only the last minute before the cap", () => {
   // The cap stops the take; the user gets the last 60 s of capture as a
   // countdown so they can finish the thought instead of being cut off.
-  const overlayJs = fs.readFileSync(path.join(RENDERER, "overlay.js"), "utf8");
-  const context = {};
-  require("node:vm").runInNewContext(
-    `${extractFunction(overlayJs, "capCountdown")}; this.left = capCountdown;`,
-    context
-  );
+  const context = { left: createOverlayVm().eval("capCountdown") };
   const cap = DEFAULTS.audio.maxRecordingSeconds;
   // Before the last minute: no countdown.
   assert.strictEqual(context.left(0, cap), null);
@@ -1057,12 +1033,7 @@ test("the Usage section never parses text as HTML and uses no colour literals", 
   assert.doesNotMatch(rules, /var\(--accent\)/, "no coral on a non-voice surface (One Voice Rule)");
 });
 
-test("the typing-speed field offers exactly the range main clamps to", () => {
-  const settingsJs = fs.readFileSync(path.join(__dirname, "..", "main", "settings.js"), "utf8");
-  const match = settingsJs.match(/section: "usage", key: "typingWpm", min: (\d+), max: (\d+)/);
-  assert.ok(match);
-  const range = inputRange("typing-wpm");
-  assert.deepStrictEqual([String(range.min), String(range.max)], [match[1], match[2]]);
+test("the typing-speed baseline defaults to 40 wpm, with Usage on", () => {
   assert.strictEqual(DEFAULTS.usage.typingWpm, 40);
   assert.strictEqual(DEFAULTS.usage.enabled, true);
 });

@@ -10,12 +10,10 @@ const path = require("node:path");
 const registry = require("./engines/registry");
 const logger = require("./util/logger");
 const secretStore = require("./secret-store");
-const { DEFAULT_STYLE, styleById, NEUTRAL_SAMPLING } = require("./cleanup-styles");
-const { normalizeAliases } = require("../renderer/aliases");
-const i18nCore = require("../renderer/i18n");
-const { sanitizeFormatting, DEFAULT_FORMATTING_STYLE } = require("./formatting-profiles");
-const { normalizePackIds } = require("../renderer/vocab-packs");
-const { normalizeSnippets } = require("../renderer/snippets");
+const { DEFAULT_STYLE, styleById } = require("./cleanup-styles");
+const { DEFAULT_FORMATTING_STYLE } = require("./formatting-profiles");
+const schema = require("./settings-schema");
+const { unwrapPrompt } = schema;
 
 // The invariant core of the cleanup instructions, inlined into the model's user
 // turn (not used as a chat system prompt) — see main/engines/engine-worker.js
@@ -61,6 +59,10 @@ const DEFAULT_CLEANUP_PROMPT = [
 ].join("\n");
 
 const DEFAULTS = {
+  // The settings-file format (main/settings-schema.js): an older file is
+  // migrated once on load and the new version written back. Always the
+  // current version in memory; save() stamps it, whatever the caller passes.
+  schemaVersion: schema.SCHEMA_VERSION,
   // Global hotkey (Electron accelerator format). Press once to start
   // recording, press again to stop and transcribe.
   hotkey: "CommandOrControl+Shift+Space",
@@ -388,198 +390,21 @@ function cleanupPromptOffer(cfg) {
   return { id, kind: PREVIOUS_DEFAULT_PROMPTS.has(mine) ? "previous-default" : "custom" };
 }
 
-// Undo source-level hard wrapping in a stored prompt: within a paragraph, a line
-// that does not start a new bullet is a continuation of the one above it, so fold
-// it back up (dropping the wrap indentation). Blank-line paragraph breaks and
-// one-line-per-bullet structure are preserved.
-function unwrapPrompt(text) {
-  return text
-    .split("\n\n")
-    .map((paragraph) =>
-      paragraph
-        .split("\n")
-        .reduce((lines, line) => {
-          const trimmed = line.trim();
-          if (lines.length === 0 || trimmed.startsWith("- ")) lines.push(trimmed);
-          else lines[lines.length - 1] += ` ${trimmed}`;
-          return lines;
-        }, [])
-        .join("\n")
-    )
-    .join("\n\n");
-}
-
-// Settings files written before in-process engines existed have `stt`/`cleanup`
-// sections but no `engine` field. New defaults are "builtin", which would
-// silently switch an existing user off their configured HTTP service — so map
-// legacy configs onto the "remote" external engine instead. Idempotent: a file
-// already carrying a current `engine` is left untouched.
+// Every migration (main/settings-schema.js), as for a file with no schema
+// version: what load() does to a file written before versions existed. Kept
+// for callers and tests that hold a pre-version object.
 function migrateLegacy(stored) {
   if (!stored) return stored;
-  if (stored.stt && stored.stt.engine === undefined) {
-    stored.stt.engine = "remote";
-  }
-  // The old autostarted local STT server has been removed; it was just a
-  // "remote" endpoint with a spawned helper, so fold those users into "remote".
-  if (stored.stt && stored.stt.engine === "server") {
-    stored.stt.engine = "remote";
-  }
-  if (stored.sttServer) {
-    delete stored.sttServer;
-  }
-  if (stored.cleanup && stored.cleanup.engine === undefined) {
-    stored.cleanup.engine = "remote";
-  }
-  // chunkSeconds 5 was the old default and was never exposed in the settings
-  // UI, so a stored 5 is just a persisted default — lift it to the current
-  // one (larger silence-bounded chunks decode as accurately as a whole-file
-  // pass, which the final-transcript assembly relies on).
-  if (stored.stt?.livePreview?.chunkSeconds === 5) {
-    stored.stt.livePreview.chunkSeconds = 10;
-  }
-  // Same for the remote cleanup timeout: 60 s was the default before the
-  // dictation cap doubled to 600 s and is not in the settings UI, so a stored
-  // 60 s is a persisted default — lift it with the cap it was sized for.
-  if (stored.cleanup?.timeoutMs === 60000) {
-    stored.cleanup.timeoutMs = 120000;
-  }
-  // Older defaults stored the prompt hard-wrapped at ~72 columns (it was written
-  // as an indented template literal), which shows up in the Settings textarea as
-  // broken mid-sentence lines and stray leading spaces. Anyone who never touched
-  // the prompt has that wrapped copy saved, so re-flow it: only a prompt that
-  // unwraps to exactly the current default is replaced — an edited one won't
-  // match and is left alone.
-  if (
-    stored.cleanup &&
-    typeof stored.cleanup.systemPrompt === "string" &&
-    unwrapPrompt(stored.cleanup.systemPrompt) === DEFAULT_CLEANUP_PROMPT
-  ) {
-    stored.cleanup.systemPrompt = DEFAULT_CLEANUP_PROMPT;
-  }
-  // Configs written before the style slider existed carried a bare
-  // `cleanup.temperature` and no `style`. Fold them onto the "custom" style so
-  // behaviour is preserved exactly: their temperature is kept, and the neutral
-  // top-p/top-k/min-p baseline means nothing else reaches the model — just as
-  // before, when only temperature was ever sent.
-  if (stored.cleanup && stored.cleanup.style === undefined && stored.cleanup.temperature !== undefined) {
-    stored.cleanup.style = "custom";
-    stored.cleanup.custom = { temperature: stored.cleanup.temperature, ...NEUTRAL_SAMPLING };
-    delete stored.cleanup.temperature;
-  }
-  return stored;
+  return schema.runMigrations(stored, 0, { defaultPrompt: DEFAULT_CLEANUP_PROMPT }).settings;
 }
 
-// The ranges Settings offers for its two Performance fields (min/max on
-// #max-seconds and #idle-unload in renderer/settings.html; a test holds the
-// two copies together). Enforced here too so a hand-edited settings.json can't
-// arm a recording cap that fires at once or an idle timer past setTimeout's
-// limit. Not a migration: nothing is rewritten, the next save stores the
-// clamped value.
-const LIMITS = [
-  { section: "audio", key: "maxRecordingSeconds", min: 10, max: 3600 },
-  { section: "audio", key: "duckLevelPercent", min: 0, max: 80 },
-  { section: "audio", key: "recordSoundVolumePercent", min: 5, max: 100 },
-  { section: "engines", key: "idleUnloadMinutes", min: 0, max: 240 },
-  // Settings → History's recording limits (#recordings-days, #recordings-mb).
-  { section: "recordings", key: "maxAgeDays", min: 1, max: 365 },
-  { section: "recordings", key: "maxMegabytes", min: 50, max: 10240 },
-  // Settings → Usage's typing-speed baseline (#typing-wpm).
-  { section: "usage", key: "typingWpm", min: 10, max: 200 },
-  // Settings → Commands: the transform's timeout and output budget.
-  { section: "commands", key: "timeoutMs", min: 5000, max: 600000 },
-  { section: "commands", key: "maxOutputTokens", min: 64, max: 8192 },
-];
-
-// Clamp each limit into its range (rounded to whole units); a non-finite value
-// takes the default. Copies the touched sections: deepMerge can hand back
-// DEFAULTS' own objects, which must never change.
-function clampLimits(merged) {
-  const out = { ...merged };
-  for (const { section, key, min, max } of LIMITS) {
-    const value = out[section][key];
-    out[section] = {
-      ...out[section],
-      [key]: Number.isFinite(value)
-        ? Math.round(Math.min(max, Math.max(min, value)))
-        : DEFAULTS[section][key],
-    };
-  }
-  return out;
-}
-
-// An unknown micMode reads as "manual" and a non-boolean preference as its
-// default (a hand-edited file). Not rewritten until the next save.
-function normalizeMic(merged) {
-  const audio = merged.audio;
-  const mode = audio.micMode === "auto" ? "auto" : "manual";
-  const flag = (value) => (typeof value === "boolean" ? value : true);
-  if (
-    audio.micMode === mode &&
-    audio.micIncludeBluetooth === flag(audio.micIncludeBluetooth) &&
-    audio.micIncludeVirtual === flag(audio.micIncludeVirtual)
-  ) {
-    return merged;
-  }
-  return {
-    ...merged,
-    audio: {
-      ...audio,
-      micMode: mode,
-      micIncludeBluetooth: flag(audio.micIncludeBluetooth),
-      micIncludeVirtual: flag(audio.micIncludeVirtual),
-    },
-  };
-}
-
-// An unknown or missing appearance reads as "system". Not rewritten on disk
-// until the next save, like clampLimits.
-const APPEARANCES = ["system", "light", "dark"];
-function normalizeAppearance(merged) {
-  const out = APPEARANCES.includes(merged.appearance) ? merged : { ...merged, appearance: "system" };
-  // Same rule for the UI language (#349).
-  const language = i18nCore.normalizePreference(out.uiLanguage);
-  return language === out.uiLanguage ? out : { ...out, uiLanguage: language };
-}
-
-// An unknown activation mode reads as "toggle"; the double-tap window is
-// clamped to what Settings offers. Not rewritten until the next save.
-const ACTIVATION_MODES = ["toggle", "double-tap"];
-function normalizeActivation(merged) {
-  const window = merged.doubleTapWindowMs;
-  return {
-    ...merged,
-    activationMode: ACTIVATION_MODES.includes(merged.activationMode) ? merged.activationMode : "toggle",
-    doubleTapWindowMs: Number.isFinite(window)
-      ? Math.round(Math.min(1000, Math.max(250, window)))
-      : DEFAULTS.doubleTapWindowMs,
-  };
-}
-
-// Make cleanup.aliases valid whatever the file held (hand edits, another
-// version): invalid entries dropped, each heard form kept with the first term
-// that claims it. Idempotent, and like clampLimits nothing is rewritten on
-// disk until the next save. Copies the section for the same reason.
-function normalizeStoredAliases(merged) {
-  const aliases = normalizeAliases(merged.cleanup.aliases, (reason) =>
-    logger.warn(`dropped a saved dictionary alias: ${reason}`));
-  return { ...merged, cleanup: { ...merged.cleanup, aliases, vocabPacks: normalizePackIds(merged.cleanup.vocabPacks) } };
-}
-
-// Make `formatting` valid whatever the file held (older versions have none;
-// hand edits): bad rules dropped, duplicates collapsed, capped. Logs reasons,
-// never rule text. Idempotent; nothing is rewritten until the next save.
-function normalizeStoredFormatting(merged) {
-  const formatting = sanitizeFormatting(merged.formatting, (reason) =>
-    logger.warn(`dropped a saved formatting rule: ${reason}`));
-  return { ...merged, formatting };
-}
-
-// Make snippets valid whatever the file held, like normalizeStoredAliases.
-function normalizeStoredSnippets(merged) {
-  return {
-    ...merged,
-    snippets: normalizeSnippets(merged.snippets, (reason) => logger.warn(`dropped a saved snippet: ${reason}`)),
-  };
+// Make a merged settings object valid field by field (settings-schema.js
+// sanitize): numbers clamped to their ranges, unknown enum values and wrong
+// types back to the default, lists normalized. Used by load and by every
+// save, so a hand-edited file, another version's file and a renderer payload
+// are held to the same rules. Logs what it changed, never a key.
+function normalize(merged) {
+  return schema.sanitize(merged, DEFAULTS, { onInvalid: (field, message) => logger.warn(message) });
 }
 
 // safeStorage answers only after app `ready` (before it, Linux reports no
@@ -589,44 +414,65 @@ function appReady() {
 }
 
 // Stored ciphertext that couldn't be decrypted, by section (see
-// secret-store.js decodeSecrets), and whether keys are encrypted at rest.
-// Both are settled by the first load after `ready`.
+// secret-store.js lockedSecrets), whether keys are encrypted at rest, and the
+// ciphertext for each key in memory (key → base64), so a save reuses it
+// instead of encrypting. All settled by init(), which decrypts the keys once:
+// Electron's safeStorage is async-only from Electron 46, and get()/save()
+// stay synchronous for their many callers.
 let unreadableSecrets = {};
-// Sections whose key the last write had to leave plaintext because encrypting
-// it failed: reported to Settings until a later write encrypts it.
+// Sections whose key the last write had to leave plaintext although storage
+// is secure (encrypting it failed, or it was never sealed): reported to
+// Settings until a later write encrypts it.
 let unencryptedSecrets = [];
+let sealedSecrets = new Map();
 let keyStorageStatus = { secure: false, backend: null };
+let initialized = false;
+let initializing = null;
 
-// Move an unparseable settings.json aside, so starting from defaults never
-// destroys the user's only copy (custom models, prompts, keys). Same naming as
-// history.js. Best effort: if the rename fails the file stays where it is.
-function preserveCorrupt(file) {
+// What went wrong reading settings.json, for a startup notice: null, or
+// { reason: "corrupt" | "unreadable", backup } with `backup` the path the file
+// was moved to (null when it could not be moved). Taken once (takeLoadProblem).
+let loadProblem = null;
+// A settings.json that could neither be read nor moved aside. Writing over it
+// would destroy the user's only copy, so save() refuses while it is there.
+let unpreservedFile = null;
+
+// Move a settings.json that can't be used (not a JSON object, or not readable
+// at all) aside, so starting from defaults never destroys the user's only copy
+// (custom models, prompts, keys). Same naming as history.js. If the move fails
+// the file stays where it is, and nothing writes over it.
+function preserveUnusable(file, reason, readError) {
   let backup = `${file}.corrupt-${Date.now()}`;
   let suffix = 0;
   while (fs.existsSync(backup)) backup = `${file}.corrupt-${Date.now()}-${++suffix}`;
+  const what = reason === "corrupt" ? "was not valid JSON" : `could not be read (${readError?.code || readError?.message})`;
   try {
     fs.renameSync(file, backup);
     try {
       // It may hold plaintext keys; keep it as private as settings.json.
-      fs.chmodSync(backup, 0o600);
+      if (fs.statSync(backup).isFile()) fs.chmodSync(backup, 0o600);
     } catch {
       // Permissions are best effort (e.g. on Windows).
     }
-    logger.warn(`settings file was not valid JSON; preserved it at ${backup} and started from defaults`);
+    logger.warn(`settings file ${what}; preserved it at ${backup} and started from defaults`);
+    loadProblem = { reason, backup };
   } catch (err) {
-    logger.warn(`settings file was not valid JSON and could not be preserved: ${err.message}`);
+    logger.warn(`settings file ${what} and could not be preserved (${err.message}); it will not be overwritten`);
+    loadProblem = { reason, backup: null };
+    unpreservedFile = file;
   }
 }
 
 // The stored settings object, or {} on first run. A file that exists but
-// doesn't hold a JSON object (truncated, hand-edited, zero bytes) is moved
-// aside first; a file that can't be read at all (permissions) is left alone.
+// doesn't hold a JSON object (truncated, hand-edited, zero bytes), or can't be
+// read at all (permissions, a directory in its place), is moved aside first.
 function readStored() {
   const file = settingsPath();
   let text;
   try {
     text = fs.readFileSync(file, "utf8");
-  } catch {
+  } catch (err) {
+    if (err?.code !== "ENOENT" && file !== unpreservedFile) preserveUnusable(file, "unreadable", err);
     return {};
   }
   try {
@@ -635,41 +481,149 @@ function readStored() {
   } catch {
     // Not JSON: preserved below.
   }
-  preserveCorrupt(file);
+  if (file !== unpreservedFile) preserveUnusable(file, "corrupt");
   return {};
 }
 
-function load() {
-  if (cached) return cached;
-  const ready = appReady();
-  const stored = readStored();
-  const status = ready
-    ? secretStore.storageStatus(safeStorage, process.platform)
-    : { secure: false, backend: null };
-  const decoded = secretStore.decodeSecrets(stored, ready ? safeStorage : null);
-  const merged = normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, migrateLegacy(decoded.stored)))))))));
-  // Before `ready` encrypted keys read as "", so the result is not cached:
-  // the first load after `ready` decrypts them. Nothing saves before then
-  // (save() refuses).
-  if (!ready) return merged;
-  cached = merged;
-  unreadableSecrets = decoded.unreadable;
-  keyStorageStatus = status;
+// The load problem to tell the user about, once: { reason, backup } or null.
+function takeLoadProblem() {
+  const problem = loadProblem;
+  loadProblem = null;
+  return problem;
+}
+
+// A stored object as the app uses it: migrated to the current schema
+// (settings-schema.js), merged onto the defaults and sanitized. `from` is
+// the schema version the file claimed.
+function mergeStored(stored) {
+  const result = schema.migrate(stored, { defaultPrompt: DEFAULT_CLEANUP_PROMPT });
+  if (result.from > schema.SCHEMA_VERSION) {
+    logger.warn(`settings file is from a newer Earheart (format ${result.from}); reading the fields this version knows`);
+  }
+  return { settings: normalize(deepMerge(DEFAULTS, result.settings)), from: result.from };
+}
+
+// Whether a file just loaded from schema version `from` must be written back
+// at the current one, so its migrations (value guesses, for unversioned files)
+// never run again. Not for a first run, or a file that was moved aside.
+function needsStamp(from) {
+  return from < schema.SCHEMA_VERSION && fs.existsSync(settingsPath());
+}
+
+// Write back what init() loaded, when it had to change on disk: plaintext keys
+// to encrypt (`migrate`), keys to re-encrypt, or an older schema version to
+// stamp (`stamp`, the version it had). Listeners are not told: nothing they
+// see changed. A failure is logged; the next save tries again.
+function writeLoaded({ migrate = false, reEncrypt = [], stamp = null }) {
+  if (unpreservedFile) return;
+  try {
+    writeFile(cached);
+    if (stamp !== null) logger.info(`settings file migrated from format ${stamp} to ${schema.SCHEMA_VERSION}`);
+    // A key that failed to encrypt was logged and stays plaintext.
+    if (migrate && !unencryptedSecrets.length) logger.info("encrypted the saved API keys with the system's secure storage");
+    if (reEncrypt.length) logger.info(`re-encrypted the saved API keys (${reEncrypt.join(", ")}) as secure storage asked`);
+  } catch (err) {
+    logger.warn(`could not write the loaded settings back: ${err.message}`);
+  }
+}
+
+function warnUnreadable() {
   for (const section of Object.keys(unreadableSecrets)) {
     logger.warn(`the saved ${section} API key could not be decrypted; it is kept on disk until a new key is saved`);
   }
-  // A key saved in plaintext (an older version, or a keyring that has since
-  // become available) moves to ciphertext now rather than on the next save.
-  if (status.secure && secretStore.hasPlaintextSecrets(stored)) {
-    try {
-      writeFile(merged);
-      // A key that failed to encrypt was logged by writeFile and stays plaintext.
-      if (!unencryptedSecrets.length) logger.info("encrypted the saved API keys with the system's secure storage");
-    } catch (err) {
-      logger.warn(`could not encrypt the saved API keys: ${err.message}`);
-    }
+}
+
+// Without Electron's safeStorage at all (unit tests, plain node) there is
+// nothing to wait for: settle as init() would with storage unavailable.
+function canInitWithoutStorage() {
+  return !initialized && !safeStorage && appReady();
+}
+
+function initWithoutStorage() {
+  const decoded = secretStore.lockedSecrets(readStored());
+  const { settings, from } = mergeStored(decoded.stored);
+  cached = settings;
+  unreadableSecrets = decoded.unreadable;
+  keyStorageStatus = { secure: false, backend: null };
+  initialized = true;
+  warnUnreadable();
+  if (needsStamp(from)) writeLoaded({ stamp: from });
+}
+
+// Load settings and decrypt the stored API keys, once, after app `ready`.
+// Startup awaits this before anything reads a key or saves. A key stored in
+// plaintext (an older version, or a keyring that has since become available)
+// moves to ciphertext here, and one safeStorage asks to re-encrypt
+// (`shouldReEncrypt`) is re-encrypted and saved.
+function init() {
+  if (initialized) return Promise.resolve();
+  if (!appReady()) return Promise.reject(new Error("settings cannot be loaded before the app is ready"));
+  if (canInitWithoutStorage()) {
+    initWithoutStorage();
+    return Promise.resolve();
   }
-  return cached;
+  initializing ??= (async () => {
+    const stored = readStored();
+    const status = await secretStore.storageStatus(safeStorage, process.platform);
+    const decoded = await secretStore.decodeSecrets(stored, safeStorage);
+    const { settings, from } = mergeStored(decoded.stored);
+    cached = settings;
+    unreadableSecrets = decoded.unreadable;
+    sealedSecrets = decoded.sealed;
+    keyStorageStatus = status;
+    warnUnreadable();
+    const migrate = status.secure && secretStore.hasPlaintextSecrets(stored);
+    const reEncrypt = status.secure ? decoded.reEncrypt : [];
+    const stamp = needsStamp(from) ? from : null;
+    if (migrate || reEncrypt.length || stamp !== null) {
+      await sealKeysNow(cached, reEncrypt);
+      writeLoaded({ migrate, reEncrypt, stamp });
+    }
+    initialized = true;
+  })().finally(() => {
+    initializing = null;
+  });
+  return initializing;
+}
+
+// Encrypt the keys in `next` that have no ciphertext yet (secret-store.js
+// sealSecrets), keeping the result for the next write. Only ciphertext for
+// the saved keys and those in `next` (about to be saved) is kept: pruning
+// here rather than on write, so a save landing while this awaits can't drop
+// the ciphertext `next` is about to need.
+async function sealKeysNow(next, force = []) {
+  const fresh = await secretStore.sealSecrets(next, {
+    status: keyStorageStatus,
+    safeStorage,
+    sealed: sealedSecrets,
+    force,
+    onError: (section, err) =>
+      logger.warn(`could not encrypt the ${section} API key, saving it unencrypted: ${err.message}`),
+  });
+  for (const [key, blob] of fresh) sealedSecrets.set(key, blob);
+  const inUse = new Set(secretStore.SECRET_SECTIONS.flatMap((section) => [cached?.[section]?.apiKey, next?.[section]?.apiKey]));
+  for (const key of sealedSecrets.keys()) if (!inUse.has(key)) sealedSecrets.delete(key);
+}
+
+// Encrypt the API keys in `next` ahead of save(next). save() is synchronous
+// and writes only ciphertext made beforehand, so whatever saves a key the
+// user just entered awaits this first; a key saved without it is written
+// plaintext and reported as unencrypted. Also retries a key that failed to
+// encrypt earlier. A no-op before init() or without secure storage.
+async function sealKeys(next) {
+  if (!initialized) return;
+  await sealKeysNow(next);
+}
+
+// Before init() nothing is decrypted: encrypted keys read as "" and the
+// result is not cached (save() refuses until then).
+function load() {
+  if (cached) return cached;
+  if (canInitWithoutStorage()) {
+    initWithoutStorage();
+    return cached;
+  }
+  return mergeStored(secretStore.lockedSecrets(readStored()).stored).settings;
 }
 
 // Write `merged` (plaintext keys) to settings.json: keys encrypted where
@@ -679,10 +633,8 @@ function load() {
 function writeFile(merged, unreadable = unreadableSecrets) {
   const { disk, unencrypted } = secretStore.encodeSecrets(merged, {
     status: keyStorageStatus,
-    safeStorage,
+    sealed: sealedSecrets,
     unreadable,
-    onError: (section, err) =>
-      logger.warn(`could not encrypt the ${section} API key, saving it unencrypted: ${err.message}`),
   });
   const file = settingsPath();
   const tmp = `${file}.${process.pid}.tmp`;
@@ -699,6 +651,9 @@ function writeFile(merged, unreadable = unreadableSecrets) {
       fs.closeSync(fd);
     }
     fs.renameSync(tmp, file);
+    for (const section of unencrypted) {
+      if (!unencryptedSecrets.includes(section)) logger.warn(`the ${section} API key is saved unencrypted`);
+    }
     unencryptedSecrets = unencrypted;
   } catch (err) {
     try {
@@ -714,15 +669,22 @@ function writeFile(merged, unreadable = unreadableSecrets) {
 // write fails, and memory then still equals the file, so callers that must
 // not fail (startup, bookkeeping) guard it. Only after a successful write does
 // the cache change and onChanged fire. Returns a detached copy of what was
-// saved. Refuses before app `ready`: keys couldn't be encrypted yet, and a
-// stored key that hasn't been decrypted would be overwritten.
+// saved. Refuses before init() (and so before app `ready`): keys couldn't be
+// encrypted yet, and a stored key that hasn't been decrypted would be
+// overwritten. Writes only ciphertext made beforehand: await sealKeys(next)
+// first when `next` may carry a newly entered key.
 // `forgetKeys` names sections whose stored key must go even if it could not
 // be decrypted (by default an undecryptable key stays on disk until a new key
 // replaces it): the user removed it, or moved the section to another server.
 function save(next, { forgetKeys = [] } = {}) {
   if (!appReady()) throw new Error("settings cannot be saved before the app is ready");
+  if (canInitWithoutStorage()) initWithoutStorage();
+  if (!initialized) throw new Error("settings cannot be saved before they are loaded (settings.init)");
+  if (unpreservedFile) {
+    throw new Error("settings.json could not be read or moved aside, so it is not overwritten; check the file's permissions");
+  }
   const previous = load();
-  const merged = normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, next))))))));
+  const merged = normalize(deepMerge(DEFAULTS, next));
   // Fail closed (#343): recordings are only ever kept encrypted, so keeping
   // them can't be turned on without OS-backed secure storage.
   if (merged.recordings.keep === true && !keyStorageStatus.secure) {
@@ -804,12 +766,15 @@ function isFirstRun() {
 }
 
 module.exports = {
+  init,
   get,
   save,
+  sealKeys,
   onChanged,
   effectiveOutputMode,
   isFirstRun,
   keyStorage,
+  takeLoadProblem,
   migrateLegacy,
   DEFAULTS,
   deepMerge,

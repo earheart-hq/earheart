@@ -103,9 +103,6 @@ test("init is idempotent: one settings listener, one theme listener", () => {
 test("the setting's values are exactly Electron's themeSource values", () => {
   const { appearance } = loadAppearance({});
   assert.deepStrictEqual(appearance.APPEARANCES, ["system", "light", "dark"]);
-  // main/settings.js keeps the same list for normalization.
-  const settingsSrc = require("node:fs").readFileSync(SETTINGS, "utf8");
-  const list = settingsSrc.match(/const APPEARANCES = (\[[^\]]*\]);/);
-  assert.ok(list, "main/settings.js must declare APPEARANCES");
-  assert.deepStrictEqual(JSON.parse(list[1]), appearance.APPEARANCES);
+  // main/settings.js keeps the same list for normalization; that it saves
+  // exactly these is exercised in settings-persistence.test.js.
 });

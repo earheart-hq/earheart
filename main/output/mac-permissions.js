@@ -103,7 +103,9 @@ const macPermissions = {
  * auto-paste permission). For whichever permission is off, clear Earheart's
  * recorded decision so macOS asks again, fire the native prompt, and open the
  * pane as the fallback. Other platforms report granted.
- * @param {object} [p] - permission primitives, injectable for tests
+ * @param {{ accessibilityTrusted: (prompt?: boolean) => boolean, automationStatus: () => Promise<string>,
+ *   resetMacPermission: (service: string) => Promise<boolean>, openAccessibilitySettings: () => Promise<unknown>,
+ *   openAutomationSettings: () => Promise<unknown> }} [p] - permission primitives, injectable for tests
  * @returns {Promise<{granted: boolean, pane?: "accessibility"|"automation",
  *   opened?: boolean, reset?: boolean, automation?: string}>}
  *   `reset` says whether the stale decision was cleared; `automation` is the
