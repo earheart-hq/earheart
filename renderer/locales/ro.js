@@ -440,6 +440,8 @@
     "rt.setupLoadFailed": "Configurarea nu a putut fi încărcată: {message}",
     "rt.setupReloadFailed": "Setările salvate de configurare nu au putut fi afișate: {message}",
     "rt.requestFailed": "Nu a funcționat: {message}",
+    "rt.noReply": "aplicația nu a răspuns",
+    "rt.modelStatusUnavailable": "nu s-a putut verifica ce modele sunt descărcate",
     "rt.addedClickDownloadToFetch": "Adăugat — fă clic pe Descarcă pentru a-l obține",
     "rt.copied": "Copiat",
     "rt.correct": "Corectează…",

@@ -5,7 +5,7 @@
 // A failed load (a handler that threw, or the IPC guard's { ok: false, error }
 // refusal) must not leave an interactive-looking form that does nothing:
 // the panel goes inert, Save is disabled, and the footer says why with a
-// Retry (a reload). Close keeps working: an unloaded form has no edits.
+// Retry. Close keeps working: an unloaded form has no edits.
 function showLoadFailure(err) {
   console.error("Settings failed to load:", err);
   formReady = false;
@@ -18,20 +18,29 @@ function showLoadFailure(err) {
     const retry = document.createElement("button");
     retry.className = "load-retry";
     retry.textContent = i18n.t("rt.retry");
-    retry.addEventListener("click", () => location.reload());
+    // Loads again in place: a page reload counts as navigating away, which
+    // the window guard refuses (main/window-guard.js).
+    retry.addEventListener("click", () => {
+      retry.remove();
+      document.querySelector("main").inert = false;
+      saveButton.disabled = false;
+      status.textContent = "";
+      status.className = "status";
+      bootSettings();
+    });
     $("close").before(retry);
   }
 }
 
 // A reply that should carry `field` but is the guard's refusal, or nothing.
-function loadedReply(reply, field, channel) {
+function loadedReply(reply, field) {
   if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw new Error(reply?.error || `${channel} returned nothing`);
+  throw new Error(reply?.error || i18n.t("rt.noReply"));
 }
 
-(async () => {
+async function bootSettings() {
   try {
-    const data = loadedReply(await earheart.invoke("settings:get"), "settings", "settings:get");
+    const data = loadedReply(await earheart.invoke("settings:get"), "settings");
     current = data.settings;
     baseline = sharedBaseline(current);
     defaults = data.defaults;
@@ -51,11 +60,11 @@ function loadedReply(reply, field, channel) {
     $("version").textContent = `v${data.version}`;
     // The update card is optional: its failure must not block the form.
     try {
-      renderUpdateState(loadedReply(await earheart.invoke("updates:get"), "status", "updates:get"));
+      renderUpdateState(loadedReply(await earheart.invoke("updates:get"), "status"));
     } catch (err) {
       console.warn("update state unavailable:", err);
     }
-    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt", "models:status");
+    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt");
     for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
       if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
         fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
@@ -70,7 +79,7 @@ function loadedReply(reply, field, channel) {
     markClean();
   } catch (err) {
     // Changes from main stay queued: they can't apply to a form that never
-    // loaded, and Retry reloads the page anyway.
+    // loaded, and a Retry that loads it takes them then.
     showLoadFailure(err);
     return;
   }
@@ -99,4 +108,5 @@ function loadedReply(reply, field, channel) {
   setInterval(() => {
     if (!document.hidden) refreshDuckStatus();
   }, DUCK_STATUS_REFRESH_MS);
-})();
+}
+bootSettings();

@@ -193,7 +193,8 @@ test("the always-visible History section stays live (no active-tab guard)", () =
     /history\.add\([^\n]*\n\s*windows\.sendToSettings\("history:changed"\);/,
     "a new dictation's history:changed must carry no { updated } so Settings shows the newest page"
   );
-  const init = js.slice(js.lastIndexOf("(async () =>"));
+  // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
+  const init = js.slice(js.lastIndexOf("async function bootSettings()"));
   assert.ok(
     init.includes("renderHistory();"),
     "the init IIFE must render history once at load"
@@ -801,7 +802,8 @@ test("the cleanup Test connection row lives inside the external-engine fields", 
 // Settings opens (#194), not after a Save and not behind the slower update and
 // model-status round-trips that follow settings:get.
 test("the init IIFE renders the hotkey registration status before other awaits", () => {
-  const init = js.slice(js.lastIndexOf("(async () =>"));
+  // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
+  const init = js.slice(js.lastIndexOf("async function bootSettings()"));
   const render = init.indexOf("renderHotkeyStatus(data.hotkeyStatus)");
   assert.ok(render > 0, "the init IIFE must render data.hotkeyStatus");
   assert.ok(

@@ -344,9 +344,9 @@ function main() {
           confirmInstall: () => {
             if (!windows.confirmCorrectionClose()) return false;
             windows.closeCorrection();
-            // Unsaved Settings edits: the page asks Save / Discard / Cancel
-            // and the install waits for the user to start it again.
-            return windows.requestSettingsClose();
+            // Unsaved Settings edits: the page asks Save / Discard / Cancel,
+            // and the install starts again once it has closed the window.
+            return windows.requestSettingsClose({ onClosed: () => updates.installNow() });
           },
         });
       } catch (err) {

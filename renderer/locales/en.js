@@ -243,6 +243,8 @@
     "rt.setupLoadFailed": "Couldn't load setup: {message}",
     "rt.setupReloadFailed": "Couldn't show the settings setup saved: {message}",
     "rt.requestFailed": "That didn't work: {message}",
+    "rt.noReply": "the app sent no reply",
+    "rt.modelStatusUnavailable": "couldn't check which models are downloaded",
     "rt.addedClickDownloadToFetch": "Added — click Download to fetch it",
     "rt.copied": "Copied",
     "rt.correct": "Correct…",

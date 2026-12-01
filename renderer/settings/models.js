@@ -189,7 +189,7 @@ earheart.on("models:done", (result) => finishModelDownload(result));
 async function invokeSafe(channel, payload) {
   try {
     const res = await (payload === undefined ? earheart.invoke(channel) : earheart.invoke(channel, payload));
-    return res && typeof res === "object" ? res : { ok: false, error: `${channel} returned nothing` };
+    return res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
   }
@@ -262,6 +262,7 @@ async function removeCustomModel(modelId) {
   }
 }
 
+// Resolves false when the status could not be read (see below).
 // Re-pull model status and rebuild the dropdowns (custom models may have been
 // added or removed), keeping the current selection — or a `preferred` id per
 // kind, e.g. to select a model that was just added.
@@ -271,7 +272,7 @@ async function refreshModels(preferred = {}) {
   const status = await invokeSafe("models:status");
   if (!Array.isArray(status.stt) || !Array.isArray(status.cleanup)) {
     console.warn("models:status failed:", status.error);
-    return;
+    return false;
   }
   modelStatus = status;
   for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
@@ -295,6 +296,7 @@ async function refreshModels(preferred = {}) {
   // that started it was already checked.
   clearStaleSaved();
   reportDirty();
+  return true;
 }
 
 // "42% · 280 MB / 660 MB" — concrete progress so a slow download reads as

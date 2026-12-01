@@ -115,7 +115,7 @@ async function navigateSettings(destination) {
     let data;
     try {
       data = await earheart.invoke("settings:get");
-      if (!data?.settings) throw new Error(data?.error || "settings:get returned nothing");
+      if (!data?.settings) throw new Error(data?.error || i18n.t("rt.noReply"));
     } catch (err) {
       // The form keeps what it had; Save still merges with disk in main.
       const status = $("save-status");

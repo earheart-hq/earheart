@@ -1221,7 +1221,8 @@ async function downloadSelectedModels(save) {
   for (;;) {
     if (!ModelSave.used(collect()).length) return collect();
     // Fresh status: another window may have downloaded or removed a model.
-    await refreshModels();
+    // Without it, Save can't tell what is missing: stop, saving nothing.
+    if (!(await refreshModels())) throw new Error(i18n.t("rt.modelStatusUnavailable"));
     const next = collect();
     const [needed] = ModelSave.missing(next, modelStatus);
     if (!needed) return next;
@@ -1424,7 +1425,7 @@ async function saveSettings() {
     // `current` as it was.
     if (!result?.settings) {
       current = previous;
-      throw new Error(result?.error || "no settings came back");
+      throw new Error(result?.error || i18n.t("rt.noReply"));
     }
     // The Hugging Face add-model fields aren't settings: a Find versions
     // lookup landing meanwhile changes nothing Save stores.

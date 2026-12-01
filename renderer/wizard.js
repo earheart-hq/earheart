@@ -561,7 +561,7 @@ async function finish() {
 // A failed load (a handler that threw, or the IPC guard's { ok: false, error }
 // refusal) must not leave a wizard that looks usable but does nothing: the
 // steps go inert, Back/Next are disabled, and the footer says why with a
-// Retry (a reload). Skip still works: main saves the defaults itself.
+// Retry. Skip still works: main saves the defaults itself.
 function showLoadFailure(err) {
   console.error("Setup failed to load:", err);
   document.querySelector("main").inert = true;
@@ -573,21 +573,30 @@ function showLoadFailure(err) {
   message.textContent = i18n.t("rt.setupLoadFailed", { message: err?.message || String(err) });
   const retry = document.createElement("button");
   retry.textContent = i18n.t("rt.retry");
-  retry.addEventListener("click", () => location.reload());
+  // Loads again in place: a page reload counts as navigating away, which
+  // the window guard refuses (main/window-guard.js).
+  retry.addEventListener("click", () => {
+    message.remove();
+    retry.remove();
+    document.querySelector("main").inert = false;
+    $("back").disabled = false;
+    $("next").disabled = false;
+    bootWizard();
+  });
   $("next").parentElement.prepend(message, retry);
 }
 
 // A reply that should carry `field` but is the guard's refusal, or nothing.
-function loadedReply(reply, field, channel) {
+function loadedReply(reply, field) {
   if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw new Error(reply?.error || `${channel} returned nothing`);
+  throw new Error(reply?.error || i18n.t("rt.noReply"));
 }
 
-(async () => {
+async function bootWizard() {
   let data;
   try {
-    data = loadedReply(await earheart.invoke("settings:get"), "settings", "settings:get");
-    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt", "models:status");
+    data = loadedReply(await earheart.invoke("settings:get"), "settings");
+    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt");
   } catch (err) {
     showLoadFailure(err);
     return;
@@ -625,4 +634,5 @@ function loadedReply(reply, field, channel) {
   if (platform === "darwin") $("demo-mod").textContent = "⌘";
   showStep(0);
   settingsChangesReady();
-})();
+}
+bootWizard();

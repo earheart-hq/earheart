@@ -250,6 +250,7 @@ async function loadMain(
       },
       dispose: () => events.push("updates.dispose"),
       onSettingsChanged: () => {},
+      installNow: () => events.push("updates.installNow"),
     },
     "./util/logger": {
       init: () => events.push("logger.init"),
@@ -606,12 +607,14 @@ test("quitting with unsaved Settings edits holds the quit, keeps the overlay, an
   assert.deepStrictEqual(events, ["app.quit"]);
 });
 
-test("an update install with unsaved Settings edits waits for the page's answer", async () => {
+test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
   let callbacks = null;
-  const { events } = await loadMain({ canCloseSettings: false, updatesInit: (cb) => { callbacks = cb; } });
+  const { events, settingsCloseThen } = await loadMain({ canCloseSettings: false, updatesInit: (cb) => { callbacks = cb; } });
   events.length = 0;
   assert.strictEqual(callbacks.confirmInstall(), false);
   assert.deepStrictEqual(events, ["closeCorrection"], "only the (clean) correction editor closed");
+  settingsCloseThen.at(-1)(); // the page saved or discarded, and closed Settings
+  assert.deepStrictEqual(events.slice(-1), ["updates.installNow"]);
 });
 
 test("an update install asks about an uncopied correction first, then closes the editor so quit does not ask again", async () => {

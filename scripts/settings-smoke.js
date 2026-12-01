@@ -155,11 +155,11 @@ async function waitFor(read, message, attempts = 100) {
   throw new Error(message);
 }
 
-// Wait for Save's green "Saved". A Save is several round-trips
-// (models:status, settings:save, hotkey registration), and under load an
-// attempt-counted loop ran out early (each poll is an executeJavaScript
-// round-trip as well as a sleep), so this polls against a wall-clock deadline
-// instead. A Save that really fails still fails, naming every status it saw.
+// Wait for Save's green "Saved", polling against a wall-clock deadline. A Save
+// that really fails still fails, naming every status it saw: that is how the
+// old intermittent failure here was traced to Settings announcing its own
+// save's settings:changed echo over "Saved" when the echo landed after the
+// reply (fixed in renderer/settings.js, ownSaveEcho).
 async function waitForSaved(win, message, ms = 15000) {
   const run = (code) => win.webContents.executeJavaScript(code, true);
   const seen = [];
@@ -2757,33 +2757,45 @@ app.whenReady().then(async () => {
       }
 
       // M4 (epic #427): a load that fails (here the IPC guard's refusal
-      // shape) says so, leaves no dead form to type into, and still closes.
+      // shape) says so, leaves no dead form to type into, and still closes;
+      // Retry loads the page once the failure is gone.
       {
         const realGet = invokeHandlers.get("settings:get");
-        ipcMain.removeHandler("settings:get");
-        registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
-        let failWin;
-        try {
-          failWin = windows.openSettings();
-          await waitForLoad(failWin.webContents);
-          const run = (code) => failWin.webContents.executeJavaScript(code, true);
-          const failed = JSON.parse(await waitFor(() => run(`(() => {
-            const status = document.getElementById("save-status");
-            return status.className === "status err" && JSON.stringify({
-              text: status.textContent, inert: document.querySelector("main").inert,
-              saveDisabled: document.getElementById("save").disabled,
-              retry: !!document.querySelector("footer .load-retry"),
-            });
-          })()`), "a failed Settings load said nothing"));
-          check("a Settings load that fails says why, offers Retry, and leaves the form inert",
-            failed.text === "Couldn't load your settings: not allowed" && failed.inert && failed.saveDisabled && failed.retry,
-            JSON.stringify(failed));
-        } finally {
+        const failing = async () => {
           ipcMain.removeHandler("settings:get");
-          registerHandler("settings:get", realGet);
-        }
-        await clickClose(failWin);
-        check("a Settings window that failed to load still closes", failWin.isDestroyed());
+          registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
+          try {
+            const failWin = windows.openSettings();
+            await waitForLoad(failWin.webContents);
+            const failed = JSON.parse(await waitFor(() => failWin.webContents.executeJavaScript(`(() => {
+              const status = document.getElementById("save-status");
+              return status.className === "status err" && JSON.stringify({
+                text: status.textContent, inert: document.querySelector("main").inert,
+                saveDisabled: document.getElementById("save").disabled,
+                retry: !!document.querySelector("footer .load-retry"),
+              });
+            })()`, true), "a failed Settings load said nothing"));
+            return { failWin, failed };
+          } finally {
+            ipcMain.removeHandler("settings:get");
+            registerHandler("settings:get", realGet);
+          }
+        };
+        const first = await failing();
+        check("a Settings load that fails says why, offers Retry, and leaves the form inert",
+          first.failed.text === "Couldn't load your settings: not allowed" && first.failed.inert &&
+            first.failed.saveDisabled && first.failed.retry,
+          JSON.stringify(first.failed));
+        await clickClose(first.failWin);
+        check("a Settings window that failed to load still closes", first.failWin.isDestroyed());
+        const second = await failing();
+        await second.failWin.webContents.executeJavaScript(`setTimeout(() => document.querySelector("footer .load-retry").click()); true`, true);
+        const retried = await waitFor(() => !second.failWin.isDestroyed() && second.failWin.webContents.executeJavaScript(
+          `typeof formReady !== "undefined" && formReady && !document.getElementById("save").disabled &&
+            !document.querySelector("main").inert && !document.querySelector("footer .load-retry")`, true),
+        "Retry never loaded Settings", 300).catch(() => false);
+        check("Retry loads Settings once the failure is gone", retried === true);
+        await clickClose(second.failWin, { discard: true });
       }
 
       // A plain Save whose own settings:changed rewrites the dictionary and
@@ -2813,6 +2825,37 @@ app.whenReady().then(async () => {
           output: beforeEdit.output,
           cleanup: { ...after.cleanup, dictionary: beforeEdit.cleanup.dictionary },
         });
+      }
+
+      // The same Save with its own settings:changed held until after the
+      // reply, as happens under load: that echo must not replace "Saved"
+      // with "Dictionary updated…" (the old intermittent smoke failure).
+      {
+        const beforeEdit = settings.get();
+        const { saveWin, run } = await openSaveWindow();
+        const realSend = windows.sendToForms;
+        windows.sendToForms = (channel, payload) => {
+          if (channel !== "settings:changed") return realSend(channel, payload);
+          setTimeout(() => realSend(channel, payload), 300);
+        };
+        let after;
+        try {
+          await run(`(() => {
+            const field = document.getElementById("cleanup-dictionary");
+            field.value = field.value + "\\nEchoTerm";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("save").click();
+          })()`);
+          await waitForSaved(saveWin, "the late-echo Save never reported Saved");
+          await sleep(700);
+          after = await run(`JSON.stringify([document.getElementById("save-status").className, document.getElementById("save-status").textContent])`);
+        } finally {
+          windows.sendToForms = realSend;
+        }
+        check("a Save whose own settings:changed lands after its reply still says Saved",
+          after === JSON.stringify(["status ok", "Saved"]), after);
+        await clickClose(saveWin, { discard: true });
+        settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, dictionary: beforeEdit.cleanup.dictionary } });
       }
 
       // #335: Always replace stays editable with cleanup off, follows an

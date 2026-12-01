@@ -625,6 +625,9 @@ function cancelSettingsClose(sender) {
 function requestSettingsClose({ onClosed } = {}) {
   if (!alive(settingsWindow) || !settingsDirty) return true;
   afterSettingsClose = typeof onClosed === "function" ? onClosed : null;
+  // A quit from the tray or an install from the overlay can find Settings
+  // minimized or behind other windows: show the question.
+  bringForward(settingsWindow);
   settingsWindow.webContents.send("settings:close-request");
   return false;
 }

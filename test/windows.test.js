@@ -959,6 +959,7 @@ test("Settings with unsaved edits asks its page before closing, from the X or Cl
   win.close();
   assert.strictEqual(win.isDestroyed(), false, "the close is held");
   assert.deepStrictEqual(calls.slice(before).filter(([name]) => name === "send"), [["send", "settings:close-request", undefined]]);
+  assert.ok(["show", "focus"].every((name) => calls.slice(before).some(([call]) => call === name)), "the question is brought forward");
   windows.closeSettings(); // the footer's Close goes the same way
   assert.strictEqual(win.isDestroyed(), false);
   assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");
