@@ -55,7 +55,7 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
         createFromPath: () => ({ isEmpty: () => false }),
         createEmpty: () => ({}),
       },
-      clipboard: { writeText: (text) => copies.push(text) },
+      clipboard: { writeText: async (text) => { copies.push(text); } },
     },
     [resolveFrom("./windows")]: { openSettings: opts => destinations.push(opts) },
     [resolveFrom("./updates")]: { getState: () => ({ status: "idle" }) },

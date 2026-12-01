@@ -52,7 +52,7 @@ function rig({
     startRecording: startRecording || ((h) => { handlers = h; calls.recordings.push(h); return ++nextSid; }),
     stopRecording: () => { calls.stops++; },
     cancelRecording: () => { calls.cancels++; },
-    writeClipboard: (text) => calls.copied.push(text),
+    writeClipboard: async (text) => { calls.copied.push(text); },
     paste: (text, signal) => { calls.pasted.push(text); return paste(text, signal); },
     onView: (view) => calls.views.push(view),
     logger,
@@ -185,7 +185,7 @@ test("without a fingerprint of the target (Wayland, unknown window) the result c
   assert.match(view.applyNote, /cannot identify/);
   assert.deepStrictEqual(await r.session.apply(id), { ok: false, blocked: true, reason: view.applyNote });
   assert.deepStrictEqual(r.calls.pasted, []);
-  assert.strictEqual(r.session.copy(id).ok, true);
+  assert.strictEqual((await r.session.copy(id)).ok, true);
   assert.deepStrictEqual(r.calls.copied, [OUTPUT]);
 });
 
@@ -453,7 +453,7 @@ test("a new command invalidates the old id for every action", async () => {
   const newId = r.last().id;
   assert.notStrictEqual(oldId, newId);
   for (const result of [
-    await r.session.apply(oldId), r.session.copy(oldId), r.session.retry(oldId), r.session.cancel(oldId), r.session.stop(oldId),
+    await r.session.apply(oldId), await r.session.copy(oldId), r.session.retry(oldId), r.session.cancel(oldId), r.session.stop(oldId),
   ]) {
     assert.strictEqual(result.ok, false);
     assert.strictEqual(result.stale, true);
@@ -550,7 +550,7 @@ test("copy only offers a result that exists", async () => {
   await r.session.begin();
   r.speak();
   await tick();
-  assert.strictEqual(r.session.copy(r.last().id).ok, false);
+  assert.strictEqual((await r.session.copy(r.last().id)).ok, false);
   assert.deepStrictEqual(r.calls.copied, []);
 });
 

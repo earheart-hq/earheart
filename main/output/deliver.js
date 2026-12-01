@@ -16,7 +16,7 @@
 //   Linux   - wtype or ydotool on Wayland, xdotool on X11; if none of those
 //             tools exist we degrade to clipboard-only and tell the caller.
 
-const { clipboard } = require("electron");
+const { clipboard, ClipboardItem } = require("electron");
 const { isWaylandSession } = require("../util/session");
 const { trayOrMenuBar } = require("../util/tray-place");
 const { t } = require("../i18n");
@@ -222,11 +222,17 @@ async function simulatePaste(signal, targetApp) {
   return "pasted";
 }
 
-// A file copy's references. Only writeBuffer() can put them back, and, like
-// writeText(), it replaces every other format (checked against Electron 42
-// under Xvfb: write({...}) keeps its keys together; writeText and writeBuffer
-// each leave only what they wrote).
+// A file copy's references. Since Electron 44 one ClipboardItem writes all
+// its MIME types together (checked against Electron 45 under Xvfb; writeText
+// still leaves only the text), but a restore keeps the references apart from
+// a richer format, as it had to when only writeBuffer() could put them back:
+// mixing them is untried on macOS and Windows.
 const URI_LIST_FORMAT = "text/uri-list";
+
+// The formats a snapshot keeps, besides any image/*. The platform's raw
+// copies of them ("electron application/osclipboard;...") are left out.
+const SNAPSHOT_FORMATS = new Set(["text/plain", "text/html", "text/rtf", URI_LIST_FORMAT]);
+const isImageFormat = (format) => format.startsWith("image/");
 
 // How long the target app gets to consume the pasted transcript before the
 // previous clipboard contents are put back.
@@ -236,47 +242,33 @@ const RESTORE_WINDOW_MS = 1000;
  * What the clipboard holds right now, in every form Electron can read back.
  * readText() alone is not enough: a screenshot, a file copy or rich text all
  * read as "" there, and writing that "" back would destroy them.
- * @returns {{text?: string, html?: string, rtf?: string, image?: object,
- *   uris?: Buffer} | null} null when nothing is capturable — an empty
- *   clipboard, or only formats Electron cannot read — so the caller skips the
- *   restore instead of overwriting the user's contents.
+ * The bytes are fetched here, not at restore: an item from clipboard.read()
+ * is a live view, and after the transcript is written it reads the transcript.
+ * @returns {Promise<Record<string, Blob> | null>} the data by MIME type; null
+ *   when nothing is capturable — an empty clipboard, or only formats Electron
+ *   cannot read — so the caller skips the restore instead of overwriting the
+ *   user's contents.
  */
-function snapshotClipboard() {
-  const formats = clipboard.availableFormats();
+async function snapshotClipboard() {
   const snap = {};
-  const text = clipboard.readText();
-  if (text) snap.text = text;
-  if (formats.includes("text/html")) {
-    const html = clipboard.readHTML();
-    if (html) snap.html = html;
-  }
-  if (formats.includes("text/rtf")) {
-    const rtf = clipboard.readRTF();
-    if (rtf) snap.rtf = rtf;
-  }
-  // Only decode an image when one is advertised: a screenshot is megabytes.
-  if (formats.some((format) => format.startsWith("image/"))) {
-    const image = clipboard.readImage();
-    if (!image.isEmpty()) snap.image = image;
-  }
-  if (formats.includes(URI_LIST_FORMAT)) {
-    const uris = clipboard.readBuffer(URI_LIST_FORMAT);
-    if (uris.length > 0) snap.uris = uris;
+  for (const item of await clipboard.read()) {
+    for (const format of item.types) {
+      if (format in snap || !(SNAPSHOT_FORMATS.has(format) || isImageFormat(format))) continue;
+      const data = await item.getType(format);
+      if (data.size > 0) snap[format] = data;
+    }
   }
   return Object.keys(snap).length > 0 ? snap : null;
 }
 
 /** Put a snapshotClipboard() result back, as one write. */
-function restoreSnapshot(snap) {
-  const { uris, ...data } = snap;
+async function restoreSnapshot(snap) {
+  const { [URI_LIST_FORMAT]: uris, ...data } = snap;
   // A file copy also lists the paths as plain text, but the references are
-  // what a paste into a file manager uses and the two cannot ride together.
-  // Anything richer (an image, HTML, RTF) alongside them wins instead.
-  if (uris && !data.html && !data.rtf && !data.image) {
-    clipboard.writeBuffer(URI_LIST_FORMAT, uris);
-    return;
-  }
-  clipboard.write(data);
+  // what a paste into a file manager uses. Anything richer (an image, HTML,
+  // RTF) alongside them wins instead.
+  const richer = Object.keys(data).some((format) => format !== "text/plain");
+  await clipboard.write([new ClipboardItem(uris && !richer ? { [URI_LIST_FORMAT]: uris } : data)]);
 }
 
 // Put the snapshot back, but only while the clipboard still holds the
@@ -286,10 +278,10 @@ function restoreSnapshot(snap) {
 // The restore is a courtesy to the previous clipboard, never a reason to lose
 // the dictation: a failing write is logged and delivery goes on (at the settle
 // it would otherwise reject deliver() before this transcript is even written;
-// in the timer it would only reach the process-level handler).
-function restoreIfUnchanged(snap, transcript) {
+// in the timer it would only reach the process-level handler). Never rejects.
+async function restoreIfUnchanged(snap, transcript) {
   try {
-    if (sameText(clipboard.readText(), transcript)) restoreSnapshot(snap);
+    if (sameText(await clipboard.readText(), transcript)) await restoreSnapshot(snap);
   } catch (err) {
     logger.error("clipboard restore failed:", err);
   }
@@ -314,13 +306,14 @@ const sameText = (a, b) => a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n
 // isn't trustworthy there. What remains everywhere is the OS's own race
 // between this check and the keystroke landing; it narrows the window, it
 // can't close it.
-function clipboardTakenOver(text) {
+async function clipboardTakenOver(text) {
   if (process.platform === "linux" && isWayland()) return false;
   try {
-    const current = clipboard.readText();
+    const current = await clipboard.readText();
     if (sameText(current, text)) return false;
     if (current) return true;
-    return clipboard.availableFormats().some((f) => f.startsWith("image/") || f === "text/uri-list");
+    const items = await clipboard.read();
+    return items.some((item) => item.types.some((f) => isImageFormat(f) || f === URI_LIST_FORMAT));
   } catch {
     return false;
   }
@@ -340,6 +333,9 @@ function clipboardChanged() {
 // the transcript it put on the clipboard and `snap` what it promised to put
 // back. One at a time: a new dictation settles the previous one first.
 let pendingRestore = null;
+// A restore the timer has started and not finished: the clipboard calls are
+// async, so a new delivery waits for it rather than snapshot and write under it.
+let restoring = Promise.resolve();
 
 /**
  * Deliver text to the user.
@@ -370,15 +366,16 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     const { timer, text: previousText, snap } = pendingRestore;
     clearTimeout(timer);
     pendingRestore = null;
-    restoreIfUnchanged(snap, previousText);
+    await restoreIfUnchanged(snap, previousText);
   }
+  await restoring;
   const pasting = cfg.mode === "paste" || cfg.mode === "paste-copy";
   // Only plain "paste" mode restores; "paste-copy" exists precisely to keep
   // the transcript on the clipboard after pasting. `null` means no restore —
   // disabled, or nothing on the clipboard worth putting back.
   const previous =
-    cfg.mode === "paste" && cfg.restoreClipboard ? snapshotClipboard() : null;
-  clipboard.writeText(text);
+    cfg.mode === "paste" && cfg.restoreClipboard ? await snapshotClipboard() : null;
+  await clipboard.writeText(text);
 
   if (!pasting) {
     return { method: "clipboard" };
@@ -391,7 +388,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     // Plain paste promises to put the previous clipboard back. Cancellation
     // before the keystroke should keep that promise too, but only if another
     // app has not replaced our transcript in the meantime.
-    if (previous !== null) restoreIfUnchanged(previous, text);
+    if (previous !== null) await restoreIfUnchanged(previous, text);
     return { method: "cancelled" };
   }
   // Ask macOS directly before driving System Events. An untrusted app's
@@ -406,13 +403,13 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     repairPastePermissionsOnce();
     // A newer copy can arrive during the delay even when paste permission is
     // off. Report it so the pipeline keeps the transcript available to copy.
-    if (clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
+    if (await clipboardTakenOver(text)) return { method: "clipboard-changed", ...clipboardChanged() };
     return { method: "clipboard", ...ACCESSIBILITY_OFF };
   }
   // Last moment before the keystroke: is what we'd paste still ours? If not,
   // paste nothing and leave the newer copy alone — no restore either, the
   // clipboard is no longer ours to put back.
-  if (clipboardTakenOver(text)) {
+  if (await clipboardTakenOver(text)) {
     logger.warn("auto-paste skipped: the clipboard changed during the paste delay");
     return { method: "clipboard-changed", ...clipboardChanged() };
   }
@@ -447,7 +444,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
     // and only restore if nothing else has written to it since.
     const timer = setTimeout(() => {
       pendingRestore = null;
-      restoreIfUnchanged(previous, text);
+      restoring = restoreIfUnchanged(previous, text);
     }, RESTORE_WINDOW_MS);
     pendingRestore = { timer, text, snap: previous };
   }

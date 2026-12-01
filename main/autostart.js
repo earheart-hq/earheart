@@ -90,11 +90,11 @@ function apply(enabled) {
     applyLinux(enabled);
     return;
   }
-  // Windows + macOS: native login item. openAsHidden is honoured on macOS; the
-  // --hidden argument covers Windows (and is harmless on macOS).
+  // Windows + macOS: native login item. The --hidden argument covers Windows;
+  // macOS ignores args, and openAsHidden, which only macOS 12 and earlier
+  // honoured, is gone since Electron 44.
   app.setLoginItemSettings({
     openAtLogin: enabled,
-    openAsHidden: enabled,
     args: LOGIN_ITEM_ARGS,
   });
 }

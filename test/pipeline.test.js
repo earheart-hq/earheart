@@ -315,7 +315,7 @@ function dictationRig({
       electron: {
         app: { getPath: () => userData, isReady: () => true },
         safeStorage,
-        clipboard: { readText: () => { clipboardState.reads += 1; return clipboardState.text; } },
+        clipboard: { readText: async () => { clipboardState.reads += 1; return clipboardState.text; } },
         ipcMain: { on: (channel, fn) => (handlers[channel] = fn) },
         Notification: class {
           static isSupported() {

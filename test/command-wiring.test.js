@@ -31,7 +31,7 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
   };
   const stubs = {
     [resolveFrom("electron")]: {
-      clipboard: { readText: () => "", writeText() {}, clear() {}, availableFormats: () => [] },
+      clipboard: { readText: async () => "", async writeText() {}, clear() {}, read: async () => [{ types: [] }] },
       ipcMain: { handle: (channel, fn) => { log.handlers[channel] = fn; } },
       globalShortcut: {
         register(accelerator, fn) {

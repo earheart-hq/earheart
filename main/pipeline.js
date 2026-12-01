@@ -563,11 +563,11 @@ function withAliases(text, aliases) {
 // The values for a snippet's tags (#334), fixed once per dictation: the
 // clipboard is read here, before delivery can replace it, and only when a
 // saved snippet asks for it. Never throws; an unreadable clipboard is empty.
-function snippetContext(snippets) {
+async function snippetContext(snippets) {
   let text = "";
   if (usesClipboard(snippets)) {
     try {
-      text = clipboard?.readText() ?? "";
+      text = (await clipboard?.readText()) ?? "";
     } catch (err) {
       logger.warn("could not read the clipboard for a snippet:", err?.message);
     }
@@ -905,7 +905,7 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
   const wav = Buffer.from(wavArrayBuffer);
   // The snippet tags' values (#334) are fixed here, as the take stops: the
   // clipboard is the user's own until delivery replaces it.
-  const snippetValues = snippetContext(cfg.snippets);
+  const snippetValues = await snippetContext(cfg.snippets);
   // Once deliver() returns, the words are on the clipboard or pasted; a later
   // failure (the done card) must not tell the user they were lost.
   let delivered = false;
@@ -1179,7 +1179,7 @@ async function cleanKept(raw, settingsCfg, signal) {
   };
   // Saved snippets (#334) expand exactly as in a dictation (the same helper).
   const expansion = await expandTranscript(raw, settingsCfg.snippets, {
-    context: snippetContext(settingsCfg.snippets),
+    context: await snippetContext(settingsCfg.snippets),
     clean: ready ? cleanOne : null,
     finish,
     stale: () => signal.aborted,

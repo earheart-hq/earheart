@@ -20,9 +20,9 @@ const {
 } = require("../main/output/deliver");
 const { permissionFixStatus, permissionCheckStatus } = require("../renderer/permission-status");
 
-// A clipboard holding one PNG. `isEmpty()` is all deliver.js asks of it.
-const PNG = { isEmpty: () => false, kind: "png" };
-const EMPTY_IMAGE = { isEmpty: () => true };
+// A clipboard holding one PNG, by its bytes.
+const PNG = Buffer.from("png-bytes");
+const EMPTY_IMAGE = Buffer.alloc(0);
 const URI_LIST = Buffer.from("file:///home/me/report.pdf\r\n");
 
 // Formats a stub clipboard advertises, by the key that holds the data.
@@ -33,36 +33,55 @@ const FORMAT_OF = {
   image: "image/png",
   "text/uri-list": "text/uri-list",
 };
+const KEY_OF = Object.fromEntries(Object.entries(FORMAT_OF).map(([key, format]) => [format, key]));
+// Read back as strings; the rest as bytes.
+const TEXT_KEYS = new Set(["text", "html", "rtf"]);
+
+// Electron's ClipboardItem, as far as deliver.js builds one.
+class ClipboardItem {
+  constructor(data) {
+    this.data = data;
+    this.types = Object.keys(data);
+  }
+}
 
 // `pasteError` makes the keystroke tool fail with that stderr; `tools` lists
 // the Linux keystroke tools the PATH lookup finds; `clip` is what the
-// clipboard holds before deliver() runs, keyed like clipboard.write()'s Data
-// (plus "text/uri-list" for a file copy).
+// clipboard holds before deliver() runs, keyed by FORMAT_OF's keys.
 //
-// The clipboard model follows the OS (checked against Electron 42 under Xvfb):
-// writeText(), writeBuffer() and write() each replace every format with what
-// they are given, so a text write over an image clipboard destroys the image.
+// The clipboard model follows the OS and Electron 44+'s async API (checked
+// against Electron 45 under Xvfb): writeText() and write() each replace every
+// format with what they are given, so a text write over an image clipboard
+// destroys the image; read() returns one item, a live view whose getType()
+// reads the clipboard as it is at that moment.
 function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "" }) {
-  const state = { clip: { ...clip }, prompts: 0, execs: [], args: [], logs: [] };
+  const state = { clip: { ...clip }, prompts: 0, execs: [], args: [], logs: [], typeReads: [] };
   const electron = {
+    ClipboardItem,
     clipboard: {
-      availableFormats: () =>
-        Object.keys(state.clip)
+      read: async () => [{
+        types: Object.keys(state.clip)
           .filter((key) => state.clip[key] !== undefined)
           .map((key) => FORMAT_OF[key]),
-      readText: () => state.clip.text ?? "",
-      readHTML: () => state.clip.html ?? "",
-      readRTF: () => state.clip.rtf ?? "",
-      readImage: () => state.clip.image ?? EMPTY_IMAGE,
-      readBuffer: (format) => state.clip[format] ?? Buffer.alloc(0),
-      writeText: (t) => {
+        getType: async (format) => {
+          state.typeReads.push(format);
+          return new Blob([state.clip[KEY_OF[format]] ?? ""]);
+        },
+      }],
+      readText: async () => state.clip.text ?? "",
+      writeText: async (t) => {
         state.clip = { text: t };
       },
-      write: (data) => {
-        state.clip = { ...data };
-      },
-      writeBuffer: (format, buffer) => {
-        state.clip = { [format]: buffer };
+      write: async (items) => {
+        const next = {};
+        for (const item of items) {
+          for (const [format, data] of Object.entries(item.data)) {
+            const key = KEY_OF[format];
+            const blob = data instanceof Blob ? data : new Blob([data]);
+            next[key] = TEXT_KEYS.has(key) ? await blob.text() : Buffer.from(await blob.arrayBuffer());
+          }
+        }
+        state.clip = next;
       },
     },
     systemPreferences: {
@@ -263,6 +282,7 @@ test("cancelling before paste restores the previous clipboard", async () => {
     { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
     controller.signal
   );
+  await flush();
   assert.strictEqual(state.clip.text, "new transcript");
   controller.abort();
 
@@ -279,6 +299,7 @@ test("cancelling does not overwrite a newer clipboard change", async () => {
     { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
     controller.signal
   );
+  await flush();
   state.clip = { text: "copied by another app" };
   controller.abort();
 
@@ -347,7 +368,8 @@ test("linux: no keystroke tool names the tools to install", async (t) => {
 // "" and destroys them. These drive a trusted macOS paste on mock timers: the
 // paste delay and the 1 s restore window are both setTimeouts, and deliver()
 // awaits between them, so each tick is followed by a microtask flush
-// (setImmediate stays real).
+// (setImmediate stays real). The clipboard calls are async too, so a restore
+// the timer starts has landed only after the flush.
 
 const RICH = { text: "old", html: "<b>old</b>", rtf: "{\\rtf1 old}" };
 const DELAY = 10;
@@ -356,10 +378,19 @@ function flush() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+// Move the mock clock on, then let whatever it started settle.
+async function advance(t, ms) {
+  t.mock.timers.tick(ms);
+  await flush();
+}
+
 // Start a restoring paste and run it through the keystroke; returns once
-// deliver() has resolved and the restore timer is armed.
+// deliver() has resolved and the restore timer is armed. The flush lets the
+// snapshot and the transcript write land so the paste delay is scheduled
+// before the clock moves.
 async function pasteWithRestore(t, deliver, text) {
   const pending = deliver(text, { mode: "paste", restoreClipboard: true, pasteDelayMs: DELAY });
+  await flush();
   t.mock.timers.tick(DELAY);
   await flush();
   return pending;
@@ -374,10 +405,10 @@ test("restore keeps an image-only clipboard, which reads as no text", async (t) 
   assert.strictEqual(result.method, "paste");
   assert.deepStrictEqual(state.clip, { text: "hello" }, "the transcript is pasted from the clipboard");
 
-  t.mock.timers.tick(999);
+  await advance(t, 999);
   assert.deepStrictEqual(state.clip, { text: "hello" }, "the target app gets the full second to paste");
-  t.mock.timers.tick(1);
-  assert.strictEqual(state.clip.image, PNG, "the screenshot is back");
+  await advance(t, 1);
+  assert.deepStrictEqual(state.clip.image, PNG, "the screenshot is back");
   assert.strictEqual(state.clip.text, undefined, "no text is invented for it");
 });
 
@@ -387,7 +418,7 @@ test("restore round-trips text, HTML and RTF together", async (t) => {
   const { deliver, state } = loadDeliver({ trusted: true, clip: RICH });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, RICH);
 });
 
@@ -399,6 +430,7 @@ test("cancelling before the keystroke restores every format too", async () => {
     { mode: "paste", restoreClipboard: true, pasteDelayMs: DELAY },
     controller.signal
   );
+  await flush();
   assert.deepStrictEqual(state.clip, { text: "new transcript" });
   controller.abort();
 
@@ -410,11 +442,11 @@ test("restore skips a clipboard another app changed meanwhile, even to an image"
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "old" } });
-  const screenshot = { isEmpty: () => false, kind: "newer" };
+  const screenshot = Buffer.from("newer-screenshot");
 
   await pasteWithRestore(t, deliver, "hello");
   state.clip = { image: screenshot }; // readText() is "" now, not the transcript
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { image: screenshot });
 });
 
@@ -424,32 +456,32 @@ test("a dictation inside the restore window puts the clipboard back first", asyn
   const { deliver, state } = loadDeliver({ trusted: true, clip: { image: PNG } });
 
   await pasteWithRestore(t, deliver, "first");
-  t.mock.timers.tick(500);
+  await advance(t, 500);
   assert.deepStrictEqual(state.clip, { text: "first" });
 
   // The second dictation cancels the first restore; the screenshot must
   // survive it all the same.
   await pasteWithRestore(t, deliver, "second");
   assert.deepStrictEqual(state.clip, { text: "second" });
-  t.mock.timers.tick(999);
+  await advance(t, 999);
   assert.deepStrictEqual(state.clip, { text: "second" }, "the first timer must not fire under the second paste");
-  t.mock.timers.tick(1);
-  assert.strictEqual(state.clip.image, PNG);
+  await advance(t, 1);
+  assert.deepStrictEqual(state.clip.image, PNG);
 });
 
 test("restore keeps a file copy's references (text/uri-list)", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
-  // File managers put the paths on the text format as well; Electron can only
-  // write the references on their own, and they are what a paste uses.
+  // File managers put the paths on the text format as well; the references
+  // are what a paste uses, so they are put back on their own.
   const { deliver, state } = loadDeliver({
     trusted: true,
     clip: { text: "/home/me/report.pdf", "text/uri-list": URI_LIST },
   });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
-  assert.strictEqual(state.clip["text/uri-list"], URI_LIST);
+  await advance(t, 1000);
+  assert.deepStrictEqual(state.clip["text/uri-list"], URI_LIST);
   assert.strictEqual(state.clip.text, undefined);
 });
 
@@ -459,32 +491,54 @@ test("an empty clipboard is left with the transcript, not cleared", async (t) =>
   const { deliver, state } = loadDeliver({ trusted: true, clip: {} });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { text: "hello" });
 });
 
-test("a text-only clipboard never decodes an image", async (t) => {
+test("a text-only clipboard never reads image bytes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
-  const { deliver, state, electron } = loadDeliver({ trusted: true, clip: { text: "old" } });
-  let imageReads = 0;
-  const { readImage } = electron.clipboard;
-  electron.clipboard.readImage = () => {
-    imageReads++;
-    return readImage();
-  };
+  const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "old" } });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { text: "old" });
-  assert.strictEqual(imageReads, 0);
+  assert.ok(!state.typeReads.some((format) => format.startsWith("image/")), state.typeReads.join());
+});
+
+test("a dictation while the timer's restore is still writing waits for it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onMac(t);
+  const { deliver, state, electron } = loadDeliver({ trusted: true, clip: { image: PNG } });
+  const { write } = electron.clipboard;
+  let release;
+  electron.clipboard.write = async (items) => {
+    await new Promise((resolve) => { release = resolve; });
+    return write(items);
+  };
+
+  await pasteWithRestore(t, deliver, "first");
+  await advance(t, 1000); // the restore has read "first" back and is writing
+  assert.strictEqual(typeof release, "function");
+  const second = deliver("second", { mode: "paste", restoreClipboard: true, pasteDelayMs: DELAY });
+  await flush();
+  release();
+  await flush();
+  // Only now does the second dictation snapshot (the screenshot) and write.
+  assert.deepStrictEqual(state.clip, { text: "second" });
+  await advance(t, DELAY);
+  assert.strictEqual((await second).method, "paste", "its own transcript is not mistaken for a newer copy");
+  await advance(t, 1000);
+  release();
+  await flush();
+  assert.deepStrictEqual(state.clip.image, PNG);
 });
 
 test("a clipboard restore that throws is logged and never fails the dictation", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
   const { deliver, state, electron } = loadDeliver({ trusted: true, clip: { image: PNG } });
-  electron.clipboard.write = () => {
+  electron.clipboard.write = async () => {
     throw new Error("clipboard owner went away");
   };
 
@@ -495,7 +549,7 @@ test("a clipboard restore that throws is logged and never fails the dictation", 
   assert.strictEqual(second.method, "paste");
   assert.deepStrictEqual(state.clip, { text: "second" }, "the new transcript still went out");
   // And on the timer path it is logged, not thrown at the process.
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.strictEqual(state.logs.filter((line) => line.includes("clipboard restore failed")).length, 2);
 });
 
@@ -503,7 +557,7 @@ test("a dictation inside the restore window leaves a newer copy alone", async (t
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "old" } });
-  const screenshot = { isEmpty: () => false, kind: "newer" };
+  const screenshot = Buffer.from("newer-screenshot");
 
   await pasteWithRestore(t, deliver, "first");
   state.clip = { image: screenshot }; // another app copied meanwhile
@@ -511,7 +565,7 @@ test("a dictation inside the restore window leaves a newer copy alone", async (t
   // the second dictation snapshots the screenshot instead and restores it.
   await pasteWithRestore(t, deliver, "second");
   assert.deepStrictEqual(state.clip, { text: "second" });
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { image: screenshot });
 });
 
@@ -524,9 +578,9 @@ test("a file copy that also carries an image keeps the image", async (t) => {
   });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
-  // The two cannot be written together; the richer representation wins.
-  assert.strictEqual(state.clip.image, PNG);
+  await advance(t, 1000);
+  // The richer representation wins over the references.
+  assert.deepStrictEqual(state.clip.image, PNG);
   assert.strictEqual(state.clip["text/uri-list"], undefined);
 });
 
@@ -541,7 +595,7 @@ test("cancelling before the keystroke puts a screenshot back", async () => {
   controller.abort();
 
   assert.deepStrictEqual(await pending, { method: "cancelled" });
-  assert.strictEqual(state.clip.image, PNG);
+  assert.deepStrictEqual(state.clip.image, PNG);
   assert.strictEqual(state.clip.text, undefined);
 });
 
@@ -555,7 +609,7 @@ test("advertised but empty formats restore nothing", async (t) => {
   });
 
   await pasteWithRestore(t, deliver, "hello");
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { text: "hello" }, "no junk is written over the transcript");
 });
 
@@ -566,7 +620,7 @@ test("an explicit copy survives a pending restore even when its text is unchange
   await pasteWithRestore(t, deliver, "corrected prompt");
   const keystrokes = state.execs.length;
   assert.strictEqual((await deliver("corrected prompt", { mode: "clipboard" })).method, "clipboard");
-  t.mock.timers.tick(1000);
+  await advance(t, 1000);
   assert.deepStrictEqual(state.clip, { text: "corrected prompt" });
   assert.strictEqual(state.execs.length, keystrokes, "explicit copy never simulates a paste");
 });
@@ -596,7 +650,7 @@ test("a clipboard taken over by an image (no text) is not pasted either", async 
   onLinuxX11(t);
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste", restoreClipboard: true, pasteDelayMs: 30 });
-  setTimeout(() => { state.clip = { image: { isEmpty: () => false, toPNG: () => Buffer.from("png") } }; }, 5);
+  setTimeout(() => { state.clip = { image: Buffer.from("png") }; }, 5);
   assert.strictEqual((await pending).method, "clipboard-changed");
   assert.deepStrictEqual(state.execs, []);
 });
@@ -635,7 +689,7 @@ test("an empty read with only text formats is an unreadable clipboard, not a tak
   const { deliver, state, electron } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste-copy", pasteDelayMs: 30 });
   setTimeout(() => {
-    electron.clipboard.readText = () => "";
+    electron.clipboard.readText = async () => "";
   }, 5);
   assert.strictEqual((await pending).method, "paste-copy");
   assert.deepStrictEqual(state.execs, ["xdotool"]);
@@ -665,6 +719,7 @@ test("plain paste still restores a clipboard read back with CRLF", async (t) => 
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const controller = new AbortController();
   const pending = deliver("one\ntwo", { mode: "paste", restoreClipboard: true, pasteDelayMs: 20 }, controller.signal);
+  await flush();
   state.clip = { text: "one\r\ntwo" };
   controller.abort();
   assert.deepStrictEqual(await pending, { method: "cancelled" });
@@ -674,11 +729,15 @@ test("plain paste still restores a clipboard read back with CRLF", async (t) => 
 for (const mode of ["paste", "paste-copy"]) {
   test(`untrusted ${mode}: clipboard takeover still offers transcript recovery`, async (t) => {
     onMac(t);
-    const { deliver, state } = loadDeliver({ trusted: false });
-    const pending = deliver("Dictated prompt", { mode, restoreClipboard: true, pasteDelayMs: 0 });
-    // The write is synchronous; replace it while delivery awaits its delay.
-    state.clip = { text: "Newer copy" };
-    const result = await pending;
+    const { deliver, state, electron } = loadDeliver({ trusted: false });
+    // Another app copies right after the transcript is written, while
+    // delivery awaits its delay.
+    const { writeText } = electron.clipboard;
+    electron.clipboard.writeText = async (text) => {
+      await writeText(text);
+      state.clip = { text: "Newer copy" };
+    };
+    const result = await deliver("Dictated prompt", { mode, restoreClipboard: true, pasteDelayMs: 0 });
     assert.deepStrictEqual(result, {
       method: "clipboard-changed",
       note: "Copy it from the menu bar icon",

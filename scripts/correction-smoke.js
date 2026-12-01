@@ -38,9 +38,9 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Tab", modifiers: ["shift"] });
   await waitFor(() => run('document.activeElement.id === "transcript"'), "Shift+Tab did not return to transcript");
   check("returning to the transcript preserves the typed spelling", await run('document.getElementById("spelling").value') === "kubectl");
-  clipboard.writeText("untouched clipboard");
+  await clipboard.writeText("untouched clipboard");
   await run('document.getElementById("copy").click()');
-  check("copy refuses an unapplied spelling without changing the clipboard", !win.isDestroyed() && clipboard.readText() === "untouched clipboard" && await run('document.getElementById("status").textContent.includes("Apply your spelling")'));
+  check("copy refuses an unapplied spelling without changing the clipboard", !win.isDestroyed() && await clipboard.readText() === "untouched clipboard" && await run('document.getElementById("status").textContent.includes("Apply your spelling")'));
   // Always replace (#335): the selected words become an alias of the spelling.
   await run('document.getElementById("always-replace").click()');
   await run('document.getElementById("remember").click()');
@@ -91,7 +91,7 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
   await waitFor(() => run('document.getElementById("spelling").value === ""'), "Escape did not cancel pending spelling");
   const write = clipboard.writeText;
-  clipboard.writeText = () => { throw new Error("simulated clipboard failure"); };
+  clipboard.writeText = async () => { throw new Error("simulated clipboard failure"); };
   try {
     await formRun(`Array.from(document.querySelectorAll('#history-list button')).find(b => b.textContent === 'Copy').click()`);
     await waitFor(() => formRun(`document.querySelector('#history-list .status').textContent.includes('Could not copy')`), "History copy failure missing");
@@ -103,7 +103,7 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
   win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
   await waitFor(() => win.isDestroyed(), "copy shortcut did not close editor");
-  check("copy shortcut writes the entire corrected prompt", clipboard.readText() === corrected);
+  check("copy shortcut writes the entire corrected prompt", await clipboard.readText() === corrected);
   await formRun('document.getElementById("save").click()');
   await savedThenClose(form, "Settings save never reported Saved");
   check("Settings save retains both remembered words and unsaved edits", settings.get().cleanup.dictionary.includes("kubectl") && settings.get().cleanup.dictionary.includes("localDraft"));
