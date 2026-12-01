@@ -11,6 +11,7 @@ const hostModule = require("./host");
 const { resolveCleanup } = require("../cleanup-styles");
 const { cleanContextFor, cleanTranscriptBudget } = require("../util/clean-budget");
 const { cleanupTurnPrefix } = require("../util/cleanup-turn");
+const { checkCleanupOutput } = require("../util/cleanup-output");
 const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, TRANSFORM_EMPTY_MESSAGE } = require("../util/transform-turn");
 const { unsupportedSttFamily } = require("../services/hf-models");
 
@@ -316,7 +317,9 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
     if (typeof cleaned !== "string" || cleaned.trim().length === 0) {
       throw new Error("Cleanup returned no usable text");
     }
-    return cleaned;
+    // An answer to the dictation rather than a cleanup of it throws, and the
+    // pipeline delivers the raw transcript (main/util/cleanup-output.js).
+    return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });
   } finally {
     signal?.removeEventListener("abort", abort);
   }

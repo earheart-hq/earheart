@@ -53,9 +53,11 @@ class ClipboardItem {
 // against Electron 45 under Xvfb): writeText() and write() each replace every
 // format with what they are given, so a text write over an image clipboard
 // destroys the image; read() returns one item, a live view whose getType()
-// reads the clipboard as it is at that moment.
-function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "" }) {
-  const state = { clip: { ...clip }, prompts: 0, execs: [], args: [], logs: [], typeReads: [] };
+// reads the clipboard as it is at that moment. PRIMARY (clipboard.selection)
+// follows Chromium on Linux: every text write is copied into it, and only
+// selection.clear() clears it.
+function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "" }) {
+  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], args: [], logs: [], typeReads: [] };
   const electron = {
     ClipboardItem,
     clipboard: {
@@ -69,8 +71,18 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
         },
       }],
       readText: async () => state.clip.text ?? "",
+      clear: () => {
+        state.clip = {};
+      },
+      selection: {
+        readText: async () => state.primary,
+        clear: () => {
+          state.primary = "";
+        },
+      },
       writeText: async (t) => {
         state.clip = { text: t };
+        state.primary = t;
       },
       write: async (items) => {
         const next = {};
@@ -82,6 +94,7 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
           }
         }
         state.clip = next;
+        if (next.text !== undefined) state.primary = next.text;
       },
     },
     systemPreferences: {
@@ -319,6 +332,41 @@ test("cancelling paste-copy keeps the transcript on the clipboard", async () => 
 
   assert.deepStrictEqual(await pending, { method: "cancelled" });
   assert.strictEqual(state.clip.text, "new transcript");
+});
+
+// Voice commands read PRIMARY as the user's selection (#427), so Earheart's
+// own writes must not be left there on Linux.
+test("Linux: neither the transcript nor the restored clipboard is left in PRIMARY", async (t) => {
+  onPlatform(t, "linux");
+  const { deliver, state } = loadDeliver({ trusted: true });
+  const controller = new AbortController();
+  const pending = deliver("new transcript", { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 }, controller.signal);
+  await flush();
+  assert.strictEqual(state.clip.text, "new transcript", "the paste still has its text on the clipboard");
+  assert.strictEqual(state.primary, "");
+  controller.abort();
+  await pending;
+  assert.strictEqual(state.clip.text, "old");
+  assert.strictEqual(state.primary, "", "the restore is not left in PRIMARY either");
+
+  const copyOnly = loadDeliver({ trusted: true });
+  await copyOnly.deliver("copied transcript", { mode: "clipboard" });
+  assert.strictEqual(copyOnly.state.clip.text, "copied transcript");
+  assert.strictEqual(copyOnly.state.primary, "");
+});
+
+test("Linux: a selection the user made after Earheart's write stays in PRIMARY", async (t) => {
+  onPlatform(t, "linux");
+  const { forgetOwnPrimary, state } = loadDeliver({ trusted: true, primary: "user selection" });
+  await forgetOwnPrimary("transcript");
+  assert.strictEqual(state.primary, "user selection");
+});
+
+test("outside Linux PRIMARY is never touched", async (t) => {
+  onMac(t);
+  const { forgetOwnPrimary, state } = loadDeliver({ trusted: true, primary: "same" });
+  await forgetOwnPrimary("same");
+  assert.strictEqual(state.primary, "same");
 });
 
 // A failed paste leaves the text on the clipboard. The note fits the overlay's

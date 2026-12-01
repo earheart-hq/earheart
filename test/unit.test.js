@@ -349,6 +349,46 @@ test("stripFillers leaves real words, acronyms and text without fillers alone", 
   assert.strictEqual(stripFillers("Ich bin ermüdet."), "Ich bin ermüdet.");
 });
 
+test("stripFillers keeps 'um' where it is a German or Portuguese word", () => {
+  // Parakeet v3 is multilingual and nothing upstream says which language a
+  // transcript is in: "um" is "at/around/in order to" in German and "a/one" in
+  // Portuguese, so the text itself has to rule it out before it is cut.
+  const kept = [
+    // German: time, purpose clause (comma-fenced!), separable verb, sentence start.
+    "Wir treffen uns um fünf Uhr.",
+    "Wir treffen uns um acht.",
+    "Ich lerne Deutsch, um zu arbeiten.",
+    "Ich ziehe um.",
+    "Um fünf Uhr bin ich da.",
+    "Um zehn geht es los.",
+    // Portuguese: article and counting (comma-fenced too).
+    "tenho um carro",
+    "Tenho um carro novo.",
+    "Um carro e um café, por favor.",
+    "É um bom dia.",
+    "um, dois, três",
+    "Ela comprou um livro hoje.",
+  ];
+  for (const text of kept) assert.strictEqual(stripFillers(text), text, text);
+  // Code-switching: a German clause in the text keeps every "um" — losing the
+  // English filler is the cheap mistake, losing the German word is not.
+  const mixed = "Um, we meet um fünf Uhr.";
+  assert.strictEqual(stripFillers(mixed), mixed);
+  // Romanian has no word "um"; its text comes through untouched either way.
+  const ro = "Ne vedem mâine la ora cinci, bine?";
+  assert.strictEqual(stripFillers(ro), ro);
+  // "uh" / "erm" are not words in these languages, so they still go.
+  assert.strictEqual(stripFillers("Wir treffen uns, uh, um fünf Uhr."), "Wir treffen uns, um fünf Uhr.");
+  assert.strictEqual(stripFillers("Tenho, erm, um carro."), "Tenho, um carro.");
+  assert.strictEqual(stripFillers("Deci, uh, ne vedem mâine."), "Deci, ne vedem mâine.");
+  // English keeps the backstop, bare or fenced.
+  assert.strictEqual(stripFillers("So um we should ship it"), "So we should ship it");
+  assert.strictEqual(stripFillers("I think, um, the build is broken."), "I think, the build is broken.");
+  assert.strictEqual(stripFillers("Um, okay. Let's go."), "Okay. Let's go.");
+  // A curly quote or an elided "'em" is not foreign evidence.
+  assert.strictEqual(stripFillers("Tell ’em um it’s fine."), "Tell ’em it’s fine.");
+});
+
 test("stripFillers repairs the seam only, leaving the rest of the spacing alone", () => {
   // Cutting a filler used to reflow the whole transcript: indentation, aligned
   // columns and the trailing newline are the user's, not the filler's.
@@ -899,26 +939,58 @@ test("wavSlice clamps its range and never returns a negative length", () => {
   assert.strictEqual(wavSampleFrames(wavSlice(wav, 0, Infinity)), 100);
 });
 
-// A Developer ID release must survive the self-update untouched: re-signing
-// it ad-hoc would change its designated requirement, void the user's macOS
-// permission grants and break its notarization. Only a bundle that fails
-// verification gets re-signed.
-test("ensureMacSignature leaves a valid signature alone and repairs a broken one", () => {
-  const { ensureMacSignature } = require("../main/util/mac-signature");
+// The self-update installs only a bundle signed by Earheart's own Developer ID
+// (team XTZB5CXLUQ, bundle id dev.cleanunicorn.earheart). Anything else (an
+// unsigned bundle, a broken seal, another team's certificate) aborts the
+// install; nothing is ever re-signed to make it launch.
+test("verifyMacSignature pins the designated requirement and runs codesign async", async () => {
+  const { verifyMacSignature, DESIGNATED_REQUIREMENT } = require("../main/util/mac-signature");
+  assert.strictEqual(
+    DESIGNATED_REQUIREMENT,
+    'anchor apple generic and identifier "dev.cleanunicorn.earheart" and certificate leaf[subject.OU] = "XTZB5CXLUQ"'
+  );
   const calls = [];
-  const runWith = (verifyStatus, signStatus = 0) => (cmd, args) => {
-    calls.push(args.includes("--verify") ? "verify" : "sign");
-    return { status: args.includes("--verify") ? verifyStatus : signStatus, stderr: "boom" };
+  const run = async (cmd, args, opts) => {
+    calls.push([cmd, args, opts]);
+    return "";
+  };
+  assert.strictEqual(await verifyMacSignature("/A.app", { run }), "verified");
+  assert.strictEqual(calls.length, 1);
+  const [cmd, args, opts] = calls[0];
+  assert.strictEqual(cmd, "/usr/bin/codesign");
+  // No shell: one argv entry, "=" marking inline requirement text (not a path).
+  assert.deepStrictEqual(args, ["--verify", "--deep", "--strict", `-R=${DESIGNATED_REQUIREMENT}`, "/A.app"]);
+  // A deep verify of a full Electron bundle can outlast execFileAsync's 10 s default.
+  assert.ok(opts.timeout >= 60_000, `timeout ${opts.timeout}`);
+});
+
+test("verifyMacSignature fails closed and never re-signs", async () => {
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const calls = [];
+  const failing = (err) => async (cmd, args) => {
+    calls.push(args);
+    throw err;
   };
 
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(0) }), "verified");
-  assert.deepStrictEqual(calls, ["verify"]);
+  await assert.rejects(
+    verifyMacSignature("/A.app", {
+      run: failing(new Error("test-requirement: code failed to satisfy specified code requirement(s)")),
+    }),
+    (err) => {
+      assert.match(err.message, /isn't signed by Earheart's developer/);
+      assert.match(err.message, /failed to satisfy/);
+      return true;
+    }
+  );
+  const timedOut = Object.assign(new Error("Command failed"), { killed: true });
+  await assert.rejects(verifyMacSignature("/A.app", { run: failing(timedOut) }), /timed out/);
 
-  calls.length = 0;
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(1) }), "re-signed");
-  assert.deepStrictEqual(calls, ["verify", "sign"]);
-
-  assert.throws(() => ensureMacSignature("/A.app", { run: runWith(1, 1) }), /Could not sign the updated app: boom/);
+  // Only ever --verify: no --sign, no --force, on any path.
+  assert.strictEqual(calls.length, 2);
+  for (const args of calls) {
+    assert.ok(args.includes("--verify"));
+    assert.ok(!args.includes("--sign") && !args.includes("--force"), args.join(" "));
+  }
 });
 
 test("route.clean keeps literals intact on both tidied styles and both engines (#290)", async () => {

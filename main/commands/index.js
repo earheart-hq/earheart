@@ -69,6 +69,7 @@ function init({ pipeline: pipelineModule }) {
     clipboard,
     snapshot: deliver.snapshotClipboard,
     restore: deliver.restoreSnapshot,
+    forgetPrimary: deliver.forgetOwnPrimary,
     platform,
   });
   session = createCommandSession({
@@ -79,7 +80,10 @@ function init({ pipeline: pipelineModule }) {
     startRecording: (handlers) => pipeline.startCommandRecording(handlers),
     stopRecording: () => pipeline.stopRecording(),
     cancelRecording: () => pipeline.cancel(),
-    writeClipboard: (text) => clipboard.writeText(text),
+    writeClipboard: async (text) => {
+      await clipboard.writeText(text);
+      await deliver.forgetOwnPrimary(text);
+    },
     paste,
     onView: (view) => {
       // A null view means the command ended without the card's own Cancel

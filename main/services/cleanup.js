@@ -3,23 +3,40 @@
 // llama.cpp, LM Studio, vLLM, OpenRouter, OpenAI, or anything else compatible.
 
 const { resolveCleanup, remoteSamplingBody } = require("../cleanup-styles");
-const { CLEAN_RUNAWAY_MESSAGE } = require("../util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, remoteCleanMaxTokens } = require("../util/clean-budget");
+const { cleanupInstructions, fenceTranscript } = require("../util/cleanup-turn");
+const { checkCleanupOutput } = require("../util/cleanup-output");
 const { serviceUrl, authHeaders } = require("./service-url");
 const { requestJson } = require("./transport-error");
 
-// Reasoning models may emit <think>...</think> blocks; strip them.
-function stripThinking(text, { preserveWhitespace = false } = {}) {
-  const answer = text
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    // A response can hit its token/time limit before the closing tag. Treat
-    // everything after an unmatched opener as reasoning too; clean() will
-    // reject it when that leaves no answer; the pipeline preserves raw text.
-    .replace(/<think>[\s\S]*$/i, "")
-    // R1-style chat templates put the opener in the prompt, so the reply starts
-    // mid-reasoning and only the closer arrives — sometimes more than once.
-    // Everything up to the last closer is reasoning. Runs last, so a closer that
-    // a paired block already consumed can't take an answer with it.
-    .replace(/^[\s\S]*<\/think>/i, "");
+const LEADING_BLOCK = /^\s*<think>[\s\S]*?<\/think>/i;
+const CLOSER = /<\/think>/gi;
+
+// Reasoning models may emit <think>...</think> blocks; strip them. Reasoning
+// always comes first, so only a block that opens the reply counts: a tag the
+// answer mentions mid-sentence ("wrap it in a <think> block") is the user's
+// text. `source` is what the model was given (transcript, selection); closers
+// it already contained may legitimately reappear in the answer.
+function stripThinking(text, { preserveWhitespace = false, source = "" } = {}) {
+  let answer = text;
+  while (LEADING_BLOCK.test(answer)) answer = answer.replace(LEADING_BLOCK, "");
+  // A response can hit its token/time limit before the closing tag. Treat
+  // everything after an unmatched leading opener as reasoning too; clean() will
+  // reject it when that leaves no answer; the pipeline preserves raw text.
+  if (/^\s*<think>/i.test(answer)) answer = "";
+  // R1-style chat templates put the opener in the prompt, so the reply starts
+  // mid-reasoning and only the closer arrives — sometimes more than once. The
+  // closers beyond those the source had are reasoning's, and so is everything
+  // up to the last of them, unless an opener comes first (then it's a mention).
+  // Runs after the paired rule, so a closer a leading block consumed can't
+  // take an answer with it.
+  const closers = [...answer.matchAll(CLOSER)];
+  const extra = closers.length - (String(source).match(CLOSER) || []).length;
+  if (extra > 0) {
+    const last = closers[extra - 1];
+    const end = last.index + last[0].length;
+    if (!/<think>/i.test(answer.slice(0, last.index))) answer = answer.slice(end);
+  }
   return preserveWhitespace ? answer : answer.trim();
 }
 
@@ -33,9 +50,12 @@ async function clean(transcript, cfg, signal) {
   const url = serviceUrl(cfg?.baseUrl, "/chat/completions");
   const headers = { "Content-Type": "application/json", ...authHeaders(cfg.apiKey) };
 
-  // The selected style supplies the system prompt (base + its directive) and
-  // the sampling profile; remoteSamplingBody emits only the portable fields.
-  const { systemPrompt, sampling } = resolveCleanup(cfg);
+  // The selected style supplies the system prompt (base + its directive), the
+  // sampling profile and the output ratio; remoteSamplingBody emits only the
+  // portable fields. The transcript goes fenced, with the same note the
+  // built-in turn carries (main/util/cleanup-turn.js), and the cap is the
+  // built-in one plus room for reasoning (remoteCleanMaxTokens).
+  const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
 
   const data = await requestJson(
     url,
@@ -45,9 +65,10 @@ async function clean(transcript, cfg, signal) {
       body: JSON.stringify({
         model: cfg.model,
         ...remoteSamplingBody(sampling),
+        max_tokens: remoteCleanMaxTokens(transcript, outputRatio),
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: transcript },
+          { role: "system", content: cleanupInstructions(systemPrompt) },
+          { role: "user", content: fenceTranscript(transcript) },
         ],
       }),
     },
@@ -62,9 +83,11 @@ async function clean(transcript, cfg, signal) {
   if (typeof content !== "string") {
     throw new Error("Cleanup service returned no message content");
   }
-  const cleaned = stripThinking(content);
+  const cleaned = stripThinking(content, { source: transcript });
   if (cleaned.length === 0) throw new Error("Cleanup returned no usable text");
-  return cleaned;
+  // An answer to the dictation rather than a cleanup of it throws, and the
+  // pipeline delivers the raw transcript (main/util/cleanup-output.js).
+  return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });
 }
 
 module.exports = { clean, stripThinking };

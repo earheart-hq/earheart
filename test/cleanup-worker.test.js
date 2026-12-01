@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS } = require("../main/util/clean-budget");
+const { cleanupTurnPrefix } = require("../main/util/cleanup-turn");
 const { createRequire } = require("node:module");
 
 function deferred() {
@@ -304,7 +305,7 @@ test("cleanup worker: a GPU load failure retries once on a CPU-only runtime", as
 
 // #297: the context is sized from the real instructions, not a fixed
 // allowance. The fake tokenizer counts whitespace-separated words, so a prompt
-// of N words is N tokens (plus the turn's own "Transcript:" label).
+// of N words is N tokens (plus the turn's own fence note and tags).
 const words = (count, word = "term") => Array.from({ length: count }, (_, i) => `${word}${i}`).join("\n");
 const budgeted = (modelPath) => ({ modelPath, contextSize: 4096, transcriptTokens: 203, cpuOnly: true });
 
@@ -376,7 +377,7 @@ test("cleanup worker: a new floor for the same model rebuilds the context, not t
 test("cleanup worker: a prime sizes the context as the clean will, so the clean doesn't rebuild it", async () => {
   const w = worker();
   const systemPrompt = words(6900);
-  const primed = await w.send("prime-cleanup", { model: budgeted("A"), systemPrompt, text: `${systemPrompt}\n\nTranscript:\n` });
+  const primed = await w.send("prime-cleanup", { model: budgeted("A"), systemPrompt, text: cleanupTurnPrefix(systemPrompt, "") });
   assert.equal(primed.ok, true, primed.error);
   // Already grown by the prime itself...
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
@@ -396,7 +397,7 @@ test("cleanup worker: a 2x output ratio sizes the context for the doubled output
   const systemPrompt = words(1000);
   assert.equal((await w.send("clean", { model, transcript: "hello", systemPrompt })).ok, true);
   assert.deepEqual(w.contextEvents, ["context:A:4096"], "1x fits main's size");
-  const primed = await w.send("prime-cleanup", { model, systemPrompt, outputRatio: 2, text: `${systemPrompt}\n\nTranscript:\n` });
+  const primed = await w.send("prime-cleanup", { model, systemPrompt, outputRatio: 2, text: cleanupTurnPrefix(systemPrompt, "") });
   assert.equal(primed.ok, true, primed.error);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
   assert.equal((await w.send("clean", { model, transcript: "hello", systemPrompt, outputRatio: 2 })).ok, true);

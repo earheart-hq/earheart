@@ -20,7 +20,7 @@ const {
   collapseRepeats,
   FILLER,
   REPEAT,
-  isStrippableFiller,
+  fillerFilter,
   maskLiterals,
 } = require("../main/util/stumble-strip");
 
@@ -32,9 +32,11 @@ function editable(text) {
   return maskLiterals(text)?.masked ?? "";
 }
 
-// Counts what the backstop would strip (an all-caps "UM" is kept as an acronym).
+// Counts what the backstop would strip (an all-caps "UM" is kept as an
+// acronym, and "um" in a text that may be German or Portuguese as a word).
 function countFillers(text) {
-  return (editable(text).match(FILLER) || []).filter(isStrippableFiller).length;
+  const t = editable(text);
+  return (t.match(FILLER) || []).filter(fillerFilter(t)).length;
 }
 
 // The rest of the fillers the Clean and Polished directives tell the model to

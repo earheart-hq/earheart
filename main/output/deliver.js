@@ -261,6 +261,26 @@ async function snapshotClipboard() {
   return Object.keys(snap).length > 0 ? snap : null;
 }
 
+/**
+ * On Linux, Chromium copies every text clipboard write into the PRIMARY
+ * selection too (checked against Electron under Xvfb). Voice commands read
+ * PRIMARY as "what the user selected" (#427), so Earheart's own writes (a
+ * transcript, a restored clipboard, a capture's marker) must not stay there:
+ * clear PRIMARY, but only while it still holds the text just written, so a
+ * selection the user made since is kept.
+ */
+async function forgetOwnPrimary(text) {
+  if (process.platform !== "linux" || typeof text !== "string" || text === "") return;
+  try {
+    // Electron 44+ reaches PRIMARY through clipboard.selection; readText()
+    // ignores the old "selection" argument and reads CLIPBOARD instead.
+    const primary = clipboard.selection;
+    if (primary && (await primary.readText()) === text) primary.clear();
+  } catch {
+    // Best effort: a voice command re-checks what it reads anyway.
+  }
+}
+
 /** Put a snapshotClipboard() result back, as one write. */
 async function restoreSnapshot(snap) {
   const { [URI_LIST_FORMAT]: uris, ...data } = snap;
@@ -268,7 +288,13 @@ async function restoreSnapshot(snap) {
   // what a paste into a file manager uses. Anything richer (an image, HTML,
   // RTF) alongside them wins instead.
   const richer = Object.keys(data).some((format) => format !== "text/plain");
-  await clipboard.write([new ClipboardItem(uris && !richer ? { [URI_LIST_FORMAT]: uris } : data)]);
+  if (uris && !richer) {
+    await clipboard.write([new ClipboardItem({ [URI_LIST_FORMAT]: uris })]);
+    return;
+  }
+  await clipboard.write([new ClipboardItem(data)]);
+  const text = data["text/plain"];
+  if (text) await forgetOwnPrimary(typeof text === "string" ? text : await text.text());
 }
 
 // Put the snapshot back, but only while the clipboard still holds the
@@ -376,6 +402,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   const previous =
     cfg.mode === "paste" && cfg.restoreClipboard ? await snapshotClipboard() : null;
   await clipboard.writeText(text);
+  await forgetOwnPrimary(text);
 
   if (!pasting) {
     return { method: "clipboard" };
@@ -460,6 +487,7 @@ module.exports = {
   // user's clipboard exactly as it found it.
   snapshotClipboard,
   restoreSnapshot,
+  forgetOwnPrimary,
   commandExists,
   isWayland,
   accessibilityTrusted,

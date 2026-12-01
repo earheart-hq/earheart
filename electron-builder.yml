@@ -74,6 +74,9 @@ mac:
   category: public.app-category.productivity
   icon: assets/icon.png
   hardenedRuntime: true
+  # Electron 44+ needs macOS 13. Written to Info.plist as LSMinimumSystemVersion,
+  # so macOS refuses to open the app on 12 instead of it crashing at launch.
+  minimumSystemVersion: "13.0"
   # Release builds are signed with Earheart's Apple Developer ID certificate
   # (Team XTZB5CXLUQ) and notarized. release.yml supplies the certificate
   # (CSC_LINK / CSC_KEY_PASSWORD) and the App Store Connect API key

@@ -110,12 +110,18 @@ spctl -a -vvv -t open --context context:primary-signature "$dmg"
 hdiutil detach /tmp/earheart-dmg
 ```
 
-The update zip must verify the same way after extraction, or the in-app
-updater would re-sign it ad-hoc (and void users' permission grants):
+The update zip must pass, after extraction, the same check the in-app updater
+runs before installing it (the requirement lives in
+`main/util/mac-signature.js`). A bundle that fails is not installed, so a
+release that fails it strands every user's in-app updates. Installed apps check
+with the requirement they shipped with, so a new bundle id or team ID must
+still satisfy the old requirement until no one runs those versions:
 
 ```bash
 mkdir -p /tmp/earheart-zip && ditto -xk ~/Downloads/Earheart-<version>-arm64-mac.zip /tmp/earheart-zip
-codesign --verify --deep --strict /tmp/earheart-zip/Earheart.app
+codesign --verify --deep --strict \
+  -R="$(node -p 'require("./main/util/mac-signature").DESIGNATED_REQUIREMENT')" \
+  /tmp/earheart-zip/Earheart.app
 ```
 
 ## When notarization fails

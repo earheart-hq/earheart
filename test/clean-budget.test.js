@@ -214,3 +214,19 @@ test("clean budget: a refusal caused by the instructions says what to shorten", 
   assert.match(cleanBudgetMessage(17000, 16384, CLEAN_PROMPT_TOKENS), /^Transcript too long/);
   assert.match(cleanBudgetMessage(17000, 16384), /^Transcript too long/);
 });
+
+test("remoteCleanMaxTokens: the built-in cap for a generous estimate, plus room for reasoning", () => {
+  const { remoteCleanMaxTokens, REMOTE_REASONING_TOKENS } = require("../main/util/clean-budget");
+  // 10 words: ~14 tokens by words, 19 by characters (55 / 3) — the larger wins.
+  const said = "please run the test suite again and tell me what failed";
+  assert.strictEqual(remoteCleanMaxTokens(said), cleanMaxTokens(19) + REMOTE_REASONING_TOKENS);
+  assert.strictEqual(remoteCleanMaxTokens(said, 2), cleanMaxTokens(19, 2) + REMOTE_REASONING_TOKENS);
+  // Long English dictation: the word estimate wins.
+  const long = Array.from({ length: 300 }, () => "a").join(" ");
+  assert.strictEqual(remoteCleanMaxTokens(long), cleanMaxTokens(405) + REMOTE_REASONING_TOKENS);
+  // Text without spaces is one "word"; the characters size it.
+  assert.strictEqual(remoteCleanMaxTokens("今日は天気がいいですね"), cleanMaxTokens(4) + REMOTE_REASONING_TOKENS);
+  // It grows with the dictation, and an empty one still has the slack.
+  assert.ok(remoteCleanMaxTokens(long) > remoteCleanMaxTokens(said));
+  assert.strictEqual(remoteCleanMaxTokens(""), CLEAN_CONTEXT_SLACK_TOKENS + REMOTE_REASONING_TOKENS);
+});
