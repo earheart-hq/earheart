@@ -1505,7 +1505,7 @@ function onPipelineStatus({ status, detail }) {
       setStatus(
         "done",
         detail?.incomplete ? tr("overlay.done.incomplete", { title: delivered }) : delivered,
-        detail?.note || detail?.preview
+        detail?.note || detail?.info || detail?.preview
       );
       const rawReason = document.getElementById("raw-reason");
       rawReason.hidden = detail?.rawReason !== "cleanup-downloading";

@@ -146,7 +146,8 @@ default 1024; `timeoutMs` 5–600 s, default 120 s).
 | --- | --- |
 | State machine, stale-id and race rules | [`main/commands/session.js`](../main/commands/session.js) |
 | Selection capture, clipboard restore | [`main/commands/selection.js`](../main/commands/selection.js) |
-| Per-OS keystrokes, PRIMARY, terminal detection, window fingerprint, secure input | [`main/commands/platform.js`](../main/commands/platform.js) |
+| Per-OS keystrokes, PRIMARY, window fingerprint | [`main/commands/platform.js`](../main/commands/platform.js) |
+| Terminal detection, secure input (shared with dictation's paste) | [`main/util/focus-target.js`](../main/util/focus-target.js) |
 | Role-checked IPC | [`main/commands/ipc.js`](../main/commands/ipc.js) |
 | Wiring, hotkey, local/remote routing | [`main/commands/index.js`](../main/commands/index.js) |
 | Prompt and budget | [`main/util/transform-turn.js`](../main/util/transform-turn.js) |

@@ -219,7 +219,8 @@ Each row says where to turn it on and where the details are.
   realtime on CPU. Or use any OpenAI-compatible transcription API or the
   optional [`earheart-stt`](stt-server/) server.
 - **Auto-paste, clipboard, or both** — paste straight into the focused app
-  (with clipboard restore), paste *and* keep the transcript on the clipboard,
+  (with clipboard restore; on Linux it is skipped when the paste can't be
+  confirmed, e.g. in a terminal or on Wayland, so the transcript stays), paste *and* keep the transcript on the clipboard,
   or clipboard-only if you prefer to paste yourself. Turn on **Deliver as one
   line** (Settings → General) when you dictate into an agent in a terminal,
   where a pasted line break can send the prompt before you're done. It applies
