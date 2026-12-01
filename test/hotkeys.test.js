@@ -1491,6 +1491,10 @@ test("sameAccelerator matches aliases, modifier order and case, never an empty k
   // CommandOrControl is Ctrl except on macOS, where it is Cmd.
   assert.strictEqual(hotkeys.sameAccelerator("CommandOrControl+K", "Ctrl+K"), process.platform !== "darwin");
   assert.strictEqual(hotkeys.sameAccelerator("CommandOrControl+K", "Command+K"), process.platform === "darwin");
+  // Electron parses Command/Cmd as Super/Meta everywhere (Cmd on macOS, Win
+  // on Windows), though Linux and Windows display them apart.
+  assert.ok(hotkeys.sameAccelerator("Command+K", "Super+K"));
+  assert.ok(hotkeys.sameAccelerator("Cmd+K", "Meta+K"));
   assert.ok(!hotkeys.sameAccelerator(A, B));
   assert.ok(!hotkeys.sameAccelerator("Shift+K", "K"));
   assert.ok(!hotkeys.sameAccelerator("", ""));

@@ -14,21 +14,23 @@
 //
 // How it is built: every hotkey is a slot in SLOTS. One canonical accelerator
 // identity (acceleratorKey) decides every comparison — collisions, "did this
-// slot change", which keys a swap must release first. One primitive,
-// transact(), moves any set of always-held slots to new keys: free keys are
-// registered before the old ones are released, keys being exchanged are
-// released first, and any failure restores the whole set. applyAll runs the
-// slots as ordered units on top of it (palette, correction, the record/pause
-// pair, the live-only discard probe); a unit that fails after an earlier one
-// moved re-applies the earlier unit's previous keys through the same path.
+// slot change", which keys a swap must release first, Enter-to-stop. One
+// primitive, transact(), moves a set of always-held slots to new keys: free
+// keys are registered before the old ones are released, keys being exchanged
+// are released first, and any failure restores the whole set. It carries the
+// record/pause pair, the palette, and a correction key that moves onto a free
+// key. applyAll runs the slots as ordered units (palette, correction, the
+// pair, the discard probe); the two handoffs that cross units — a correction
+// swap with a dictation slot, and a pair slot taking the old discard key —
+// register their own key and, when it is refused, re-apply the earlier
+// unit's previous keys through the same path (applyCorrection, vacateFailed).
 
 const { globalShortcut } = require("electron");
 const logger = require("./util/logger");
 const { prettyHotkey, registrationHint } = require("./util/hotkey-label");
 
 /**
- * The hotkey slots, in priority order (a clash nobody changed into is lost by
- * the later slot).
+ * The hotkey slots, in the order results are reported.
  * - `label`: how messages name the slot.
  * - `setting`: its settings.json key, and its key in toHotkeyResults.
  * - `callback`: the handler's key in applyAll's argument.
@@ -46,8 +48,10 @@ const SLOTS = [
   { id: "palette", label: "palette", setting: "paletteHotkey", callback: "onPalette", optIn: true },
 ];
 const SLOT = Object.fromEntries(SLOTS.map((slot) => [slot.id, slot]));
-const PAIR = ["record", "pause"];
-const DICTATION = ["record", "pause", "discard"];
+// The dictation slots are the ones every apply carries; the pair, the
+// always-held ones among them, move as one transaction.
+const DICTATION = SLOTS.filter((slot) => !slot.optIn).map((slot) => slot.id);
+const PAIR = SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) => slot.id);
 
 // ---- accelerator identity
 
@@ -55,7 +59,9 @@ const DICTATION = ["record", "pause", "discard"];
 // any case: "Shift+CmdOrCtrl+Space" is "CommandOrControl+Shift+Space"). The
 // OS sees one key, so every comparison must too — including against an idle
 // discard key, which the OS cannot check because nothing holds it.
-const KEY_ALIASES = { return: "enter", esc: "escape" };
+// Beyond the display table: Electron reads Command/Cmd as Super/Meta off
+// macOS, where the table names them apart (checked against Electron's parser).
+const KEY_ALIASES = { return: "enter", esc: "escape", cmd: process.platform === "win32" ? "win" : "super" };
 
 /**
  * The canonical identity of an accelerator on this platform ("" for none).
@@ -101,7 +107,7 @@ const discard = { accelerator: "", onTrigger: null, armed: false, live: false };
 // shortcuts must not hold the keys (see suspend).
 let suspended = false;
 
-const accelerator = (id) => (id === "discard" ? discard.accelerator : registered.get(id)?.accelerator || "");
+const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : registered.get(id)?.accelerator || "");
 
 // ---- results
 
@@ -309,7 +315,9 @@ function setDiscard(key, onTrigger) {
  *
  * All keys must differ. A clash is charged to the slot that changed into it,
  * and the other keeps working; when both (or neither) changed, the later slot
- * in SLOTS yields — except record and pause, which are peers (see applyPair).
+ * in SLOTS yields. Record and pause are peers instead (see applyPair), and
+ * the palette never hands its key over, even while moving off it (see
+ * applyPalette).
  *
  * The slots move as units, in this order: palette (never part of a handoff),
  * correction when its new key is unclaimed, the record/pause pair, the
@@ -336,7 +344,8 @@ function applyAll(next) {
   }
 }
 
-const takesPart = (id, next) => next[id] !== undefined || next[SLOT[id].callback] !== undefined;
+const takesPart = (id, next) =>
+  !SLOT[id].optIn || next[id] !== undefined || next[SLOT[id].callback] !== undefined;
 
 // The optional palette slot never takes part in a handoff: it may not take any
 // key another slot holds or asks for (an idle discard key included), and no
@@ -764,5 +773,4 @@ module.exports = {
   toHotkeyResults,
   unregisterAll,
   sameAccelerator,
-  SLOTS,
 };
