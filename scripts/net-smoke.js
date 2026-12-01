@@ -8,7 +8,9 @@
 //   - a redirect is refused and the API key never reaches the other host,
 //   - a body that stalls after the headers is a timeout, not a cancel,
 //   - a 429 carries its Retry-After,
-//   - a ranged download streams through a redirect with its headers intact.
+//   - a ranged download streams through a redirect with its headers intact,
+//   - a model download survives a cut, resumes, verifies, and cancels,
+//   - the session proxy carries the request.
 //
 //   xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox   # Linux
 //   npx electron scripts/net-smoke.js                            # macOS/Win
@@ -18,6 +20,7 @@ const http = require("node:http");
 const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const { Readable } = require("node:stream");
 
 app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "earheart-net-smoke-")));
@@ -117,11 +120,109 @@ async function main() {
     );
 
     check(viaNet === 6, `every request went through net.fetch (${viaNet} of 6)`);
+    await modelDownload();
+    await proxied();
   } finally {
     main.closeAllConnections();
     main.close();
     other.closeAllConnections();
     other.close();
+  }
+}
+
+// The first-run model download on net.fetch: a redirect to a CDN-like host
+// (as Hugging Face does), a connection cut mid-file, a resume with Range and
+// If-Range that appends to the partial, SHA-256 verification, and a cancel.
+async function modelDownload() {
+  const manager = require("../main/engines/model-manager");
+  const body = crypto.randomBytes(2 * 1024 * 1024);
+  const sha256 = crypto.createHash("sha256").update(body).digest("hex");
+  const etag = '"smoke-v1"';
+  let cutFirst = true;
+  const ranges = [];
+  const cdn = await serve((req, res) => {
+    const range = /^bytes=(\d+)-$/.exec(req.headers.range || "");
+    ranges.push(req.headers.range || null);
+    if (req.url === "/stall") {
+      res.writeHead(200, { "content-length": body.length, etag });
+      return res.write(body.subarray(0, 64 * 1024));
+    }
+    if (range && req.headers["if-range"] === etag) {
+      const start = Number(range[1]);
+      res.writeHead(206, {
+        "content-length": body.length - start,
+        "content-range": `bytes ${start}-${body.length - 1}/${body.length}`,
+        etag,
+      });
+      return res.end(body.subarray(start));
+    }
+    res.writeHead(200, { "content-length": body.length, etag });
+    if (cutFirst) {
+      cutFirst = false;
+      res.write(body.subarray(0, body.length / 2));
+      return setTimeout(() => res.socket.destroy(), 100);
+    }
+    res.end(body);
+  });
+  const hub = await serve((req, res) => {
+    res.writeHead(302, { location: `${urlOf(cdn).replace("127.0.0.1", "localhost")}${req.url}` });
+    res.end();
+  });
+  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-net-smoke-models-"));
+  const model = (id, file) => ({
+    id,
+    kind: "stt",
+    files: [{ name: "model.bin", url: `${urlOf(hub)}/${file}`, bytes: body.length, sha256 }],
+  });
+  try {
+    const m = model("smoke", "model.bin");
+    const first = await manager.download(baseDir, m).catch((e) => e);
+    check(first instanceof Error && !manager.isInstalled(baseDir, m), `a cut download fails (${first?.message})`);
+    const part = fs.statSync(path.join(manager.modelDir(baseDir, m), "model.bin.part")).size;
+    check(part > 0 && part < body.length, `the partial is kept (${part} bytes)`);
+    await manager.download(baseDir, m);
+    check(ranges.at(-1) === `bytes=${part}-`, `the retry resumed with Range (${ranges.at(-1)})`);
+    const installed = fs.readFileSync(manager.filePath(baseDir, m, m.files[0]));
+    check(manager.isInstalled(baseDir, m) && installed.equals(body), "the resumed file is installed and verified");
+
+    const c = model("cancel", "stall");
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 300);
+    const cancelled = await manager.download(baseDir, c, { signal: controller.signal }).catch((e) => e);
+    check(
+      cancelled instanceof Error && controller.signal.aborted && !manager.isInstalled(baseDir, c),
+      `a cancel mid-stream stops the download (${cancelled?.name})`
+    );
+  } finally {
+    for (const s of [cdn, hub]) {
+      s.closeAllConnections();
+      s.close();
+    }
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+}
+
+// The point of net.fetch: the session's proxy (the system's, by default)
+// carries the request. A host that only the proxy can resolve proves it.
+async function proxied() {
+  const seen = [];
+  const proxy = await serve((req, res) => {
+    seen.push(req.url);
+    res.end("via proxy");
+  });
+  const { session } = require("electron");
+  try {
+    await session.defaultSession.setProxy({ proxyRules: `http=127.0.0.1:${proxy.address().port}` });
+    const res = await httpFetch("http://models.proxy-only.invalid/file");
+    const text = await res.text();
+    check(
+      text === "via proxy" && seen[0] === "http://models.proxy-only.invalid/file",
+      `the session proxy carries the request (${seen[0]})`
+    );
+  } finally {
+    await session.defaultSession.setProxy({ mode: "direct" });
+    proxy.closeAllConnections();
+    proxy.close();
   }
 }
 
