@@ -42,6 +42,10 @@ function isAppPage(url) {
 // never reach a new page), deny every popup, and refuse <webview>. Programmatic
 // loads from main (loadFile, reload) don't emit will-navigate, so the app's
 // own reloads still work.
+/**
+ * @param {Electron.WebContents} webContents
+ * @param {{onBlocked?: (what: string, url: string) => void}} [opts] told of each refusal
+ */
 function guardNavigation(webContents, { onBlocked = () => {} } = {}) {
   webContents.on("will-navigate", (event) => {
     if (event.isSameDocument) return;

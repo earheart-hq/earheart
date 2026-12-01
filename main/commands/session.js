@@ -44,10 +44,36 @@ function classify(err, { timedOut, timeoutMs }) {
 }
 
 /**
+ * One command's data, from begin until it ends or the next begins.
+ *
+ * @typedef {object} Command
+ * @property {number} id
+ * @property {string} phase
+ * @property {Record<string, any>} config  settings.commands, as read at begin
+ * @property {boolean} remote
+ * @property {string} selection
+ * @property {string|null} instruction
+ * @property {string|null} output
+ * @property {{kind: string, message: string}|null} error
+ * @property {string|null} notice
+ * @property {string|null} captureNote
+ * @property {{id: string, label?: string}|null} target
+ * @property {string|null} targetNote
+ * @property {number|null} recordingSid
+ * @property {boolean} contextReady
+ * @property {AbortController} abort
+ * @property {number} run
+ * @property {boolean} [recordingFailed] the recorder never started
+ * @property {boolean} [draftAtCursor]   nothing was selected: Apply pastes at the cursor
+ * @property {string} [unreadable]       a selection exists but couldn't be read: Copy only
+ * @property {AbortController} [runAbort] the transform or Apply in flight
+ */
+
+/**
  * @param {object} deps
- * @param {() => object} deps.getConfig                    settings.commands (read per command)
- * @param {{capture(signal?: AbortSignal): Promise<object>}} deps.selection
- * @param {{captureSupport(): object, fingerprintSupport(): object, fingerprint(signal?: AbortSignal): Promise<{id: string, label?: string}|null>}} deps.platform
+ * @param {() => Record<string, any>} deps.getConfig        settings.commands (read per command)
+ * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>}} deps.selection
+ * @param {{captureSupport(): {ok: boolean, reason?: string}, fingerprintSupport(): {ok: boolean, reason?: string}, fingerprint(signal?: AbortSignal): Promise<{id: string, label?: string}|null>}} deps.platform
  * @param {(request: object, signal: AbortSignal) => Promise<string>} deps.transform
  * @param {(handlers: {onTranscript: Function, onEnd: Function}) => number|false} deps.startRecording  pipeline: returns the recording sid
  * @param {() => void} deps.stopRecording
@@ -60,6 +86,7 @@ function classify(err, { timedOut, timeoutMs }) {
 function createCommandSession(deps) {
   const log = deps.logger || { info() {}, warn() {} };
   let id = 0;
+  /** @type {Command|null} */
   let cmd = null; // the current command's data; null when idle
 
   const view = () => {
@@ -114,6 +141,7 @@ function createCommandSession(deps) {
     if (cmd && BUSY.has(cmd.phase)) return { ok: false, busy: true };
     if (cmd) teardown(cmd);
     const config = deps.getConfig();
+    /** @type {Command} */
     const c = (cmd = {
       id: ++id,
       phase: "capturing",

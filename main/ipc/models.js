@@ -7,6 +7,12 @@ const { serviceOrigin: originOf } = require("../services/service-url");
 
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
+/**
+ * A models:* request from a renderer; each handler reads its own fields.
+ *
+ * @typedef {{kind?: string, modelId?: string, owner?: string, join?: boolean, url?: string, variant?: string}} ModelRequest
+ */
+
 function createModelsIpc(deps) {
   const {
     ipcMain: rawIpcMain, shell, settings, windows, engines, route, logger,
@@ -22,6 +28,7 @@ function createModelsIpc(deps) {
   // for them. Keyed by modelKey; each entry is { controller, done }, where
   // `done` settles once the download has stopped writing and reported.
   const downloads = new Map();
+  /** @type {(modelId: string) => void} */
   let onCleanupDownloaded = () => {};
   const isDownloading = (kind, modelId) => downloads.has(modelKey(kind, modelId));
   // Models whose files are being deleted or replaced. A download for one of
@@ -77,7 +84,7 @@ function createModelsIpc(deps) {
   // Start (or, with `join: true`, wait for) one model's download through the
   // shared registry, so every window tracks it and Settings can cancel it.
   // Resolves to { ok } or { ok: false, cancelled?, error }; never rejects.
-  async function startDownload({ kind, modelId, owner, join } = {}) {
+  async function startDownload({ kind, modelId, owner, join } = /** @type {ModelRequest} */ ({})) {
     const key = modelKey(kind, modelId);
     if (downloads.has(key)) {
       return join === true ? downloads.get(key).done : { ok: false, error: "Already downloading" };
@@ -174,18 +181,18 @@ function createModelsIpc(deps) {
     const hfDiscover = { cleanup: listGgufQuants, stt: listSttVariants };
     const hfBuild = { cleanup: buildCleanupModel, stt: buildSttModel };
 
-    ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = {}) => {
+    ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
       if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
       const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       return { ok: true, ...result };
     }));
 
-    ipcMain.handle("models:browse-hf", wrap(async (event, { kind } = {}) => {
+    ipcMain.handle("models:browse-hf", wrap(async (event, { kind } = /** @type {ModelRequest} */ ({})) => {
       await shell.openExternal(searchUrl(kind));
       return { ok: true };
     }));
 
-    ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = {}) => {
+    ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
       if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
       const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       const chosen =
@@ -205,7 +212,7 @@ function createModelsIpc(deps) {
       return { ok: true, modelId: model.id, customModels };
     }, deleteErrorMessage));
 
-    ipcMain.handle("models:remove-custom", wrap(async (event, { modelId } = {}) => {
+    ipcMain.handle("models:remove-custom", wrap(async (event, { modelId } = /** @type {ModelRequest} */ ({})) => {
       const entry = (settings.get().customModels || []).find((m) => m.id === modelId);
       const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
       return await withModelsBusy([{ kind, id: modelId }], async () => {
@@ -255,13 +262,13 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("models:download", (event, request) => startDownload(request));
 
-    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = {}) => {
+    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = /** @type {ModelRequest} */ ({})) => {
       const entry = downloads.get(modelKey(kind, modelId));
       if (entry && (owner === undefined || owner === entry.owner)) entry.controller.abort();
       return { ok: true };
     });
 
-    ipcMain.handle("models:remove", wrap(async (event, { kind, modelId } = {}) => {
+    ipcMain.handle("models:remove", wrap(async (event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
       await withModelsBusy([{ kind, id: modelId }], () => engines.remove(kind, modelId));
       return { ok: true };
     }, deleteErrorMessage));

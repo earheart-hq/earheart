@@ -460,7 +460,7 @@ function registerSettingsIpc(deps, hooks) {
   // new default, "keep" leaves their prompt. Either way this default is
   // decided and not offered again. Saved at once, not with the form, so the
   // answer holds even if they close Settings without saving.
-  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = {}) => {
+  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = /** @type {{decision?: string}} */ ({})) => {
     if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
     const cfg = settings.get();
     const offer = settings.cleanupPromptOffer(cfg);
