@@ -1,10 +1,16 @@
 // Global hotkey registration.
 //
-// Electron's globalShortcut works on Windows, macOS and Linux/X11. On some
-// Wayland desktops (notably GNOME) apps cannot grab global keys; for those,
-// bind a system shortcut to `earheart --toggle` (and `earheart --pause`,
-// `earheart --discard`) instead — the second instance forwards the action to the running app and
-// exits (see main.js).
+// Electron's globalShortcut grabs keys directly on Windows, macOS and
+// Linux/X11. Wayland allows no direct grabs; there Electron (45+) binds
+// through the org.freedesktop.portal.GlobalShortcuts portal, which knows the
+// app by package.json's desktopName (earheart.desktop, the entry the .deb
+// installs). GNOME asks the user to approve the keys once; KDE binds silently.
+// A bind the portal refuses (no matching installed .desktop file, the prompt
+// declined) can still report success here. Where the portal is missing or
+// refuses (Sway, an AppImage with no installed entry), bind a system shortcut to
+// `earheart --toggle` (and `earheart --pause`, `earheart --discard`) instead —
+// the second instance forwards the action to the running app and exits (see
+// main.js).
 
 const { globalShortcut } = require("electron");
 const logger = require("./util/logger");

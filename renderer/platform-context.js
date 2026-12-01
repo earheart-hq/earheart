@@ -4,8 +4,9 @@
 // it where it applies, so nobody reads a Wayland workaround on macOS or a
 // Windows .exe note on Linux.
 //
-//   data-os="wayland"     Linux in a Wayland session (where apps can't grab
-//                         global keys, so a desktop shortcut is the way)
+//   data-os="wayland"     Linux in a Wayland session (no direct key grabs:
+//                         hotkeys need the shortcuts portal, else a desktop
+//                         shortcut is the way)
 //   data-os="darwin"      macOS          data-os="not-darwin"  everything else
 //   data-os="win32"       Windows        data-os="linux"       any Linux session
 //

@@ -13,7 +13,7 @@ its own entry points:
   default)
 - the tray item **Voice command…**
 - `earheart --command` (bind it in your desktop settings where global hotkeys
-  are blocked, such as Wayland)
+  can't bind, such as a Wayland desktop without the shortcuts portal)
 
 Agent tasks, MCP execution, a spoken "send" grammar and per-app presets are
 out of scope: this mode only produces text.

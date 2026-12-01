@@ -35,7 +35,9 @@ press stops in either mode.
 ## Platforms
 
 - **Windows, macOS, Linux/X11**: the built-in hotkey works as above.
-- **Wayland** (where apps can't grab global keys): bind a system shortcut to
+- **Wayland**: on GNOME and KDE Plasma the built-in hotkey binds through the
+  desktop's global-shortcuts portal (GNOME asks you to approve it once). Where
+  it can't (no portal, a refused bind), bind a system shortcut to
   `earheart --tap`. Each launch is timestamped when it reaches the running app,
   but process-spawn time adds jitter, so raise the window if double taps are
   missed.

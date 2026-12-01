@@ -2,7 +2,7 @@
 // between the hotkey, tray, windows and the dictation pipeline.
 
 const path = require("node:path");
-const { app, session, Notification, powerMonitor, ipcMain } = require("electron");
+const { app, dialog, session, Notification, powerMonitor, ipcMain } = require("electron");
 const settings = require("./settings");
 const history = require("./history");
 const recordings = require("./recordings");
@@ -32,14 +32,17 @@ const { installPermissionHandler } = require("./window-guard");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
 let palette = null;
+// --hidden: the Windows and Linux login items pass it. macOS ignores login
+// item arguments; startup asks autostart.wasOpenedAtLogin() there instead.
 const startHidden = process.argv.includes("--hidden");
 const startStats = process.argv.includes("--stats");
 const startPalette = process.argv.includes("--palette");
 
 // Single instance: a second `earheart --toggle` invocation forwards the
-// toggle to the running app and exits. This is the recommended way to bind a
-// dictation key on Wayland desktops where global shortcuts are blocked: add a
-// system keyboard shortcut that runs `earheart --toggle`.
+// toggle to the running app and exits. This is the fallback for Wayland
+// desktops where the global-shortcuts portal is missing or refuses the bind
+// (see main/hotkeys.js): add a system keyboard shortcut that runs
+// `earheart --toggle`.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.exit(0);
@@ -161,6 +164,52 @@ const promptNotifier = createNotifier({
   settingsWhenUnsupported: false,
 });
 
+// Set once the tray and the hotkeys exist: from here the app can dictate,
+// and what is left of startup is announcements and downloads.
+let coreStarted = false;
+
+// Startup threw part-way (a missing file, a broken module). Before the tray
+// and hotkeys exist, what was set up is no usable app, and staying up would
+// leave the user dictating into nothing with no idea why: record it, say so
+// with the log's path, release what registered, and exit non-zero so a
+// relaunch starts clean. After them, a failed notice or download is not worth
+// losing a working app over (as with updates.init below): log it and say so
+// in a notice. A smoke test always fails loudly. Plain English: i18n itself
+// may be what failed.
+function onStartupFailure(err) {
+  const detail = err?.stack || String(err);
+  const message = err?.message || String(err);
+  const logPath = logger.getLogPath();
+  const logLine = logPath ? `Details are in the log file:\n${logPath}` : "The log file could not be opened.";
+  logger.error("startup failed:", err);
+  if (coreStarted && !isSmokeTest) {
+    notifier.show({ title: "Earheart: startup incomplete", body: `${message}\n${logLine}` }, { critical: true });
+    return;
+  }
+  try {
+    hotkeys.unregisterAll();
+    engines.stop();
+    ducking.close();
+  } catch (cleanupErr) {
+    logger.warn("cleanup after failed startup:", cleanupErr);
+  }
+  if (isSmokeTest) {
+    // CI has nobody to dismiss a dialog; the exit code fails the job.
+    console.error(`[earheart] startup failed: ${detail}`);
+  } else {
+    try {
+      dialog.showErrorBox(
+        "Earheart could not start",
+        `${message}\n\n${logLine}\n\nEarheart will now quit. Try launching it again, and report the problem if it keeps happening.`
+      );
+    } catch (boxErr) {
+      console.error(`[earheart] startup failed: ${detail}`, boxErr);
+    }
+  }
+  // exit, not quit: before-quit and will-quit assume a finished startup.
+  app.exit(1);
+}
+
 function main() {
   app.whenReady().then(() => {
     // Open the log file and start capturing uncaught errors before anything
@@ -172,6 +221,9 @@ function main() {
     // this is a fresh install and the user gets the setup wizard.
     const firstRun = settings.isFirstRun();
     const cfg = settings.get();
+    // A login launch: --hidden on Windows and Linux, the login item's own
+    // flag on macOS (main/autostart.js).
+    const hidden = startHidden || autostart.wasOpenedAtLogin();
     // Custom models resolve from here on, for every caller, and follow every
     // later save (engines/catalog.js).
     bindCustomModels(settings);
@@ -273,7 +325,7 @@ function main() {
       deliver.shouldRepairAtStartup({
         smokeTest: isSmokeTest,
         firstRun,
-        hidden: startHidden,
+        hidden,
         mode: cfg.output.mode,
       })
     ) {
@@ -300,6 +352,7 @@ function main() {
     }
 
     const hotkeyResults = applyHotkeys(cfg);
+    coreStarted = true;
     if (!hotkeyResults.hotkey.ok) {
       logger.warn(hotkeyResults.hotkey.error);
     }
@@ -333,7 +386,7 @@ function main() {
     // healthy. See announceStartup for the full order.
     announceStartup({
       cfg,
-      hidden: startHidden,
+      hidden,
       smokeTest: isSmokeTest,
       firstRun,
       hotkeyStatus: hotkeyResults,
@@ -404,7 +457,7 @@ function main() {
         app.quit();
       }, 1500);
     }
-  });
+  }).catch(onStartupFailure);
 
   // Tray app: stay alive when all windows are closed.
   app.on("window-all-closed", () => {});
