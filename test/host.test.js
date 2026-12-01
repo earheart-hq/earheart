@@ -254,6 +254,20 @@ test("host: real progress restarts the heartbeat ceiling", async () => {
   }
 });
 
+test("host: stop() resolves only once the killed worker has exited", async () => {
+  // Deleting a model on Windows must wait for the process's file handles.
+  const { child, host } = setup();
+  host.request("ping").catch(() => {});
+  let done = false;
+  const stopped = host.stop().then(() => { done = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(done, false, "killed is not yet exited");
+  child.emit("exit", 0);
+  await stopped;
+  assert.strictEqual(done, true);
+  await host.stop(); // no worker: resolves at once
+});
+
 test("host: worker exit rejects in-flight requests", async () => {
   const { child, host } = setup();
 

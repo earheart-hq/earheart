@@ -28,6 +28,8 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 180000;
 // last made real progress. Generous: a 16k-token prefill of a large model on
 // a slow CPU, behind a cold load, has to fit.
 const HEARTBEAT_CEILING_MS = 20 * 60 * 1000;
+// Longest stop() waits for a killed worker's exit before resolving anyway.
+const STOP_WAIT_MS = 5000;
 // A status read (peek) that a worker doesn't answer this fast reads as null.
 const PEEK_TIMEOUT_MS = 1000;
 
@@ -296,16 +298,29 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
   // the engines' native allocators hold on to their pages for the life of the
   // process (see unloadIdle in ../index.js) — so it is used for idle eviction,
   // not just for quitting. The next request() forks a fresh worker.
+  //
+  // Resolves once the process has really exited (or after STOP_WAIT_MS), for a
+  // caller that must not race its open files — deleting a model on Windows.
+  // Everyone else can ignore the promise: the host's state is reset at once.
   function stop() {
-    if (!child) return;
+    if (!child) return Promise.resolve();
     const proc = child;
     child = null; // any request from here on forks a successor
+    const exited = new Promise((resolve) => {
+      const timer = setTimeout(resolve, STOP_WAIT_MS);
+      if (typeof timer.unref === "function") timer.unref();
+      proc.on("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
     try {
       proc.kill();
     } catch {
       // already gone
     }
     handleGone(); // now, so the async "exit" can't land on the successor
+    return exited;
   }
 
   return {

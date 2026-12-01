@@ -83,14 +83,38 @@ function download(kind, modelId, { onProgress, signal } = {}) {
   return manager.download(modelsDir(), resolve(kind, modelId), { onProgress, signal });
 }
 
-function remove(kind, modelId) {
-  return manager.remove(modelsDir(), resolve(kind, modelId));
+async function remove(kind, modelId) {
+  const model = resolve(kind, modelId);
+  await releaseModel(model);
+  return manager.remove(modelsDir(), model);
 }
 
 // Delete the files of a definition the registry may not hold (an orphaned
 // custom download, or the previous revision of a custom model being replaced).
-function removeFiles(model) {
+async function removeFiles(model) {
+  await releaseModel(model);
   return manager.remove(modelsDir(), model);
+}
+
+// Make sure no worker of ours holds a model's files open before they are
+// deleted: on Windows an open or mapped file can't be removed, and a failed
+// delete left the model half gone. An idle worker holding the model is
+// stopped and its exit awaited (the only way STT lets go of its files; see
+// unloadIdle). A busy one — running on it, or in a load that hasn't said which
+// model yet — is not killed under a dictation or a Settings test: the removal
+// is refused and can be retried once it finishes. A worker busy on another
+// model holds none of these files and is left alone.
+async function releaseModel(model) {
+  const host = model.kind === "stt" ? sttHost : cleanupHost;
+  const loaded = host.getLoadedModel() ?? (model.kind === "stt" ? loadedStt : null);
+  if (host.busy()) {
+    if (loaded && loaded !== model.id) return;
+    throw Object.assign(
+      new Error("This model is in use right now. Try again once the current dictation or test finishes."),
+      { code: "MODEL_IN_USE" }
+    );
+  }
+  if (loaded === model.id) await host.stop();
 }
 
 function definitionFingerprint(model) {
