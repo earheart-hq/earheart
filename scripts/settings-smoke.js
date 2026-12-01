@@ -155,31 +155,72 @@ async function waitFor(read, message, attempts = 100) {
   throw new Error(message);
 }
 
-// Save keeps Settings open (#298): wait for its "Saved", then dismiss the
-// window through the footer's Close button, as a user would. A Save is
-// several round-trips (models:status, settings:save, hotkey registration), so
-// it gets a longer budget than one poll loop on a loaded machine.
-async function savedThenClose(win, message) {
+// Wait for Save's green "Saved", polling against a wall-clock deadline. A Save
+// that really fails still fails, naming every status it saw: that is how the
+// old intermittent failure here was traced to Settings announcing its own
+// save's settings:changed echo over "Saved" when the echo landed after the
+// reply (fixed in renderer/settings.js, ownSaveEcho).
+async function waitForSaved(win, message, ms = 15000) {
   const run = (code) => win.webContents.executeJavaScript(code, true);
-  await waitFor(
-    () => !win.isDestroyed() && run(`document.getElementById("save-status").className === "status ok"`),
-    message,
-    500
-  ).catch(async (err) => {
-    const shown = win.isDestroyed() ? "(window closed)" : await run(`document.getElementById("save-status").textContent`);
-    throw new Error(`${err.message}; status: ${JSON.stringify(shown)}`);
-  });
+  const seen = [];
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (win.isDestroyed()) throw new Error(`${message}; status: "(window closed)"`);
+    const [className, text] = await waitFor(
+      () => run(`[document.getElementById("save-status").className, document.getElementById("save-status").textContent]`),
+      message, 1
+    );
+    if (className === "status ok") return;
+    if (text && seen[seen.length - 1] !== text) seen.push(text);
+    await sleep(25);
+  }
+  const shown = win.isDestroyed() ? "(window closed)" : await run(`document.getElementById("save-status").textContent`);
+  throw new Error(`${message}; status: ${JSON.stringify(shown)}; seen: ${JSON.stringify(seen)}`);
+}
+
+// Save keeps Settings open (#298): wait for its "Saved", then dismiss the
+// window through the footer's Close button, as a user would.
+async function savedThenClose(win, message) {
+  await waitForSaved(win, message);
   await clickClose(win);
+}
+
+const { discardAndCloseSettings } = require("./discard-settings");
+
+// The unsaved-edits question a held close shows (epic #427 M2). With
+// how === "Close", click the footer's Close first. Resolves its buttons.
+async function closeQuestion(win, how) {
+  const run = (code) => win.webContents.executeJavaScript(code, true);
+  if (how === "Close") await run(`setTimeout(() => document.getElementById("close").click()); true`);
+  const buttons = await waitFor(() => run(`(() => {
+    const dialog = document.querySelector("dialog.confirm-dialog[open]");
+    return dialog && JSON.stringify([...dialog.querySelectorAll("button")].map((b) => b.textContent));
+  })()`), "closing with unsaved edits asked nothing");
+  return { buttons: JSON.parse(buttons) };
+}
+async function answerCloseQuestion(win, label) {
+  await win.webContents.executeJavaScript(`setTimeout(() => {
+    const dialog = document.querySelector("dialog.confirm-dialog[open]");
+    [...dialog.querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(label)}).click();
+  }); true`, true);
 }
 
 // Click the footer's Close on a later task. Clicked inline, settings:close can
 // reach main ahead of executeJavaScript's own reply, destroy the window, and
 // leave that reply — and the smoke — waiting forever.
-async function clickClose(win) {
+// { discard: true } is a check's cleanup of a form it left edited: answer
+// the unsaved-edits question (M2) with Discard if it comes.
+async function clickClose(win, { discard = false } = {}) {
   await win.webContents.executeJavaScript(
     `setTimeout(() => document.getElementById("close").click()); true`,
     true
   );
+  if (discard) {
+    const asked = await waitFor(() => win.isDestroyed() ||
+      win.webContents.executeJavaScript(`Boolean(document.querySelector("dialog.confirm-dialog[open]"))`, true),
+    "Close neither closed nor asked");
+    if (asked && !win.isDestroyed()) await answerCloseQuestion(win, "Discard");
+  }
   await waitFor(() => win.isDestroyed(), "Close did not close Settings");
 }
 
@@ -721,15 +762,41 @@ app.whenReady().then(async () => {
     await searchFor("");
     await showing(["École ΟΔΟΣ notes", HTML_TEXT, "recovered words", "whole dictation"], "clearing the search never listed everything");
 
+    // L2 (epic #427): the list is rebuilt after every dictation; keyboard
+    // focus on a card's control stays on that control.
+    await js(`(() => {
+      const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === "recovered words");
+      li.__beforeRebuild = true;
+      li.querySelector("button.copy").focus();
+      return true;
+    })()`);
+    win.webContents.send("history:changed", { updated: true });
+    const refocused = JSON.parse(await waitFor(() => js(`(() => {
+      const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === "recovered words");
+      if (!li || li.__beforeRebuild) return false;
+      const active = document.activeElement;
+      return JSON.stringify({ inCard: li.contains(active), className: active?.className, tag: active?.tagName });
+    })()`), "History never redrew after history:changed"));
+    check("a History redraw keeps keyboard focus on the same control of the same entry",
+      refocused.inCard && refocused.className === "copy", JSON.stringify(refocused));
+
     // 9 (cont.). Delete one entry: gone from the list and the file, the rest kept.
     const deleteRow = (text) => js(`(() => {
       window.confirmDialog = async (m) => ((window.lastConfirm = m), true);
       const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === ${JSON.stringify(text)});
+      li.querySelector("button.delete").focus();
       li.querySelector("button.delete").click();
       return true;
     })()`);
     await deleteRow(HTML_TEXT);
     const afterDelete = await showing(["École ΟΔΟΣ notes", "recovered words", "whole dictation"], "a deleted entry stayed in the list");
+    const focusAfterDelete = JSON.parse(await waitFor(() => js(`(() => {
+      const active = document.activeElement;
+      const li = active?.closest("#history-list li");
+      return active !== document.body && JSON.stringify({ text: li?.querySelector(".text")?.textContent ?? null, tag: active.tagName, id: active.id });
+    })()`), "focus fell to the page after a Delete").catch(() => "{}"));
+    check("after a Delete, focus moves to the entry now in its place",
+      focusAfterDelete.text === "recovered words" && focusAfterDelete.tag === "BUTTON", JSON.stringify(focusAfterDelete));
     await sleep(50);
     const onDisk = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "history.json"), "utf8")).map((e) => e.text);
     check(
@@ -2035,6 +2102,51 @@ app.whenReady().then(async () => {
       JSON.stringify({ sttFailure, listedFailure, definitions: definitionIds() })
     );
 
+    // M5 (epic #427): a removal whose call itself fails (the handler throws
+    // past wrap(), or the IPC guard refuses it) must not leave the row on
+    // "Removing…" with its buttons disabled.
+    {
+      const realRemove = invokeHandlers.get("models:remove-custom");
+      ipcMain.removeHandler("models:remove-custom");
+      registerHandler("models:remove-custom", () => { throw new Error("bridge fell over"); });
+      try {
+        await clickRowButton("stt", "Remove");
+        const rejected = await waitFor(
+          () => js(`(() => {
+            const status = document.querySelector("#stt-model-manage .status")?.textContent || "";
+            const buttons = [...document.querySelectorAll("#stt-model-manage button")];
+            return status.includes("bridge fell over") && JSON.stringify({ status, enabled: buttons.every((b) => !b.disabled) });
+          })()`),
+          "a rejected removal left the row stuck"
+        ).then(JSON.parse).catch(async (err) => ({ error: err.message, status: await js(`document.querySelector("#stt-model-manage .status")?.textContent`) }));
+        check("a removal whose call rejects restores the row and shows the error", rejected.enabled === true, JSON.stringify(rejected));
+      } finally {
+        ipcMain.removeHandler("models:remove-custom");
+        registerHandler("models:remove-custom", realRemove);
+      }
+      // The same for a connection test: never "Testing…" for good.
+      const realTest = invokeHandlers.get("stt:test");
+      ipcMain.removeHandler("stt:test");
+      registerHandler("stt:test", () => { throw new Error("test bridge fell over"); });
+      try {
+        await js(`document.getElementById("stt-test").click(); true`);
+        const tested = await waitFor(
+          () => js(`(() => {
+            const el = document.getElementById("stt-test-result");
+            return el.textContent.includes("test bridge fell over") && JSON.stringify({
+              text: el.textContent, className: el.className, enabled: !document.getElementById("stt-test").disabled,
+            });
+          })()`),
+          "a rejected connection test stayed on Testing…"
+        ).then(JSON.parse).catch(async (err) => ({ error: err.message, text: await js(`document.getElementById("stt-test-result").textContent`) }));
+        check("a connection test whose call rejects shows the error and re-enables the button",
+          tested.className === "status err" && tested.enabled === true, JSON.stringify(tested));
+      } finally {
+        ipcMain.removeHandler("stt:test");
+        registerHandler("stt:test", realTest);
+      }
+    }
+
     // The retry succeeds once the files can be deleted.
     const removed = [];
     engines.remove = async (kind, modelId) => {
@@ -2150,7 +2262,7 @@ app.whenReady().then(async () => {
     // await, makes the choice through the real <select>, then releases.
     // Runs last: each case opens its own window, and the cases rewrite the
     // profile's microphone.
-    windows.closeSettings();
+    discardAndCloseSettings();
     await waitFor(() => win.isDestroyed(), "settings window did not close");
     const SAVED_MIC = "saved-usb-mic";
     const ALT_MIC = "desk-mic";
@@ -2258,7 +2370,7 @@ app.whenReady().then(async () => {
         return state;
       } finally {
         if (!raceWin.isDestroyed()) {
-          windows.closeSettings();
+          discardAndCloseSettings();
           await waitFor(() => raceWin.isDestroyed(), "settings window did not close");
         }
       }
@@ -2584,13 +2696,122 @@ app.whenReady().then(async () => {
           "a captured hotkey did not clear Saved"
         );
         check("capturing a hotkey after a Save clears Saved", /\+Shift\+F9$/.test(captured) && !/CommandOrControl/.test(captured), JSON.stringify(captured));
-        await clickClose(saveWin);
+        // M2 (epic #427): Close with that unsaved hotkey asks first. Cancel
+        // keeps the window and the edit; Discard closes without saving.
+        const asked = await closeQuestion(saveWin, "Close");
+        check("Close with an unsaved edit asks Save / Discard / Cancel",
+          JSON.stringify(asked.buttons) === JSON.stringify(["Save", "Discard", "Cancel"]) && !saveWin.isDestroyed(),
+          JSON.stringify(asked));
+        await answerCloseQuestion(saveWin, "Cancel");
+        await sleep(200);
+        const keptEdit = !saveWin.isDestroyed() && await run(`document.getElementById("pause-hotkey").value`);
+        check("Cancel keeps Settings open with the edit", /\+Shift\+F9$/.test(keptEdit || ""), JSON.stringify(keptEdit));
+        // The window's X goes through the same question.
+        saveWin.close();
+        await closeQuestion(saveWin);
+        await answerCloseQuestion(saveWin, "Discard");
+        await waitFor(() => saveWin.isDestroyed(), "Discard did not close Settings");
         check(
-          "Close closes Settings without saving the edit",
+          "Discard closes Settings without saving the edit",
           saveWin.isDestroyed() && saveCount === savesBefore + 2 &&
             !/F9$/.test(savedJson().pauseHotkey || ""),
           JSON.stringify({ saves: saveCount - savesBefore })
         );
+      }
+
+      // M2: the question's Save stores the edit, then closes; a form with no
+      // edits closes without asking.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        const before = savedJson().cleanup.dictionary;
+        await run(`(() => {
+          const field = document.getElementById("cleanup-dictionary");
+          field.value = field.value + "\\nCloseQuestionTerm";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await closeQuestion(saveWin, "Close");
+        await answerCloseQuestion(saveWin, "Save");
+        await waitFor(() => saveWin.isDestroyed(), "the question's Save did not close Settings", 1500);
+        check("the close question's Save stores the edit, then closes",
+          saveWin.isDestroyed() && savedJson().cleanup.dictionary.includes("CloseQuestionTerm"),
+          JSON.stringify(savedJson().cleanup.dictionary));
+        settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, dictionary: before } });
+        const clean = await openSaveWindow();
+        await clickClose(clean.saveWin);
+        check("a form without edits closes without asking", clean.saveWin.isDestroyed());
+      }
+
+      // L1 (epic #427): a voice command hotkey that fails to register is not
+      // a green "Saved". Main keeps it saved, so the form has nothing unsaved.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        const realSave = invokeHandlers.get("settings:save");
+        ipcMain.removeHandler("settings:save");
+        registerHandler("settings:save", async (...args) => ({
+          ...(await realSave(...args)),
+          commandsHotkey: { ok: false, error: "That combination is taken" },
+        }));
+        try {
+          await run(`(() => {
+            const field = document.getElementById("max-seconds");
+            field.value = String(Number(field.value) === Number(field.max) ? Number(field.value) - 1 : Number(field.value) + 1);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("save").click();
+          })()`);
+          const status = JSON.parse(await waitFor(() => run(`(() => {
+            const el = document.getElementById("save-status");
+            return el.className === "status err" && JSON.stringify({ text: el.textContent, className: el.className, dirty: formDirty() });
+          })()`), "a failed voice command hotkey never reported"));
+          check("a failed voice command hotkey shows as a failure, not Saved",
+            status.text === "Saved, but the voice command hotkey could not be registered" && status.dirty === false,
+            JSON.stringify(status));
+        } finally {
+          ipcMain.removeHandler("settings:save");
+          registerHandler("settings:save", realSave);
+        }
+        await clickClose(saveWin);
+      }
+
+      // M4 (epic #427): a load that fails (here the IPC guard's refusal
+      // shape) says so, leaves no dead form to type into, and still closes;
+      // Retry loads the page once the failure is gone.
+      {
+        const realGet = invokeHandlers.get("settings:get");
+        const failing = async () => {
+          ipcMain.removeHandler("settings:get");
+          registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
+          try {
+            const failWin = windows.openSettings();
+            await waitForLoad(failWin.webContents);
+            const failed = JSON.parse(await waitFor(() => failWin.webContents.executeJavaScript(`(() => {
+              const status = document.getElementById("save-status");
+              return status.className === "status err" && JSON.stringify({
+                text: status.textContent, inert: document.querySelector("main").inert,
+                saveDisabled: document.getElementById("save").disabled,
+                retry: !!document.querySelector("footer .load-retry"),
+              });
+            })()`, true), "a failed Settings load said nothing"));
+            return { failWin, failed };
+          } finally {
+            ipcMain.removeHandler("settings:get");
+            registerHandler("settings:get", realGet);
+          }
+        };
+        const first = await failing();
+        check("a Settings load that fails says why, offers Retry, and leaves the form inert",
+          first.failed.text === "Couldn't load your settings: not allowed" && first.failed.inert &&
+            first.failed.saveDisabled && first.failed.retry,
+          JSON.stringify(first.failed));
+        await clickClose(first.failWin);
+        check("a Settings window that failed to load still closes", first.failWin.isDestroyed());
+        const second = await failing();
+        await second.failWin.webContents.executeJavaScript(`setTimeout(() => document.querySelector("footer .load-retry").click()); true`, true);
+        const retried = await waitFor(() => !second.failWin.isDestroyed() && second.failWin.webContents.executeJavaScript(
+          `typeof formReady !== "undefined" && formReady && !document.getElementById("save").disabled &&
+            !document.querySelector("main").inert && !document.querySelector("footer .load-retry")`, true),
+        "Retry never loaded Settings", 300).catch(() => false);
+        check("Retry loads Settings once the failure is gone", retried === true);
+        await clickClose(second.failWin, { discard: true });
       }
 
       // A plain Save whose own settings:changed rewrites the dictionary and
@@ -2622,6 +2843,37 @@ app.whenReady().then(async () => {
         });
       }
 
+      // The same Save with its own settings:changed held until after the
+      // reply, as happens under load: that echo must not replace "Saved"
+      // with "Dictionary updated…" (the old intermittent smoke failure).
+      {
+        const beforeEdit = settings.get();
+        const { saveWin, run } = await openSaveWindow();
+        const realSend = windows.sendToForms;
+        windows.sendToForms = (channel, payload) => {
+          if (channel !== "settings:changed") return realSend(channel, payload);
+          setTimeout(() => realSend(channel, payload), 300);
+        };
+        let after;
+        try {
+          await run(`(() => {
+            const field = document.getElementById("cleanup-dictionary");
+            field.value = field.value + "\\nEchoTerm";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("save").click();
+          })()`);
+          await waitForSaved(saveWin, "the late-echo Save never reported Saved");
+          await sleep(700);
+          after = await run(`JSON.stringify([document.getElementById("save-status").className, document.getElementById("save-status").textContent])`);
+        } finally {
+          windows.sendToForms = realSend;
+        }
+        check("a Save whose own settings:changed lands after its reply still says Saved",
+          after === JSON.stringify(["status ok", "Saved"]), after);
+        await clickClose(saveWin, { discard: true });
+        settings.save({ ...settings.get(), cleanup: { ...settings.get().cleanup, dictionary: beforeEdit.cleanup.dictionary } });
+      }
+
       // #335: Always replace stays editable with cleanup off, follows an
       // alias the correction window saved meanwhile without touching what
       // the user typed, saves both, and refuses a heard form with two owners.
@@ -2647,7 +2899,7 @@ app.whenReady().then(async () => {
         check("an alias saved elsewhere is appended to the typed rules",
           shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl", JSON.stringify(shown));
         await run(`document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the alias Save never reported Saved", 500);
+        await waitForSaved(saveWin, "the alias Save never reported Saved");
         check("Save stores the typed and the concurrently saved aliases",
           JSON.stringify(savedJson().cleanup.aliases) === JSON.stringify([
             { term: "Earheart", heard: ["air heart", "ear heart"] },
@@ -2664,7 +2916,7 @@ app.whenReady().then(async () => {
           /^Not saved — Always replace, line 3: “Air Heart” already becomes “Earheart”/.test(refused) &&
             savedJson().cleanup.aliases.length === 2,
           JSON.stringify(refused));
-        await clickClose(saveWin);
+        await clickClose(saveWin, { discard: true });
         const after = settings.get();
         settings.save({ ...after, cleanup: { ...after.cleanup, enabled: beforeEdit.cleanup.enabled, aliases: beforeEdit.cleanup.aliases } });
       }
@@ -2691,7 +2943,7 @@ app.whenReady().then(async () => {
         })()`);
         check("rule rows can be added and removed", ok === true);
         await run(`document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the formatting Save never reported Saved", 500);
+        await waitForSaved(saveWin, "the formatting Save never reported Saved");
         const saved = savedJson().formatting;
         check("Save stores the normalized rules and the default",
           saved.defaultStyle === "chat" && saved.rules.length === 1 &&
@@ -2763,7 +3015,7 @@ app.whenReady().then(async () => {
           /^Not saved — add or cancel the snippet/.test(halfEdited) && savedJson().snippets.every((r) => r.id === "snp_elsewhere"),
           halfEdited);
         await run(`document.getElementById("snippet-cancel").click(); document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the snippet Save never reported Saved", 500);
+        await waitForSaved(saveWin, "the snippet Save never reported Saved");
         const stored = savedJson().snippets;
         check("Save stores the typed snippet exactly beside the one saved elsewhere",
           stored.length === 2 && stored.some((r) => r.content === body && r.triggers.join("|") === "my address|home address") &&
@@ -2778,7 +3030,7 @@ app.whenReady().then(async () => {
           document.getElementById("snippet-delete").click();
           document.getElementById("save").click();
         })()`);
-        await waitFor(() => reopened.run(`document.getElementById("save-status").className === "status ok"`), "the snippet delete never reported Saved", 500);
+        await waitForSaved(reopened.saveWin, "the snippet delete never reported Saved");
         check("deleting a snippet and saving removes it from disk", savedJson().snippets.length === 1, JSON.stringify(savedJson().snippets));
         await clickClose(reopened.saveWin);
         settings.save({ ...settings.get(), snippets: beforeEdit.snippets });
@@ -2909,7 +3161,7 @@ app.whenReady().then(async () => {
     } finally {
       settings.save = countedSave;
       // A failed case leaves its window open; close it so the next block starts clean.
-      windows.closeSettings();
+      discardAndCloseSettings();
       const saved = settings.get();
       settings.save({
         ...saved,

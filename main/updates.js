@@ -727,7 +727,7 @@ async function installNow() {
     logger.warn(`update install confirmation failed: ${err.message}`);
   }
   if (!confirmed) {
-    logger.info("update install postponed: not confirmed (an uncopied correction is open)");
+    logger.info("update install postponed: not confirmed (an uncopied correction or unsaved Settings edits)");
     return;
   }
   // Set before the await so a second click can't start a second install.

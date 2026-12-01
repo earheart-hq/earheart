@@ -987,3 +987,49 @@ test("History navigation requested during Settings load reaches its ready docume
     fromWizard: false, section: "history", model: false, query: "", entryId: "selected",
   }]);
 });
+
+// M2 (epic #427): Settings closed with unsaved edits asks first. The question
+// is the page's own (Save / Discard / Cancel, renderer/settings.js), so main
+// only holds the close and asks the page; no native dialog opens.
+test("Settings with unsaved edits asks its page before closing, from the X or Close", () => {
+  const { windows, calls } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty({}, true);
+  assert.strictEqual(windows.requestSettingsClose(), true, "other renderers cannot mark Settings dirty");
+  windows.setSettingsDirty(win.webContents, true);
+  const before = calls.length;
+  win.close();
+  assert.strictEqual(win.isDestroyed(), false, "the close is held");
+  assert.deepStrictEqual(calls.slice(before).filter(([name]) => name === "send"), [["send", "settings:close-request", undefined]]);
+  assert.ok(["show", "focus"].every((name) => calls.slice(before).some(([call]) => call === name)), "the question is brought forward");
+  windows.closeSettings(); // the footer's Close goes the same way
+  assert.strictEqual(win.isDestroyed(), false);
+  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");
+  // The page answered Discard (or saved): it reports clean, then closes.
+  windows.setSettingsDirty(win.webContents, false);
+  windows.closeSettings();
+  assert.strictEqual(win.isDestroyed(), true);
+});
+
+test("a quit held for Settings' question runs once the page closes the window, and not after Cancel", () => {
+  const { windows } = loadWindows();
+  let win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  // Cancel (or a failed Save): the page says the window stays open.
+  windows.cancelSettingsClose({});
+  windows.cancelSettingsClose(win.webContents);
+  windows.setSettingsDirty(win.webContents, false);
+  windows.closeSettings();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 0, "a cancelled question drops the pending quit");
+
+  win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  windows.setSettingsDirty(win.webContents, false);
+  windows.closeSettings();
+  assert.strictEqual(quits, 1, "Save or Discard closes the window, then the quit goes on");
+  assert.strictEqual(windows.requestSettingsClose(), true, "no Settings window: nothing to ask");
+});

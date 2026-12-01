@@ -189,7 +189,8 @@ test("the always-visible History section stays live (no active-tab guard)", () =
   );
   // That a new dictation's history:changed carries no { updated } is
   // exercised in pipeline.test.js.
-  const init = js.slice(js.lastIndexOf("(async () =>"));
+  // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
+  const init = js.slice(js.lastIndexOf("async function bootSettings()"));
   assert.ok(
     init.includes("renderHistory();"),
     "the init IIFE must render history once at load"
@@ -751,25 +752,26 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
+// The message moved to renderer/settings-form.js (epic #427 L1), which takes
+// the result object, so these drive it through that table.
 test("a coupled hotkey rollback gets a neutral save banner", () => {
-  const context = {};
-  require("node:vm").runInNewContext(
-    `${extractFunction(js, "hotkeySaveMessage")}; this.hotkeySaveMessage = hotkeySaveMessage;`,
-    context
-  );
+  const { hotkeyFailures, hotkeySaveMessage } = require("../renderer/settings-form");
+  const { t } = require("../renderer/i18n").createTranslator({ locale: "en" });
+  const message = (hotkey, pauseHotkey, discardHotkey) =>
+    hotkeySaveMessage(hotkeyFailures({ hotkey, pauseHotkey, discardHotkey }), t);
   const ok = { ok: true };
   const bad = { ok: false };
   const neutral = "Saved, but the hotkeys could not be changed";
   // When more than one slot fails, the banner must not blame either field.
-  assert.strictEqual(context.hotkeySaveMessage(bad, bad, ok), neutral);
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad, bad), neutral);
-  assert.strictEqual(context.hotkeySaveMessage(bad, ok, bad), neutral);
+  assert.strictEqual(message(bad, bad, ok), neutral);
+  assert.strictEqual(message(ok, bad, bad), neutral);
+  assert.strictEqual(message(bad, ok, bad), neutral);
   // One failure names its own field.
-  assert.strictEqual(context.hotkeySaveMessage(bad, ok, ok), "Saved, but the hotkey could not be registered");
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad, ok), "Saved, but the pause hotkey could not be registered");
-  assert.strictEqual(context.hotkeySaveMessage(ok, ok, bad), "Saved, but the discard hotkey could not be registered");
+  assert.strictEqual(message(bad, ok, ok), "Saved, but the hotkey could not be registered");
+  assert.strictEqual(message(ok, bad, ok), "Saved, but the pause hotkey could not be registered");
+  assert.strictEqual(message(ok, ok, bad), "Saved, but the discard hotkey could not be registered");
   // An older main that reports no discard result counts it as fine.
-  assert.strictEqual(context.hotkeySaveMessage(ok, bad), "Saved, but the pause hotkey could not be registered");
+  assert.strictEqual(message(ok, bad), "Saved, but the pause hotkey could not be registered");
 });
 
 test("Live transcript is its own section, between General and Speech-to-text", () => {
@@ -796,7 +798,8 @@ test("the cleanup Test connection row lives inside the external-engine fields", 
 // Settings opens (#194), not after a Save and not behind the slower update and
 // model-status round-trips that follow settings:get.
 test("the init IIFE renders the hotkey registration status before other awaits", () => {
-  const init = js.slice(js.lastIndexOf("(async () =>"));
+  // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
+  const init = js.slice(js.lastIndexOf("async function bootSettings()"));
   const render = init.indexOf("renderHotkeyStatus(data.hotkeyStatus)");
   assert.ok(render > 0, "the init IIFE must render data.hotkeyStatus");
   assert.ok(
@@ -824,7 +827,8 @@ test("Save never closes Settings; the footer's Close button does", () => {
   const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
   assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
   assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
-  assert.equal(js.match(/settings:close/g).length, 1, "only the Close button closes Settings");
+  // The close question's own Save / Discard (epic #427 M2) is exercised in
+  // settings-smoke.js and test/windows.test.js, not pinned here.
   // With the window staying open, a failed Save's clear-timer must not wipe
   // the next Save's "Saved".
   // \r?\n: Windows checkouts carry CRLF.

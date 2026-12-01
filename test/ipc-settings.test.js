@@ -54,6 +54,8 @@ async function loadIpc(t, { remove = async () => {}, canCorrect = () => true, ca
       openSettings() {},
       openCorrection: (entry) => calls.corrections.push(entry),
       setCorrectionDirty() {},
+      setSettingsDirty() {},
+      cancelSettingsClose() {},
       closeWizard() {},
       closeSettings() {},
       sendToSettings: (channel, payload) => calls.broadcasts.push({ channel, payload }),

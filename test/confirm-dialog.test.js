@@ -144,3 +144,37 @@ test("a question that isn't destructive starts on its confirm button", () => {
   window.confirmDialog("Continue?", { confirmLabel: "Continue" });
   assert.equal(document.activeElement, parts(document).ok);
 });
+
+// Settings' close question (epic #427 M2) has three answers.
+test("choiceDialog resolves the picked value; Escape and a backdrop click resolve null", async () => {
+  const choices = [
+    { value: "save", label: "Save", className: "primary" },
+    { value: "discard", label: "Discard", className: "danger" },
+    { value: "cancel", label: "Cancel", className: "ghost" },
+  ];
+  const ask = () => {
+    const { window, document, opener } = load();
+    const answer = window.choiceDialog("Save your changes?", { detail: "Unsaved.", choices });
+    const dialog = document.body.children.find((c) => c.tagName === "DIALOG");
+    const [text, detail, row] = dialog.children[0].children;
+    return { answer, dialog, text, detail, buttons: row.children, document, opener };
+  };
+  for (const [index, value] of [[0, "save"], [1, "discard"], [2, "cancel"]]) {
+    const { answer, buttons, text, detail, document, opener } = ask();
+    assert.equal(text.textContent, "Save your changes?");
+    assert.equal(detail.textContent, "Unsaved.");
+    assert.deepEqual(buttons.map((b) => b.textContent), ["Save", "Discard", "Cancel"]);
+    assert.equal(document.activeElement, buttons[0], "the first choice starts focused");
+    buttons[index].click();
+    assert.equal(await answer, value);
+    assert.equal(document.activeElement, opener);
+  }
+  for (const dismiss of [
+    ({ dialog }) => { dialog.dispatch("cancel"); dialog.close(); },
+    ({ dialog }) => dialog.click(),
+  ]) {
+    const asked = ask();
+    dismiss(asked);
+    assert.equal(await asked.answer, null);
+  }
+});

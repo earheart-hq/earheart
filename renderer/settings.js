@@ -450,17 +450,22 @@ function showOutputMode(output) {
   ).checked = true;
 }
 
-function populate() {
+// The hotkey fields show `current`'s accelerators; no control holds them.
+function showHotkeys() {
   hotkeyInput.value = displayHotkey(current.hotkey);
-  $("activation-mode").value = current.activationMode || "toggle";
-  $("double-tap-window").value = current.doubleTapWindowMs ?? 500;
-  $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
   pauseHotkeyInput.value = displayHotkey(current.pauseHotkey || "");
   discardHotkeyInput.value = displayHotkey(current.discardHotkey || "");
   correctHotkeyInput.value = displayHotkey(current.correctHotkey || "");
   paletteHotkeyInput.value = displayHotkey(current.paletteHotkey || "");
-  $("commands-shortcut").textContent = displayHotkey("CommandOrControl+K");
   commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
+}
+
+function populate() {
+  showHotkeys();
+  $("activation-mode").value = current.activationMode || "toggle";
+  $("double-tap-window").value = current.doubleTapWindowMs ?? 500;
+  $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
+  $("commands-shortcut").textContent = displayHotkey("CommandOrControl+K");
   $("commands-engine").value = current.commands?.engine === "remote" ? "remote" : "builtin";
   $("commands-url").value = current.commands?.baseUrl || "";
   $("commands-model").value = current.commands?.model || "";
@@ -841,9 +846,11 @@ async function answerPromptOffer(decision) {
   // take the stored prompt (the answer doesn't leave the form looking edited),
   // and `current` takes the decision, which the next form save spreads back.
   const field = $("cleanup-prompt");
+  const wasClean = !formDirty();
   field.value = result.systemPrompt;
   formBaseline.set(field, { value: field.value, checked: field.checked });
   current.cleanup = { ...current.cleanup, systemPrompt: result.systemPrompt, promptOfferDecided: result.promptOfferDecided };
+  if (wasClean) markClean();
   promptOffer = null;
   renderPromptOffer();
 }
@@ -903,6 +910,9 @@ function applySettingsChange({ previous, current: saved }) {
   // Main already saved this change (the tray, the correction window, an
   // overlay drag), so a form that matched the last Save still matches disk.
   const matchedSave = savedForm !== null && formState() === savedForm;
+  // Likewise a form with no unsaved edits still has none: what changed here
+  // is on disk already.
+  const wasClean = !formDirty();
   const flipped = [];
   if (Array.isArray(saved.dictionary) && JSON.stringify(previous.dictionary) !== JSON.stringify(saved.dictionary)) {
     const field = $("cleanup-dictionary");
@@ -992,8 +1002,27 @@ function applySettingsChange({ previous, current: saved }) {
   // Re-take the snapshot so the next click doesn't clear "Saved"; a form that
   // already held unsaved edits drops it.
   if (matchedSave) savedForm = formState();
+  if (wasClean) markClean();
   clearStaleSaved();
+  reportDirty();
+  // This window's own save, echoed back: nothing changed under the user.
+  // Checked once, by the first change after the save.
+  const echo = ownSaveEcho !== null && echoKey(saved) === ownSaveEcho;
+  ownSaveEcho = null;
+  if (echo) return;
   announceSettingsChange(flipped.join(" "));
+}
+
+// What this window's last save stored, in the shape settings:changed carries.
+// Main broadcasts a save before replying to it, but the broadcast can still be
+// handled after the reply (seen under load). Announced then, its "Snippets
+// updated…" replaced the save's own "Saved".
+let ownSaveEcho = null;
+function echoKey(fields) {
+  return JSON.stringify([
+    fields.dictionary, fields.aliases, fields.snippets,
+    fields.output?.mode, fields.output?.restoreClipboard, fields.updates?.remind,
+  ]);
 }
 
 // Say why a control just changed under the user. This window's own save never
@@ -1147,22 +1176,6 @@ function renderHotkeyStatus(status) {
   }
 }
 
-function hotkeySaveMessage(hotkeyResult, pauseResult, discardResult, correctResult, paletteResult) {
-  const failed = [
-    [hotkeyResult, "hotkey"],
-    [pauseResult, "pause hotkey"],
-    [discardResult, "discard hotkey"],
-    [correctResult, "correction hotkey"],
-    [paletteResult, "Commands hotkey"],
-  ].filter(([result]) => result && !result.ok);
-  // More than one slot failing is usually one coupled rollback; blaming a
-  // single field would be wrong.
-  if (failed.length > 1) {
-    return "Saved, but the hotkeys could not be changed";
-  }
-  return `Saved, but the ${failed[0][1]} could not be registered`;
-}
-
 // What Save stored differently from what was typed in the Performance limits
 // (collect() and main both clamp to the fields' ranges), one phrase each.
 // Without this a typed 9999 would quietly become 240.
@@ -1208,7 +1221,8 @@ async function downloadSelectedModels(save) {
   for (;;) {
     if (!ModelSave.used(collect()).length) return collect();
     // Fresh status: another window may have downloaded or removed a model.
-    await refreshModels();
+    // Without it, Save can't tell what is missing: stop, saving nothing.
+    if (!(await refreshModels())) throw new Error(i18n.t("rt.modelStatusUnavailable"));
     const next = collect();
     const [needed] = ModelSave.missing(next, modelStatus);
     if (!needed) return next;
@@ -1256,22 +1270,114 @@ function clearStaleSaved() {
 }
 for (const event of ["input", "change", "click", "keydown", "keyup"]) {
   // Capture phase plus a task: runs after the control's own handler.
-  document.addEventListener(event, () => setTimeout(clearStaleSaved), true);
+  document.addEventListener(event, scheduleFormCheck, true);
 }
 
 $("close").addEventListener("click", () => earheart.invoke("settings:close"));
+
+/* ---------- unsaved edits (M2) ---------- */
+
+// The form as it was last loaded or saved, so closing it with edits that
+// aren't saved asks first. Only the settings a Save would change count
+// (editableSettings): a value main writes on its own is never "unsaved".
+let cleanForm = null;
+// The same moment as settings, for the edits held only in `current` (the
+// hotkeys) that a reload must carry over (navigateSettings).
+let cleanSettings = null;
+function editableState() {
+  return JSON.stringify({ settings: editableSettings(collect()), clearKeys: clearedKeys() });
+}
+// The form now matches disk: after the first load, a Save, or a change main
+// saved into a form that had no edits.
+function markClean() {
+  if (!current) return;
+  cleanForm = editableState();
+  cleanSettings = collect();
+  formBaseline = formSnapshot();
+  reportDirty();
+}
+function formDirty() {
+  if (!current || cleanForm === null) return false;
+  try {
+    return snippetEditorDirty() || editableState() !== cleanForm;
+  } catch {
+    // A form that can't even be read has nothing Save could keep; never let
+    // it hold the window open.
+    return false;
+  }
+}
+// Main holds the window's close while this is true (main/windows.js
+// requestSettingsClose). Sent only when it changes.
+let reportedDirty = false;
+function reportDirty() {
+  const dirty = formDirty();
+  if (dirty === reportedDirty) return;
+  reportedDirty = dirty;
+  earheart.send("settings:dirty", dirty);
+}
+
+// One check per burst of events, after the controls' own handlers ran.
+let formCheckQueued = false;
+function scheduleFormCheck() {
+  if (formCheckQueued) return;
+  formCheckQueued = true;
+  setTimeout(() => {
+    formCheckQueued = false;
+    clearStaleSaved();
+    reportDirty();
+  });
+}
+
+// Main held a close (the X, Close, a quit) because the form has unsaved
+// edits: ask here, in-page (see confirm-dialog.js for why not natively).
+// Save closes only when everything saved; otherwise the window stays open,
+// showing why, and main is told so a quit waiting on it is called off.
+let closeQuestionOpen = false;
+earheart.on("settings:close-request", async () => {
+  if (closeQuestionOpen) return;
+  closeQuestionOpen = true;
+  try {
+    const choice = await choiceDialog(i18n.t("rt.unsavedCloseMessage"), {
+      detail: i18n.t("rt.unsavedCloseDetail"),
+      choices: [
+        { value: "save", label: i18n.t("rt.unsavedSave"), className: "primary" },
+        { value: "discard", label: i18n.t("rt.unsavedDiscard"), className: "danger" },
+        { value: "cancel", label: i18n.t("rt.cancel"), className: "ghost" },
+      ],
+    });
+    let close = choice === "discard";
+    if (choice === "save" && !saving) {
+      saving = true;
+      try {
+        close = (await saveSettings()) && !formDirty();
+      } finally {
+        saving = false;
+      }
+    }
+    if (close) {
+      reportedDirty = false;
+      earheart.send("settings:dirty", false);
+      earheart.invoke("settings:close");
+      return;
+    }
+    earheart.send("settings:close-cancelled");
+  } finally {
+    closeQuestionOpen = false;
+  }
+});
 
 // The timer that clears a hotkey failure's message. Each Save cancels it, so
 // a failure's timer can't wipe the next Save's result.
 let saveStatusTimer;
 
+// Resolves true only when everything was saved: no hotkey failed and nothing
+// was edited meanwhile (the close question's Save closes only then).
 async function saveSettings() {
   const save = $("save-status");
   clearTimeout(saveStatusTimer);
   let result;
-  let pauseResult;
-  let discardResult;
-  let correctResult;
+  let failures = [];
+  let hotkeyStatus = {};
   // Acknowledge the click immediately and block a duplicate save while the
   // round-trip is in flight.
   saveButton.disabled = true;
@@ -1305,6 +1411,7 @@ async function saveSettings() {
   }
   save.textContent = i18n.t("rt.saving");
   save.className = "status";
+  const previous = current;
   try {
     current = next;
     // The controls stay live during the round-trip: remember what was sent, so
@@ -1314,6 +1421,12 @@ async function saveSettings() {
     // paths while still letting broadcasts advance the saved baseline.
     pendingSaveSnapshot = sent;
     result = await earheart.invoke("settings:save", { settings: current, baseline, clearKeys: clearedKeys() });
+    // A refused or malformed reply ({ ok: false, error }) saved nothing: keep
+    // `current` as it was.
+    if (!result?.settings) {
+      current = previous;
+      throw new Error(result?.error || i18n.t("rt.noReply"));
+    }
     // The Hugging Face add-model fields aren't settings: a Find versions
     // lookup landing meanwhile changes nothing Save stores.
     const returned = formSnapshot();
@@ -1323,6 +1436,10 @@ async function saveSettings() {
     );
     current = result.settings;
     baseline = sharedBaseline(current);
+    ownSaveEcho = echoKey({
+      dictionary: current.cleanup?.dictionary || [], aliases: current.cleanup?.aliases || [],
+      snippets: current.snippets || [], output: current.output, updates: current.updates,
+    });
     // A typed key is in main now: empty its field (unless edited meanwhile)
     // so the key leaves this window, and show the new status.
     if (result.keys) adoptKeys(result);
@@ -1356,13 +1473,15 @@ async function saveSettings() {
     // Main turns "keep" back off without secure storage: show what was saved.
     $("recordings-keep").checked = current.recordings.keep === true;
     renderRecordingsStatus();
-    // Older mains don't report a pause result; treat that as fine.
-    pauseResult = result.pauseHotkey ?? { ok: true };
-    discardResult = result.discardHotkey ?? { ok: true };
-    correctResult = result.correctHotkey ?? { ok: true };
-    const hotkeysOk = result.hotkey.ok && pauseResult.ok && discardResult.ok && correctResult.ok && (result.paletteHotkey?.ok !== false);
-    const hotkeyStatus = { hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey };
-    if (hotkeysOk) {
+    // Every hotkey slot, the voice command one included (L1). Older mains
+    // don't report some slots; those count as fine.
+    hotkeyStatus = Object.fromEntries(HOTKEY_SLOTS.map(({ key }) => [key, result[key]]));
+    failures = hotkeyFailures(result);
+    // The form now matches disk, unless it was edited while saving or a
+    // hotkey that failed kept its attempt in the form (not saved). A failed
+    // voice command hotkey is saved all the same.
+    if (!editedWhileSaving && failures.every((slot) => !slot.core)) markClean();
+    if (!failures.length) {
       // Save never closes the window (#298): a window that vanished on its own
       // read as a crash. "Saved" stays until the form is edited again; Close
       // dismisses the window.
@@ -1380,7 +1499,7 @@ async function saveSettings() {
       }
       renderHotkeyStatus(hotkeyStatus);
       saveButton.disabled = false;
-      return;
+      return !editedWhileSaving;
     }
   } catch (err) {
     // Covers a rejected save AND a resolved-but-malformed result, so the button
@@ -1388,18 +1507,19 @@ async function saveSettings() {
     save.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
     save.className = "status err";
     saveButton.disabled = false;
-    return;
+    return false;
   } finally {
     pendingSaveSnapshot = null;
   }
   // A hotkey couldn't be registered: keep the window open so the error is
   // visible and the user can pick a combination that works.
   saveButton.disabled = false;
-  save.textContent = hotkeySaveMessage(result.hotkey, pauseResult, discardResult, correctResult, result.paletteHotkey);
+  save.textContent = hotkeySaveMessage(failures, i18n.t);
   save.className = "status err";
-  renderHotkeyStatus({ hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey });
+  renderHotkeyStatus(hotkeyStatus);
   saveStatusTimer = setTimeout(() => {
     save.textContent = "";
   }, 4000);
+  return false;
 }
 
