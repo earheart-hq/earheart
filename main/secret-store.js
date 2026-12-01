@@ -10,8 +10,10 @@
 // says so, instead of implying a protection that isn't there.
 //
 // Pure helpers over a safeStorage-shaped object, so they can be tested without
-// Electron. safeStorage only answers after app `ready`; main/settings.js owns
-// that timing and passes `null` before it.
+// Electron. Only the async safeStorage methods are used (the sync ones are
+// deprecated in Electron 45 and gone in 46; data the sync encryptString wrote
+// decrypts with decryptStringAsync). safeStorage only answers after app
+// `ready`; main/settings.js owns that timing and passes `null` before it.
 
 // The settings sections that carry a remote API key.
 const SECRET_SECTIONS = ["stt", "cleanup", "commands"];
@@ -23,17 +25,20 @@ const INSECURE_LINUX_BACKENDS = new Set(["basic_text", "unknown"]);
 
 // Whether keys can be encrypted at rest: `{ secure, backend }`. `backend` is
 // the Linux storage backend name (null elsewhere); a reason for the UI is
-// derived from it (see renderer/settings.js renderKeyStorage).
-function storageStatus(safeStorage, platform) {
+// derived from it (see renderer/settings.js renderKeyStorage). Async: Electron
+// 45 deprecated the synchronous safeStorage methods (removed in 46), and
+// isAsyncEncryptionAvailable() settles once the async encryptor is up.
+async function storageStatus(safeStorage, platform) {
   let available = false;
   try {
-    available = Boolean(safeStorage?.isEncryptionAvailable());
+    available = Boolean(await safeStorage?.isAsyncEncryptionAvailable());
   } catch {
     // An exception means the same as "no": keep keys usable in plaintext.
   }
   if (platform !== "linux") return { secure: available, backend: null };
   let backend = null;
   try {
+    // Not deprecated, and settled by the availability check above.
     backend = safeStorage?.getSelectedStorageBackend?.() ?? null;
   } catch {
     // Treated like "unknown" below.
@@ -46,15 +51,14 @@ function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// Turn the stored file's secrets into plaintext keys. Returns a copy of
-// `stored` whose sections carry `apiKey` (decrypted) and never the ciphertext
-// field — so nothing downstream, the renderer included, can mistake a blob for
-// a key — plus `unreadable`: section → ciphertext that could not be decrypted
-// (no safeStorage yet, keyring locked or replaced, file from another machine).
-// An unreadable section's key is "" in memory; encodeSecrets() writes its
-// ciphertext back until the user enters a new key, so a temporarily locked
-// keyring never costs them the stored key.
-function decodeSecrets(stored, safeStorage) {
+// The stored file's secrets with nothing decrypted: a copy of `stored` whose
+// sections never carry the ciphertext field — so nothing downstream, the
+// renderer included, can mistake a blob for a key — plus `unreadable`:
+// section → its ciphertext. Each such section's key is "" in memory;
+// encodeSecrets() writes its ciphertext back until the user enters a new key,
+// so a temporarily locked keyring never costs them the stored key. What
+// settings use before secure storage has answered.
+function lockedSecrets(stored) {
   const unreadable = {};
   if (!isObject(stored)) return { stored, unreadable };
   const out = { ...stored };
@@ -63,26 +67,72 @@ function decodeSecrets(stored, safeStorage) {
     const { [ENCRYPTED_FIELD]: blob, ...rest } = out[section];
     out[section] = rest;
     if (typeof blob !== "string" || blob === "") continue;
-    try {
-      if (!safeStorage) throw new Error("secure storage not ready");
-      rest.apiKey = safeStorage.decryptString(Buffer.from(blob, "base64"));
-    } catch {
-      rest.apiKey = "";
-      unreadable[section] = blob;
-    }
+    rest.apiKey = "";
+    unreadable[section] = blob;
   }
   return { stored: out, unreadable };
 }
 
-// The on-disk form of `settings` (plaintext keys in memory). With secure
-// storage each non-empty key becomes ciphertext; otherwise, or if encrypting
-// fails, it stays plaintext — the key keeps working either way, as it does
-// without secure storage. An empty key whose stored ciphertext was unreadable
-// keeps that ciphertext (see decodeSecrets). Returns `{ disk, encrypted,
-// unencrypted }`: the sections written as ciphertext, and those whose key
-// secure storage failed to encrypt (written plaintext, so Settings must not
-// call them encrypted).
-function encodeSecrets(settings, { status, safeStorage, unreadable = {}, onError } = {}) {
+// lockedSecrets(), then each ciphertext decrypted where safeStorage can.
+// Returns `{ stored, unreadable, sealed, reEncrypt }`: `unreadable` keeps only
+// what could not be decrypted (no safeStorage yet, keyring locked or replaced,
+// file from another machine); `sealed` maps each decrypted key to the
+// ciphertext it came from, so writes can reuse it without encrypting again;
+// `reEncrypt` lists the sections safeStorage asked to re-encrypt
+// (`shouldReEncrypt`: the key was rotated, or a stronger one is available).
+async function decodeSecrets(stored, safeStorage) {
+  const { stored: out, unreadable } = lockedSecrets(stored);
+  const sealed = new Map();
+  const reEncrypt = [];
+  if (!safeStorage) return { stored: out, unreadable, sealed, reEncrypt };
+  for (const [section, blob] of Object.entries(unreadable)) {
+    try {
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(blob, "base64"));
+      if (typeof result !== "string") throw new Error("no plaintext");
+      out[section].apiKey = result;
+      delete unreadable[section];
+      sealed.set(result, blob);
+      if (shouldReEncrypt) reEncrypt.push(section);
+    } catch {
+      // Stays unreadable: kept on disk, "" in memory.
+    }
+  }
+  return { stored: out, unreadable, sealed, reEncrypt };
+}
+
+// Encrypt the keys in `settings` that `sealed` (key → ciphertext) has no
+// ciphertext for, and those of the sections in `force` (safeStorage asked
+// for re-encryption). Returns a Map of just the new ciphertexts, for the
+// caller to merge. A key that fails to encrypt is left out — it is written
+// plaintext and reported (encodeSecrets) — and a forced one keeps its old
+// ciphertext, which still decrypts. Nothing happens without secure storage.
+async function sealSecrets(settings, { status, safeStorage, sealed = new Map(), force = [], onError } = {}) {
+  const fresh = new Map();
+  if (!status?.secure || !safeStorage || !isObject(settings)) return fresh;
+  for (const section of SECRET_SECTIONS) {
+    const key = settings[section]?.apiKey;
+    if (typeof key !== "string" || key === "" || fresh.has(key)) continue;
+    if (sealed.has(key) && !force.includes(section)) continue;
+    try {
+      fresh.set(key, (await safeStorage.encryptStringAsync(key)).toString("base64"));
+    } catch (err) {
+      onError?.(section, err);
+    }
+  }
+  return fresh;
+}
+
+// The on-disk form of `settings` (plaintext keys in memory). Synchronous, so
+// a save stays one atomic step: with secure storage each non-empty key is
+// written as the ciphertext `sealed` (key → ciphertext, made beforehand by
+// sealSecrets) holds for it. A key without one (encrypting it failed, or it
+// was never sealed) stays plaintext — it keeps working, as it does without
+// secure storage. An empty key whose stored ciphertext was unreadable keeps
+// that ciphertext (see lockedSecrets). Returns `{ disk, encrypted,
+// unencrypted }`: the sections written as ciphertext, and those written
+// plaintext although storage is secure (so Settings must not call them
+// encrypted).
+function encodeSecrets(settings, { status, sealed = new Map(), unreadable = {} } = {}) {
   const disk = { ...settings };
   const encrypted = [];
   const unencrypted = [];
@@ -99,15 +149,14 @@ function encodeSecrets(settings, { status, safeStorage, unreadable = {}, onError
       }
       continue;
     }
-    if (!status?.secure || !safeStorage) continue;
-    try {
-      const blob = safeStorage.encryptString(key).toString("base64");
+    if (!status?.secure) continue;
+    const blob = sealed.get(key);
+    if (blob) {
       rest.apiKey = "";
       rest[ENCRYPTED_FIELD] = blob;
       encrypted.push(section);
-    } catch (err) {
+    } else {
       unencrypted.push(section);
-      onError?.(section, err);
     }
   }
   return { disk, encrypted, unencrypted };
@@ -143,7 +192,9 @@ module.exports = {
   SECRET_SECTIONS,
   ENCRYPTED_FIELD,
   storageStatus,
+  lockedSecrets,
   decodeSecrets,
+  sealSecrets,
   encodeSecrets,
   hasPlaintextSecrets,
   withoutSecrets,

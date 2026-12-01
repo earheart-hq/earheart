@@ -64,14 +64,14 @@ function registerHistoryIpc(deps, hooks) {
 
   // One page of History matching a query: { ok: true, entries, total,
   // offset, limit, all }. history.search bounds the query and page size.
-  ipcMain.handle("history:search", wrap((event, request) => {
+  ipcMain.handle("history:search", wrap(async (event, request) => {
     if (request !== undefined && (request === null || typeof request !== "object")) {
       throw new TypeError("The History search request is malformed.");
     }
     const page = history.search(request);
     let audio = {};
     try {
-      audio = recordings.getStore().availability(page.entries.map((entry) => entry.id));
+      audio = await recordings.getStore().availability(page.entries.map((entry) => entry.id));
     } catch (err) {
       logger.warn("could not check kept recordings:", err.message);
     }
@@ -112,7 +112,7 @@ function registerHistoryIpc(deps, hooks) {
     if (!history.isValidId(id)) return { ok: false, error: "missing" };
     const entry = history.list().find((item) => item.id === id);
     if (!entry) return { ok: false, error: "missing" };
-    const audio = recordings.getStore().read(id);
+    const audio = await recordings.getStore().read(id);
     if (!audio.ok) return audio;
     const stamp = String(entry.at || new Date().toISOString()).slice(0, 19).replace(/[:T]/g, "-");
     const choice = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {

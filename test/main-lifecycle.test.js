@@ -141,7 +141,7 @@ async function loadMain(
         },
       },
     },
-    "./settings": { isFirstRun: () => firstRun, get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
+    "./settings": { isFirstRun: () => firstRun, init: async () => {}, get: () => cfg, onChanged: () => () => {}, cleanupPromptOffer: () => null },
     "./windows": {
       init: () => {
         events.push("windows.init");

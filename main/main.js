@@ -211,7 +211,7 @@ function onStartupFailure(err) {
 }
 
 function main() {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Open the log file and start capturing uncaught errors before anything
     // else can fail.
     logger.init();
@@ -220,6 +220,9 @@ function main() {
     // Check before anything can write the settings file: no file yet means
     // this is a fresh install and the user gets the setup wizard.
     const firstRun = settings.isFirstRun();
+    // Decrypt the saved API keys (async-only safeStorage) before anything
+    // reads a key or saves; settings.get() and save() are synchronous after.
+    await settings.init();
     const cfg = settings.get();
     // A login launch: --hidden on Windows and Linux, the login item's own
     // flag on macOS (main/autostart.js).

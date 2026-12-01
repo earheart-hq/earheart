@@ -56,9 +56,9 @@ function shouldKeep(cfg) {
  */
 function keepLater(id, wav, cfg, onSaved = () => {}) {
   if (!id || !shouldKeep(cfg)) return;
-  setImmediate(() => {
+  setImmediate(async () => {
     try {
-      const result = getStore().save(id, wav, { limits: limitsOf(cfg), keepIds: historyIds() });
+      const result = await getStore().save(id, wav, { limits: limitsOf(cfg), keepIds: historyIds() });
       if (result.ok) onSaved();
       else if (result.error !== "deleted") logger.warn("recording not kept:", result.error);
     } catch (err) {
@@ -142,7 +142,7 @@ function exportWav(wav, dest, fsImpl = fs) {
  * always outranks an earlier one and history.setRetry drops a stale result.
  *
  * @param {{
- *   read: (id: string) => { ok: boolean, wav?: Buffer, error?: string },
+ *   read: (id: string) => Promise<{ ok: boolean, wav?: Buffer, error?: string }>,
  *   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<{ text: string, partial?: boolean }>,
  *   clean: (raw: string, signal: AbortSignal) => Promise<{ text: string, cleaned: boolean }>,
  *   setRetry: (id: string, retry: object) => { ok: boolean, stored?: boolean, error?: string },
@@ -159,14 +159,26 @@ function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now 
     async run(id) {
       if (running) return { ok: false, error: "busy" };
       if (!canStart()) return { ok: false, error: "dictating" };
-      const audio = read(id);
-      if (!audio.ok) return { ok: false, error: audio.error };
-      const seq = Math.max(now(), lastSeq + 1);
-      lastSeq = seq;
+      // Claimed before the read: reading waits on the keyring (async
+      // safeStorage), and another retry must be refused meanwhile.
       const controller = new AbortController();
       running = { id, controller };
+      let audio;
+      try {
+        audio = await read(id);
+      } catch (err) {
+        audio = { ok: false, error: err?.code || "unreadable" };
+      }
+      if (!audio.ok) {
+        running = null;
+        return { ok: false, error: audio.error };
+      }
+      const seq = Math.max(now(), lastSeq + 1);
+      lastSeq = seq;
       const retry = { seq, at: new Date(now()).toISOString() };
       try {
+        // A dictation that started during the read cancelled this already.
+        if (controller.signal.aborted) throw new Error("cancelled");
         const { text: raw, partial } = await transcribe(audio.wav, controller.signal);
         if (controller.signal.aborted) throw new Error("cancelled");
         Object.assign(retry, { raw, text: raw, cleaned: false });

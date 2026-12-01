@@ -2069,14 +2069,7 @@ test("pipeline: clipboard takeover keeps the transcript with History disabled", 
 
 /* ---- Retained audio (#343) ---- */
 
-function keyringStub() {
-  return {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => "gnome_libsecret",
-    encryptString: (text) => Buffer.from(`k:${text}`),
-    decryptString: (buf) => buf.toString().slice(2),
-  };
-}
+const { keyring: keyringStub } = require("./helpers/safe-storage");
 
 function audioDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-pipeline-audio-"));
@@ -2145,7 +2138,7 @@ test("pipeline: opted in without secure storage keeps nothing, and the dictation
   const userData = audioDir(t);
   const rig = dictationRig({
     engine: "remote", transcribe: async () => "words", userData,
-    safeStorage: { ...keyringStub(), getSelectedStorageBackend: () => "basic_text", isEncryptionAvailable: () => process.platform === "linux" ? true : false },
+    safeStorage: keyringStub({ backend: "basic_text", available: process.platform === "linux" }),
   });
   rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
   await rig.dictate(encodeSilenceWav(1));

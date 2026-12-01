@@ -14,6 +14,12 @@
 //                     256-bit data key, base64, encrypted by Electron
 //                     safeStorage (the OS keychain: Keychain, DPAPI, Secret
 //                     Service/KWallet). Only the wrapped form is ever stored.
+//                     Wrapped and unwrapped with the async safeStorage API
+//                     (the sync one is deprecated in Electron 45, removed in
+//                     46); a key file the sync encryptString wrote unwraps
+//                     the same. Rewrapped when safeStorage asks
+//                     (`shouldReEncrypt`); the data key never changes, so
+//                     the recordings stay readable.
 //   <entryId>.wav.enc one recording, format v1:
 //                       "EHAU" magic (4 bytes) · version 0x01 (1) ·
 //                       IV (12) · AES-256-GCM tag (16) · ciphertext
@@ -130,12 +136,18 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
   let dataKey = null;
   let keyProblem = null;
   let lastError = null;
+  // Key loads run one at a time: two saves racing to create a key would each
+  // write one, and the first recording would be sealed with a key nobody
+  // keeps. `generation` moves on with clear(), so a load still in flight
+  // then can't bring back the key it deleted.
+  let keyQueue = Promise.resolve();
+  let generation = 0;
 
   const fileFor = (id) => path.join(dir(), `${id}${SUFFIX}`);
 
-  function storage() {
+  async function storage() {
     const ss = safeStorage();
-    const status = secretStore.storageStatus(ss, platform);
+    const status = await secretStore.storageStatus(ss, platform);
     return { ss, status, reason: insecureReason(status, platform) };
   }
 
@@ -161,16 +173,26 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
     }
   }
 
-  // The data key, unwrapping or (with `create`) making it. Returns
-  // { key } or { error: "insecure" | "locked" | "lost" | "no-key" }.
-  function loadKey({ create = false } = {}) {
+  // The data key, unwrapping or (with `create`) making it. Resolves to
+  // { key } or { error: "insecure" | "locked" | "lost" | "no-key" | "cleared" }.
+  async function loadKey({ create = false } = {}) {
     // Asked every time, cached key or not: fail closed means no reads or
     // writes while the OS secure storage is unavailable, even after a key
     // was unwrapped earlier in this session.
-    const { ss, status } = storage();
+    const { ss, status } = await storage();
     if (!status.secure || !ss) return { error: "insecure" };
     if (dataKey) return { key: dataKey };
     if (keyProblem) return { error: keyProblem };
+    const run = keyQueue.then(() => loadKeyNow(ss, create));
+    keyQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function loadKeyNow(ss, create) {
+    // Another load may have settled it while this one waited.
+    if (dataKey) return { key: dataKey };
+    if (keyProblem) return { error: keyProblem };
+    const gen = generation;
     const keyPath = path.join(dir(), KEY_FILE);
     let stored = null;
     try {
@@ -187,11 +209,15 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
     if (stored) {
       try {
         if (stored.version !== KEY_FILE_VERSION || typeof stored.wrapped !== "string") throw new Error("unknown key file format");
-        const key = Buffer.from(ss.decryptString(Buffer.from(stored.wrapped, "base64")), "base64");
+        const { result, shouldReEncrypt } = await ss.decryptStringAsync(Buffer.from(stored.wrapped, "base64"));
+        const key = Buffer.from(result, "base64");
         if (key.length !== 32) throw new Error("wrong key length");
+        if (gen !== generation) return { error: "cleared" };
         dataKey = key;
+        if (shouldReEncrypt) await rewrap(ss, key, keyPath, gen);
         return { key };
       } catch (err) {
+        if (gen !== generation) return { error: "cleared" };
         keyProblem = "locked";
         log.warn("audio key could not be unwrapped:", err.message);
         return { error: keyProblem };
@@ -208,11 +234,25 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
     }
     if (!create) return { error: "no-key" };
     const key = crypto.randomBytes(32);
+    const wrapped = (await ss.encryptStringAsync(key.toString("base64"))).toString("base64");
+    if (gen !== generation) return { error: "cleared" };
     ensureDir();
-    const wrapped = ss.encryptString(key.toString("base64")).toString("base64");
     writeAtomic(keyPath, JSON.stringify({ version: KEY_FILE_VERSION, wrapped }));
     dataKey = key;
     return { key };
+  }
+
+  // Rewrap the same data key as safeStorage asked (a rotated or stronger
+  // keyring key). Best effort: the old wrapping still unwraps, so a failure
+  // only means asking again next launch.
+  async function rewrap(ss, key, keyPath, gen) {
+    try {
+      const wrapped = (await ss.encryptStringAsync(key.toString("base64"))).toString("base64");
+      if (gen !== generation) return;
+      writeAtomic(keyPath, JSON.stringify({ version: KEY_FILE_VERSION, wrapped }));
+    } catch (err) {
+      log.warn("audio key could not be rewrapped:", err.message);
+    }
   }
 
   // Every recording on disk: [{ id, file, bytes, mtimeMs }], oldest first.
@@ -303,7 +343,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
      * entry left History first; not an error) or a file-system code
      * (ENOSPC, EACCES, …), which status().lastError also reports.
      */
-    save(id, wav, { limits, keepIds = null }) {
+    async save(id, wav, { limits, keepIds = null }) {
       const fail = (error) => {
         lastError = { code: error, at: new Date(now()).toISOString() };
         return { ok: false, error };
@@ -313,7 +353,11 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
       // its audio would bring back what the user just removed.
       if (keepIds && !keepIds.has(id)) return { ok: false, error: "deleted" };
       try {
-        const { key, error } = loadKey({ create: true });
+        const gen = generation;
+        const { key, error } = await loadKey({ create: true });
+        // Everything was deleted while the key loaded: keeping this one would
+        // bring back what the user just removed.
+        if (error === "cleared" || gen !== generation) return { ok: false, error: "deleted" };
         if (!key) return fail(error);
         const sealed = seal(wav, key, id);
         if (sealed.length > limits.maxMegabytes * MB) return fail("too-large");
@@ -336,7 +380,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
      * unknown format, or the key can't be unwrapped), "insecure" (no secure
      * storage now) or a file-system code.
      */
-    read(id) {
+    async read(id) {
       if (!isValidId(id)) return { ok: false, error: "missing" };
       let file;
       try {
@@ -344,7 +388,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
       } catch (err) {
         return { ok: false, error: err.code === "ENOENT" ? "missing" : err.code || "unknown error" };
       }
-      const { key, error } = loadKey();
+      const { key, error } = await loadKey();
       if (!key) return { ok: false, error: error === "insecure" ? "insecure" : "unreadable" };
       try {
         return { ok: true, wav: open(file, key, id) };
@@ -359,9 +403,9 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
      * is read), "unreadable" (known unreadable: unknown format, truncated, or
      * no usable key), or null (nothing kept).
      */
-    availability(ids) {
+    async availability(ids) {
       const out = {};
-      const keyOk = Boolean(loadKey().key);
+      const keyOk = Boolean((await loadKey()).key);
       for (const id of ids) {
         if (!isValidId(id)) continue;
         let head = null;
@@ -417,6 +461,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
         }
       }
       if (!failed) {
+        generation++;
         dataKey = null;
         keyProblem = null;
         lastError = null;
@@ -430,15 +475,15 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
      * What Settings shows: { secure, reason, key: "ok"|"locked"|"lost"|"none",
      * count, bytes, lastError }.
      */
-    status() {
-      const { status, reason } = storage();
+    async status() {
+      const { status, reason } = await storage();
       let list = [];
       try {
         list = entries();
       } catch {
         // Reported as none; the next write or prune logs the cause.
       }
-      const key = status.secure ? loadKey() : { error: "insecure" };
+      const key = status.secure ? await loadKey() : { error: "insecure" };
       return {
         secure: status.secure,
         reason,
