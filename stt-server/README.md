@@ -46,6 +46,12 @@ The first run downloads the model from Hugging Face (≈ 2.4 GB full precision,
 ≈ 660 MB with `--quantization int8`), then serves on
 `http://127.0.0.1:8484/v1`.
 
+ONNX Runtime refuses weights stored outside the model's own directory, which
+is where huggingface_hub's shared blob store puts them. When that happens the
+server hard-links the model's files into
+`<cache>/models--…/earheart-stt/<revision>/` and loads from there; it only
+copies them, using disk space, if hard links fail.
+
 Test it:
 
 ```bash
