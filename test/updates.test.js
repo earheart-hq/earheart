@@ -74,7 +74,10 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
   return name;
 }
 
-function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", feedOpts, spawnSyncImpl } = {}) {
+function loadUpdates(
+  t,
+  { stored, isPackaged = false, dictation = "recording", feedOpts, spawnSyncImpl, verifyMacSignature, realFeedGate = false } = {}
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const userData = path.join(root, "userData");
@@ -85,8 +88,9 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
   const assetName = writeFeed(feedDir, feedOpts);
 
-  const calls = { spawn: [], spawnSync: [], quit: 0 };
+  const calls = { spawn: [], spawnSync: [], quit: 0, verify: [] };
   const logs = { warn: [], error: [] };
+  const feedUrl = pathToFileURL(feedDir).href;
   const stubs = {
     [resolveFrom("electron")]: {
       app: {
@@ -111,7 +115,18 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
       openSettings() {},
     },
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => dictation },
-    [resolveFrom("./util/mac-signature")]: { ensureMacSignature() {} },
+    [resolveFrom("./util/mac-signature")]: {
+      async verifyMacSignature(bundle) {
+        calls.verify.push(bundle);
+        if (verifyMacSignature) return verifyMacSignature(bundle);
+        return "verified";
+      },
+    },
+    // A packaged build ignores EARHEART_UPDATE_FEED (see update-feed.test.js),
+    // so these packaged-install tests hand the file:// feed in through the gate.
+    [resolveFrom("./services/update-feed")]: realFeedGate
+      ? feed
+      : { ...feed, resolveFeedBase: () => ({ base: feedUrl, overridden: true, ignored: null }) },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
       DEFAULT_CLEANUP_MODEL: "cleanup-default",
@@ -144,7 +159,7 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
     childProcess.spawnSync = spawnSync;
   }
   preserveEnv(t, "EARHEART_UPDATE_FEED");
-  process.env.EARHEART_UPDATE_FEED = pathToFileURL(feedDir).href;
+  process.env.EARHEART_UPDATE_FEED = feedUrl;
   t.after(() => updates.dispose());
   const stagingDir = path.join(userData, "updates");
   return {
@@ -614,6 +629,59 @@ for (const [name, ditto, error] of [
     assert.ok(!fs.existsSync(path.join(ctx.stagingDir, "swap.sh")));
   });
 }
+
+// A bundle that doesn't carry Earheart's Developer ID signature is never
+// swapped in: the running app stays, the failure lands in state.error.
+test("installMac aborts without swapping when the signature check fails", async (t) => {
+  const bundle = asMacApp(t);
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    spawnSyncImpl: fakeDitto(),
+    verifyMacSignature: async () => {
+      throw new Error("The downloaded update isn't signed by Earheart's developer, so it was not installed");
+    },
+  });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /isn't signed by Earheart's developer/);
+  assert.deepStrictEqual(ctx.calls.verify, [path.join(ctx.stagingDir, "staging", "Earheart.app")]);
+  // Only the extraction ran: no codesign --sign, no xattr, no swap, no quit.
+  assert.deepStrictEqual(
+    ctx.calls.spawnSync.map(([cmd]) => cmd),
+    ["/usr/bin/ditto"]
+  );
+  assert.strictEqual(ctx.calls.spawn.length, 0);
+  assert.strictEqual(ctx.calls.quit, 0);
+  assert.ok(!fs.existsSync(path.join(ctx.stagingDir, "swap.sh")));
+  assert.ok(ctx.logs.error.some((line) => /isn't signed/.test(line)));
+  assert.ok(!fs.existsSync(`${bundle}.update-old`));
+});
+
+test("a packaged build ignores EARHEART_UPDATE_FEED and reads the release feed", async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  const ctx = loadUpdates(t, { isPackaged: true, realFeedGate: true });
+  const requested = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    return { status: 404, ok: false, text: async () => "" };
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  await ctx.updates.check({ manual: true });
+
+  assert.ok(process.env.EARHEART_UPDATE_FEED.startsWith("file://"));
+  assert.ok(requested.length >= 1);
+  for (const url of requested) assert.ok(url.startsWith(feed.DEFAULT_FEED_BASE), url);
+  assert.ok(ctx.logs.warn.some((line) => /EARHEART_UPDATE_FEED is ignored in packaged builds/.test(line)));
+});
 
 // --- AC5: leftover sweep follows the staging dir --------------------------
 

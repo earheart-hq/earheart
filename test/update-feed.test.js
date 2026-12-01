@@ -12,6 +12,7 @@ const {
   compareVersions,
   assetUrl,
   detectInstallKind,
+  resolveFeedBase,
 } = require("../main/services/update-feed");
 
 const MAC_YML = `version: 0.12.1
@@ -155,6 +156,52 @@ test("assetUrl resolves against the feed base when overridden", () => {
     }),
     "file:///tmp/dist/Earheart%20Setup%200.99.0.exe"
   );
+});
+
+// EARHEART_UPDATE_FEED is a development aid: a packaged build always reads the
+// release feed, and a dev build takes only https, loopback http or file URLs.
+test("resolveFeedBase ignores the override in packaged builds", () => {
+  const env = { EARHEART_UPDATE_FEED: "https://example.com/feed" };
+  assert.deepStrictEqual(resolveFeedBase({ env, isPackaged: true }), {
+    base: DEFAULT_FEED_BASE,
+    overridden: false,
+    ignored: "EARHEART_UPDATE_FEED is ignored in packaged builds",
+  });
+  assert.deepStrictEqual(resolveFeedBase({ env: {}, isPackaged: true }), {
+    base: DEFAULT_FEED_BASE,
+    overridden: false,
+    ignored: null,
+  });
+});
+
+test("resolveFeedBase accepts https, loopback http and file feeds in dev", () => {
+  for (const url of [
+    "https://example.com/feed",
+    "http://127.0.0.1:8099",
+    "http://localhost:8099/feed/",
+    "http://[::1]:8099",
+    "file:///tmp/feed",
+  ]) {
+    assert.deepStrictEqual(
+      resolveFeedBase({ env: { EARHEART_UPDATE_FEED: url }, isPackaged: false }),
+      { base: url, overridden: true, ignored: null },
+      url
+    );
+  }
+  assert.deepStrictEqual(resolveFeedBase({ env: {}, isPackaged: false }), {
+    base: DEFAULT_FEED_BASE,
+    overridden: false,
+    ignored: null,
+  });
+});
+
+test("resolveFeedBase rejects plain http to other hosts and odd schemes", () => {
+  for (const url of ["http://example.com/feed", "http://10.0.0.5/feed", "ftp://example.com/", "not a url"]) {
+    const got = resolveFeedBase({ env: { EARHEART_UPDATE_FEED: url }, isPackaged: false });
+    assert.strictEqual(got.base, DEFAULT_FEED_BASE, url);
+    assert.strictEqual(got.overridden, false, url);
+    assert.match(got.ignored, /EARHEART_UPDATE_FEED/, url);
+  }
 });
 
 test("detectInstallKind covers every install shape", () => {

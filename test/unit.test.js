@@ -939,26 +939,58 @@ test("wavSlice clamps its range and never returns a negative length", () => {
   assert.strictEqual(wavSampleFrames(wavSlice(wav, 0, Infinity)), 100);
 });
 
-// A Developer ID release must survive the self-update untouched: re-signing
-// it ad-hoc would change its designated requirement, void the user's macOS
-// permission grants and break its notarization. Only a bundle that fails
-// verification gets re-signed.
-test("ensureMacSignature leaves a valid signature alone and repairs a broken one", () => {
-  const { ensureMacSignature } = require("../main/util/mac-signature");
+// The self-update installs only a bundle signed by Earheart's own Developer ID
+// (team XTZB5CXLUQ, bundle id dev.cleanunicorn.earheart). Anything else (an
+// unsigned bundle, a broken seal, another team's certificate) aborts the
+// install; nothing is ever re-signed to make it launch.
+test("verifyMacSignature pins the designated requirement and runs codesign async", async () => {
+  const { verifyMacSignature, DESIGNATED_REQUIREMENT } = require("../main/util/mac-signature");
+  assert.strictEqual(
+    DESIGNATED_REQUIREMENT,
+    'anchor apple generic and identifier "dev.cleanunicorn.earheart" and certificate leaf[subject.OU] = "XTZB5CXLUQ"'
+  );
   const calls = [];
-  const runWith = (verifyStatus, signStatus = 0) => (cmd, args) => {
-    calls.push(args.includes("--verify") ? "verify" : "sign");
-    return { status: args.includes("--verify") ? verifyStatus : signStatus, stderr: "boom" };
+  const run = async (cmd, args, opts) => {
+    calls.push([cmd, args, opts]);
+    return "";
+  };
+  assert.strictEqual(await verifyMacSignature("/A.app", { run }), "verified");
+  assert.strictEqual(calls.length, 1);
+  const [cmd, args, opts] = calls[0];
+  assert.strictEqual(cmd, "/usr/bin/codesign");
+  // No shell: one argv entry, "=" marking inline requirement text (not a path).
+  assert.deepStrictEqual(args, ["--verify", "--deep", "--strict", `-R=${DESIGNATED_REQUIREMENT}`, "/A.app"]);
+  // A deep verify of a full Electron bundle can outlast execFileAsync's 10 s default.
+  assert.ok(opts.timeout >= 60_000, `timeout ${opts.timeout}`);
+});
+
+test("verifyMacSignature fails closed and never re-signs", async () => {
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const calls = [];
+  const failing = (err) => async (cmd, args) => {
+    calls.push(args);
+    throw err;
   };
 
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(0) }), "verified");
-  assert.deepStrictEqual(calls, ["verify"]);
+  await assert.rejects(
+    verifyMacSignature("/A.app", {
+      run: failing(new Error("test-requirement: code failed to satisfy specified code requirement(s)")),
+    }),
+    (err) => {
+      assert.match(err.message, /isn't signed by Earheart's developer/);
+      assert.match(err.message, /failed to satisfy/);
+      return true;
+    }
+  );
+  const timedOut = Object.assign(new Error("Command failed"), { killed: true });
+  await assert.rejects(verifyMacSignature("/A.app", { run: failing(timedOut) }), /timed out/);
 
-  calls.length = 0;
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(1) }), "re-signed");
-  assert.deepStrictEqual(calls, ["verify", "sign"]);
-
-  assert.throws(() => ensureMacSignature("/A.app", { run: runWith(1, 1) }), /Could not sign the updated app: boom/);
+  // Only ever --verify: no --sign, no --force, on any path.
+  assert.strictEqual(calls.length, 2);
+  for (const args of calls) {
+    assert.ok(args.includes("--verify"));
+    assert.ok(!args.includes("--sign") && !args.includes("--force"), args.join(" "));
+  }
 });
 
 test("route.clean keeps literals intact on both tidied styles and both engines (#290)", async () => {

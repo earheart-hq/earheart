@@ -127,6 +127,38 @@ function assetUrl(feedBase, version, filePath, { overridden = false } = {}) {
   return `https://github.com/${REPO_SLUG}/releases/download/v${version}/${encoded}`;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Where to read the update feed from. EARHEART_UPDATE_FEED points a dev
+ * (unpackaged) build at a local test feed: https, http on loopback, or file.
+ * A packaged build always reads the release feed — an environment variable
+ * must not be able to redirect what an installed app downloads and runs.
+ * `ignored` explains a set-but-unused override, for the log.
+ */
+function resolveFeedBase({ env, isPackaged }) {
+  const value = env.EARHEART_UPDATE_FEED;
+  const fallback = (ignored) => ({ base: DEFAULT_FEED_BASE, overridden: false, ignored });
+  if (!value) return fallback(null);
+  if (isPackaged) return fallback("EARHEART_UPDATE_FEED is ignored in packaged builds");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return fallback(`EARHEART_UPDATE_FEED is not a URL (${value}); using the release feed`);
+  }
+  const ok =
+    url.protocol === "https:" ||
+    url.protocol === "file:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
+  if (!ok) {
+    return fallback(
+      `EARHEART_UPDATE_FEED must be https://, http://localhost or file:// (got ${value}); using the release feed`
+    );
+  }
+  return { base: value, overridden: true, ignored: null };
+}
+
 /**
  * How this install can be updated. Fed facts instead of reading process
  * globals so every branch is unit-testable:
@@ -160,4 +192,5 @@ module.exports = {
   compareVersions,
   assetUrl,
   detectInstallKind,
+  resolveFeedBase,
 };

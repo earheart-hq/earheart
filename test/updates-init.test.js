@@ -57,7 +57,7 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
     [resolveFrom("./services/update-feed")]: feedWith(latest),
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => "idle" },
     [resolveFrom("./services/update-fetch")]: { fetchUpdateText: async () => "" },
-    [resolveFrom("./util/mac-signature")]: { ensureMacSignature() {} },
+    [resolveFrom("./util/mac-signature")]: { async verifyMacSignature() {} },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
       DEFAULT_CLEANUP_MODEL: "cleanup-default",
