@@ -1,6 +1,13 @@
 // Validate a user-supplied OpenAI-compatible service base before appending an
 // endpoint. Keep the base path (for example `/v1`) rather than using URL
 // resolution, which would replace it when the endpoint starts with a slash.
+/**
+ * The remote-service fields of a settings section (`stt`, `cleanup`,
+ * `commands`) that the HTTP clients in this directory read.
+ * @typedef {{ baseUrl?: string, apiKey?: string, model?: string, language?: string, timeoutMs?: number,
+ *   style?: string, formattingStyle?: string, maxOutputTokens?: number }} ServiceConfig
+ */
+
 function serviceUrl(baseUrl, route) {
   const base = typeof baseUrl === "string" ? baseUrl.trim() : "";
   if (!base) throw new Error("Base URL is required");

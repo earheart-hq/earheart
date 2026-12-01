@@ -31,6 +31,9 @@ function feedFileFor(platform, arch = process.arch) {
  * setup, mac zip, AppImage); `size` comes from the matching `files` entry so
  * download progress has a denominator. Throws when required keys are missing
  * so a mangled feed fails loudly instead of installing garbage.
+ *
+ * @param {string} text
+ * @param {{ platform?: string, arch?: string }} [target]
  */
 function parseLatestYml(text, { platform, arch } = {}) {
   const lines = String(text).split(/\r?\n/);

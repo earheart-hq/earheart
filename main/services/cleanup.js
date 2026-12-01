@@ -42,7 +42,7 @@ function stripThinking(text, { preserveWhitespace = false, source = "" } = {}) {
 
 /**
  * @param {string} transcript - raw transcription text
- * @param {object} cfg - settings.cleanup slice
+ * @param {import("./service-url").ServiceConfig} cfg - settings.cleanup slice
  * @param {AbortSignal} [signal]
  * @returns {Promise<string>} cleaned text
  */

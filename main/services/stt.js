@@ -9,7 +9,7 @@ const { requestJson } = require("./transport-error");
 
 /**
  * @param {Buffer|ArrayBuffer} wav - WAV audio (16 kHz mono PCM16 expected)
- * @param {object} cfg - settings.stt slice
+ * @param {import("./service-url").ServiceConfig} cfg - settings.stt slice
  * @param {AbortSignal} [signal]
  * @returns {Promise<string>} transcribed text
  */

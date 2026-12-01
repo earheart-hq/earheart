@@ -79,6 +79,18 @@ function getCleanupReadiness(cfg) {
   return getModelReadiness("cleanup", cfg);
 }
 
+/**
+ * The slice of an `stt` / `cleanup` settings section the local engines read.
+ * @typedef {{ builtin?: { model?: string }, language?: string, enabled?: boolean, style?: string,
+ *   formattingStyle?: string, maxOutputTokens?: number }} EngineConfig
+ */
+
+/**
+ * @param {string} kind
+ * @param {string} modelId
+ * @param {{ onProgress?: (p: { received: number, total: number, fraction: number, file: string }) => void,
+ *   signal?: AbortSignal }} [opts]
+ */
 function download(kind, modelId, { onProgress, signal } = {}) {
   return manager.download(modelsDir(), resolve(kind, modelId), { onProgress, signal });
 }
@@ -191,6 +203,12 @@ async function ensureStt(modelId) {
 // `onDecodeMs` receives the worker's own decode timing (excludes model load
 // and any queueing in front of the request) — the clean sample the RTF
 // estimator needs.
+/**
+ * @param {Buffer | ArrayBuffer} wav
+ * @param {EngineConfig} cfg
+ * @param {AbortSignal} [signal]
+ * @param {{ onDecodeMs?: (ms: number) => void }} [opts]
+ */
 async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   if (signal?.aborted) throw new Error("aborted");
   await ensureStt(cfg.builtin.model);
@@ -254,6 +272,10 @@ function runningEmulated() {
 // `maxRecordingSeconds` (`audio.maxRecordingSeconds`) arrives from the caller,
 // which reads it at call time: the facade reads no settings of its own (#204).
 // Omitted, the context gets the smallest size, as for an unset limit.
+/**
+ * @param {string} modelId
+ * @param {{ maxRecordingSeconds?: number }} [opts]
+ */
 function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   const model = resolve("cleanup", modelId);
   if (!manager.isInstalled(modelsDir(), model)) {
@@ -320,6 +342,12 @@ function cancelClean() {
 // `onProgress` (0..1) relays the worker's token-streaming progress, so the
 // pipeline can drive a determinate bar while the model generates.
 // `maxRecordingSeconds` sizes the context (cleanupModel).
+/**
+ * @param {string} transcript
+ * @param {EngineConfig} cfg
+ * @param {AbortSignal} [signal]
+ * @param {{ onProgress?: (fraction: number) => void, maxRecordingSeconds?: number }} [opts]
+ */
 async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw new Error("aborted");
   const model = cleanupModel(cfg.builtin.model, { maxRecordingSeconds });
@@ -353,6 +381,12 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
 // rewrite `selection` by it. Its own request type with its own output budget
 // (`cfg.maxOutputTokens`); see main/util/transform-turn.js. Cancelled through
 // `signal` like clean(): only this operation is aborted in the worker.
+/**
+ * @param {{ instruction: string, selection?: string }} request
+ * @param {EngineConfig} cfg
+ * @param {AbortSignal} [signal]
+ * @param {{ cleanupModelId?: string, maxRecordingSeconds?: number }} [opts]
+ */
 async function transform({ instruction, selection = "" }, cfg, signal, { cleanupModelId, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw new Error("aborted");
   const model = cleanupModel(cleanupModelId, { maxRecordingSeconds });
