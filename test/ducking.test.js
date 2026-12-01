@@ -170,6 +170,11 @@ test("backends: matches() accepts each tool's own rounding and rejects a user's 
   const win = b.candidates("win32", run)[0];
   assert.ok(win.matches(0.16000001, 0.16));
   assert.ok(!win.matches(0.17, 0.16));
+  // A hardware step: off the prior level, nearer the asked-for one (#427 M6).
+  assert.ok(win.matches(0.15, 0.16, 0.8));
+  assert.ok(win.matches(0.2, 0.16, 0.8));
+  assert.ok(!win.matches(0.5, 0.16, 0.8), "nearer the prior: not our set");
+  assert.ok(!win.matches(0.8, 0.16, 0.8), "the prior: the set never landed");
 });
 
 test("ducking: muting during the take is left muted; only the level comes back", async () => {
@@ -1149,6 +1154,103 @@ test("Windows backend + controller: the helper starts at prepare(), is reused by
   assert.strictEqual(fake.spawned.length, 2, "turned back on: started again ahead of the take");
   await ducker.shutdown();
   assert.strictEqual(fake.spawned[1].killed, true, "quit lets it go");
+});
+
+// A Windows endpoint with hardware volume steps (#427 M6): the set snaps to
+// the nearest step, so the readback is not the scalar that was asked for.
+function steppedWinHelper(volume, step = 0.05) {
+  const dev = "{0.0.0.00000000}.{stepped}";
+  const helper = {
+    volume,
+    afterSet: null, // runs between the set and its readback
+    async request(op, device, level) {
+      if (device && device !== dev) return { gone: true };
+      if (op === "set") {
+        helper.volume = Math.round(level / step) * step;
+        helper.afterSet?.();
+      }
+      return { device: dev, volume: helper.volume, muted: false };
+    },
+    close() {},
+  };
+  return helper;
+}
+
+test("Windows backend + controller: a stepped hardware volume is held at its readback and restored (#427 M6)", async () => {
+  const helper = steppedWinHelper(0.8);
+  const { ducker, store } = setup({ backend: b.createWindowsBackend(helper) });
+  await ducker.setCapturing("dictation", true);
+  assert.ok(Math.abs(helper.volume - 0.15) < 1e-9, "snapped to the step below 0.16");
+  assert.strictEqual((await ducker.getStatus()).state, "lowered");
+  assert.ok(Math.abs(store.peek().target - 0.15) < 1e-9, "the marker holds what the device reported");
+  assert.strictEqual(store.peek().unconfirmed, undefined);
+  await ducker.setCapturing("dictation", false);
+  assert.strictEqual(helper.volume, 0.8);
+  assert.strictEqual(store.peek(), null);
+});
+
+test("Windows backend + controller: a crash while a stepped device is lowered is restored at launch (#427 M6)", async () => {
+  const helper = steppedWinHelper(0.8);
+  const store = memoryStore();
+  const first = setup({ backend: b.createWindowsBackend(helper), store });
+  await first.ducker.setCapturing("dictation", true);
+  assert.ok(store.peek(), "marker on disk while lowered");
+  // Crash: the app is gone; the next launch recovers.
+  const next = setup({ backend: b.createWindowsBackend(helper), store });
+  await next.ducker.recover();
+  assert.strictEqual(helper.volume, 0.8);
+  assert.strictEqual(store.peek(), null);
+});
+
+test("Windows backend + controller: a crash between the set and its confirmation still restores a stepped device (#427 M6)", async () => {
+  // The marker written before the set holds the asked-for level, not the step.
+  const marker = () => ({ mechanism: "powershell", device: "{0.0.0.00000000}.{stepped}", prior: 0.8, target: 0.16, unconfirmed: true, at: Date.now() });
+  const helper = steppedWinHelper(0.15);
+  const store = memoryStore(marker());
+  await setup({ backend: b.createWindowsBackend(helper), store }).ducker.recover();
+  assert.strictEqual(helper.volume, 0.8);
+  assert.strictEqual(store.peek(), null);
+  // The set never landed (still the prior level): nothing is written.
+  const untouched = steppedWinHelper(0.8);
+  untouched.afterSet = () => assert.fail("no write expected");
+  const s2 = memoryStore(marker());
+  await setup({ backend: b.createWindowsBackend(untouched), store: s2 }).ducker.recover();
+  assert.strictEqual(untouched.volume, 0.8);
+  assert.strictEqual(s2.peek(), null);
+});
+
+test("Windows backend + controller: a user's change between the set and its readback is still theirs on a stepped device", async () => {
+  const helper = steppedWinHelper(0.8);
+  helper.afterSet = () => { helper.volume = 0.5; };
+  const { ducker, store } = setup({ backend: b.createWindowsBackend(helper) });
+  await ducker.setCapturing("dictation", true);
+  assert.strictEqual((await ducker.getStatus()).detail, "the volume changed while it was being lowered");
+  assert.strictEqual(store.peek(), null);
+  helper.afterSet = null;
+  await ducker.setCapturing("dictation", false);
+  assert.strictEqual(helper.volume, 0.5);
+});
+
+test("ducking: a macOS switch after a snapped set restores the original once it is back (#427 M6)", async () => {
+  // Steps of 6 points; macOS accepts a readback within 3 of what it set.
+  const backend = fakeBackend({
+    addressable: false,
+    devices: { A: { raw: 78, muted: false }, B: { raw: 60, muted: false } },
+  });
+  backend.matches = (got, asked) => Math.abs(got - asked) <= 3;
+  const realWrite = backend.write;
+  backend.write = (device, raw) => realWrite(device, Math.round(raw / 6) * 6);
+  backend.afterWrite = () => { backend.afterWrite = null; backend.setDefault("B"); };
+  const { ducker, store } = setup({ backend });
+  await ducker.setCapturing("dictation", true);
+  assert.strictEqual(vol(backend, "A"), 18, "20% of 78 (16) snapped to 18");
+  await ducker.setCapturing("dictation", false);
+  assert.strictEqual(vol(backend, "B"), 60, "B untouched");
+  assert.ok(store.peek(), "A's marker survives");
+  backend.setDefault("A");
+  await ducker.recover();
+  assert.strictEqual(vol(backend, "A"), 78, "restored");
+  assert.strictEqual(store.peek(), null);
 });
 
 test("macOS backend + controller: a switch between the lowering's read and its set lowers the new output — the original is held, and Settings says so", async () => {
