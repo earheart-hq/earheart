@@ -182,14 +182,14 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof x !== "number" || typeof y !== "number") return;
     const [winX, winY] = win.getPosition();
     overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
   });
 
-  ipcMain.on("overlay:drag", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -221,7 +221,7 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = {}) => {
+  ipcMain.on("overlay:resize", (event, { height } = /** @type {{height?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof height !== "number") return;
     const [w, h] = win.getSize();
@@ -241,6 +241,7 @@ function init() {
   });
 }
 
+/** @param {{onOverlayRendererGone?: () => void}} [opts] called when the overlay's renderer dies, before it reloads */
 function createOverlay({ onOverlayRendererGone } = {}) {
   if (alive(overlayWindow)) return overlayWindow;
   restoreOverlayPosition();
@@ -546,6 +547,10 @@ function restorePaletteCaller(win) {
   if (alive(win)) bringForward(win);
 }
 
+/**
+ * @param {{fromWizard?: boolean, section?: string, model?: boolean, query?: string, entryId?: string}} [opts]
+ *   where to land: a Settings section, and for history a search and an entry
+ */
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
   const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section) ? section : undefined;
   const historyDestination = destination === "history" && typeof historyQuery === "string"
@@ -695,6 +700,7 @@ function closeCorrection() { if (alive(correctionWindow)) correctionWindow.close
 const COMMAND_WIDTH = 540;
 const COMMAND_HEIGHT = 520;
 
+/** @param {{onClosed?: () => void}} [opts] called once the card's window has closed */
 function openCommand({ onClosed } = {}) {
   if (alive(commandWindow)) {
     if (!commandWindow.isVisible()) commandWindow.showInactive();

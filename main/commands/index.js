@@ -27,6 +27,7 @@ let pipeline = null;
 let initialized = false;
 // The registered accelerator, its status for Settings, and suspension while a
 // hotkey field captures a new combination.
+/** @type {{accelerator: string, status: import("../hotkeys").HotkeyResult}} */
 let hotkey = { accelerator: "", status: { ok: true, empty: true } };
 let suspended = false;
 

@@ -30,6 +30,13 @@ const { MAX_SELECTION_CHARS } = require("../util/transform-turn");
 
 const POLL_MS = 25;
 
+/**
+ * `text` when ok; `reason` and `message` when not. One shape rather than a
+ * union: without strictNullChecks, `if (r.ok)` does not narrow a union.
+ *
+ * @typedef {{ok: boolean, text?: string, reason?: string, message?: string}} CaptureResult
+ */
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -37,13 +44,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {{readText(): Promise<string>, writeText(t: string): Promise<void>, clear(): void}} deps.clipboard
  * @param {() => Promise<object|null>} deps.snapshot   deliver.snapshotClipboard
  * @param {(snap: object) => Promise<void>} deps.restore deliver.restoreSnapshot
- * @param {ReturnType<import("./platform").createPlatform>} deps.platform
+ * @param {ReturnType<typeof import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
+ * @param {number} [deps.modifierWaitMs] how long to wait for the hotkey's modifiers to come up
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  * @param {() => Promise<void>} [deps.settleClipboard] deliver.settlePendingRestore: a dictation's pending restore, kept first
  */
 function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {}, settleClipboard = async () => {} }) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
+  /** @type {Promise<unknown>} */
   let pending = Promise.resolve();
 
   // Cancellation can leave Copy or a polling tick in flight. Serialize the
@@ -71,11 +80,13 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
 
   /**
    * @param {AbortSignal} [signal]
-   * @returns {Promise<{ok: true, text: string} | {ok: false, reason: string, message: string}>}
+   * @returns {Promise<CaptureResult>}
    */
   async function captureOnce(signal) {
+    /** @type {(reason: string, message: string) => CaptureResult} */
     const fail = (reason, message) => ({ ok: false, reason, message });
     if (signal?.aborted) return fail("cancelled", "Cancelled");
+    /** @type {(text: string) => CaptureResult} */
     const checked = (text) => {
       if (text.length > MAX_SELECTION_CHARS) {
         return fail("too-long", `The selection is longer than ${MAX_SELECTION_CHARS.toLocaleString("en-US")} characters`);
