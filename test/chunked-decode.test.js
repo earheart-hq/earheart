@@ -762,3 +762,159 @@ test("chunked decode: noise gating off decodes a silent one-piece take as before
   const r = await transcribeChunked(encodeWav(new Int16Array(2 * SR), SR), { runTranscribe: w.runTranscribe, minSoundSec: 0 });
   assert.deepStrictEqual([w.inputs.length, r.text], [1, "a0"]);
 });
+
+/* ---- Memory on long takes (#427 M7) and remote pieces (#427 M5) ---- */
+
+const v8 = require("node:v8");
+const vm = require("node:vm");
+const { splitPoints, QUIET_RMS } = require("../main/util/split-silence");
+const { transcribeRemote, REMOTE_MAX_SECONDS } = require("../main/chunked-decode");
+
+// A forced GC, so "alive" means referenced rather than not yet collected.
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
+
+// Deterministic dictation-like PCM16: 2-8 s bursts of syllable-modulated
+// noise with 0.3-1.5 s of near-silence between them.
+function burstyPcm(seconds, seed = 7) {
+  let s = seed;
+  const rand = () => (s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32;
+  const pcm = new Int16Array(Math.round(seconds * SR));
+  let i = 0;
+  while (i < pcm.length) {
+    const burst = Math.round((2 + rand() * 6) * SR);
+    for (let k = 0; k < burst && i < pcm.length; k++, i++) {
+      const env = 0.5 + 0.5 * Math.sin((2 * Math.PI * 4 * k) / SR);
+      pcm[i] = Math.round((rand() * 2 - 1) * 0.25 * env * 32767);
+    }
+    const pause = Math.round((0.3 + rand() * 1.2) * SR);
+    for (let k = 0; k < pause && i < pcm.length; k++, i++) pcm[i] = Math.round((rand() * 2 - 1) * 0.002 * 32767);
+  }
+  return pcm;
+}
+
+test("chunked decode: cuts planned on PCM16 at PCM16 scale are exactly the float cuts", () => {
+  // The planner reads the take's own Int16 samples instead of a float copy of
+  // the whole take; scaled by a power of two, every sum and comparison is the
+  // same, so the cuts must be identical — on every option shape the app uses.
+  const shapes = [
+    { maxSec: 20, minSoundSec: 0.15, minUtteranceSec: 2, keepPauseSec: 0.5 },
+    { maxSec: 20 },
+    { maxSec: 7, minPauseSec: Infinity },
+    { maxSec: 300, minPauseSec: Infinity, lookbackSec: 30 },
+  ];
+  for (const seed of [1, 2, 3]) {
+    const pcm = burstyPcm(seed === 3 ? 700 : 120, seed);
+    const float = Float32Array.from(pcm, (x) => x / 32768);
+    for (const shape of shapes) {
+      const want = splitPoints(float, SR, shape);
+      const got = splitPoints(pcm, SR, { ...shape, quietRms: QUIET_RMS * 32768 });
+      assert.deepStrictEqual(got, want, `seed ${seed}, ${JSON.stringify(shape)}`);
+    }
+  }
+});
+
+test("chunked decode: a long take is decoded without a float copy of the whole take alive", async () => {
+  // Built in a helper, so the Int16 samples it was encoded from are garbage
+  // by the time the baseline is read.
+  const makeTake = () => encodeWav(burstyPcm(600), SR); // 10 min: ~19 MB of WAV, ~38 MB as floats
+  const take = makeTake();
+  gc();
+  const base = process.memoryUsage().arrayBuffers;
+  let peak = 0;
+  const result = await transcribeChunked(take, {
+    runTranscribe: async () => {
+      gc();
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers - base);
+      return "w";
+    },
+  });
+  assert.ok(result.pieces.length > 10);
+  assert.ok(peak < take.length / 4, `alive beyond the take while decoding: ${(peak / 1e6).toFixed(1)} MB`);
+});
+
+test("remote pieces: a take within the cap is one request with the take itself", async () => {
+  const take = wav(REMOTE_MAX_SECONDS);
+  const sent = [];
+  const result = await transcribeRemote(take, { runTranscribe: async (w) => (sent.push(w), " whole take ") });
+  assert.deepStrictEqual(sent, [take]);
+  assert.deepStrictEqual(result, { text: "whole take", partial: false });
+});
+
+test("remote pieces: the cap keeps each upload of 16 kHz PCM16 well under 25 MB", () => {
+  assert.strictEqual(REMOTE_MAX_SECONDS, 300);
+  assert.ok(44 + REMOTE_MAX_SECONDS * SR * 2 < 25 * 1024 * 1024 * 0.5);
+});
+
+test("remote pieces: a long take goes up in order, pieces at most the cap, cut in a pause, joined", async () => {
+  // 12.5 minutes: speech with a 0.6 s pause every 9 s.
+  const gaps = [];
+  for (let t = 9; t < 750; t += 9) gaps.push([t, t + 0.6]);
+  const take = wav(750, gaps);
+  const sent = [];
+  const result = await transcribeRemote(take, {
+    runTranscribe: async (w) => {
+      sent.push(w);
+      return `p${sent.length}`;
+    },
+  });
+  assert.strictEqual(sent.length, 3);
+  const secs = sent.map(wavDurationSec);
+  for (const sec of secs) assert.ok(sec <= REMOTE_MAX_SECONDS, `a ${sec} s upload`);
+  assert.ok(Math.abs(secs.reduce((a, b) => a + b, 0) - 750) < 0.01, `every frame sent once: ${secs}`);
+  // Each cut lands inside a pause, not mid-speech.
+  let at = 0;
+  for (const sec of secs.slice(0, -1)) {
+    at += sec;
+    assert.ok(gaps.some(([a, b]) => at >= a && at <= b), `cut at ${at.toFixed(2)} s is in a pause`);
+  }
+  assert.deepStrictEqual(result, { text: "p1 p2 p3", partial: false });
+});
+
+test("remote pieces: a take just over the cap is never followed by a sliver of its own", async () => {
+  // Just over the cap, and over it with quiet at the end (people pause before
+  // they stop): a cut at the ceiling would leave a clip too short to send.
+  const silentEnd = wav(REMOTE_MAX_SECONDS + 0.5, [[REMOTE_MAX_SECONDS - 0.2, REMOTE_MAX_SECONDS + 0.5]]);
+  for (const take of [wav(REMOTE_MAX_SECONDS + 0.05), silentEnd]) {
+    const sent = [];
+    await transcribeRemote(take, { runTranscribe: async (w) => (sent.push(w), "ok") });
+    assert.deepStrictEqual(sent, [take], `${wavDurationSec(take)} s: one request`);
+  }
+  // Further over, the last piece is a real one.
+  const sent = [];
+  await transcribeRemote(wav(REMOTE_MAX_SECONDS + 5), { runTranscribe: async (w) => (sent.push(wavDurationSec(w)), "ok") });
+  assert.strictEqual(sent.length, 2);
+  assert.ok(Math.min(...sent) >= 2, `pieces: ${sent}`);
+});
+
+test("remote pieces: a failed piece fails the take (its audio is kept for a retry); nothing after it is sent", async () => {
+  const take = wav(700);
+  let n = 0;
+  const err = Object.assign(new Error("HTTP 401"), { status: 401 });
+  await assert.rejects(
+    transcribeRemote(take, {
+      runTranscribe: async () => {
+        if (++n === 2) throw err;
+        return "ok";
+      },
+    }),
+    (e) => e === err
+  );
+  assert.strictEqual(n, 2);
+});
+
+test("remote pieces: a cancelled take stops between pieces", async () => {
+  const take = wav(700);
+  let n = 0;
+  let cancelled = false;
+  const result = await transcribeRemote(take, {
+    runTranscribe: async () => {
+      n++;
+      cancelled = true;
+      return "ok";
+    },
+    stale: () => cancelled,
+  });
+  assert.strictEqual(n, 1);
+  assert.strictEqual(result.stale, true);
+});

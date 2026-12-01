@@ -71,13 +71,33 @@ function aad(id) {
   return Buffer.concat([MAGIC, Buffer.from([FORMAT_VERSION]), Buffer.from(id, "utf8")]);
 }
 
+// Bytes encrypted or decrypted per step. Each step's output is copied
+// straight into the one result buffer: an hour of audio is 115 MB, and
+// concatenating the cipher's whole output — twice, for the header — held
+// three more copies of it at once (#427 M7).
+const CRYPT_STEP = 1024 * 1024;
+
+// Run `bytes` through a GCM cipher or decipher into `out` from `at`; returns
+// where the output ended. GCM is a stream mode: output is as long as input.
+function cryptInto(c, bytes, out, at) {
+  for (let i = 0; i < bytes.length; i += CRYPT_STEP) at += c.update(bytes.subarray(i, i + CRYPT_STEP)).copy(out, at);
+  return at + c.final().copy(out, at);
+}
+
 // Pure: seal one WAV for entry `id` with the 32-byte `key`.
 function seal(wav, key, id) {
   const iv = crypto.randomBytes(IV_BYTES);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(aad(id));
-  const body = Buffer.concat([cipher.update(wav), cipher.final()]);
-  return Buffer.concat([MAGIC, Buffer.from([FORMAT_VERSION]), iv, cipher.getAuthTag(), body]);
+  // allocUnsafe: the header and the ciphertext together cover every byte
+  // (the subarray below drops any tail a cipher didn't fill).
+  const out = Buffer.allocUnsafe(HEADER_BYTES + wav.length);
+  MAGIC.copy(out, 0);
+  out[MAGIC.length] = FORMAT_VERSION;
+  iv.copy(out, MAGIC.length + 1);
+  const end = cryptInto(cipher, wav, out, HEADER_BYTES);
+  cipher.getAuthTag().copy(out, MAGIC.length + 1 + IV_BYTES);
+  return out.subarray(0, end);
 }
 
 // Whether `head` starts like a recording this build can read.
@@ -95,7 +115,10 @@ function open(file, key, id) {
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAAD(aad(id));
     decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(file.subarray(HEADER_BYTES)), decipher.final()]);
+    const body = file.subarray(HEADER_BYTES);
+    const out = Buffer.allocUnsafe(body.length);
+    // final() throws on a bad tag, so no unauthenticated bytes are returned.
+    return out.subarray(0, cryptInto(decipher, body, out, 0));
   } catch {
     throw fail("damaged, or sealed with another key");
   }

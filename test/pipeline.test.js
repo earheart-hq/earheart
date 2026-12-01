@@ -710,6 +710,27 @@ test("pipeline: remote STT still gets the whole recording in one request", async
   assert.deepStrictEqual(rig.log.delivered, ["remote text"]);
 });
 
+test("pipeline: a remote take over 5 minutes goes up in pieces; a blinked piece is retried alone", async () => {
+  // 11 minutes → pieces of at most 300 s. The service is unreachable once,
+  // on the second piece: only that piece is sent again, not the first.
+  const unreachable = () => Object.assign(new Error("STT service unreachable"), { code: "SERVICE_UNREACHABLE" });
+  const rig = dictationRig({
+    engine: "remote",
+    transcribe: async (n) => {
+      if (n === 1) throw unreachable();
+      return `r${n}`;
+    },
+  });
+  await rig.dictate(speechWav(660));
+  const secs = rig.log.transcribe.map((t) => t.sec);
+  assert.strictEqual(secs.length, 4, `three pieces, one re-sent: ${secs}`);
+  for (const sec of secs) assert.ok(sec <= 300, `a ${sec} s upload`);
+  assert.strictEqual(secs[1], secs[2], "the retry re-sends the same piece");
+  assert.ok(Math.abs(secs[0] + secs[2] + secs[3] - 660) < 0.01);
+  assert.deepStrictEqual(rig.log.delivered, ["r0 r2 r3"]);
+  assert.deepStrictEqual(rig.log.retries.map((r) => [r.status, r.attempt]), [["transcribing", 2]]);
+});
+
 test("pipeline: an STT worker death mid-transcription delivers what decoded, then the next dictation works", async () => {
   // Dictation 1: 50 s of pause-less speech → pieces of 20, 20 and 10 s; the
   // worker dies on piece 2, on its retry, and on both tries of the recovery
@@ -2183,6 +2204,28 @@ test("pipeline: a new dictation cancels a running retranscription, which can the
   assert.strictEqual(rig.savedHistory()[0].retry.status, "cancelled");
   assert.strictEqual(rig.savedHistory()[0].text, "take 0", "the original stays");
   assert.deepStrictEqual(await rig.pipeline.retranscribe(id), { ok: false, error: "dictating" });
+});
+
+test("pipeline: retranscribing a long kept take with remote STT sends it in pieces under the cap", async (t) => {
+  const userData = audioDir(t);
+  const seen = [];
+  const rig = dictationRig({
+    engine: "remote", userData, safeStorage: keyringStub(),
+    transcribe: async (n, wav) => {
+      seen.push(wavDurationSec(wav));
+      return `r${n}`;
+    },
+  });
+  rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
+  await rig.dictate(speechWav(400));
+  await settle();
+  assert.strictEqual(seen.length, 2, `the dictation itself went up in two pieces: ${seen}`);
+  const res = await rig.pipeline.retranscribe(rig.savedHistory()[0].id);
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  const again = seen.slice(2);
+  assert.strictEqual(again.length, 2, `retranscribed in two pieces: ${again}`);
+  for (const sec of again) assert.ok(sec <= 300, `a ${sec} s upload`);
+  assert.strictEqual(res.retry.text, "r2 r3");
 });
 
 test("pipeline: retranscribing with the built-in engine decodes the kept take whole, never delivering", async (t) => {

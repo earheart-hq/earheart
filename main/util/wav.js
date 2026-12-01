@@ -52,18 +52,21 @@ function encodeSilenceWav(seconds) {
 }
 
 /**
- * Decode a mono PCM16 WAV buffer to float32 samples in [-1, 1], the shape the
- * in-process Parakeet engine wants. Walks the RIFF chunk list to find `fmt `
- * (for the sample rate) and `data`, so it tolerates WAVs with extra chunks.
+ * The PCM16 samples of a WAV buffer as an Int16Array over the buffer's own
+ * bytes (interleaved when there is more than one channel) — no copy, unless
+ * the data starts at an odd address (see pcm16View). A long take is planned
+ * from this rather than from a float copy twice its size (see
+ * main/chunked-decode.js). Walks the RIFF chunk list to find `fmt ` (for the
+ * sample rate) and `data`, so it tolerates WAVs with extra chunks.
  *
- * Only the format the overlay produces is supported: PCM (format 1), 16-bit,
- * mono. Anything else throws; the selected built-in STT call rejects without
+ * Only the format the overlay produces is supported: PCM (format 1), 16-bit.
+ * Anything else throws; the selected built-in STT call rejects without
  * retrying through HTTP.
  *
  * @param {Buffer} buf
- * @returns {{ samples: Float32Array, sampleRate: number }}
+ * @returns {{ pcm: Int16Array, channels: number, frameCount: number, sampleRate: number }}
  */
-function wavToFloat32(buf) {
+function wavPcm16(buf) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" ||
       buf.toString("ascii", 8, 12) !== "WAVE") {
@@ -82,18 +85,41 @@ function wavToFloat32(buf) {
   }
 
   const frameCount = Math.floor(dataSize / 2 / channels);
+  return { pcm: pcm16View(buf, dataOffset, frameCount * channels), channels, frameCount, sampleRate };
+}
+
+/**
+ * Mono PCM16 samples `[from, to)` as float32 in [-1, 1] — wavToFloat32's
+ * scale, for one stretch of a take at a time.
+ * @param {Int16Array} pcm
+ * @param {number} [from]
+ * @param {number} [to]
+ * @returns {Float32Array}
+ */
+function pcm16ToFloat32(pcm, from = 0, to = pcm.length) {
+  const samples = new Float32Array(Math.max(0, to - from));
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm[from + i] / 32768;
+  return samples;
+}
+
+/**
+ * Decode a mono PCM16 WAV buffer to float32 samples in [-1, 1], the shape the
+ * in-process Parakeet engine wants. Validates like wavPcm16 (and throws the
+ * same errors); more than one channel is mixed down to mono.
+ *
+ * @param {Buffer} buf
+ * @returns {{ samples: Float32Array, sampleRate: number }}
+ */
+function wavToFloat32(buf) {
+  const { pcm, channels, frameCount, sampleRate } = wavPcm16(buf);
+  // The common case (overlay audio is mono): a straight scale.
+  if (channels === 1) return { samples: pcm16ToFloat32(pcm), sampleRate };
+  // Mixdown to mono by averaging channels.
   const samples = new Float32Array(frameCount);
-  const pcm = pcm16View(buf, dataOffset, frameCount * channels);
-  if (channels === 1) {
-    // The common case (overlay audio is mono): a straight scale.
-    for (let i = 0; i < frameCount; i++) samples[i] = pcm[i] / 32768;
-  } else {
-    // Mixdown to mono by averaging channels.
-    for (let i = 0; i < frameCount; i++) {
-      let acc = 0;
-      for (let c = 0; c < channels; c++) acc += pcm[i * channels + c];
-      samples[i] = acc / channels / 32768;
-    }
+  for (let i = 0; i < frameCount; i++) {
+    let acc = 0;
+    for (let c = 0; c < channels; c++) acc += pcm[i * channels + c];
+    samples[i] = acc / channels / 32768;
   }
   return { samples, sampleRate };
 }
@@ -237,6 +263,8 @@ module.exports = {
   encodeWav,
   encodeSilenceWav,
   wavToFloat32,
+  wavPcm16,
+  pcm16ToFloat32,
   toPcm16,
   toPcm16Sample,
   wavDurationSec,
