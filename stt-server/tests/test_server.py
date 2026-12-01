@@ -1,18 +1,24 @@
 """Exercise the real multipart endpoints without loading a speech engine."""
 
+import inspect
 import io
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import anyio
+import httpx
 import numpy as np
 import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
 from earheart_stt import server
+
+BASE_URL = "http://127.0.0.1:8484"
 
 
 def wav(samples=None, rate=16000):
@@ -51,7 +57,9 @@ def client_factory(loader):
     def start(recognizer, config=None):
         loader.side_effect = None
         loader.return_value = recognizer
-        with TestClient(server.create_app(config)) as client:
+        # The server only answers requests addressed to an allowed Host; the
+        # default allowlist is loopback, so address it like a local client.
+        with TestClient(server.create_app(config), base_url=BASE_URL) as client:
             yield client
 
     return start
@@ -479,3 +487,277 @@ def test_decode_error_releases_admission_lock(client_factory, monkeypatch):
     assert rejected.status_code == 413
     assert accepted.status_code == 200
     assert len(calls) == 2
+
+
+# --- Long audio -------------------------------------------------------------
+
+
+def test_long_audio_is_transcribed_in_pieces(client_factory):
+    calls = []
+
+    def recognize(waveform, *, sample_rate=16000, **kwargs):
+        calls.append(waveform.shape[0])
+        return f"Part {len(calls)}."
+
+    t = np.arange(4 * 16000, dtype=np.float32) / 16000
+    burst = (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    pause = np.zeros(int(0.6 * 16000), dtype=np.float32)
+    audio = np.concatenate([burst, *([pause, burst] * 11)])  # 54.6 s
+    with client_factory(SimpleNamespace(recognize=recognize)) as client:
+        response = transcribe(client, wav(audio), response_format="verbose_json")
+    assert response.status_code == 200
+    assert len(calls) == 12
+    assert sum(calls) == audio.shape[0]
+    assert max(calls) <= 20 * 16000
+    assert response.json()["text"] == " ".join(f"Part {i}." for i in range(1, 13))
+    assert response.json()["duration"] == pytest.approx(54.6)
+
+
+# --- Raw ASGI driver ----------------------------------------------------------
+# TestClient always sends a complete body with an accurate Content-Length and
+# never disconnects, so the upload-limit and disconnect paths are driven here.
+
+
+def call_asgi(app, method, path, headers, receive):
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8484),
+    }
+
+    async def run():
+        async with app.router.lifespan_context(app):
+            await app(scope, receive, send)
+
+    anyio.run(run)
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return start["status"], {k.decode(): v.decode() for k, v in start["headers"]}, body
+
+
+def multipart(audio):
+    request = httpx.Request(
+        "POST",
+        BASE_URL + "/v1/audio/transcriptions",
+        files={"file": ("speech.wav", audio, "audio/wav")},
+    )
+    return dict(request.headers), request.read()
+
+
+@pytest.fixture
+def started_app(loader, recognizer):
+    def make(config=None):
+        loader.side_effect = None
+        loader.return_value = recognizer
+        return server.create_app(config)
+
+    return make
+
+
+def test_declared_oversized_body_is_rejected_before_reading(started_app, recognizer):
+    app = started_app()
+
+    async def receive():
+        raise AssertionError("The body must not be read")
+
+    headers = {
+        "host": "127.0.0.1:8484",
+        "content-type": "multipart/form-data; boundary=x",
+        "content-length": str(server.max_request_bytes() + 1),
+    }
+    status, _, body = call_asgi(app, "POST", "/v1/audio/transcriptions", headers, receive)
+    assert status == 413
+    assert json.loads(body) == {"detail": "Audio upload exceeds the 64 MiB limit"}
+    recognizer.recognize.assert_not_called()
+
+
+def test_streamed_oversized_body_is_cut_off(started_app, recognizer, monkeypatch):
+    monkeypatch.setattr(server, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    app = started_app()
+    chunk = b"\0" * 65536
+    pulled = []
+    preamble = (
+        b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+        b"Content-Type: audio/wav\r\n\r\n"
+    )
+
+    async def receive():
+        # A chunked upload that never ends and never declares its length.
+        data = preamble if not pulled else chunk
+        pulled.append(len(data))
+        assert sum(pulled) < 64 * 1024 * 1024, "The server kept reading"
+        return {"type": "http.request", "body": data, "more_body": True}
+
+    headers = {"host": "127.0.0.1:8484", "content-type": "multipart/form-data; boundary=x"}
+    status, _, body = call_asgi(app, "POST", "/v1/audio/transcriptions", headers, receive)
+    assert status == 413
+    assert json.loads(body) == {"detail": "Audio upload exceeds the 1 MiB limit"}
+    assert sum(pulled) <= server.max_request_bytes() + len(chunk)
+    recognizer.recognize.assert_not_called()
+
+
+def test_client_gone_while_queued_is_not_transcribed(started_app, recognizer, monkeypatch):
+    decoded = []
+    monkeypatch.setattr(server, "decode_audio", lambda data: decoded.append(data))
+    app = started_app()
+    headers, body = multipart(wav())
+    headers["host"] = "127.0.0.1:8484"
+    messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive():
+        # The body arrives, then the client hangs up before its turn.
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    status, _, _ = call_asgi(app, "POST", "/v1/audio/transcriptions", headers, receive)
+    assert status == 499
+    assert decoded == []
+    recognizer.recognize.assert_not_called()
+
+
+# --- Host allowlist and API key -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1:8484", "localhost:8484", "LOCALHOST", "[::1]:8484", "[::1]", "127.0.0.1"]
+)
+def test_loopback_hosts_are_allowed(client, host):
+    assert client.get("/health", headers={"host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example:8484", "evil.example", "192.168.1.5:8484", ""])
+def test_foreign_host_is_rejected(client, recognizer, host):
+    # A DNS-rebinding page reaches 127.0.0.1 under its own name.
+    for response in (
+        client.get("/v1/models", headers={"host": host}),
+        client.post(
+            "/v1/audio/transcriptions",
+            files={"file": ("speech.wav", wav(), "audio/wav")},
+            headers={"host": host},
+        ),
+    ):
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid host header"}
+    recognizer.recognize.assert_not_called()
+
+
+def test_extra_allowed_host(client_factory, recognizer):
+    config = server.ServerConfig(allowed_hosts=[*server.LOOPBACK_HOSTS, "stt.lan"])
+    with client_factory(recognizer, config) as client:
+        assert client.get("/health", headers={"host": "stt.lan:8484"}).status_code == 200
+        assert client.get("/health", headers={"host": "other.lan"}).status_code == 400
+
+
+def test_wildcard_allowed_host(client_factory, recognizer):
+    with client_factory(recognizer, server.ServerConfig(allowed_hosts=["*"])) as client:
+        assert client.get("/health", headers={"host": "anything:1"}).status_code == 200
+
+
+LOOPBACK = ["localhost", "127.0.0.1", "::1"]
+
+
+@pytest.mark.parametrize(
+    ("bind", "extra", "expected"),
+    [
+        ("127.0.0.1", [], LOOPBACK),
+        ("localhost", [], LOOPBACK),
+        ("::1", [], LOOPBACK),
+        ("127.0.0.2", [], [*LOOPBACK, "127.0.0.2"]),
+        ("192.168.1.5", [], [*LOOPBACK, "192.168.1.5"]),
+        ("myhost.lan", ["Other.lan"], [*LOOPBACK, "myhost.lan", "other.lan"]),
+        ("0.0.0.0", [], ["*"]),
+        ("::", [], ["*"]),
+        ("0.0.0.0", ["[fd00::1]", "stt.lan"], [*LOOPBACK, "fd00::1", "stt.lan"]),
+    ],
+)
+def test_allowed_hosts_for_bind_address(bind, extra, expected):
+    assert server.allowed_hosts_for(bind, extra) == expected
+
+
+@pytest.fixture
+def keyed_client(client_factory, recognizer):
+    with client_factory(recognizer, server.ServerConfig(api_key="s3cret")) as client:
+        yield client
+
+
+@pytest.mark.parametrize("auth", [None, "Bearer wrong", "s3cret", "Basic s3cret", "Bearer"])
+def test_api_key_is_required(keyed_client, recognizer, auth):
+    headers = {} if auth is None else {"authorization": auth}
+    for response in (
+        keyed_client.get("/v1/models", headers=headers),
+        keyed_client.post(
+            "/v1/audio/transcriptions",
+            files={"file": ("speech.wav", wav(), "audio/wav")},
+            headers=headers,
+        ),
+    ):
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid or missing API key"}
+        assert response.headers["www-authenticate"] == "Bearer"
+    recognizer.recognize.assert_not_called()
+
+
+def test_api_key_accepted(keyed_client, recognizer):
+    headers = {"authorization": "Bearer s3cret"}
+    assert keyed_client.get("/v1/models", headers=headers).status_code == 200
+    response = keyed_client.post(
+        "/v1/audio/transcriptions",
+        files={"file": ("speech.wav", wav(), "audio/wav")},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"text": "Hello world."}
+
+
+def test_health_needs_no_api_key(keyed_client):
+    assert keyed_client.get("/health").status_code == 200
+
+
+# --- Queueing -------------------------------------------------------------------
+
+
+def test_full_queue_is_rejected_and_health_stays_responsive(client_factory):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def recognize(waveform, *, sample_rate=16000, **kwargs):
+        entered.set()
+        assert release.wait(10), "Timed out waiting to release inference"
+        return "Hello."
+
+    config = server.ServerConfig(max_pending=1)
+    with client_factory(SimpleNamespace(recognize=recognize), config) as client:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(transcribe, client)
+            try:
+                assert entered.wait(5), "First request never reached inference"
+                rejected = transcribe(client)
+                assert rejected.status_code == 503
+                assert rejected.json() == {"detail": "Server busy, try again later"}
+                assert int(rejected.headers["retry-after"]) > 0
+                assert client.get("/health").status_code == 200
+                assert client.get("/v1/models").status_code == 200
+            finally:
+                release.set()
+            assert first.result(timeout=5).status_code == 200
+        # The slot is released once the request finishes.
+        assert transcribe(client).status_code == 200
+
+
+def test_status_endpoints_do_not_use_the_threadpool(client):
+    routes = {route.path: route for route in client.app.routes}
+    for path in ("/health", "/v1/models"):
+        assert inspect.iscoroutinefunction(routes[path].endpoint), path

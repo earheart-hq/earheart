@@ -6,25 +6,47 @@ Endpoints:
     GET  /v1/models                - lists the loaded model
     GET  /health                   - liveness probe (the server only listens once the
                                      model is loaded)
+
+Every request passes RequestGuard first: a Host allowlist (against DNS
+rebinding), an optional API key, and for uploads a body-size cap and a bounded
+queue, all enforced before any of the body is read.
 """
 
 from __future__ import annotations
 
 import io
+import ipaddress
 import logging
 import os
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+import anyio.from_thread
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from . import chunking
 
 logger = logging.getLogger("earheart_stt")
+
+TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
+# Host names a loopback-bound server answers to (see allowed_hosts_for).
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+# Transcriptions admitted at once: the one being decoded plus those waiting
+# for it. Past this the server answers 503 instead of queueing without bound.
+MAX_PENDING_TRANSCRIPTIONS = 4
+# Retry-After on a 503: roughly one long transcription.
+BUSY_RETRY_AFTER_SEC = 10
 
 
 @dataclass
@@ -33,6 +55,12 @@ class ServerConfig:
     quantization: str | None = None
     provider: str = "cpu"
     cache_dir: str | None = None
+    # When set, every endpoint but /health requires `Authorization: Bearer <key>`.
+    api_key: str | None = None
+    # Host header names (no port; IPv6 without brackets) the server answers
+    # to; "*" allows any. Loopback names only by default.
+    allowed_hosts: list[str] = field(default_factory=lambda: list(LOOPBACK_HOSTS))
+    max_pending: int = MAX_PENDING_TRANSCRIPTIONS
 
 
 PROVIDER_MAP = {
@@ -67,6 +95,7 @@ def load_asr_model(config: ServerConfig):
 
     import onnx_asr
 
+    check_provider_available(providers[0])
     logger.info(
         "Loading model %s (quantization=%s, providers=%s) — first run downloads it...",
         config.model,
@@ -81,6 +110,23 @@ def load_asr_model(config: ServerConfig):
     )
     logger.info("Model ready in %.1fs", time.monotonic() - started)
     return model
+
+
+def check_provider_available(provider: str) -> None:
+    """Fail at startup rather than let ONNX Runtime fall back to CPU silently."""
+    try:
+        import onnxruntime
+    except ImportError:
+        raise RuntimeError(
+            "ONNX Runtime is not installed: install earheart-stt with the `cpu` "
+            "or the `gpu` extra (see the README)"
+        ) from None
+    available = onnxruntime.get_available_providers()
+    if provider not in available:
+        raise RuntimeError(
+            f"{provider} is not available in this ONNX Runtime build "
+            f"(available: {', '.join(available)}); see the README's GPU section"
+        )
 
 
 def honours_language(asr) -> bool:
@@ -100,6 +146,9 @@ def honours_language(asr) -> bool:
 TARGET_SAMPLE_RATE = 16000
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
+# Room in a request body for the multipart boundaries, part headers and the
+# small form fields next to the file.
+MAX_FORM_OVERHEAD_BYTES = 1024 * 1024
 FLOAT32_BYTES = np.dtype(np.float32).itemsize
 FLOAT64_BYTES = np.dtype(np.float64).itemsize
 
@@ -107,6 +156,18 @@ FLOAT64_BYTES = np.dtype(np.float64).itemsize
 def _undecodable(exc: Exception) -> HTTPException:
     logger.warning("Could not decode audio upload: %s", exc)
     return HTTPException(status_code=400, detail="Could not decode audio file")
+
+
+def _upload_too_large() -> HTTPException:
+    return HTTPException(
+        status_code=413,
+        detail=f"Audio upload exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB limit",
+    )
+
+
+def max_request_bytes() -> int:
+    """Largest request body admitted: one maximal file plus multipart framing."""
+    return MAX_UPLOAD_BYTES + MAX_FORM_OVERHEAD_BYTES
 
 
 def _too_large() -> HTTPException:
@@ -232,11 +293,141 @@ def read_upload(file: UploadFile) -> bytes:
     """Read one upload without allowing an unbounded in-memory allocation."""
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Audio upload exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB limit",
-        )
+        raise _upload_too_large()
     return data
+
+
+def _host_name(header: str) -> str:
+    """The host part of a Host header (or bind address), lower-cased, IPv6 unbracketed."""
+    header = header.strip().lower()
+    if header.startswith("["):
+        end = header.find("]")
+        return header[1:end] if end > 0 else header
+    # More than one colon without brackets is a bare IPv6 address, not host:port.
+    return header.rsplit(":", 1)[0] if header.count(":") == 1 else header
+
+
+def _ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(_host_name(host))
+    except ValueError:
+        return None
+
+
+def is_loopback_bind(host: str) -> bool:
+    ip = _ip(host)
+    return _host_name(host) == "localhost" or (ip is not None and ip.is_loopback)
+
+
+def is_wildcard_bind(host: str) -> bool:
+    ip = _ip(host)
+    return ip is not None and ip.is_unspecified
+
+
+def allowed_hosts_for(bind: str, extra: list[str]) -> list[str]:
+    """Host header names to accept for a server bound to `bind`.
+
+    Loopback names always; the bind address itself when it is anything but
+    the three loopback names; plus `extra`. A wildcard bind (0.0.0.0, ::)
+    without `extra` cannot know which names clients will use, so it accepts
+    any Host (the CLI warns about that).
+    """
+    bind_host = _host_name(bind)
+    extra_hosts = [_host_name(host) for host in extra]
+    if is_wildcard_bind(bind_host) and not extra_hosts:
+        return ["*"]
+    hosts = list(LOOPBACK_HOSTS)
+    if not is_wildcard_bind(bind_host):
+        extra_hosts.insert(0, bind_host)
+    hosts.extend(host for host in dict.fromkeys(extra_hosts) if host not in hosts)
+    return hosts
+
+
+@dataclass
+class TranscriptionQueue:
+    """Transcriptions admitted and not yet answered.
+
+    Only touched on the event loop, so it needs no lock.
+    """
+
+    pending: int = 0
+
+
+def _reject(status: int, detail: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
+
+class RequestGuard:
+    """ASGI middleware that runs before any request body is read.
+
+    1. Host allowlist: a DNS-rebinding page reaches 127.0.0.1 under its own
+       host name, so a Host outside `allowed_hosts` is refused.
+    2. API key, when configured, for everything but /health.
+    3. For uploads: a declared Content-Length over the cap is refused, a
+       streamed body stops being read once it passes the cap (Starlette would
+       otherwise spool an unbounded file part to disk before the handler
+       runs), and at most `max_pending` transcriptions are admitted at once.
+    """
+
+    def __init__(self, app: ASGIApp, config: ServerConfig, queue: TranscriptionQueue) -> None:
+        self.app = app
+        self.config = config
+        self.queue = queue
+        self.allow_any_host = "*" in config.allowed_hosts
+        self.allowed_hosts = {_host_name(host) for host in config.allowed_hosts}
+        self.expected_auth = (
+            f"Bearer {config.api_key}".encode() if config.api_key is not None else None
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        host = _host_name(headers.get("host", ""))
+        if not self.allow_any_host and host not in self.allowed_hosts:
+            await _reject(400, "Invalid host header")(scope, receive, send)
+            return
+        if self.expected_auth is not None and scope["path"] != "/health":
+            given = headers.get("authorization", "").encode()
+            if not secrets.compare_digest(given, self.expected_auth):
+                response = _reject(
+                    401, "Invalid or missing API key", {"WWW-Authenticate": "Bearer"}
+                )
+                await response(scope, receive, send)
+                return
+        if scope["path"] != TRANSCRIPTIONS_PATH or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        limit = max_request_bytes()
+        declared = headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            await _reject(413, _upload_too_large().detail)(scope, receive, send)
+            return
+        if self.queue.pending >= self.config.max_pending:
+            busy = {"Retry-After": str(BUSY_RETRY_AFTER_SEC)}
+            await _reject(503, "Server busy, try again later", busy)(scope, receive, send)
+            return
+
+        received = 0
+
+        async def capped_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI re-raises an HTTPException from body parsing, so
+                    # this becomes the 413 response and nothing more is read.
+                    raise _upload_too_large()
+            return message
+
+        self.queue.pending += 1
+        try:
+            await self.app(scope, capped_receive, send)
+        finally:
+            self.queue.pending -= 1
 
 
 def create_app(config: ServerConfig | None = None) -> FastAPI:
@@ -251,20 +442,57 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="earheart-stt", lifespan=lifespan)
+    app.add_middleware(RequestGuard, config=config, queue=TranscriptionQueue())
 
+    # async: they do no blocking work, so they never wait for a threadpool
+    # thread behind queued transcriptions.
     @app.get("/health")
-    def health():
+    async def health():
         return {"status": "ok", "model": config.model}
 
     @app.get("/v1/models")
-    def models():
+    async def models():
         return {
             "object": "list",
             "data": [{"id": config.model, "object": "model", "owned_by": "earheart-stt"}],
         }
 
-    @app.post("/v1/audio/transcriptions")
-    def transcribe(
+    def run_transcription(
+        request: Request, file: UploadFile, kwargs: dict[str, Any], language: str
+    ) -> tuple[str, float, float] | None:
+        """The blocking part of a transcription, run in the threadpool.
+
+        RequestGuard bounds how many of these exist, so waiting ones cannot
+        use up the threadpool. Returns None when the client went away while
+        this one waited for its turn.
+        """
+        asr = state["model"]
+        # The entire decoded/resampling working set must be serialized too,
+        # not only onnxruntime inference.
+        with inference_lock:
+            if anyio.from_thread.run(request.is_disconnected):
+                return None
+            waveform, sample_rate = decode_audio(read_upload(file))
+            if waveform.shape[0] == 0:
+                raise HTTPException(status_code=400, detail="Empty audio file")
+            waveform = resample_linear(waveform, sample_rate, TARGET_SAMPLE_RATE)
+            started = time.monotonic()
+            try:
+                # Long audio is decoded in pieces cut at pauses (see chunking.py).
+                text = chunking.transcribe(asr, waveform, TARGET_SAMPLE_RATE, kwargs)
+            except Exception as exc:
+                if isinstance(exc, KeyError) and exc.args == (f"<|{language}|>",):
+                    # e.g. a language code the model doesn't support.
+                    raise HTTPException(
+                        status_code=400, detail=f"Unsupported language {language[:32]!r}"
+                    ) from None
+                logger.exception("Transcription failed")
+                raise HTTPException(status_code=500, detail="Transcription failed") from None
+        return text, waveform.shape[0] / TARGET_SAMPLE_RATE, time.monotonic() - started
+
+    @app.post(TRANSCRIPTIONS_PATH)
+    async def transcribe(
+        request: Request,
         file: UploadFile = File(...),
         model: str = Form(""),  # accepted for API compatibility; ignored
         # Passed to recognize() only for models that honour it (Whisper and
@@ -272,7 +500,6 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         language: str = Form(""),
         response_format: str = Form("json"),
     ):
-        asr = state["model"]
         if response_format not in ("json", "text", "verbose_json"):
             raise HTTPException(
                 status_code=400,
@@ -283,26 +510,12 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         kwargs = {}
         if language and state["honours_language"]:
             kwargs["language"] = language
-        # The entire decoded/resampling working set must be serialized too,
-        # not only onnxruntime inference.
-        with inference_lock:
-            waveform, sample_rate = decode_audio(read_upload(file))
-            if waveform.shape[0] == 0:
-                raise HTTPException(status_code=400, detail="Empty audio file")
-            waveform = resample_linear(waveform, sample_rate, TARGET_SAMPLE_RATE)
-            started = time.monotonic()
-            try:
-                text = asr.recognize(waveform, sample_rate=TARGET_SAMPLE_RATE, **kwargs)
-            except Exception as exc:
-                if isinstance(exc, KeyError) and exc.args == (f"<|{language}|>",):
-                    # e.g. a language code the model doesn't support.
-                    raise HTTPException(
-                        status_code=400, detail=f"Unsupported language {language[:32]!r}"
-                    ) from None
-                logger.exception("Transcription failed")
-                raise HTTPException(status_code=500, detail="Transcription failed") from None
-        elapsed = time.monotonic() - started
-        audio_seconds = waveform.shape[0] / TARGET_SAMPLE_RATE
+        result = await run_in_threadpool(run_transcription, request, file, kwargs, language)
+        if result is None:
+            logger.info("Client disconnected while queued; skipped its transcription")
+            # 499, nginx's "client closed request": nobody is left to read it.
+            return Response(status_code=499)
+        text, audio_seconds, elapsed = result
         logger.info(
             "Transcribed %.1fs of audio in %.2fs (%.0fx realtime)",
             audio_seconds,
@@ -310,7 +523,6 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
             audio_seconds / elapsed if elapsed > 0 else 0,
         )
 
-        text = (text or "").strip()
         if response_format == "text":
             return PlainTextResponse(text)
         if response_format == "verbose_json":
