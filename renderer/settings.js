@@ -13,24 +13,23 @@ let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider st
 
 const $ = (id) => document.getElementById(id);
 
-/* ---------- section index ---------- */
+/* ---------- pages ---------- */
 
-// Every section sits on one scrolling page; the index on the left
-// only navigates. Its highlight tracks the section currently in view (scroll
-// spy), and clicking an entry glides the panel to that section (the easing
-// comes from CSS scroll-behavior, which prefers-reduced-motion collapses).
-// Roving tabindex keeps the index a single tab stop; arrows move within it.
+// Six job pages, one on screen at a time; the rail on the left switches
+// them. Roving tabindex keeps the rail a single tab stop; arrows move within
+// it and switch pages as they go.
 const tabButtons = [...document.querySelectorAll(".tab")];
 const panels = [...document.querySelectorAll(".panel")];
 const panelHost = document.querySelector("main");
+let activePage = "dictation";
 
-// Which index entry is lit — no scrolling. aria-current (not aria-selected):
-// the index is navigation within one page, not a tablist swapping panels.
+// Which rail entry is lit. aria-current="page": each entry is navigation to
+// a page, not a tab of a tablist.
 function markActiveTab(name) {
   for (const t of tabButtons) {
     const on = t.dataset.tab === name;
     t.classList.toggle("active", on);
-    if (on) t.setAttribute("aria-current", "true");
+    if (on) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
     t.tabIndex = on ? 0 : -1;
     if (on) keepInRail(t);
@@ -38,8 +37,8 @@ function markActiveTab(name) {
 }
 
 // A short compact window scrolls the icon rail (its scrollbar is hidden), so
-// the scroll spy brings the "you are here" entry into view. Only the rail
-// scrolls: scrollIntoView would move the page panel too.
+// the active entry is brought into view. Only the rail scrolls: scrollIntoView
+// would move the page too.
 function keepInRail(tab) {
   const rail = tab.parentElement;
   if (rail.scrollHeight <= rail.clientHeight) return;
@@ -49,10 +48,10 @@ function keepInRail(tab) {
   else if (r.bottom > box.bottom) rail.scrollTop += r.bottom - box.bottom + 8;
 }
 
-// Below 600px the index is an icon rail whose labels are visually hidden
+// Below 600px the rail is icons only and their labels are visually hidden
 // (settings.css): there, and only there, each icon gets its label as a hover
-// tooltip. At full width the label is on screen, so a tooltip would repeat it.
-// Follows the window across the breakpoint and the label across languages.
+// tooltip. Follows the window across the breakpoint and the label across
+// languages.
 const compactRail = matchMedia("(max-width: 599px)");
 function syncRailTooltips() {
   for (const tab of tabButtons) {
@@ -65,83 +64,52 @@ compactRail.addEventListener("change", syncRailTooltips);
 i18n.onChange(syncRailTooltips);
 syncRailTooltips();
 
-// While a click-initiated glide is in flight, the spy would highlight every
-// entry the scroll passes through; hold the chosen one until the scroll settles.
-let spyHeld = false;
 let settingsNavigation = 0;
 
-// `focus` keeps focus on the index button (arrow-key roving); `focusSection`
-// commits focus into the section itself (click/Enter activation) so the next
-// Tab continues from the jumped-to section instead of the top of the page —
-// all sections are always in the DOM now, so without this the index saves
-// keyboard users nothing.
-function activateTab(name, { focus = false, focusSection = false } = {}) {
+// Open every fold an element sits in, so a jump to it lands on something
+// visible.
+function revealFolds(el) {
+  for (let d = el?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+}
+
+// Show one page. `anchor` is an element id on that page to scroll to (a
+// group, or a row); without one the page opens at its top. `focus` keeps
+// focus on the rail entry (arrow-key roving); `focusSection` moves it to the
+// page heading, so the next Tab continues on the page.
+function activateTab(name, { focus = false, focusSection = false, anchor = null } = {}) {
+  const page = panels.find((p) => p.id === `tab-${name}`);
+  if (!page) return;
+  if (searchActive()) clearSearch();
+  activePage = name;
+  for (const p of panels) p.hidden = p !== page;
   markActiveTab(name);
   if (focus) tabButtons.find((t) => t.dataset.tab === name)?.focus();
-  const section = panels.find((p) => p.id === `tab-${name}`);
-  if (!section) return;
-  // Where this glide will land: the section's top under the 12px
-  // scroll-margin, clamped to the scrollable range. If we're already there,
-  // no scroll (and no scrollend to release the hold) will happen — so only
-  // hold the highlight when a glide is actually coming.
-  const target = Math.max(
-    0,
-    Math.min(
-      section.offsetTop - 12, // main is the section's positioned offset parent
-      panelHost.scrollHeight - panelHost.clientHeight
-    )
-  );
-  spyHeld = Math.abs(panelHost.scrollTop - target) > 1;
-  section.scrollIntoView({ block: "start" });
-  // preventScroll: the glide above owns the motion; focus() must not fight
-  // it with its own instant scroll.
-  if (focusSection) {
-    section.querySelector(".legend")?.focus({ preventScroll: true });
-  }
-}
-
-// The user scrolling over a held glide takes the highlight back immediately.
-panelHost.addEventListener("wheel", () => (spyHeld = false), { passive: true });
-panelHost.addEventListener("touchstart", () => (spyHeld = false), {
-  passive: true,
-});
-
-// The section whose top has passed the read line (a small offset under the
-// panel's top edge) is the current one; hitting the end of the scroll always
-// highlights the last entry, which could otherwise never reach the line.
-// Panel ids are `tab-<name>`; the index buttons carry the bare name.
-const sectionName = (panel) => panel.id.replace(/^tab-/, "");
-
-function spySections() {
-  if (spyHeld) return;
-  const fromTop = panelHost.scrollTop;
-  const atEnd =
-    fromTop + panelHost.clientHeight >= panelHost.scrollHeight - 4;
-  let name = panels[0] ? sectionName(panels[0]) : null;
-  if (atEnd) {
-    name = sectionName(panels[panels.length - 1]);
+  const target = anchor ? $(anchor) : null;
+  if (target) {
+    revealFolds(target);
+    target.scrollIntoView({ block: "start" });
   } else {
-    for (const p of panels) {
-      if (p.offsetTop - 40 <= fromTop) {
-        name = sectionName(p);
-      }
-    }
+    panelHost.scrollTop = 0;
   }
-  // Only touch the index when the section changes: scroll fires far more
-  // often than the answer moves.
-  if (name && !tabButtons.find((t) => t.dataset.tab === name)?.classList.contains("active")) {
-    markActiveTab(name);
-  }
+  if (focusSection) page.querySelector(".legend")?.focus({ preventScroll: true });
 }
 
-// Synchronous on purpose: the highlight answers the scroll that moved it
-// (settings-smoke reads it in the same task). The reads are cheap against a
-// clean layout; the guard above keeps the writes to section changes.
-panelHost.addEventListener("scroll", spySections, { passive: true });
-panelHost.addEventListener("scrollend", () => {
-  spyHeld = false;
-  spySections();
-});
+// The section names main and older links use (windows.openSettings, the
+// tray, notifications) → the page and the spot on it that now holds them.
+const SECTION_PLACES = {
+  general: ["dictation"],
+  live: ["dictation", "live-preview-row"],
+  stt: ["models", "group-stt"],
+  cleanup: ["models", "group-cleanup"],
+  snippets: ["words", "group-snippets"],
+  history: ["activity", "group-history"],
+  usage: ["activity", "group-usage"],
+  advanced: ["system"],
+};
+function openSection(section, { page: pageOverride, anchor: anchorOverride, ...options } = {}) {
+  const [page, anchor] = pageOverride ? [pageOverride, anchorOverride] : SECTION_PLACES[section] ?? [section];
+  activateTab(page, { ...options, anchor: anchor ?? null });
+}
 
 tabButtons.forEach((tab, i) => {
   // Click covers Enter/Space on the focused button too (native semantics).
@@ -164,10 +132,158 @@ tabButtons.forEach((tab, i) => {
   });
 });
 
-// Seat the roving tabindex before any interaction: without this, every index
-// button is its own Tab stop until the first click or scroll runs
-// markActiveTab (native buttons default to tabIndex 0).
-markActiveTab("general");
+/* ---------- search ---------- */
+
+// Typing in the rail's search field filters every page in place: pages with
+// a match show one after another, each keeping only its matching rows; a
+// group whose title matches keeps all of its rows. The rail counts the
+// matches per page. Clearing (Esc, or picking a page) restores the page.
+const searchField = $("settings-search");
+const ROW_SELECTOR = ".field, .toggle, .fold";
+// Folds this search opened, closed again when it ends.
+let searchOpened = [];
+
+function searchActive() {
+  return document.body.classList.contains("searching");
+}
+
+const normalizeSearch = (text) => text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const searchText = (el) => normalizeSearch(`${el.textContent} ${el.dataset?.keywords || ""}`);
+const matchesAll = (haystack, words) => words.every((w) => haystack.includes(w));
+
+// A row is a top-level unit of a group: a .field, .toggle or .fold that
+// isn't part of another row.
+function groupRows(group) {
+  return [...group.querySelectorAll(ROW_SELECTOR)].filter((row) => !row.parentElement.closest(ROW_SELECTOR));
+}
+
+function clearSearchMarks() {
+  for (const el of document.querySelectorAll(".search-miss")) el.classList.remove("search-miss");
+  for (const d of searchOpened) d.open = false;
+  searchOpened = [];
+  for (const tab of tabButtons) {
+    tab.classList.remove("no-match");
+    tab.querySelector(".tab-count").textContent = "";
+  }
+}
+
+function clearSearch() {
+  searchField.value = "";
+  runSearch();
+}
+
+function runSearch() {
+  const query = searchField.value.trim();
+  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  clearSearchMarks();
+  document.body.classList.toggle("searching", words.length > 0);
+  $("settings-search-empty").hidden = true;
+  if (!words.length) {
+    $("settings-search-result").textContent = "";
+    for (const p of panels) p.hidden = p.id !== `tab-${activePage}`;
+    return;
+  }
+  let total = 0;
+  for (const page of panels) {
+    const name = page.id.replace(/^tab-/, "");
+    const pageMatches = matchesAll(searchText(page.querySelector(".page-head")), words);
+    let count = 0;
+    for (const group of page.querySelectorAll(".group")) {
+      // Rows a state rule hides (a remote endpoint's fields with the
+      // built-in engine chosen) aren't offered as results.
+      const rows = groupRows(group).filter((row) => !row.closest("[hidden]:not(.panel)"));
+      const head = group.querySelector(".group-title, .group-head");
+      const groupMatches =
+        pageMatches || matchesAll(normalizeSearch(`${head?.textContent || ""} ${group.dataset.keywords || ""}`), words);
+      let hits = 0;
+      for (const row of rows) {
+        const hit = groupMatches || matchesAll(searchText(row), words);
+        row.classList.toggle("search-miss", !hit);
+        if (hit) hits++;
+      }
+      if (!groupMatches) {
+        // Only the matching rows stand: the group's lists, buttons and
+        // notes that aren't rows go with the misses.
+        for (const child of group.children) {
+          if (child.matches(".group-title, .group-head")) continue;
+          if (child.matches(".card.list")) child.classList.toggle("search-miss", !groupRows(child).some((r) => !r.classList.contains("search-miss") && !r.closest("[hidden]:not(.panel)")));
+          else if (!child.matches(ROW_SELECTOR)) child.classList.add("search-miss");
+        }
+      }
+      const shown = groupMatches || hits > 0;
+      group.classList.toggle("search-miss", !shown);
+      if (shown) {
+        count += Math.max(hits, groupMatches && !rows.length ? 1 : 0);
+        for (let d = group.closest("details"); d; d = d.parentElement?.closest("details")) {
+          if (!d.open) { d.open = true; searchOpened.push(d); }
+        }
+        for (const row of rows) {
+          if (row.matches("details.fold") && !row.classList.contains("search-miss") && !row.open && !groupMatches) {
+            row.open = true;
+            searchOpened.push(row);
+          }
+        }
+      }
+    }
+    // Banners and notes outside groups (the wizard banner, the cleanup-off
+    // note) step out of results.
+    for (const child of page.children) {
+      if (!child.matches(".page-head, .group, details.more")) child.classList.add("search-miss");
+    }
+    for (const more of page.querySelectorAll("details.more")) {
+      more.classList.toggle("search-miss", !more.querySelector(".group:not(.search-miss)"));
+    }
+    page.hidden = count === 0;
+    const tab = tabButtons.find((t) => t.dataset.tab === name);
+    tab.classList.toggle("no-match", count === 0);
+    tab.querySelector(".tab-count").textContent = count ? String(count) : "";
+    total += count;
+  }
+  $("wizard-banner").classList.add("search-miss");
+  panelHost.scrollTop = 0;
+  const shownQuery = query.length > 40 ? `${query.slice(0, 40)}…` : query;
+  $("settings-search-result").textContent = total
+    ? `${total} ${total === 1 ? "setting matches" : "settings match"} “${shownQuery}”`
+    : "";
+  if (!total) {
+    $("settings-search-empty").hidden = false;
+    $("settings-search-empty").textContent = `No settings match “${shownQuery}”. Try another word, like hotkey, model or paste.`;
+  }
+}
+
+searchField.addEventListener("input", runSearch);
+searchField.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && searchField.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearSearch();
+  } else if (event.key === "Enter") {
+    // Enter lands on the first result's control.
+    const first = [...document.querySelectorAll(".panel:not([hidden]) .group:not(.search-miss)")]
+      .flatMap((g) => groupRows(g))
+      .find((r) => !r.classList.contains("search-miss") && !r.closest("[hidden]:not(.panel)"));
+    const control = first?.querySelector("input:not([type=hidden]), select, textarea, button, summary");
+    if (control) {
+      event.preventDefault();
+      control.focus();
+      control.scrollIntoView({ block: "center" });
+    }
+  }
+});
+// Ctrl+F (⌘F on macOS) finds a setting from anywhere in the window.
+document.addEventListener("keydown", (event) => {
+  if (event.isComposing || document.querySelector(".capturing")) return;
+  if ((platform === "darwin" ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    searchField.focus();
+    searchField.select();
+  }
+});
+
+// Seat the roving tabindex before any interaction: without this, every rail
+// button is its own Tab stop until the first click runs markActiveTab
+// (native buttons default to tabIndex 0).
+markActiveTab("dictation");
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
@@ -664,15 +780,24 @@ function collect() {
 
 function syncCleanupEnabled() {
   const on = $("cleanup-enabled").checked;
-  const fields = $("cleanup-fields");
-  fields.classList.toggle("disabled", !on);
-  // The .disabled class dims and sets pointer-events:none, which blocks the
-  // mouse but leaves the controls in the tab order; `inert` also removes them
-  // from keyboard focus and the accessibility tree so the visual and real
-  // interactivity match.
-  fields.inert = !on;
+  // The engine on Models and the style, dictionary, formatting and prompt on
+  // Words all wait on this switch.
+  for (const fields of document.querySelectorAll(".cleanup-dependent")) {
+    fields.classList.toggle("disabled", !on);
+    // The .disabled class dims and sets pointer-events:none, which blocks the
+    // mouse but leaves the controls in the tab order; `inert` also removes them
+    // from keyboard focus and the accessibility tree so the visual and real
+    // interactivity match.
+    fields.inert = !on;
+  }
+  $("words-cleanup-off").hidden = on;
 }
 $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
+// Words' note when cleanup is off turns it back on from there.
+$("words-cleanup-on").addEventListener("click", () => {
+  $("cleanup-enabled").checked = true;
+  $("cleanup-enabled").dispatchEvent(new Event("change", { bubbles: true }));
+});
 
 /* ---------- cleanup style: preset slider vs custom sampling ---------- */
 
@@ -802,6 +927,8 @@ function renderPromptOffer() {
   const box = $("prompt-offer");
   box.hidden = !promptOffer;
   if (!promptOffer) return;
+  // The offer waits on an answer: its fold opens rather than hiding it.
+  $("words-more").open = true;
   const custom = promptOffer.kind === "custom";
   $("prompt-offer-text").textContent = custom
     ? "It is tuned for code dictation. You've edited yours, so it wasn't changed — here is what the new default changes:"
@@ -895,7 +1022,9 @@ function unchangedSinceSave(el) {
 function applySettingsChange({ previous, current: saved }) {
   // Main already saved this change (the tray, the correction window, an
   // overlay drag), so a form that matched the last Save still matches disk.
-  const matchedSave = savedForm !== null && JSON.stringify(collect()) === savedForm;
+  // A form that matched what was last sent still matches disk after this
+  // change lands, so the merged values below aren't new edits to send.
+  const matchedSave = lastSent !== null && formSignature() === lastSent;
   const flipped = [];
   if (Array.isArray(saved.dictionary) && JSON.stringify(previous.dictionary) !== JSON.stringify(saved.dictionary)) {
     const field = $("cleanup-dictionary");
@@ -984,8 +1113,7 @@ function applySettingsChange({ previous, current: saved }) {
   }
   // Re-take the snapshot so the next click doesn't clear "Saved"; a form that
   // already held unsaved edits drops it.
-  if (matchedSave) savedForm = JSON.stringify(collect());
-  clearStaleSaved();
+  if (matchedSave) lastSent = formSignature();
   announceSettingsChange(flipped.join(" "));
 }
 
@@ -994,9 +1122,8 @@ function applySettingsChange({ previous, current: saved }) {
 // reports its own result, so neither announces here.
 function announceSettingsChange(message) {
   const status = $("save-status");
-  if (!message || saveButton.disabled) return;
-  status.textContent = message;
-  status.className = "status";
+  if (!message || saving) return;
+  setSaveStatus(message);
   setTimeout(() => {
     if (status.textContent === message) status.textContent = "";
   }, 4000);
@@ -1097,13 +1224,130 @@ function limitAdjustments(saved, sent) {
     .map(({ id, label, unit, value }) => `${label} set to ${value} ${unit} (allowed ${$(id).min}–${$(id).max})`);
 }
 
-// Start (or join) one model's download for Save, through the same row state a
+/* ---------- live apply ---------- */
+
+// There is no Save button: every change applies on its own. A switch, a
+// select or a captured hotkey goes a beat after it changes; typing goes once
+// it pauses or the field loses focus. The header line says what happened.
+// What can't apply as typed doesn't block the rest:
+//   - a hotkey that can't be registered keeps the working one (main), and
+//     its row says why;
+//   - Always replace or Dictionary text that doesn't parse keeps the last
+//     good list, flagged under the field;
+//   - a built-in model that isn't downloaded keeps the current one while it
+//     downloads, then switches.
+const SAVE_DELAY_MS = 250;
+const TYPING_DELAY_MS = 800;
+let saving = false;
+let saveQueued = false;
+let saveTimer = null;
+// The form (collect()) as last sent to main, so the same state is never
+// sent twice and a failed save isn't retried until something changes.
+let lastSent = null;
+
+function formSignature() {
+  try {
+    return JSON.stringify(collect());
+  } catch {
+    return null; // the form isn't populated yet
+  }
+}
+
+// The timer that clears a passing message ("Saved"); errors stay until the
+// next save settles them.
+let saveStatusTimer;
+function setSaveStatus(text, kind = "") {
+  const line = $("save-status");
+  clearTimeout(saveStatusTimer);
+  line.textContent = text;
+  // One line in the header; a longer reason is still there in full on hover
+  // and to a screen reader.
+  line.title = text;
+  line.className = `status save-line${kind ? ` ${kind}` : ""}`;
+  if (kind === "ok") {
+    saveStatusTimer = setTimeout(() => {
+      if (line.textContent === text) line.textContent = "";
+    }, 4000);
+  }
+}
+
+function scheduleSave(delay) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(requestSave, delay);
+}
+
+function requestSave() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!formReady) return;
+  if (saving) {
+    saveQueued = true;
+    return;
+  }
+  const signature = formSignature();
+  if (signature === null || signature === lastSent) return;
+  saving = true;
+  saveSettings().finally(() => {
+    saving = false;
+    if (saveQueued) {
+      saveQueued = false;
+      requestSave();
+    }
+  });
+}
+
+// Run fn once no save is in flight: a save replaces `current` wholesale, so
+// an edit to it (the snippet list) waits rather than being lost or refused.
+function whenSaved(fn) {
+  if (!saving) return fn();
+  setTimeout(() => whenSaved(fn), 25);
+}
+
+// Something on the form may have changed without an event of its own (a
+// model list refreshed, a value merged from another window): apply it.
+function formChanged() {
+  // A held model whose download has since landed (its row's Retry or
+  // Download) switches in now, though the form itself didn't move.
+  const landed = [...failedSwitches].some((key) => {
+    const [kind, ...id] = key.split(":");
+    return modelStatus?.[kind]?.find((m) => m.id === id.join(":"))?.installed;
+  });
+  if (landed) lastSent = null;
+  if (formReady && formSignature() !== lastSent) scheduleSave(SAVE_DELAY_MS);
+}
+
+const isTyping = (el) =>
+  el instanceof Element &&
+  el.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=search])");
+
+// Many edits (hotkey capture, Reset, "Start from preset") set values directly
+// and fire no input event, so after any interaction compare the form itself.
+// Capture phase plus a task: runs after the control's own handler.
+for (const type of ["input", "change", "click", "keyup"]) {
+  document.addEventListener(type, (event) => setTimeout(() => {
+    if (!formReady || formSignature() === lastSent) return;
+    const typing = type !== "change" && isTyping(event.target);
+    scheduleSave(typing ? TYPING_DELAY_MS : SAVE_DELAY_MS);
+  }), true);
+}
+// Leaving a text field applies what it holds now rather than after the pause.
+document.addEventListener("focusout", (event) => {
+  if (saveTimer && isTyping(event.target)) requestSave();
+}, true);
+// Closing the window with a change not yet sent sends it now (sendBeforeClosing).
+window.addEventListener("beforeunload", () => {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (saving) saveQueued = false;
+  sendBeforeClosing();
+});
+
+// Start (or join) one model's download, through the same row state a
 // Download click uses, and resolve with its outcome.
 async function saveDownload(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
   if (!modelDownloads.has(key)) modelDownloads.set(key, { fraction: 0, message: "Downloading…" });
   renderManage(kind);
-  $(`${kind}-model-manage`).scrollIntoView({ block: "nearest" });
   try {
     // join: a transfer already running (a Download click, the wizard) is
     // awaited, not started twice.
@@ -1114,125 +1358,161 @@ async function saveDownload(kind, modelId) {
   }
 }
 
-// Persist only models that can run: download every selected built-in model
-// that is missing, then collect the form again (it may have changed during the
-// download) until nothing is missing. Returns the settings to save; throws with
-// the reason when a download fails or is cancelled, so nothing is saved.
-async function downloadSelectedModels(save) {
-  const finished = new Set();
-  for (;;) {
-    if (!ModelSave.used(collect()).length) return collect();
-    // Fresh status: another window may have downloaded or removed a model.
-    await refreshModels();
-    const next = collect();
-    const [needed] = ModelSave.missing(next, modelStatus);
-    if (!needed) return next;
-    const key = modelDownloadKey(needed.kind, needed.modelId);
-    if (finished.has(key)) throw new Error(`${needed.label}: downloaded, but still not available`);
-    save.textContent = i18n.t("rt.downloadingLabelBeforeSaving", { label: needed.label });
-    save.className = "status";
-    const result = await saveDownload(needed.kind, needed.modelId);
-    if (!result?.ok) {
-      throw new Error(`${needed.label}: ${result?.cancelled ? "Download cancelled" : result?.error || "Download failed"}`);
+// A chosen built-in model that isn't downloaded yet: download it, then apply
+// the form again, which now switches to it. One transfer per model.
+const switchDownloads = new Set();
+// Switch downloads that failed or were cancelled: not restarted by an
+// unrelated change. Choosing the model again, or its row's Retry, does.
+const failedSwitches = new Set();
+function downloadThenSwitch({ kind, modelId, label }) {
+  const key = modelDownloadKey(kind, modelId);
+  if (switchDownloads.has(key)) return;
+  switchDownloads.add(key);
+  saveDownload(kind, modelId).then((result) => {
+    switchDownloads.delete(key);
+    if (result?.ok) {
+      lastSent = null;
+      requestSave();
+    } else {
+      const reason = result?.cancelled ? "download cancelled" : result?.error || "download failed";
+      // The chosen model stays selected, its row showing the failure and a
+      // Retry; later saves keep holding it back without starting again.
+      failedSwitches.add(key);
+      setSaveStatus(`${label}: ${reason}. Still using the previous model.`, "err");
     }
-    finished.add(key);
-  }
+  });
 }
 
-const saveButton = $("save");
-// Set before Save's first await, so a second click (or a programmatic one)
-// can't start another save while a download or the commit is in flight.
-let saving = false;
-saveButton.addEventListener("click", async () => {
-  if (saving) return;
-  saving = true;
-  try {
-    await saveSettings();
-  } finally {
-    saving = false;
-  }
-});
-
-// The form as the last successful Save left it. "Saved" stays only while the
-// form still matches, so it never vouches for unsaved changes. Many edits
-// (hotkey capture, Reset, "Start from preset") set values directly and fire
-// no input event, so after any interaction compare the form itself.
-let savedForm = null;
-function clearStaleSaved() {
-  const save = $("save-status");
-  if (savedForm === null || save.className !== "status ok") return;
-  if (JSON.stringify(collect()) === savedForm) return;
-  savedForm = null;
-  save.textContent = "";
-}
-for (const event of ["input", "change", "click", "keydown", "keyup"]) {
-  // Capture phase plus a task: runs after the control's own handler.
-  document.addEventListener(event, () => setTimeout(clearStaleSaved), true);
+// Built-in models the settings would run that aren't downloaded. Asked
+// fresh, since another window may have downloaded or removed one.
+// Only a model this change starts to use counts: one the saved settings
+// already run (a download deferred from the wizard) waits for its own
+// Download button rather than starting with an unrelated toggle.
+async function missingModels(next) {
+  const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
+  const fresh = (list) => list.filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`));
+  if (!fresh(ModelSave.missing(next, modelStatus)).length) return [];
+  await refreshModels();
+  return fresh(ModelSave.missing(next, modelStatus));
 }
 
-$("close").addEventListener("click", () => earheart.invoke("settings:close"));
+// One field's own error line, under the text that caused it.
+function showFieldError(id, message) {
+  const line = $(id);
+  line.textContent = message || "";
+  line.hidden = !message;
+}
 
-// The timer that clears a hotkey failure's message. Each Save cancels it, so
-// a failure's timer can't wipe the next Save's result.
-let saveStatusTimer;
-
-async function saveSettings() {
-  const save = $("save-status");
-  clearTimeout(saveStatusTimer);
-  let result;
-  let pauseResult;
-  let discardResult;
-  let correctResult;
-  // Acknowledge the click immediately and block a duplicate save while the
-  // round-trip is in flight.
-  saveButton.disabled = true;
-  save.textContent = i18n.t("rt.saving");
-  save.className = "status";
-  if (snippetEditorDirty()) {
-    save.textContent = "Not saved — add or cancel the snippet you're editing first.";
-    save.className = "status err";
-    saveButton.disabled = false;
-    return;
-  }
+// Lists that don't parse go to main as their last good value. Returns the
+// names held back and each field's reason.
+function holdUnparsedLists(next) {
+  const held = [];
+  let aliasError = "";
   try {
     parseAliases($("cleanup-aliases").value);
-    const problem = dictionaryProblem(vocabularyTerms($("cleanup-dictionary").value.split("\n")));
-    if (problem) throw new Error(problem);
   } catch (err) {
-    save.textContent = i18n.t("rt.notSavedMessage", { message: err.message });
-    save.className = "status err";
-    saveButton.disabled = false;
+    aliasError = err.message;
+  }
+  const dictionaryError = dictionaryProblem(vocabularyTerms($("cleanup-dictionary").value.split("\n"))) || "";
+  if (aliasError) {
+    next.cleanup.aliases = current.cleanup.aliases;
+    held.push("Always replace");
+  }
+  if (dictionaryError) {
+    next.cleanup.dictionary = current.cleanup.dictionary;
+    held.push("Dictionary");
+  }
+  return { held, aliasError, dictionaryError };
+}
+
+// Models still to download go to main as the model in use.
+function holdMissingModels(next, missing) {
+  for (const model of missing) {
+    next[model.kind].builtin = { ...next[model.kind].builtin, model: current[model.kind].builtin.model };
+  }
+}
+
+// The settings this window keeps on `current` rather than in a field (the
+// captured hotkeys): a capture that lands while a save is in flight must
+// survive that save replacing `current` with main's answer.
+const CURRENT_FIELDS = [["hotkey"], ["pauseHotkey"], ["discardHotkey"], ["correctHotkey"], ["paletteHotkey"], ["commands", "hotkey"]];
+const readPath = (obj, path) => path.reduce((o, k) => o?.[k], obj);
+function writePath(obj, [key, ...rest], value) {
+  // Copy nested objects on the way down: `current` may share them.
+  obj[key] = rest.length ? writePath({ ...obj[key] }, rest, value) : value;
+  return obj;
+}
+
+// The window is going away with a change not yet sent (still waiting on its
+// pause, or queued behind a save in flight): send it now, without waiting for
+// the answer. Main handles saves in the order they arrive, so this one lands
+// after any save already in flight.
+function sendBeforeClosing() {
+  if (!formReady) return;
+  const signature = formSignature();
+  if (signature === null || signature === lastSent) return;
+  const next = collect();
+  holdUnparsedLists(next);
+  try {
+    const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
+    holdMissingModels(next, ModelSave.missing(next, modelStatus).filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`)));
+  } catch {
+    return; // an unknown model: nothing safe to send
+  }
+  lastSent = signature;
+  earheart.invoke("settings:save", { settings: next, baseline }).catch(() => {});
+}
+
+async function saveSettings() {
+  // The form as it stands, and what of it main gets: a list that doesn't
+  // parse, or a model still to download, goes as the last good value.
+  const sentSignature = formSignature();
+  const next = collect();
+  const { held, aliasError, dictionaryError } = holdUnparsedLists(next);
+  showFieldError("cleanup-aliases-error", aliasError && `Not applied — ${aliasError}`);
+  showFieldError("cleanup-dictionary-error", dictionaryError && `Not applied — ${dictionaryError}`);
+  let downloads = [];
+  try {
+    downloads = await missingModels(next);
+  } catch (err) {
+    setSaveStatus(i18n.t("rt.notSavedMessage", { message: err.message }), "err");
+    lastSent = sentSignature;
     return;
   }
-  let next;
+  holdMissingModels(next, downloads);
+  // A failed switch is forgotten once its model is no longer the one chosen,
+  // so choosing it again starts a fresh attempt.
+  const heldKeys = new Set(downloads.map((m) => modelDownloadKey(m.kind, m.modelId)));
+  for (const key of failedSwitches) if (!heldKeys.has(key)) failedSwitches.delete(key);
+  const starting = downloads.filter((m) => !failedSwitches.has(modelDownloadKey(m.kind, m.modelId)));
+  setSaveStatus(i18n.t("rt.saving"));
+  let result;
   try {
-    next = await downloadSelectedModels(save);
-  } catch (err) {
-    // Nothing was saved: say so, and leave the form as the user set it.
-    save.textContent = i18n.t("rt.notSavedMessage", { message: err.message });
-    save.className = "status err";
-    saveButton.disabled = false;
-    return;
-  }
-  save.textContent = i18n.t("rt.saving");
-  save.className = "status";
-  try {
-    current = next;
-    // The controls stay live during the round-trip: remember what was sent, so
-    // an edit made meanwhile is never vouched for by "Saved".
+    // The controls stay live during the round-trip: remember what was sent,
+    // so an edit made meanwhile is applied next rather than overwritten.
     const sent = formSnapshot();
     // The same save broadcasts before replying. Protect later edits in both
     // paths while still letting broadcasts advance the saved baseline.
     pendingSaveSnapshot = sent;
+    // Captures made after the form was collected landed on the old
+    // `current`: they go out with this save.
+    for (const path of CURRENT_FIELDS) {
+      const now = readPath(current, path);
+      if (now !== readPath(next, path)) writePath(next, path, now);
+    }
+    current = next;
+    const sentFields = CURRENT_FIELDS.map((path) => readPath(next, path));
     result = await earheart.invoke("settings:save", { settings: current, baseline });
-    // The Hugging Face add-model fields aren't settings: a Find versions
-    // lookup landing meanwhile changes nothing Save stores.
+    // Captures made while waiting (they write to `current`, which is `next`)
+    // are kept over main's answer and applied by the next save.
+    const capturedMeanwhile = CURRENT_FIELDS
+      .map((path, i) => [path, readPath(current, path), sentFields[i]])
+      .filter(([, now, sent]) => now !== sent);
+    lastSent = sentSignature;
     const returned = formSnapshot();
     const unchanged = (el) => JSON.stringify(returned.get(el)) === JSON.stringify(sent.get(el));
-    const editedWhileSaving = [...returned.keys()].some(
-      (el) => !/-hf-/.test(el.id) && !unchanged(el)
-    );
     current = result.settings;
+    for (const [path, value] of capturedMeanwhile) writePath(current, path, value);
     baseline = sharedBaseline(current);
     renderSnippets();
     // Main may have kept its own value for a shared field (a tray change this
@@ -1261,50 +1541,37 @@ async function saveSettings() {
     // Main turns "keep" back off without secure storage: show what was saved.
     $("recordings-keep").checked = current.recordings.keep === true;
     renderRecordingsStatus();
+    // The fields main rewrote are part of the form now: they aren't edits.
+    if (formSignature() !== sentSignature && !capturedMeanwhile.length && [...returned.keys()].every(unchanged)) lastSent = formSignature();
     // Older mains don't report a pause result; treat that as fine.
-    pauseResult = result.pauseHotkey ?? { ok: true };
-    discardResult = result.discardHotkey ?? { ok: true };
-    correctResult = result.correctHotkey ?? { ok: true };
-    const hotkeysOk = result.hotkey.ok && pauseResult.ok && discardResult.ok && correctResult.ok && (result.paletteHotkey?.ok !== false);
+    const pauseResult = result.pauseHotkey ?? { ok: true };
+    const discardResult = result.discardHotkey ?? { ok: true };
+    const correctResult = result.correctHotkey ?? { ok: true };
     const hotkeyStatus = { hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey };
-    if (hotkeysOk) {
-      // Save never closes the window (#298): a window that vanished on its own
-      // read as a crash. "Saved" stays until the form is edited again; Close
-      // dismisses the window.
-      const saved = adjusted.length ? `Saved — ${adjusted.join("; ")}` : "Saved";
-      if (editedWhileSaving) {
-        // What was sent is saved; the edits since are not. Say so, and take no
-        // snapshot that would vouch for them.
-        save.textContent = i18n.t("rt.savedChangesMadeWhileSaving", { saved });
-        save.className = "status";
-        savedForm = null;
-      } else {
-        save.textContent = saved;
-        save.className = "status ok";
-        savedForm = JSON.stringify(collect());
-      }
-      renderHotkeyStatus(hotkeyStatus);
-      saveButton.disabled = false;
-      return;
+    renderHotkeyStatus(hotkeyStatus);
+    const hotkeysOk = result.hotkey.ok && pauseResult.ok && discardResult.ok && correctResult.ok && (result.paletteHotkey?.ok !== false);
+    if (!hotkeysOk) {
+      // Main kept the working hotkey; the row says why, and the field keeps
+      // the attempted combination so it can be corrected in place.
+      setSaveStatus(hotkeySaveMessage(result.hotkey, pauseResult, discardResult, correctResult, result.paletteHotkey), "err");
+    } else if (starting.length) {
+      setSaveStatus(`Downloading ${starting.map((m) => m.label).join(" and ")} — switches when it's done.`);
+    } else if (downloads.length) {
+      // Held back after a failed download: in use once its row's download lands.
+      setSaveStatus(`Saved — ${downloads.map((m) => m.label).join(" and ")} switches in once it's downloaded.`);
+    } else if (held.length) {
+      setSaveStatus(`Saved, except ${held.join(" and ")}`, "err");
+    } else {
+      setSaveStatus(adjusted.length ? `Saved — ${adjusted.join("; ")}` : "Saved", "ok");
     }
   } catch (err) {
-    // Covers a rejected save AND a resolved-but-malformed result, so the button
-    // never stays stuck disabled on "Saving…".
-    save.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
-    save.className = "status err";
-    saveButton.disabled = false;
+    // A rejected save: nothing changed on disk. Keep what was sent as the
+    // last attempt, so it isn't retried until the form changes again.
+    lastSent = sentSignature;
+    setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: err.message }), "err");
     return;
   } finally {
     pendingSaveSnapshot = null;
   }
-  // A hotkey couldn't be registered: keep the window open so the error is
-  // visible and the user can pick a combination that works.
-  saveButton.disabled = false;
-  save.textContent = hotkeySaveMessage(result.hotkey, pauseResult, discardResult, correctResult, result.paletteHotkey);
-  save.className = "status err";
-  renderHotkeyStatus({ hotkey: result.hotkey, pauseHotkey: pauseResult, discardHotkey: discardResult, correctHotkey: correctResult, paletteHotkey: result.paletteHotkey, commandsHotkey: result.commandsHotkey });
-  saveStatusTimer = setTimeout(() => {
-    save.textContent = "";
-  }, 4000);
+  for (const model of starting) downloadThenSwitch(model);
 }
-

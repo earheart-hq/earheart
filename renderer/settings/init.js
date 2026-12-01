@@ -42,6 +42,8 @@
     ...(query.has("query") ? { query: query.get("query"), entryId: query.get("entryId") } : {}),
   };
   if (destination.section !== "history" || typeof destination.query !== "string") renderHistory();
+  // What the window opened with is what main has: nothing to apply yet.
+  lastSent = formSignature();
   formReady = true;
   await navigateSettings(destination);
   settingsChangesReady();

@@ -1,6 +1,6 @@
 # Usage stats
 
-Settings → **Usage** shows how much you dictate: lifetime takes, words and
+Settings → Activity → **Usage** shows how much you dictate: lifetime takes, words and
 speaking time, your average speaking speed, your current and longest streak,
 the last 14 days, and an **estimate** of the typing time saved. It is on by
 default, works with History off, and never leaves your computer.
@@ -121,7 +121,7 @@ throws, the pipeline also wraps the call, and a write failure is logged.
 
 ## Turning it off, resetting, deleting
 
-- **Count my dictations** (Settings → Usage) stops counting; the numbers you
+- **Count my dictations** (Settings → Activity → Usage) stops counting; the numbers you
   have stay on screen.
 - **Reset statistics** asks first, then writes an empty file at once with
   today as the new start. Transcripts and History are untouched. If the disk

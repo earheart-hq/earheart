@@ -269,7 +269,7 @@ async function refreshModels(preferred = {}) {
   renderManage("cleanup");
   // A model added, downloaded or removed can move a select after the click
   // that started it was already checked.
-  clearStaleSaved();
+  formChanged();
 }
 
 // "42% · 280 MB / 660 MB" — concrete progress so a slow download reads as

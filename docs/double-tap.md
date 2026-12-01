@@ -1,6 +1,6 @@
 # Double-tap activation
 
-Off by default. Under Settings → General → **Hotkey activation**, choose
+Off by default. Under Settings → Dictation → **Hotkey activation**, choose
 *Double-tap to start* to start hands-free dictation with two quick presses of
 the record hotkey instead of one.
 
@@ -13,7 +13,7 @@ the record hotkey instead of one.
 | Second tap still held when the dictation starts | The held key's repeats don't stop it; stopping is ignored for 0.7 s after a latch |
 
 The window defaults to **500 ms** and can be set from 250 to 1000 ms
-(Settings → General), so people who need more time between taps can have it.
+(Settings → Dictation), so people who need more time between taps can have it.
 
 ## How it works
 

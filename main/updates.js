@@ -363,7 +363,7 @@ function notifyAvailable(version) {
         headline ||
         (state.method === "install"
           ? t(trayOrMenuBar({ tray: "updates.available.installBody", menuBar: "updates.available.installBodyMac" }))
-          : "Download it from the releases page (see Settings → Advanced)."),
+          : "Download it from the releases page (see Settings → System)."),
     });
   } catch (err) {
     logger.warn(`update notification failed: ${err.message}`);

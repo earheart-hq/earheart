@@ -1103,11 +1103,10 @@ test("model handlers answer a missing payload instead of throwing", async () => 
 
 /* ---------------- windows, logs, permissions, history, updates ---------------- */
 
-test("settings:close, wizard:open and wizard:skip drive the windows", async () => {
+test("wizard:open and wizard:skip drive the windows", async () => {
   const cfg = { hotkey: "F9" };
   const { handlers, saved, windowCalls } = loadIpcHandlers(cfg);
 
-  await handlers["settings:close"]();
   await handlers["wizard:open"]();
   const skipped = await handlers["wizard:skip"]();
 
@@ -1115,7 +1114,7 @@ test("settings:close, wizard:open and wizard:skip drive the windows", async () =
   // opens Settings without the post-wizard review banner.
   assert.deepStrictEqual(saved, [cfg]);
   assert.deepStrictEqual(skipped, { settings: cfg });
-  assert.deepStrictEqual(windowCalls, [["closeSettings"], ["openWizard"], ["openSettings", undefined], ["closeWizard"]]);
+  assert.deepStrictEqual(windowCalls, [["openWizard"], ["openSettings", undefined], ["closeWizard"]]);
 });
 
 test("settings:get reports the OS start-on-boot state, or the stored one if the OS can't say", async () => {

@@ -50,6 +50,8 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       () => run(`document.querySelectorAll("#usage-days li").length === 14 && document.getElementById("typing-wpm").value !== ""`),
       "Usage did not render its 14 days and saved settings"
     );
+    // App statistics (memory, loaded models) live on the Models page now.
+    await run(`activateTab("models", { anchor: "runtime-card" }); true`);
     await waitFor(() => run(`document.getElementById("runtime-memory").textContent.match(/[\\d.,]+ [MG]iB/) !== null`),
       "the Usage shortcut did not bring a current memory sample into view", 800).catch(async err => {
       const details = await run(`({ text: document.getElementById("runtime-card").innerText,
@@ -67,6 +69,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
         document.getElementById("runtime-unload").disabled
     `));
     const unload = await win.webContents.executeJavaScript(`earheart.invoke("usage:unload-models")`, true);
+    await run(`openSection("usage"); true`);
     check("unloading with nothing loaded succeeds", unload && unload.ok === true);
     const shown = await run(`JSON.stringify({
       takes: document.getElementById("usage-takes").textContent,
@@ -76,7 +79,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       streak: document.getElementById("usage-streak").textContent,
       saved: document.getElementById("usage-saved").textContent,
       note: document.getElementById("usage-estimate-note").textContent,
-      label: [...document.querySelectorAll("#tab-usage dt")].map((dt) => dt.textContent),
+      label: [...document.querySelectorAll("#group-usage dt")].map((dt) => dt.textContent),
       firstDay: document.querySelector("#usage-days li .usage-day-words").textContent,
       barWidth: document.querySelector("#usage-days li .usage-day-fill").style.width,
       emptyHidden: document.getElementById("usage-empty").hidden,
@@ -211,7 +214,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       return true;
     })()`);
     const hint = await run(`!document.getElementById("usage-off-hint").hidden`);
-    await run(`document.getElementById("save").click(); true`);
+    await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
     await waitFor(() => run(`document.getElementById("usage-baseline").textContent === "60"`), "the new baseline did not reach the estimate");
     await savedThenClose(win, "Usage settings Save did not report Saved");
     const stored = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8"));

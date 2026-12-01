@@ -44,7 +44,7 @@ async function transform(request, signal) {
     // plain answer, not a worker error naming "cleanup".
     const readiness = engines.getCleanupReadiness({ enabled: true, engine: "builtin", builtin: all.cleanup.builtin });
     if (!readiness.ok) {
-      throw new Error("The local text model isn't downloaded yet. Download it in Settings → Cleanup, or set up a remote service in Settings → Commands.");
+      throw new Error("The local text model isn't downloaded yet. Download it in Settings → Models, or set up a remote service in Settings → Dictation → Voice commands.");
     }
   }
   return route.transform(request, cfg, signal, {

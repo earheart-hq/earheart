@@ -71,7 +71,7 @@ make smoke                     # boots the full app with --smoke-test and exits
 make engine-smoke              # boot the engine worker, round-trip a ping
 make overlay-smoke             # drive the overlay with a fake mic, check capture/UI sync
 make double-tap-check          # real global shortcut via xdotool through the double-tap recognizer (Linux/X11)
-make settings-smoke            # drive the settings window, check the index/scroll-spy contract
+make settings-smoke            # drive the settings window, check the page rail, search and live apply
 make approval-smoke            # tool servers: settings card, approval window, fixture MCP server
 make command-smoke             # drive the voice command card, check Apply/Copy/cancel rules
 ```
@@ -83,12 +83,14 @@ overlay page against Chromium's fake audio device and asserts the dictation
 capture contract: "Listening…" only appears once samples actually flow, the
 captured WAV covers everything said from that moment, and stop/cancel racing
 mic startup still resolve. The settings-smoke step drives the real settings
-window and asserts the settings-page contract: every section renders on one
-scroll, the index's scroll-spy highlight and focus handoff work, the roving
-tabindex is seated at load, a setting saved from the tray reaches an open
-Settings window or wizard without discarding unsaved edits, and a microphone
-chosen while device enumeration is pending survives it and Save writes that
-choice to disk.
+window and asserts the settings-page contract: one page shows at a time and
+scrolls inside the panel, the rail switches pages by click and arrow key and
+hands focus to the page heading, Search settings filters rows across pages,
+the roving tabindex is seated at load, changes apply live with no Save or Close
+button (a built-in model that isn't downloaded yet is downloaded and then
+switched to), a setting saved from the tray reaches an open Settings window or
+wizard without discarding edits still waiting to apply, and a microphone
+chosen while device enumeration is pending survives it and reaches disk.
 The settings smoke also drives Commands with real keyboard events: search,
 selection, Escape/Tab focus, singleton opening, safe History text, stale replies,
 selected-card navigation and preservation of unsaved Settings fields. Commands
@@ -339,10 +341,17 @@ download's `error` until a new transfer starts, so a window opened after the
 wizard records survive step navigation and consume progress plus terminal
 events. `models:download` with `join: true` returns an in-flight transfer's
 own outcome instead of "Already downloading", without taking it over.
-Settings' Save uses it: `renderer/model-save.js` lists the selected built-in
-models that are missing, Save downloads each (speech first) and re-collects
-the form until none is missing, and only then calls `settings:save`
-(persist-after-download; a failed or cancelled download saves nothing).
+Settings' live apply uses it (`renderer/settings.js`, "live apply"). There is
+no Save button: `requestSave` calls `saveSettings` a beat after a switch, select
+or hotkey changes, and after a pause in typing or when a text field loses focus.
+`renderer/model-save.js` lists the built-in models the form would run that
+aren't downloaded; any the change newly selects go to `settings:save` held at
+the saved value, then `downloadThenSwitch` downloads each (one transfer per
+model) and applies the form again, which switches to it. A failed or cancelled
+download keeps the previous model and says so in the header's save line; the
+chosen model stays selected with its row's Retry, and later unrelated saves
+keep holding it back without restarting the download (`failedSwitches`). Always replace or Dictionary text that doesn't parse is
+likewise held at its last good value, with "Not applied — …" under the field.
 The wizard's Finish setup restarts a failed optional cleanup download in the
 background before saving. Speech starts after explicit consent, with optional cleanup queued
 behind speech readiness. The selected default comes from settings. Pipeline

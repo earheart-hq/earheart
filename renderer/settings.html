@@ -18,47 +18,55 @@
         <h1 data-i18n="settings.earheart">Earheart</h1>
         <p data-i18n="settings.pressTheHotkeySpeakPress">Press the hotkey, speak, press it again — your words appear where you type.</p>
       </div>
+      <!-- Changes apply as they are made; this line says what happened to the
+           last one (Saving…, Saved, or why it wasn't). -->
+      <p id="save-status" class="status save-line" role="status" aria-live="polite"></p>
       <p id="commands-status" class="status" role="status"></p>
       <button id="commands" class="ghost">Commands… <span id="commands-shortcut"></span></button>
     </header>
 
     <div class="deck">
-      <nav id="tabs" aria-label="Settings sections" data-i18n-attr="aria-label:settings.tabsAriaLabel">
-        <button class="tab active" id="tabbtn-general" data-tab="general" aria-current="true">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
-          <span class="tab-label" data-i18n="settings.general">General</span>
-        </button>
-        <button class="tab" data-tab="live">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></svg>
-          <span class="tab-label" data-i18n="settings.liveTranscript">Live transcript</span>
-        </button>
-        <button class="tab" data-tab="stt">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>
-          <span class="tab-label" data-i18n="settings.speechtotext">Speech-to-text</span>
-        </button>
-        <button class="tab" data-tab="cleanup">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
-          <span class="tab-label" data-i18n="settings.cleanup">Cleanup</span>
-        </button>
-        <button class="tab" data-tab="snippets">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M21 5H3"></path><path d="M15 12H3"></path><path d="M17 19H3"></path></svg>
-          <span class="tab-label" data-i18n="settings.snippets">Snippets</span>
-        </button>
-        <button class="tab" data-tab="history">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
-          <span class="tab-label" data-i18n="settings.history">History</span>
-        </button>
-        <button class="tab" data-tab="usage">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M5 21v-6"></path><path d="M12 21V3"></path><path d="M19 21V9"></path></svg>
-          <span class="tab-label" data-i18n="settings.usage">Usage</span>
-        </button>
-        <button class="tab" data-tab="advanced">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
-          <span class="tab-label" data-i18n="settings.advanced">Advanced</span>
-        </button>
-      </nav>
+      <div class="rail">
+        <div class="rail-search">
+          <svg class="rail-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <label for="settings-search" class="sr-only">Search settings</label>
+          <input type="search" id="settings-search" placeholder="Search settings" data-i18n-attr="placeholder:settings.searchPlaceholder" maxlength="80" autocomplete="off" spellcheck="false" aria-controls="settings-pages" aria-describedby="settings-search-result" />
+        </div>
+        <nav id="tabs" aria-label="Settings sections" data-i18n-attr="aria-label:settings.tabsAriaLabel">
+          <button class="tab active" id="tabbtn-dictation" data-tab="dictation" aria-current="page">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
+            <span class="tab-label" data-i18n="settings.page.dictation">Dictation</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+          <button class="tab" data-tab="sound">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.4 18.4a9 9 0 0 0 0-12.8"></path></svg>
+            <span class="tab-label" data-i18n="settings.page.sound">Microphone &amp; sound</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+          <button class="tab" data-tab="models">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"></rect><rect width="6" height="6" x="9" y="9" rx="1"></rect><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"></path></svg>
+            <span class="tab-label" data-i18n="settings.page.models">Models</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+          <button class="tab" data-tab="words">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
+            <span class="tab-label" data-i18n="settings.page.words">Words</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+          <button class="tab" data-tab="activity">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+            <span class="tab-label" data-i18n="settings.page.activity">Activity</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+          <button class="tab" data-tab="system">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
+            <span class="tab-label" data-i18n="settings.page.system">System</span>
+            <span class="tab-count" aria-hidden="true"></span>
+          </button>
+        </nav>
+      </div>
 
-      <main>
+      <main id="settings-pages">
       <div id="wizard-banner" class="banner" hidden>
         <span>
           <strong id="wizard-banner-title">You're set.</strong> <span id="wizard-saved-message"></span>
@@ -67,549 +75,617 @@
         <button id="wizard-banner-dismiss" class="ghost" data-i18n="settings.wizardBannerDismiss">Dismiss</button>
       </div>
 
-      <!-- General -->
-      <section id="tab-general" class="panel" aria-labelledby="legend-general">
-        <h2 class="legend" tabindex="-1" id="legend-general">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
-          General
-        </h2>
-        <div class="card">
-          <div class="card-title" data-i18n="settings.hotkeys">Hotkeys</div>
-          <div class="field">
-            <label for="hotkey" data-i18n="settings.globalHotkey">Global hotkey</label>
-            <div class="row">
-              <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
-              <button id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
-            </div>
-            <p class="hint">
-              Press to start dictating, again to stop and transcribe.
-              <span data-os="wayland" hidden>On Wayland, bind a system shortcut to
-              <code>earheart --toggle</code>.</span>
-            </p>
-            <p id="hotkey-status" class="status" aria-live="polite"></p>
-          </div>
+      <p id="settings-search-result" class="search-result" role="status" aria-live="polite"></p>
 
-          <div class="field">
-            <label for="activation-mode">Hotkey activation</label>
-            <select id="activation-mode">
-              <option value="toggle">Press once to start</option>
-              <option value="double-tap">Double-tap to start</option>
-            </select>
-            <p class="hint">
-              Two quick presses start hands-free dictation; one press stops it.
-              <span data-os="wayland" hidden>On Wayland, bind <code>earheart --tap</code>.</span>
-            </p>
-          </div>
-
-          <div class="field" id="double-tap-window-field">
-            <label for="double-tap-window">Double-tap window (ms)</label>
-            <input id="double-tap-window" type="number" min="250" max="1000" step="50" />
-            <p class="hint">
-              Longest gap between the two taps, 250–1000. Raise it if double
-              taps are missed.
-            </p>
-          </div>
-
-          <div class="field">
-            <label for="pause-hotkey" data-i18n="settings.pauseHotkey">Pause hotkey</label>
-            <div class="row">
-              <input id="pause-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
-              <button id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
-            </div>
-            <p class="hint">
-              Optional. Pauses and resumes the take without ending it.
-              <span data-os="wayland" hidden>On Wayland, bind <code>earheart --pause</code>.</span>
-            </p>
-            <p id="pause-hotkey-status" class="status" aria-live="polite"></p>
-          </div>
-
-          <div class="field">
-            <label for="discard-hotkey" data-i18n="settings.discardHotkey">Discard hotkey</label>
-            <div class="row">
-              <input id="discard-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
-              <button id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
-            </div>
-            <p class="hint">
-              Optional. Throws away the dictation in progress.
-              <span data-os="wayland" hidden>On Wayland, bind <code>earheart --discard</code>.</span>
-            </p>
-            <p id="discard-hotkey-status" class="status" aria-live="polite"></p>
-          </div>
-          <div class="field">
-            <label for="correct-hotkey" data-i18n="settings.correctLastTranscriptHotkey">Correct last transcript hotkey</label>
-            <div class="row">
-              <input id="correct-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
-              <button id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
-            </div>
-            <p class="hint">Optional. Opens your last transcript to fix a spelling and remember it. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --correct-last</code>.</span></p>
-            <p id="correct-hotkey-status" class="status" aria-live="polite"></p>
-          </div>
-          <div class="field">
-            <label for="palette-hotkey">Commands hotkey</label>
-            <div class="row">
-              <input id="palette-hotkey" readonly placeholder="Not set — click, then press a key combination" />
-              <button id="palette-hotkey-clear" class="ghost">Clear</button>
-            </div>
-            <p class="hint">Opens navigation, actions and saved dictations. Leave empty to turn it off. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --palette</code>.</span></p>
-            <p id="palette-hotkey-status" class="status" aria-live="polite"></p>
-          </div>
-
+      <!-- Dictation: how a take starts and where its words go -->
+      <section id="tab-dictation" class="panel" aria-labelledby="legend-dictation">
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-dictation">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
+            <span data-i18n="settings.page.dictation">Dictation</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.dictationSummary">How you start a dictation and where the words go.</p>
         </div>
 
-        <div class="card">
-          <div class="card-title" data-i18n="settings.microphone">Microphone</div>
-          <div class="field">
-            <label for="mic-mode">How to choose</label>
-            <select id="mic-mode">
-              <option value="manual">Use the microphone below</option>
-              <option value="auto">Choose automatically</option>
-            </select>
-            <p class="hint">
-              Uses the system default if it is allowed below, otherwise the first allowed microphone.
-            </p>
-          </div>
-          <div id="mic-auto-options" hidden>
-            <label class="toggle">
-              <span class="toggle-text">
-                <span class="t">Allow Bluetooth microphones</span>
-                <span class="d">Off keeps headsets out of automatic selection, so their playback quality stays high.</span>
-              </span>
-              <input type="checkbox" id="mic-bluetooth" class="switch" role="switch" />
-            </label>
-            <label class="toggle">
-              <span class="toggle-text">
-                <span class="t">Allow virtual microphones</span>
-                <span class="d">Loopbacks and audio-routing devices.</span>
-              </span>
-              <input type="checkbox" id="mic-virtual" class="switch" role="switch" />
-            </label>
-            <p id="mic-class-hint" class="hint" aria-live="polite" hidden>
-              This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.
-            </p>
-            <p id="mic-auto-status" class="hint" aria-live="polite"></p>
-          </div>
-          <div class="field">
-            <label for="mic-device" class="sr-only" data-i18n="settings.microphone2">Microphone</label>
-            <select id="mic-device">
-              <option value="" data-i18n="settings.systemDefault">System default</option>
-            </select>
-            <p class="hint">
-              Used when the choice above is this microphone. System default follows your OS.
-            </p>
-            <p id="mic-device-status" class="hint" aria-live="polite"></p>
-          </div>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.playSoundsWhenRecordingStarts">Play sounds when recording starts and stops</span>
-              <span class="d" data-i18n="settings.aShortToneOnceThe">A tone when the microphone starts capturing (speak after it), one when you stop, and a low one if it fails.</span>
-            </span>
-            <input type="checkbox" id="record-sounds" class="switch" role="switch" />
-          </label>
-          <div class="field">
-            <label for="record-sound-volume" data-i18n="settings.soundVolume">Sound volume (%)</label>
-            <div class="row">
-              <input id="record-sound-volume" type="number" min="5" max="100" step="5" />
-              <button id="record-sound-test" class="ghost" type="button" aria-label="Play the start and stop sounds" data-i18n="settings.recordSoundTest" data-i18n-attr="aria-label:settings.recordSoundTestAriaLabel">Play</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" id="background-audio-card">
-          <div class="card-title" data-i18n="settings.backgroundAudio">Background audio</div>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.lowerOtherAudioWhileRecording">Lower other audio while recording</span>
-              <span class="d" data-i18n="settings.musicVideosAndCallsGet">Music, videos and calls get quieter while you record and come back when you stop.</span>
-            </span>
-            <input type="checkbox" id="duck-other-audio" class="switch" role="switch" />
-          </label>
-          <div class="field">
-            <label for="duck-level" data-i18n="settings.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
-            <input id="duck-level" type="number" min="0" max="80" step="5" />
-            <p id="duck-status" class="hint" aria-live="polite">Checking this system's volume controls…</p>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title" id="output-mode-title" data-i18n="settings.whereTheTextGoes">Where the text goes</div>
-          <div class="field">
-            <div class="options" role="radiogroup" aria-labelledby="output-mode-title">
-              <label class="option">
-                <input type="radio" name="output-mode" value="paste" />
-                <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
-                <span class="option-text" data-i18n="settings.pasteIntoTheActiveApp">Paste into the active app</span>
-              </label>
-              <label class="option">
-                <input type="radio" name="output-mode" value="paste-copy" />
-                <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="11" height="14" rx="2"/><rect x="9" y="2" width="11" height="14" rx="2"/></svg>
-                <span class="option-text" data-i18n="settings.pasteAndKeepTheTranscript">Paste and keep the transcript on the clipboard</span>
-              </label>
-              <label class="option">
-                <input type="radio" name="output-mode" value="clipboard" />
-                <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><rect x="5" y="6" width="14" height="15" rx="2"/></svg>
-                <span class="option-text" data-i18n="settings.copyToClipboardOnlyIll">Copy to clipboard only — I'll paste myself</span>
-              </label>
-            </div>
-            <p class="hint" data-i18n="settings.pastingInsertsTheTranscriptAt">
-              Pasting briefly uses the clipboard; plain paste puts back what was there.
-            </p>
-          </div>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.deliverAsOneLine">Deliver as one line</span>
-              <span class="d" data-i18n="settings.forAgentsInATerminal">For terminal agents (Claude Code, Codex CLI), where a pasted line break can send the prompt early. History keeps the original.</span>
-            </span>
-            <input type="checkbox" id="output-single-line" class="switch" role="switch" />
-          </label>
-        </div>
-
-        <div class="card" id="accessibility-field" hidden>
-          <div class="card-title" data-i18n="settings.autopastePermission">Auto-paste permission</div>
-          <div class="row">
-            <button id="accessibility-fix" class="ghost">Fix auto-paste permission…</button>
-            <span id="accessibility-status" class="status" aria-live="polite"></span>
-          </div>
-          <p class="hint" data-i18n="settings.autopasteTypesIntoTheFocused">
-            Auto-paste needs the Accessibility and Automation permissions. If pasting stopped working, click to check both and open the System Settings pane that needs attention.
-          </p>
-        </div>
-
-        <div class="card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.startEarheartWhenILog">Start Earheart when I log in</span>
-              <span class="d" data-i18n="settings.launchesInTheBackgroundSystem">Starts in the background after you sign in.</span>
-            </span>
-            <input type="checkbox" id="start-on-boot" class="switch" role="switch" />
-          </label>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t">Press Enter to stop and paste</span>
-              <span class="d">Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.</span>
-            </span>
-            <input type="checkbox" id="enter-to-stop" class="switch" role="switch" />
-          </label>
-        </div>
-
-        <div class="card">
-          <div class="card-title" data-i18n="settings.appearance.title">Appearance</div>
-          <div class="field">
-            <label for="appearance" class="sr-only" data-i18n="settings.appearance.title">Appearance</label>
-            <select id="appearance">
-              <option value="system" data-i18n="settings.appearance.system">System</option>
-              <option value="light" data-i18n="settings.appearance.light">Light</option>
-              <option value="dark" data-i18n="settings.appearance.dark">Dark</option>
-            </select>
-            <p class="hint" data-i18n="settings.appearance.hint">
-              Light or dark for the overlay and every window. System follows your OS.
-            </p>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title" data-i18n="settings.language.title">Language</div>
-          <div class="field">
-            <label for="ui-language" class="sr-only" data-i18n="settings.language.label">Interface language</label>
-            <select id="ui-language">
-              <option value="system" data-i18n="settings.language.system">System default</option>
-              <!-- One option per shipped locale, named in its own language; filled by settings.js -->
-            </select>
-            <p class="hint" data-i18n="settings.language.hint">
-              Menus, settings and notifications. Doesn't change the language you dictate in.
-            </p>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">Voice commands</div>
-          <p class="hint">
-            Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.
-          </p>
-          <div class="field">
-            <label for="commands-hotkey">Voice command hotkey</label>
-            <div class="row">
-              <input id="commands-hotkey" readonly placeholder="Not set — click, then press a key combination" />
-              <button id="commands-hotkey-clear" class="ghost">Clear</button>
-            </div>
-            <p class="hint">Optional. <span data-os="darwin" hidden>Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden>Also in the tray icon's menu.</span> <span data-os="wayland" hidden>On Wayland, bind <code>earheart --command</code>.</span></p>
-            <p id="commands-hotkey-status" class="status" aria-live="polite"></p>
-          </div>
-          <div class="field">
-            <label for="commands-engine">Writing model</label>
-            <select id="commands-engine">
-              <option value="builtin">On this computer (uses the Cleanup model)</option>
-              <option value="remote">A remote service I name here</option>
-            </select>
-            <p id="commands-engine-hint" class="hint"></p>
-          </div>
-          <div id="commands-remote" hidden>
-            <p class="hint">
-              <strong>Your selected text and what you say are sent to this service</strong>, for voice commands only.
-            </p>
-            <div class="field">
-              <label for="commands-url">Base URL</label>
-              <input id="commands-url" placeholder="https://api.example.com/v1" />
-            </div>
-            <div class="field">
-              <label for="commands-key">API key <span class="muted">(optional for local servers)</span></label>
-              <input id="commands-key" type="password" autocomplete="off" />
-              <p id="commands-key-storage" class="hint" aria-live="polite"></p>
-            </div>
-            <div class="field">
-              <label for="commands-model">Model</label>
-              <input id="commands-model" placeholder="llama3.2" />
-            </div>
-          </div>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.commandsAllowApply">Let me replace the selection from the result card</span>
-              <span class="d" data-i18n="settings.commandsAllowApplyHint">Only when you press the button and the same window and selection are still there. Otherwise the result is copied.</span>
-            </span>
-            <input id="commands-allow-apply" type="checkbox" class="switch" role="switch" />
-          </label>
-          <p id="commands-capabilities" class="hint"></p>
-        </div>
-      </section>
-
-      <!-- Live transcript -->
-      <section id="tab-live" class="panel" aria-labelledby="legend-live">
-        <h2 class="legend" tabindex="-1" id="legend-live">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></svg>
-          Live transcript
-        </h2>
-        <div class="card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.showALiveTranscriptWhile">Show a live transcript while you speak</span>
-              <span class="d" data-i18n="settings.fillsInTheOverlayAs">
-                Shows your words in the overlay as you talk. Uses some extra CPU while recording.
-              </span>
-            </span>
-            <input type="checkbox" id="stt-live-preview" class="switch" role="switch" />
-          </label>
-        </div>
-      </section>
-
-      <!-- STT -->
-      <section id="tab-stt" class="panel" aria-labelledby="legend-stt">
-        <h2 class="legend" tabindex="-1" id="legend-stt">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>
-          Speech-to-text
-        </h2>
-        <div class="card">
-          <div class="card-title" id="stt-engine-title" data-i18n="settings.transcriptionEngine">Transcription engine</div>
-          <div class="field">
-            <div class="segmented" role="radiogroup" aria-labelledby="stt-engine-title">
-              <label>
-                <input type="radio" name="stt-engine" value="builtin" />
-                On this computer
-              </label>
-              <label>
-                <input type="radio" name="stt-engine" value="external" />
-                OpenAI-compatible
-              </label>
-            </div>
-            <p class="hint" data-i18n="settings.builtinRunsNvidiaParakeetPrivately">
-              Built-in runs NVIDIA Parakeet on this computer. OpenAI-compatible uses a local server, OpenAI, Groq and similar.
-            </p>
-            <!-- One live region per card, wrapping both states: the pill is swapped
-                 by hiding one div and showing the other, so the announcement has to
-                 come from a container that never moves. Switching engines is the one
-                 choice here that changes where your audio/words go — a screen reader
-                 hears that consequence, not just the radio label. -->
-            <div class="state-badge-slot" aria-live="polite">
-              <div class="state-badge state-badge-private" id="stt-engine-state-builtin">
-                <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                Runs on this device — your audio never leaves it
+        <section class="group" aria-label="Essentials">
+          <div class="card list">
+            <div class="field inline" data-keywords="shortcut key record start stop">
+              <div class="setting-text">
+                <label for="hotkey" data-i18n="settings.globalHotkey">Global hotkey</label>
+                <p class="hint">
+                  Press to start dictating, again to stop and transcribe.
+                  <span data-os="wayland" hidden>On Wayland, bind a system shortcut to
+                  <code>earheart --toggle</code>.</span>
+                </p>
               </div>
-              <div class="state-badge state-badge-external" id="stt-engine-state-external" hidden>
-                <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><line x1="21" y1="3" x2="10" y2="14"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
-                Sends audio to the endpoint below
+              <div class="row control">
+                <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
+                <button id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
               </div>
+              <p id="hotkey-status" class="status" aria-live="polite"></p>
             </div>
-          </div>
 
-          <div id="stt-builtin-fields">
-            <div class="field">
-              <label for="stt-builtin-model" data-i18n="settings.model">Model</label>
-              <select id="stt-builtin-model"></select>
+            <div class="field inline" data-keywords="double tap hands-free shortcut">
+              <div class="setting-text">
+                <label for="activation-mode">Hotkey activation</label>
+                <p class="hint">
+                  Two quick presses start hands-free dictation; one press stops it.
+                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --tap</code>.</span>
+                </p>
+              </div>
+              <select id="activation-mode" class="control">
+                <option value="toggle">Press once to start</option>
+                <option value="double-tap">Double-tap to start</option>
+              </select>
             </div>
-            <div id="stt-model-manage" class="model-manage"></div>
 
-            <div class="field">
-              <label for="stt-hf-url" data-i18n="settings.addAModelFromHugging">Add a model from Hugging Face</label>
-              <input id="stt-hf-url"
-                placeholder="csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2" data-i18n-attr="placeholder:settings.sttHfUrlPlaceholder" />
-              <div class="row">
-                <button id="stt-hf-find" class="ghost" type="button" data-i18n="settings.sttHfFind">Find versions</button>
-                <button id="stt-hf-browse" class="ghost" type="button" data-i18n="settings.sttHfBrowse">Browse Hugging Face</button>
-                <span id="stt-hf-result" class="status" aria-live="polite"></span>
+            <div class="field inline" id="double-tap-window-field" data-keywords="double tap timing">
+              <div class="setting-text">
+                <label for="double-tap-window">Double-tap window (ms)</label>
+                <p class="hint">Longest gap between the two taps, 250–1000. Raise it if double taps are missed.</p>
               </div>
-              <div class="row" id="stt-hf-pick" hidden>
-                <select id="stt-hf-variant" aria-label="Model version" data-i18n-attr="aria-label:settings.sttHfVariantAriaLabel"></select>
-                <button id="stt-hf-add" type="button" data-i18n="settings.sttHfAdd">Add</button>
+              <input id="double-tap-window" class="control narrow" type="number" min="250" max="1000" step="50" />
+            </div>
+
+            <div class="field" data-keywords="output paste clipboard copy insert deliver">
+              <span class="field-label" id="output-mode-title" data-i18n="settings.whereTheTextGoes">Where the text goes</span>
+              <div class="options" role="radiogroup" aria-labelledby="output-mode-title">
+                <label class="option">
+                  <input type="radio" name="output-mode" value="paste" />
+                  <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+                  <span class="option-text" data-i18n="settings.pasteIntoTheActiveApp">Paste into the active app</span>
+                </label>
+                <label class="option">
+                  <input type="radio" name="output-mode" value="paste-copy" />
+                  <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="11" height="14" rx="2"/><rect x="9" y="2" width="11" height="14" rx="2"/></svg>
+                  <span class="option-text" data-i18n="settings.pasteAndKeepTheTranscript">Paste and keep the transcript on the clipboard</span>
+                </label>
+                <label class="option">
+                  <input type="radio" name="output-mode" value="clipboard" />
+                  <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><rect x="5" y="6" width="14" height="15" rx="2"/></svg>
+                  <span class="option-text" data-i18n="settings.copyToClipboardOnlyIll">Copy to clipboard only — I'll paste myself</span>
+                </label>
               </div>
-              <p class="hint">
-                A Hugging Face URL or owner/model of a sherpa-onnx transducer or Whisper export, such as
-                <code>csukuangfj/sherpa-onnx-whisper-turbo</code>. Downloads are verified when Hugging Face publishes a checksum.
+              <p class="hint" data-i18n="settings.pastingInsertsTheTranscriptAt">
+                Pasting briefly uses the clipboard; plain paste puts back what was there.
               </p>
             </div>
-          </div>
 
-          <div id="stt-external-fields">
-            <div class="field">
-              <label for="stt-url" data-i18n="settings.baseUrl">Base URL</label>
-              <input id="stt-url" placeholder="http://127.0.0.1:8484/v1" data-i18n-attr="placeholder:settings.sttUrlPlaceholder" />
-              <p class="hint">The app calls <code>{base URL}/audio/transcriptions</code>.</p>
-            </div>
-            <div class="field">
-              <label for="stt-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
-              <input id="stt-key" type="password" autocomplete="off" />
-              <p id="stt-key-storage" class="hint" aria-live="polite"></p>
-            </div>
-            <div class="grid-2">
-              <div class="field">
-                <label for="stt-model" data-i18n="settings.model2">Model</label>
-                <input id="stt-model" placeholder="parakeet" list="stt-model-list" data-i18n-attr="placeholder:settings.sttModelPlaceholder" />
-                <datalist id="stt-model-list"></datalist>
+            <label class="toggle" data-keywords="terminal claude code codex newline single line">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.deliverAsOneLine">Deliver as one line</span>
+                <span class="d" data-i18n="settings.forAgentsInATerminal">For terminal agents (Claude Code, Codex CLI), where a pasted line break can send the prompt early. History keeps the original.</span>
+              </span>
+              <input type="checkbox" id="output-single-line" class="switch" role="switch" />
+            </label>
+
+            <label class="toggle" data-keywords="enter return key stop">
+              <span class="toggle-text">
+                <span class="t">Press Enter to stop and paste</span>
+                <span class="d">Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.</span>
+              </span>
+              <input type="checkbox" id="enter-to-stop" class="switch" role="switch" />
+            </label>
+
+            <label class="toggle" id="live-preview-row" data-keywords="live preview streaming overlay words as you talk">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.showALiveTranscriptWhile">Show a live transcript while you speak</span>
+                <span class="d" data-i18n="settings.fillsInTheOverlayAs">
+                  Shows your words in the overlay as you talk. Uses some extra CPU while recording.
+                </span>
+              </span>
+              <input type="checkbox" id="stt-live-preview" class="switch" role="switch" />
+            </label>
+          </div>
+        </section>
+
+        <section class="group" id="accessibility-field" aria-labelledby="accessibility-title" hidden>
+          <h3 class="group-title" id="accessibility-title" data-i18n="settings.autopastePermission">Auto-paste permission</h3>
+          <div class="card list">
+            <div class="field inline" data-keywords="accessibility automation macos permission paste">
+              <div class="setting-text">
+                <span class="field-label">Accessibility and Automation</span>
+                <p class="hint" data-i18n="settings.autopasteTypesIntoTheFocused">
+                  Auto-paste needs the Accessibility and Automation permissions. If pasting stopped working, click to check both and open the System Settings pane that needs attention.
+                </p>
               </div>
-              <div class="field">
-                <label for="stt-language">Language <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
-                <input id="stt-language" placeholder="auto" data-i18n-attr="placeholder:settings.sttLanguagePlaceholder" />
-              </div>
-            </div>
-            <div class="row">
-              <button id="stt-fetch-models" class="ghost" type="button" data-i18n="settings.sttFetchModels">Fetch models</button>
-              <span id="stt-fetch-result" class="status" aria-live="polite"></span>
-            </div>
-            <div class="row">
-              <button id="stt-test" data-i18n="settings.sttTest">Test connection</button>
-              <span id="stt-test-result" class="status" aria-live="polite"></span>
+              <button id="accessibility-fix" class="ghost control">Fix auto-paste permission…</button>
+              <p id="accessibility-status" class="status" aria-live="polite"></p>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section class="group" aria-labelledby="other-hotkeys-title">
+          <h3 class="group-title" data-i18n="settings.otherHotkeys" id="other-hotkeys-title">Other hotkeys</h3>
+          <div class="card list">
+            <div class="field inline" data-keywords="shortcut key pause resume">
+              <div class="setting-text">
+                <label for="pause-hotkey" data-i18n="settings.pauseHotkey">Pause hotkey</label>
+                <p class="hint">
+                  Pauses and resumes the take without ending it.
+                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --pause</code>.</span>
+                </p>
+              </div>
+              <div class="row control">
+                <input id="pause-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
+                <button id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
+              </div>
+              <p id="pause-hotkey-status" class="status" aria-live="polite"></p>
+            </div>
+
+            <div class="field inline" data-keywords="shortcut key cancel throw away">
+              <div class="setting-text">
+                <label for="discard-hotkey" data-i18n="settings.discardHotkey">Discard hotkey</label>
+                <p class="hint">
+                  Throws away the dictation in progress.
+                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --discard</code>.</span>
+                </p>
+              </div>
+              <div class="row control">
+                <input id="discard-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
+                <button id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
+              </div>
+              <p id="discard-hotkey-status" class="status" aria-live="polite"></p>
+            </div>
+
+            <div class="field inline" data-keywords="shortcut key fix spelling correction">
+              <div class="setting-text">
+                <label for="correct-hotkey" data-i18n="settings.correctLastTranscriptHotkey">Correct last transcript hotkey</label>
+                <p class="hint">Opens your last transcript to fix a spelling and remember it. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --correct-last</code>.</span></p>
+              </div>
+              <div class="row control">
+                <input id="correct-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
+                <button id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
+              </div>
+              <p id="correct-hotkey-status" class="status" aria-live="polite"></p>
+            </div>
+
+            <div class="field inline" data-keywords="shortcut key palette navigation">
+              <div class="setting-text">
+                <label for="palette-hotkey">Commands hotkey</label>
+                <p class="hint">Opens navigation, actions and saved dictations. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --palette</code>.</span></p>
+              </div>
+              <div class="row control">
+                <input id="palette-hotkey" readonly placeholder="Not set — click to set" />
+                <button id="palette-hotkey-clear" class="ghost">Clear</button>
+              </div>
+              <p id="palette-hotkey-status" class="status" aria-live="polite"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="group" id="group-commands" aria-labelledby="commands-title">
+          <h3 class="group-title" data-i18n="settings.voiceCommands" id="commands-title">Voice commands</h3>
+          <p class="group-desc">
+            Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.
+          </p>
+          <div class="card list">
+            <div class="field inline" data-keywords="shortcut key rewrite write">
+              <div class="setting-text">
+                <label for="commands-hotkey">Voice command hotkey</label>
+                <p class="hint"><span data-os="darwin" hidden>Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden>Also in the tray icon's menu.</span> <span data-os="wayland" hidden>On Wayland, bind <code>earheart --command</code>.</span></p>
+              </div>
+              <div class="row control">
+                <input id="commands-hotkey" readonly placeholder="Not set — click to set" />
+                <button id="commands-hotkey-clear" class="ghost">Clear</button>
+              </div>
+              <p id="commands-hotkey-status" class="status" aria-live="polite"></p>
+            </div>
+            <div class="field" data-keywords="llm model remote openai ollama">
+              <label for="commands-engine">Writing model</label>
+              <select id="commands-engine">
+                <option value="builtin">On this computer (uses the Cleanup model)</option>
+                <option value="remote">A remote service I name here</option>
+              </select>
+              <p id="commands-engine-hint" class="hint"></p>
+            </div>
+            <div id="commands-remote" hidden>
+              <p class="field notice">
+                <strong>Your selected text and what you say are sent to this service</strong>, for voice commands only.
+              </p>
+              <div class="field">
+                <label for="commands-url">Base URL</label>
+                <input id="commands-url" placeholder="https://api.example.com/v1" />
+              </div>
+              <div class="field">
+                <label for="commands-key">API key <span class="muted">(optional for local servers)</span></label>
+                <input id="commands-key" type="password" autocomplete="off" />
+                <p id="commands-key-storage" class="hint" aria-live="polite"></p>
+              </div>
+              <div class="field">
+                <label for="commands-model">Model</label>
+                <input id="commands-model" placeholder="llama3.2" />
+              </div>
+            </div>
+            <label class="toggle" data-keywords="apply replace selection">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.commandsAllowApply">Let me replace the selection from the result card</span>
+                <span class="d" data-i18n="settings.commandsAllowApplyHint">Only when you press the button and the same window and selection are still there. Otherwise the result is copied.</span>
+              </span>
+              <input id="commands-allow-apply" type="checkbox" class="switch" role="switch" />
+            </label>
+          </div>
+          <p id="commands-capabilities" class="hint group-foot"></p>
+        </section>
+
+        <details class="more" id="dictation-more">
+          <summary data-i18n="settings.moreOptions">More options</summary>
+          <section class="group" aria-label="Limits">
+            <div class="card list">
+              <div class="field inline" data-keywords="max length limit cap seconds">
+                <div class="setting-text">
+                  <label for="max-seconds" data-i18n="settings.maxDictationLengthS">Max dictation length (s)</label>
+                  <p class="hint">At the cap, the dictation stops and transcribes; nothing is lost. 10–3600 seconds.</p>
+                </div>
+                <input id="max-seconds" class="control narrow" type="number" min="10" max="3600" step="10" />
+              </div>
+            </div>
+          </section>
+        </details>
       </section>
 
-      <!-- Cleanup -->
-      <section id="tab-cleanup" class="panel" aria-labelledby="legend-cleanup">
-        <h2 class="legend" tabindex="-1" id="legend-cleanup">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
-          Cleanup
-        </h2>
-        <div class="card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.cleanUpTranscriptsAutomatically">Clean up transcripts automatically</span>
-              <span class="d" data-i18n="settings.afterTranscriptionALanguageModel">
-                A language model fixes punctuation and removes filler words and false starts.
-              </span>
-            </span>
-            <input type="checkbox" id="cleanup-enabled" class="switch" role="switch" />
-          </label>
+      <!-- Microphone & sound -->
+      <section id="tab-sound" class="panel" aria-labelledby="legend-sound" hidden>
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-sound">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.4 18.4a9 9 0 0 0 0-12.8"></path></svg>
+            <span data-i18n="settings.page.sound">Microphone &amp; sound</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.soundSummary">Which microphone listens, and what you hear while it does.</p>
         </div>
 
-        <div class="card">
-          <div class="card-title" data-i18n="settings.alwaysReplace">Always replace</div>
-          <div class="field">
-            <label for="cleanup-aliases">Heard words → spelling <span class="muted" data-i18n="settings.oneTermPerLine">(one term per line)</span></label>
-            <textarea id="cleanup-aliases" rows="4" spellcheck="false" aria-describedby="cleanup-aliases-hint"
-              placeholder="air heart, ear heart -> Earheart&#10;cooper netties -> Kubernetes"></textarea>
-            <p id="cleanup-aliases-hint" class="hint" data-i18n="settings.cleanupAliasesHint">
-              Exact word replacements, applied to every dictation even with cleanup off. Code, paths and URLs are left alone.
-            </p>
+        <section class="group" aria-labelledby="microphone-title">
+          <h3 class="group-title" id="microphone-title" data-i18n="settings.microphone">Microphone</h3>
+          <div class="card list">
+            <div class="field inline" data-keywords="input device mic automatic">
+              <div class="setting-text">
+                <label for="mic-mode">How to choose</label>
+                <p class="hint">Automatic uses the system default if it is allowed below, otherwise the first allowed microphone.</p>
+              </div>
+              <select id="mic-mode" class="control">
+                <option value="manual">Use the microphone below</option>
+                <option value="auto">Choose automatically</option>
+              </select>
+            </div>
+            <div id="mic-auto-options" hidden>
+              <label class="toggle" data-keywords="bluetooth headset airpods">
+                <span class="toggle-text">
+                  <span class="t">Allow Bluetooth microphones</span>
+                  <span class="d">Off keeps headsets out of automatic selection, so their playback quality stays high.</span>
+                </span>
+                <input type="checkbox" id="mic-bluetooth" class="switch" role="switch" />
+              </label>
+              <label class="toggle" data-keywords="virtual loopback routing">
+                <span class="toggle-text">
+                  <span class="t">Allow virtual microphones</span>
+                  <span class="d">Loopbacks and audio-routing devices.</span>
+                </span>
+                <input type="checkbox" id="mic-virtual" class="switch" role="switch" />
+              </label>
+              <p id="mic-class-hint" class="field hint" aria-live="polite" hidden>
+                This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.
+              </p>
+              <p id="mic-auto-status" class="hint mic-auto-status" aria-live="polite"></p>
+            </div>
+            <div class="field inline" data-keywords="input device mic">
+              <div class="setting-text">
+                <label for="mic-device" data-i18n="settings.microphone2">Microphone</label>
+                <p class="hint">Used when the choice above is this microphone. System default follows your OS.</p>
+                <p id="mic-device-status" class="hint" aria-live="polite"></p>
+              </div>
+              <select id="mic-device" class="control">
+                <option value="" data-i18n="settings.systemDefault">System default</option>
+              </select>
+            </div>
           </div>
+        </section>
+
+        <section class="group" aria-labelledby="sounds-title">
+          <h3 class="group-title" data-i18n="settings.recordingSounds" id="sounds-title">Recording sounds</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="tone beep cue audio feedback">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.playSoundsWhenRecordingStarts">Play sounds when recording starts and stops</span>
+                <span class="d" data-i18n="settings.aShortToneOnceThe">A tone when the microphone starts capturing (speak after it), one when you stop, and a low one if it fails.</span>
+              </span>
+              <input type="checkbox" id="record-sounds" class="switch" role="switch" />
+            </label>
+            <div class="field inline" data-keywords="tone beep volume loudness">
+              <div class="setting-text">
+                <label for="record-sound-volume" data-i18n="settings.soundVolume">Sound volume (%)</label>
+              </div>
+              <div class="row control">
+                <input id="record-sound-volume" class="narrow" type="number" min="5" max="100" step="5" />
+                <button id="record-sound-test" class="ghost" type="button" aria-label="Play the start and stop sounds" data-i18n="settings.recordSoundTest" data-i18n-attr="aria-label:settings.recordSoundTestAriaLabel">Play</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="group" id="background-audio-card" aria-labelledby="background-audio-title">
+          <h3 class="group-title" id="background-audio-title" data-i18n="settings.backgroundAudio">Background audio</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="duck ducking music lower quieter">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.lowerOtherAudioWhileRecording">Lower other audio while recording</span>
+                <span class="d" data-i18n="settings.musicVideosAndCallsGet">Music, videos and calls get quieter while you record and come back when you stop.</span>
+              </span>
+              <input type="checkbox" id="duck-other-audio" class="switch" role="switch" />
+            </label>
+            <div class="field inline" data-keywords="duck ducking volume level">
+              <div class="setting-text">
+                <label for="duck-level" data-i18n="settings.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
+                <p id="duck-status" class="hint" aria-live="polite">Checking this system's volume controls…</p>
+              </div>
+              <input id="duck-level" class="control narrow" type="number" min="0" max="80" step="5" />
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- Models: speech-to-text and cleanup engines -->
+      <section id="tab-models" class="panel" aria-labelledby="legend-models" hidden>
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-models">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"></rect><rect width="6" height="6" x="9" y="9" rx="1"></rect><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"></path></svg>
+            <span data-i18n="settings.page.models">Models</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.modelsSummary">What turns speech into text and cleans it up, and where each one runs.</p>
         </div>
 
-        <div id="cleanup-fields">
-          <div class="card">
-            <div class="card-title" id="cleanup-engine-title" data-i18n="settings.cleanupEngine">Cleanup engine</div>
-            <div class="field">
-              <div class="segmented" role="radiogroup" aria-labelledby="cleanup-engine-title">
+        <section class="group" id="group-stt" aria-labelledby="stt-group-title">
+          <h3 class="group-title" id="stt-group-title" data-i18n="settings.speechtotext">Speech-to-text</h3>
+          <div class="card list">
+            <div class="field" data-keywords="engine transcription parakeet whisper openai groq local server">
+              <span class="field-label" id="stt-engine-title" data-i18n="settings.transcriptionEngine">Transcription engine</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="stt-engine-title">
                 <label>
-                  <input type="radio" name="cleanup-engine" value="builtin" />
+                  <input type="radio" name="stt-engine" value="builtin" />
                   On this computer
                 </label>
                 <label>
-                  <input type="radio" name="cleanup-engine" value="external" />
+                  <input type="radio" name="stt-engine" value="external" />
                   OpenAI-compatible
                 </label>
               </div>
-              <p class="hint" data-i18n="settings.builtinRunsAModelOn">
-                Built-in runs a model on this computer. OpenAI-compatible uses Ollama, LM Studio, OpenAI and similar.
-              </p>
               <!-- One live region per card, wrapping both states: the pill is swapped
                    by hiding one div and showing the other, so the announcement has to
                    come from a container that never moves. Switching engines is the one
                    choice here that changes where your audio/words go — a screen reader
                    hears that consequence, not just the radio label. -->
               <div class="state-badge-slot" aria-live="polite">
-                <div class="state-badge state-badge-private" id="cleanup-engine-state-builtin">
+                <div class="state-badge state-badge-private" id="stt-engine-state-builtin">
                   <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                  Runs on this device — your words never leave it
+                  Runs on this device — your audio never leaves it
                 </div>
-                <div class="state-badge state-badge-external" id="cleanup-engine-state-external" hidden>
+                <div class="state-badge state-badge-external" id="stt-engine-state-external" hidden>
                   <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><line x1="21" y1="3" x2="10" y2="14"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
-                  Sends the transcript to the endpoint below
+                  Sends audio to the endpoint below
                 </div>
               </div>
+              <p class="hint" data-i18n="settings.builtinRunsNvidiaParakeetPrivately">
+                Built-in runs NVIDIA Parakeet on this computer. OpenAI-compatible uses a local server, OpenAI, Groq and similar.
+              </p>
             </div>
 
-            <div id="cleanup-builtin-fields">
-              <div class="field">
-                <label for="cleanup-builtin-model" data-i18n="settings.model3">Model</label>
-                <select id="cleanup-builtin-model"></select>
+            <div id="stt-builtin-fields">
+              <div class="field" data-keywords="speech model parakeet whisper download">
+                <label for="stt-builtin-model" data-i18n="settings.model">Model</label>
+                <select id="stt-builtin-model"></select>
+                <div id="stt-model-manage" class="model-manage"></div>
               </div>
-              <div id="cleanup-model-manage" class="model-manage"></div>
 
-              <div class="field" id="cleanup-custom">
-                <label for="cleanup-hf-url" data-i18n="settings.addAModelFromHugging2">Add a model from Hugging Face</label>
-                <input id="cleanup-hf-url"
-                  placeholder="unsloth/gemma-3-1b-it-GGUF" data-i18n-attr="placeholder:settings.cleanupHfUrlPlaceholder" />
-                <div class="row">
-                  <button id="cleanup-hf-find" class="ghost" type="button" data-i18n="settings.cleanupHfFind">Find versions</button>
-                  <button id="cleanup-hf-browse" class="ghost" type="button" data-i18n="settings.cleanupHfBrowse">Browse Hugging Face</button>
-                  <span id="cleanup-hf-result" class="status" aria-live="polite"></span>
+              <details class="fold" data-keywords="hugging face huggingface custom import sherpa onnx">
+                <summary data-i18n="settings.addAModelFromHugging">Add a model from Hugging Face</summary>
+                <div class="field">
+                  <label for="stt-hf-url" class="sr-only">Hugging Face model</label>
+                  <input id="stt-hf-url"
+                    placeholder="csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2" data-i18n-attr="placeholder:settings.sttHfUrlPlaceholder" />
+                  <div class="row">
+                    <button id="stt-hf-find" class="ghost" type="button" data-i18n="settings.sttHfFind">Find versions</button>
+                    <button id="stt-hf-browse" class="ghost" type="button" data-i18n="settings.sttHfBrowse">Browse Hugging Face</button>
+                    <span id="stt-hf-result" class="status" aria-live="polite"></span>
+                  </div>
+                  <div class="row" id="stt-hf-pick" hidden>
+                    <select id="stt-hf-variant" aria-label="Model version" data-i18n-attr="aria-label:settings.sttHfVariantAriaLabel"></select>
+                    <button id="stt-hf-add" type="button" data-i18n="settings.sttHfAdd">Add</button>
+                  </div>
+                  <p class="hint">
+                    A Hugging Face URL or owner/model of a sherpa-onnx transducer or Whisper export, such as
+                    <code>csukuangfj/sherpa-onnx-whisper-turbo</code>. Downloads are verified when Hugging Face publishes a checksum.
+                  </p>
                 </div>
-                <div class="row" id="cleanup-hf-pick" hidden>
-                  <select id="cleanup-hf-variant" aria-label="Model version" data-i18n-attr="aria-label:settings.cleanupHfVariantAriaLabel"></select>
-                  <button id="cleanup-hf-add" type="button" data-i18n="settings.cleanupHfAdd">Add</button>
-                </div>
-                <p class="hint" data-i18n="settings.pasteAHuggingFaceGguf">
-                  A Hugging Face GGUF URL or owner/model; pick a version to download. Smaller models clean up faster. Downloads are verified when Hugging Face publishes a checksum.
-                </p>
-              </div>
+              </details>
             </div>
 
-            <div id="cleanup-external-fields">
-              <div class="field">
-                <label for="cleanup-url" data-i18n="settings.baseUrl2">Base URL</label>
-                <input id="cleanup-url" placeholder="http://127.0.0.1:11434/v1" data-i18n-attr="placeholder:settings.cleanupUrlPlaceholder" />
-                <p class="hint">The app calls <code>{base URL}/chat/completions</code>.</p>
+            <div id="stt-external-fields">
+              <div class="field" data-keywords="endpoint url server api">
+                <label for="stt-url" data-i18n="settings.baseUrl">Base URL</label>
+                <input id="stt-url" placeholder="http://127.0.0.1:8484/v1" data-i18n-attr="placeholder:settings.sttUrlPlaceholder" />
+                <p class="hint">The app calls <code>{base URL}/audio/transcriptions</code>.</p>
               </div>
-              <div class="field">
-                <label for="cleanup-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers2">(optional for local servers)</span></label>
-                <input id="cleanup-key" type="password" autocomplete="off" />
-                <p id="cleanup-key-storage" class="hint" aria-live="polite"></p>
+              <div class="field" data-keywords="api key token secret">
+                <label for="stt-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
+                <input id="stt-key" type="password" autocomplete="off" />
+                <p id="stt-key-storage" class="hint" aria-live="polite"></p>
               </div>
-              <div class="field">
-                <label for="cleanup-model" data-i18n="settings.model4">Model</label>
-                <input id="cleanup-model" placeholder="llama3.2" list="cleanup-model-list" data-i18n-attr="placeholder:settings.cleanupModelPlaceholder" />
-                <datalist id="cleanup-model-list"></datalist>
-                <div class="row">
-                  <button id="cleanup-fetch-models" class="ghost" type="button" data-i18n="settings.cleanupFetchModels">Fetch models</button>
-                  <span id="cleanup-fetch-result" class="status" aria-live="polite"></span>
+              <div class="field grid-2" data-keywords="speech model language">
+                <div>
+                  <label for="stt-model" data-i18n="settings.model2">Model</label>
+                  <input id="stt-model" placeholder="parakeet" list="stt-model-list" data-i18n-attr="placeholder:settings.sttModelPlaceholder" />
+                  <datalist id="stt-model-list"></datalist>
+                </div>
+                <div>
+                  <label for="stt-language">Language <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
+                  <input id="stt-language" placeholder="auto" data-i18n-attr="placeholder:settings.sttLanguagePlaceholder" />
                 </div>
               </div>
-              <div class="row" id="cleanup-test-row">
-                <button id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
-                <span id="cleanup-test-result" class="status" aria-live="polite"></span>
+              <div class="field actions" data-keywords="test connection fetch models">
+                <div class="row">
+                  <button id="stt-fetch-models" class="ghost" type="button" data-i18n="settings.sttFetchModels">Fetch models</button>
+                  <span id="stt-fetch-result" class="status" aria-live="polite"></span>
+                </div>
+                <div class="row">
+                  <button id="stt-test" data-i18n="settings.sttTest">Test connection</button>
+                  <span id="stt-test-result" class="status" aria-live="polite"></span>
+                </div>
               </div>
             </div>
           </div>
+        </section>
 
-          <div class="card">
-            <div class="card-title" id="cleanup-style-title" data-i18n="settings.cleanupStyle">Cleanup style</div>
-            <div class="field">
+        <section class="group" id="group-cleanup" aria-labelledby="cleanup-group-title">
+          <h3 class="group-title" id="cleanup-group-title" data-i18n="settings.cleanup">Cleanup</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="llm punctuation filler polish clean">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.cleanUpTranscriptsAutomatically">Clean up transcripts automatically</span>
+                <span class="d" data-i18n="settings.afterTranscriptionALanguageModel">
+                  A language model fixes punctuation and removes filler words and false starts.
+                </span>
+              </span>
+              <input type="checkbox" id="cleanup-enabled" class="switch" role="switch" />
+            </label>
+
+            <div id="cleanup-fields" class="cleanup-dependent">
+              <div class="field" data-keywords="engine llm ollama lm studio openai gemma qwen local server">
+                <span class="field-label" id="cleanup-engine-title" data-i18n="settings.cleanupEngine">Cleanup engine</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="cleanup-engine-title">
+                  <label>
+                    <input type="radio" name="cleanup-engine" value="builtin" />
+                    On this computer
+                  </label>
+                  <label>
+                    <input type="radio" name="cleanup-engine" value="external" />
+                    OpenAI-compatible
+                  </label>
+                </div>
+                <!-- One live region per card, wrapping both states: the pill is swapped
+                     by hiding one div and showing the other, so the announcement has to
+                     come from a container that never moves. Switching engines is the one
+                     choice here that changes where your audio/words go — a screen reader
+                     hears that consequence, not just the radio label. -->
+                <div class="state-badge-slot" aria-live="polite">
+                  <div class="state-badge state-badge-private" id="cleanup-engine-state-builtin">
+                    <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+                    Runs on this device — your words never leave it
+                  </div>
+                  <div class="state-badge state-badge-external" id="cleanup-engine-state-external" hidden>
+                    <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><line x1="21" y1="3" x2="10" y2="14"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
+                    Sends the transcript to the endpoint below
+                  </div>
+                </div>
+                <p class="hint" data-i18n="settings.builtinRunsAModelOn">
+                  Built-in runs a model on this computer. OpenAI-compatible uses Ollama, LM Studio, OpenAI and similar.
+                </p>
+              </div>
+
+              <div id="cleanup-builtin-fields">
+                <div class="field" data-keywords="cleanup model gemma qwen download">
+                  <label for="cleanup-builtin-model" data-i18n="settings.model3">Model</label>
+                  <select id="cleanup-builtin-model"></select>
+                  <div id="cleanup-model-manage" class="model-manage"></div>
+                </div>
+
+                <details class="fold" id="cleanup-custom" data-keywords="hugging face huggingface custom import gguf">
+                  <summary data-i18n="settings.addAModelFromHugging2">Add a model from Hugging Face</summary>
+                  <div class="field">
+                    <label for="cleanup-hf-url" class="sr-only">Hugging Face model</label>
+                    <input id="cleanup-hf-url"
+                      placeholder="unsloth/gemma-3-1b-it-GGUF" data-i18n-attr="placeholder:settings.cleanupHfUrlPlaceholder" />
+                    <div class="row">
+                      <button id="cleanup-hf-find" class="ghost" type="button" data-i18n="settings.cleanupHfFind">Find versions</button>
+                      <button id="cleanup-hf-browse" class="ghost" type="button" data-i18n="settings.cleanupHfBrowse">Browse Hugging Face</button>
+                      <span id="cleanup-hf-result" class="status" aria-live="polite"></span>
+                    </div>
+                    <div class="row" id="cleanup-hf-pick" hidden>
+                      <select id="cleanup-hf-variant" aria-label="Model version" data-i18n-attr="aria-label:settings.cleanupHfVariantAriaLabel"></select>
+                      <button id="cleanup-hf-add" type="button" data-i18n="settings.cleanupHfAdd">Add</button>
+                    </div>
+                    <p class="hint" data-i18n="settings.pasteAHuggingFaceGguf">
+                      A Hugging Face GGUF URL or owner/model; pick a version to download. Smaller models clean up faster. Downloads are verified when Hugging Face publishes a checksum.
+                    </p>
+                  </div>
+                </details>
+              </div>
+
+              <div id="cleanup-external-fields">
+                <div class="field" data-keywords="endpoint url server api">
+                  <label for="cleanup-url" data-i18n="settings.baseUrl2">Base URL</label>
+                  <input id="cleanup-url" placeholder="http://127.0.0.1:11434/v1" data-i18n-attr="placeholder:settings.cleanupUrlPlaceholder" />
+                  <p class="hint">The app calls <code>{base URL}/chat/completions</code>.</p>
+                </div>
+                <div class="field" data-keywords="api key token secret">
+                  <label for="cleanup-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers2">(optional for local servers)</span></label>
+                  <input id="cleanup-key" type="password" autocomplete="off" />
+                  <p id="cleanup-key-storage" class="hint" aria-live="polite"></p>
+                </div>
+                <div class="field" data-keywords="cleanup model fetch">
+                  <label for="cleanup-model" data-i18n="settings.model4">Model</label>
+                  <input id="cleanup-model" placeholder="llama3.2" list="cleanup-model-list" data-i18n-attr="placeholder:settings.cleanupModelPlaceholder" />
+                  <datalist id="cleanup-model-list"></datalist>
+                  <div class="row">
+                    <button id="cleanup-fetch-models" class="ghost" type="button" data-i18n="settings.cleanupFetchModels">Fetch models</button>
+                    <span id="cleanup-fetch-result" class="status" aria-live="polite"></span>
+                  </div>
+                </div>
+                <div class="field actions" data-keywords="test connection">
+                  <div class="row" id="cleanup-test-row">
+                    <button id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
+                    <span id="cleanup-test-result" class="status" aria-live="polite"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <details class="more" id="models-more">
+          <summary data-i18n="settings.moreOptions">More options</summary>
+        <section class="group" id="runtime-card" aria-labelledby="runtime-title">
+          <div class="group-head">
+            <h3 class="group-title" id="runtime-title" data-i18n="settings.runtime">App statistics</h3>
+            <button id="runtime-unload" class="ghost runtime-unload" type="button" disabled data-i18n="settings.unloadModels">Unload models</button>
+          </div>
+          <div class="card list">
+            <dl class="field runtime-list" data-keywords="memory ram gpu vram loaded">
+              <div class="runtime-row"><dt data-i18n="settings.appMemory">App memory</dt><dd><span id="runtime-memory">—</span></dd></div>
+              <div class="runtime-row"><dt data-i18n="settings.localSpeech">Speech model</dt><dd><span class="runtime-name" id="runtime-stt">—</span><span class="runtime-where" id="runtime-stt-detail" hidden></span></dd></div>
+              <div class="runtime-row"><dt data-i18n="settings.localCleanup">Cleanup model</dt><dd><span class="runtime-name" id="runtime-cleanup">—</span><span class="runtime-where" id="runtime-cleanup-detail" hidden></span></dd></div>
+              <div class="runtime-row"><dt data-i18n="settings.gpuMemory">GPU memory</dt><dd><span id="runtime-gpu">—</span><span class="runtime-where" id="runtime-gpu-detail" hidden></span></dd></div>
+            </dl>
+            <div class="field inline" data-keywords="unload idle memory free ram">
+              <div class="setting-text">
+                <label for="idle-unload" data-i18n="settings.unloadModelsAfterIdleMin">Unload models after idle (min)</label>
+                <p class="hint">Frees about 1.5 GB after this many idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.</p>
+              </div>
+              <input id="idle-unload" class="control narrow" type="number" min="0" max="240" step="1" />
+            </div>
+          </div>
+          <p id="runtime-unload-status" class="hint runtime-status group-foot" role="status" hidden></p>
+        </section>
+        </details>
+      </section>
+
+      <!-- Words: how transcripts are worded -->
+      <section id="tab-words" class="panel" aria-labelledby="legend-words" hidden>
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-words">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
+            <span data-i18n="settings.page.words">Words</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.wordsSummary">How transcripts are worded: style, spellings, snippets and formatting.</p>
+        </div>
+
+        <div id="words-cleanup-off" class="banner" hidden>
+          <span>Cleanup is off, so style, dictionary and formatting are paused. Always replace and snippets still apply.</span>
+          <button id="words-cleanup-on" class="ghost" type="button">Turn on cleanup</button>
+        </div>
+
+        <section class="group cleanup-dependent" aria-labelledby="cleanup-style-title">
+          <h3 class="group-title" id="cleanup-style-title" data-i18n="settings.cleanupStyle">Cleanup style</h3>
+          <div class="card list">
+            <div class="field" data-keywords="preset polish verbatim temperature sampling top-p top-k min-p">
               <div class="segmented" role="radiogroup" aria-labelledby="cleanup-style-title">
                 <label>
                   <input type="radio" name="cleanup-style-mode" value="preset" />
@@ -620,6 +696,7 @@
                   Custom values
                 </label>
               </div>
+
               <p class="hint" data-i18n="settings.presetsPairEditingInstructionsWith">
                 Presets pair instructions with matching sampling values. Custom sends only your system prompt, with the values below.
               </p>
@@ -674,19 +751,22 @@
               </div>
             </div>
           </div>
+        </section>
 
-          <div class="card">
-            <div class="card-title" data-i18n="settings.dictionary">Dictionary</div>
-            <div class="field">
+        <section class="group cleanup-dependent" aria-labelledby="dictionary-title">
+          <h3 class="group-title" id="dictionary-title" data-i18n="settings.dictionary">Dictionary</h3>
+          <div class="card list">
+            <div class="field" data-keywords="vocabulary terms names jargon spelling">
               <label for="cleanup-dictionary">Preferred terms <span class="muted" data-i18n="settings.onePerLine">(one per line)</span></label>
-              <textarea id="cleanup-dictionary" rows="6" spellcheck="false"
+              <textarea id="cleanup-dictionary" rows="5" spellcheck="false"
                 placeholder="Earheart&#10;sherpa-onnx&#10;Kubernetes" data-i18n-attr="placeholder:settings.cleanupDictionaryPlaceholder"></textarea>
               <p class="hint" data-i18n="settings.namesJargonAndProductTerms">
                 Names and terms that often get misheard; cleanup corrects near matches to this spelling. A short list works best.
               </p>
               <p id="vocab-count" class="hint" aria-live="polite"></p>
+              <p id="cleanup-dictionary-error" class="status err" role="alert" hidden></p>
             </div>
-            <div class="field">
+            <div class="field" data-keywords="starter packs vocabulary">
               <span class="field-label" id="vocab-packs-label">Starter packs</span>
               <div id="vocab-packs" role="group" aria-labelledby="vocab-packs-label"></div>
               <p class="hint">
@@ -694,14 +774,85 @@
               </p>
             </div>
           </div>
+        </section>
 
-          <div class="card">
-            <div class="card-title">Formatting by destination</div>
+        <section class="group" aria-labelledby="aliases-title">
+          <h3 class="group-title" id="aliases-title" data-i18n="settings.alwaysReplace">Always replace</h3>
+          <div class="card list">
+            <div class="field" data-keywords="alias replacement misheard heard spelling">
+              <label for="cleanup-aliases">Heard words → spelling <span class="muted" data-i18n="settings.oneTermPerLine">(one term per line)</span></label>
+              <textarea id="cleanup-aliases" rows="4" spellcheck="false" aria-describedby="cleanup-aliases-hint"
+                placeholder="air heart, ear heart -> Earheart&#10;cooper netties -> Kubernetes"></textarea>
+              <p id="cleanup-aliases-hint" class="hint" data-i18n="settings.cleanupAliasesHint">
+                Exact word replacements, applied to every dictation even with cleanup off. Code, paths and URLs are left alone.
+              </p>
+              <p id="cleanup-aliases-error" class="status err" role="alert" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Snippets (#334): spoken trigger -> saved text; renderer/snippets.js -->
+        <section class="group" id="group-snippets" aria-labelledby="snippets-title" data-keywords="snippet trigger phrase text expansion template">
+          <div class="group-head">
+            <h3 class="group-title" id="snippets-title" data-i18n="settings.snippets">Snippets</h3>
+            <button id="snippet-new" class="ghost" type="button">New snippet</button>
+          </div>
+          <p class="group-desc">
+            Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.
+          </p>
+          <div class="card list snippets-card">
+            <div class="field snippet-search">
+              <label for="snippet-search" class="sr-only">Search snippets</label>
+              <input type="search" id="snippet-search" placeholder="Search snippets" maxlength="200" autocomplete="off" spellcheck="false" />
+            </div>
+            <ul id="snippet-list"></ul>
+            <p id="snippet-empty" class="field hint" role="status"></p>
+            <p class="field snippet-foot"><span id="snippet-count" class="muted"></span></p>
+          </div>
+          <div class="card" id="snippet-editor" hidden>
+            <div class="card-title" id="snippet-editor-title">New snippet</div>
             <div class="field">
-              <label for="format-default">Default formatting</label>
-              <select id="format-default" aria-describedby="format-hint"></select>
+              <label for="snippet-triggers">When I say <span class="muted">(one phrase per line)</span></label>
+              <textarea id="snippet-triggers" rows="2" spellcheck="false" placeholder="my address&#10;home address"></textarea>
             </div>
             <div class="field">
+              <label for="snippet-content">Type this</label>
+              <textarea id="snippet-content" rows="6" spellcheck="false" aria-describedby="snippet-content-hint"></textarea>
+              <div class="snippet-tags row" role="group" aria-label="Insert a tag">
+                <button type="button" class="ghost" data-snippet-tag="clipboard">{{clipboard}}</button>
+                <button type="button" class="ghost" data-snippet-tag="date">{{date}}</button>
+                <button type="button" class="ghost" data-snippet-tag="time">{{time}}</button>
+                <button type="button" class="ghost" data-snippet-tag="timezone">{{timezone}}</button>
+              </div>
+              <p id="snippet-content-hint" class="hint">
+                Tags insert the clipboard, date, time or time zone when you dictate. Anything else in double braces is refused.
+              </p>
+            </div>
+            <div class="field">
+              <span class="label" id="snippet-preview-label">Preview</span>
+              <pre id="snippet-preview" aria-labelledby="snippet-preview-label"></pre>
+            </div>
+            <p id="snippet-error" class="status err" role="alert" hidden></p>
+            <div class="row space-between">
+              <span class="row">
+                <button id="snippet-apply" class="primary" type="button">Add snippet</button>
+                <button id="snippet-cancel" class="ghost" type="button">Cancel</button>
+              </span>
+              <button id="snippet-delete" class="ghost danger" type="button" hidden>Delete snippet</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="group cleanup-dependent" aria-labelledby="formatting-title">
+          <h3 class="group-title" id="formatting-title">Formatting by destination</h3>
+          <div class="card list">
+            <div class="field inline" data-keywords="capitalization punctuation format default">
+              <div class="setting-text">
+                <label for="format-default">Default formatting</label>
+              </div>
+              <select id="format-default" class="control" aria-describedby="format-hint"></select>
+            </div>
+            <div class="field" data-keywords="rules app website per app destination">
               <span class="field-label" id="format-rules-label">Rules</span>
               <div id="format-rules" role="list" aria-labelledby="format-rules-label"></div>
               <div class="row">
@@ -717,297 +868,272 @@
               </p>
             </div>
           </div>
+        </section>
 
-          <div class="card">
-            <div class="card-title" data-i18n="settings.systemPrompt">System prompt</div>
-            <div id="prompt-offer" class="prompt-offer" role="region" aria-labelledby="prompt-offer-title" hidden>
-              <p>
-                <strong id="prompt-offer-title" data-i18n="settings.promptOfferTitle">A new default prompt is available.</strong>
-                <span id="prompt-offer-text"></span>
-              </p>
-              <pre id="prompt-offer-diff" class="prompt-diff" tabindex="0" aria-label="Changes from your prompt to the new default" hidden data-i18n-attr="aria-label:settings.promptOfferDiffAriaLabel"></pre>
-              <div class="row">
-                <button id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
-                <button id="prompt-offer-keep" class="ghost">Keep mine</button>
+        <details class="more" id="words-more">
+          <summary data-i18n="settings.moreOptions">More options</summary>
+          <section class="group cleanup-dependent" id="group-prompt" aria-labelledby="prompt-title">
+            <h3 class="group-title" id="prompt-title" data-i18n="settings.systemPrompt">System prompt</h3>
+            <div class="card list">
+              <div id="prompt-offer" class="field prompt-offer" role="region" aria-labelledby="prompt-offer-title" hidden>
+                <p>
+                  <strong id="prompt-offer-title" data-i18n="settings.promptOfferTitle">A new default prompt is available.</strong>
+                  <span id="prompt-offer-text"></span>
+                </p>
+                <pre id="prompt-offer-diff" class="prompt-diff" tabindex="0" aria-label="Changes from your prompt to the new default" hidden data-i18n-attr="aria-label:settings.promptOfferDiffAriaLabel"></pre>
+                <div class="row">
+                  <button id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
+                  <button id="prompt-offer-keep" class="ghost">Keep mine</button>
+                </div>
+                <p id="prompt-offer-status" class="hint" role="status"></p>
               </div>
-              <p id="prompt-offer-status" class="hint" role="status"></p>
+              <div class="field" data-keywords="instructions llm prompt">
+                <textarea id="cleanup-prompt" rows="8" spellcheck="false" aria-label="System prompt" data-i18n-attr="aria-label:settings.cleanupPromptAriaLabel"></textarea>
+                <div class="row space-between">
+                  <p class="hint" data-i18n="settings.baseInstructionsSentWithEvery">
+                    Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.
+                  </p>
+                  <button id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <textarea id="cleanup-prompt" rows="8" spellcheck="false" aria-label="System prompt" data-i18n-attr="aria-label:settings.cleanupPromptAriaLabel"></textarea>
-              <p class="hint" data-i18n="settings.baseInstructionsSentWithEvery">
-                Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.
+          </section>
+        </details>
+      </section>
+
+      <!-- Activity: history and usage, both stored on this computer only -->
+      <section id="tab-activity" class="panel" aria-labelledby="legend-activity" hidden>
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-activity">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+            <span data-i18n="settings.page.activity">Activity</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.activitySummary">Your past dictations and how much you dictate. Kept on this computer only.</p>
+        </div>
+
+        <section class="group" id="group-history" aria-labelledby="history-title">
+          <h3 class="group-title" id="history-title" data-i18n="settings.history">History</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="history log transcripts save">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.keepALocalHistoryOf">Keep a local history of transcriptions</span>
+                <span class="d" data-i18n="settings.storedOnThisComputerOnly">Stored on this computer only. Never uploaded anywhere.</span>
+              </span>
+              <input type="checkbox" id="history-enabled" class="switch" role="switch" />
+            </label>
+            <div id="recordings-card">
+              <label class="toggle" data-keywords="audio recordings keep encrypted replay export">
+                <span class="toggle-text">
+                  <span class="t" data-i18n="settings.keepRecordings">Keep recordings</span>
+                  <span class="d" data-i18n="settings.savesEachDictationsAudioEncrypted">Saves each dictation's audio, encrypted on this computer, to play, export or retranscribe from History. Needs History.</span>
+                </span>
+                <input type="checkbox" id="recordings-keep" class="switch" role="switch" />
+              </label>
+              <p id="recordings-reason" class="field hint" hidden></p>
+              <details class="fold" id="recordings-limits" data-keywords="recordings retention limits days size disk delete">
+                <summary data-i18n="settings.recordingLimits">Recording limits</summary>
+              <div class="field inline" data-keywords="recordings retention days delete">
+                <div class="setting-text">
+                  <label for="recordings-days" data-i18n="settings.deleteRecordingsAfterDays">Delete recordings after (days)</label>
+                </div>
+                <input id="recordings-days" class="control narrow" type="number" min="1" max="365" step="1" />
+              </div>
+              <div class="field inline" data-keywords="recordings disk space size">
+                <div class="setting-text">
+                  <label for="recordings-mb" data-i18n="settings.keepAtMostMb">Keep at most (MB)</label>
+                </div>
+                <input id="recordings-mb" class="control narrow" type="number" min="50" max="10240" step="50" />
+              </div>
+              <div class="field row space-between recordings-foot" data-keywords="recordings delete clear">
+                <span id="recordings-usage" class="muted"></span>
+                <button id="recordings-clear" class="ghost danger" type="button" data-i18n="settings.recordingsClear">Delete all recordings</button>
+              </div>
+              </details>
+              <p id="recordings-status" class="field status err" role="status" hidden></p>
+            </div>
+          </div>
+
+        </section>
+
+        <section class="group" id="group-recent" aria-labelledby="recent-title" data-keywords="recent transcriptions dictations search clear">
+          <div class="group-head">
+            <h3 class="group-title" id="recent-title" data-i18n="settings.recentTranscriptions">Recent transcriptions</h3>
+            <button id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
+          </div>
+          <p id="history-clear-status" class="status err" role="alert" hidden></p>
+          <div class="card list history-card">
+            <div class="field history-search">
+              <label for="history-search" class="sr-only" data-i18n="settings.searchTranscriptions">Search transcriptions</label>
+              <input type="search" id="history-search" placeholder="Search transcriptions" maxlength="200" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:settings.historySearchPlaceholder" />
+            </div>
+            <ul id="history-list"></ul>
+          </div>
+          <div class="row space-between history-pager" id="history-pager" hidden>
+            <button id="history-newer" class="ghost" type="button" data-i18n="settings.historyNewer">Newer</button>
+            <span id="history-range" class="muted" aria-live="polite"></span>
+            <button id="history-older" class="ghost" type="button" data-i18n="settings.historyOlder">Older</button>
+          </div>
+        </section>
+
+        <!-- Usage (#347): counts only, never text; renderer/usage-stats.js -->
+        <section class="group" id="group-usage" aria-labelledby="usage-title">
+          <h3 class="group-title" id="usage-title" data-i18n="settings.usage">Usage</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="statistics stats count words speed wpm">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.countMyDictations">Count my dictations</span>
+                <span class="d" data-i18n="settings.countsTakesWordsAndSpeaking">Counts takes, words and speaking time on this computer. Never the words themselves, never uploaded.</span>
+              </span>
+              <input type="checkbox" id="usage-enabled" class="switch" role="switch" />
+            </label>
+            <p id="usage-off-hint" class="field hint" hidden data-i18n="settings.usageOffHint">Counting is off. Earlier numbers are kept.</p>
+            <div class="field" id="usage-card" aria-live="polite" data-keywords="statistics stats words speed wpm streak time saved">
+              <p id="usage-empty" class="muted usage-note" hidden data-i18n="settings.usageEmpty">No dictations counted yet.</p>
+              <p id="usage-readonly" class="hint usage-note" hidden></p>
+              <p id="usage-load-status" class="status err usage-note" role="status" hidden></p>
+              <dl class="usage-stats">
+                <div class="usage-stat"><dt data-i18n="settings.takes">Takes</dt><dd id="usage-takes">—</dd></div>
+                <div class="usage-stat"><dt data-i18n="settings.words">Words</dt><dd id="usage-words">—</dd></div>
+                <div class="usage-stat"><dt data-i18n="settings.speakingTime">Speaking time</dt><dd id="usage-speech">—</dd></div>
+                <div class="usage-stat"><dt data-i18n="settings.averageSpeed">Average speed</dt><dd id="usage-wpm">—</dd></div>
+                <div class="usage-stat"><dt data-i18n="settings.streak">Streak</dt><dd id="usage-streak">—</dd></div>
+                <div class="usage-stat"><dt data-i18n="settings.timeSavedEstimate">Time saved (estimate)</dt><dd id="usage-saved">—</dd></div>
+              </dl>
+              <p id="usage-estimate-note" class="hint">Estimate: typing these words at <span id="usage-baseline">40</span> WPM, minus the time you spent speaking them. Not measured.</p>
+            </div>
+            <div class="field inline" data-keywords="typing speed wpm baseline">
+              <div class="setting-text">
+                <label for="typing-wpm" data-i18n="settings.yourTypingSpeedWpm">Your typing speed (WPM)</label>
+              </div>
+              <input id="typing-wpm" class="control narrow" type="number" min="10" max="200" step="1" />
+            </div>
+            <div class="field usage-days-field" data-keywords="days chart history fourteen">
+              <span class="field-label" id="usage-days-title" data-i18n="settings.usageDaysTitle">Last 14 days</span>
+              <ol id="usage-days" class="usage-days" aria-labelledby="usage-days-title"></ol>
+            </div>
+          </div>
+          <div class="row space-between usage-foot">
+            <span id="usage-since" class="muted"></span>
+            <button id="usage-reset" class="ghost danger" type="button" data-i18n="settings.usageReset">Reset statistics</button>
+          </div>
+          <p id="usage-reset-status" class="status err" role="alert" hidden></p>
+        </section>
+      </section>
+
+      <!-- System -->
+      <section id="tab-system" class="panel" aria-labelledby="legend-system" hidden>
+        <div class="page-head">
+          <h2 class="legend" tabindex="-1" id="legend-system">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
+            <span data-i18n="settings.page.system">System</span>
+          </h2>
+          <p class="page-summary" data-i18n="settings.page.systemSummary">Startup, appearance, language, updates and help.</p>
+        </div>
+
+        <section class="group" aria-label="General">
+          <div class="card list">
+            <label class="toggle" data-keywords="autostart login boot launch startup">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.startEarheartWhenILog">Start Earheart when I log in</span>
+                <span class="d" data-i18n="settings.launchesInTheBackgroundSystem">Starts in the background after you sign in.</span>
+              </span>
+              <input type="checkbox" id="start-on-boot" class="switch" role="switch" />
+            </label>
+            <div class="field inline" data-keywords="theme dark light mode appearance">
+              <div class="setting-text">
+                <label for="appearance" data-i18n="settings.appearance.title">Appearance</label>
+                <p class="hint" data-i18n="settings.appearance.hint">
+                  Light or dark for the overlay and every window. System follows your OS.
+                </p>
+              </div>
+              <select id="appearance" class="control">
+                <option value="system" data-i18n="settings.appearance.system">System</option>
+                <option value="light" data-i18n="settings.appearance.light">Light</option>
+                <option value="dark" data-i18n="settings.appearance.dark">Dark</option>
+              </select>
+            </div>
+            <div class="field inline" data-keywords="language locale translation interface">
+              <div class="setting-text">
+                <label for="ui-language" data-i18n="settings.language.label">Interface language</label>
+                <p class="hint" data-i18n="settings.language.hint">
+                  Menus, settings and notifications. Doesn't change the language you dictate in.
+                </p>
+              </div>
+              <select id="ui-language" class="control">
+                <option value="system" data-i18n="settings.language.system">System default</option>
+                <!-- One option per shipped locale, named in its own language; filled by settings.js -->
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="group" aria-labelledby="updates-title">
+          <h3 class="group-title" id="updates-title" data-i18n="settings.updates">Updates</h3>
+          <div class="card list">
+            <label class="toggle" data-keywords="updates version upgrade check">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.checkForUpdatesAutomatically">Check for updates automatically</span>
+                <span class="d" data-i18n="settings.looksAtGithubReleasesOn">Checks GitHub on startup and twice a day. Nothing installs without you.</span>
+              </span>
+              <input type="checkbox" id="updates-autocheck" class="switch" role="switch" />
+            </label>
+            <label class="toggle" data-keywords="updates notify reminder notification">
+              <span class="toggle-text">
+                <span class="t" data-i18n="settings.tellMeWhenANew">Tell me when a new version is out</span>
+                <span class="d" data-i18n="settings.aPromptOnTheDictation">A prompt on the dictation bar between dictations, plus a system notification. Off: only here and in the Earheart icon's menu.</span>
+              </span>
+              <input type="checkbox" id="updates-remind" class="switch" role="switch" />
+            </label>
+            <div class="field" data-keywords="updates install download version">
+              <div class="dl-bar" id="update-bar" hidden><div class="dl-fill" id="update-fill"></div></div>
+              <div class="row">
+                <button id="update-action" class="ghost">Check for updates</button>
+                <button id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
+              </div>
+              <span id="update-status" class="status" aria-live="polite"></span>
+              <!-- Everything the update brings, version by version — the full list
+                   the overlay prompt only has room to summarise. Filled from the
+                   release notes published with each version. -->
+              <div id="update-notes" hidden></div>
+              <p class="hint" id="update-hint">
+                Updates are downloaded from the GitHub release and verified before installing.
               </p>
-              <button id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section class="group" aria-labelledby="help-title">
+          <h3 class="group-title" data-i18n="settings.help" id="help-title">Help</h3>
+          <div class="card list">
+            <div class="field inline" data-keywords="wizard setup onboarding first run">
+              <div class="setting-text">
+                <span class="field-label" data-i18n="settings.setupWizard">Setup wizard</span>
+                <p class="hint" data-i18n="settings.walksThroughHotkeyMicrophoneSpeechtotext">
+                  Runs setup again from the start. Nothing changes until you finish.
+                </p>
+              </div>
+              <button id="open-wizard" class="ghost control" data-i18n="settings.openWizard">Run the setup wizard again…</button>
+            </div>
+            <div class="field inline" data-keywords="logs error report bug about version license">
+              <div class="setting-text">
+                <span class="field-label" data-i18n="settings.about">About</span>
+                <p class="hint">
+                  Earheart <span id="version"></span> — private, hotkey-driven voice dictation.
+                  Free and open source (Apache 2.0).
+                </p>
+                <p class="hint" data-i18n="settings.errorsAreWrittenHereAttach">Errors are written here — attach it when reporting a problem.</p>
+                <p id="open-logs-result" class="status" aria-live="polite"></p>
+              </div>
+              <button id="open-logs" class="ghost control" data-i18n="settings.openLogs">Open error log</button>
+            </div>
+          </div>
+        </section>
       </section>
 
-      <!-- Snippets (#334): spoken trigger -> saved text; renderer/snippets.js -->
-      <section id="tab-snippets" class="panel" aria-labelledby="legend-snippets">
-        <h2 class="legend" tabindex="-1" id="legend-snippets">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M21 5H3"></path><path d="M15 12H3"></path><path d="M17 19H3"></path></svg>
-          Snippets
-        </h2>
-        <div class="card">
-          <div class="card-title">Saved snippets</div>
-          <p class="hint">
-            Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.
-          </p>
-          <div class="snippet-search">
-            <label for="snippet-search" class="sr-only">Search snippets</label>
-            <input type="search" id="snippet-search" placeholder="Search snippets" maxlength="200" autocomplete="off" spellcheck="false" />
-          </div>
-          <ul id="snippet-list"></ul>
-          <p id="snippet-empty" class="hint" role="status"></p>
-          <div class="row space-between">
-            <span id="snippet-count" class="muted"></span>
-            <button id="snippet-new" class="ghost" type="button">New snippet</button>
-          </div>
-          <p class="hint">
-            Changes are saved with Save below.
-          </p>
-        </div>
-        <div class="card" id="snippet-editor" hidden>
-          <div class="card-title" id="snippet-editor-title">New snippet</div>
-          <div class="field">
-            <label for="snippet-triggers">When I say <span class="muted">(one phrase per line)</span></label>
-            <textarea id="snippet-triggers" rows="2" spellcheck="false" placeholder="my address&#10;home address"></textarea>
-          </div>
-          <div class="field">
-            <label for="snippet-content">Type this</label>
-            <textarea id="snippet-content" rows="6" spellcheck="false" aria-describedby="snippet-content-hint"></textarea>
-            <div class="snippet-tags row" role="group" aria-label="Insert a tag">
-              <button type="button" class="ghost" data-snippet-tag="clipboard">{{clipboard}}</button>
-              <button type="button" class="ghost" data-snippet-tag="date">{{date}}</button>
-              <button type="button" class="ghost" data-snippet-tag="time">{{time}}</button>
-              <button type="button" class="ghost" data-snippet-tag="timezone">{{timezone}}</button>
-            </div>
-            <p id="snippet-content-hint" class="hint">
-              Tags insert the clipboard, date, time or time zone when you dictate. Anything else in double braces is refused.
-            </p>
-          </div>
-          <div class="field">
-            <span class="label" id="snippet-preview-label">Preview</span>
-            <pre id="snippet-preview" aria-labelledby="snippet-preview-label"></pre>
-          </div>
-          <p id="snippet-error" class="status err" role="alert" hidden></p>
-          <div class="row space-between">
-            <span class="row">
-              <button id="snippet-apply" class="ghost" type="button">Add snippet</button>
-              <button id="snippet-cancel" class="ghost" type="button">Cancel</button>
-            </span>
-            <button id="snippet-delete" class="ghost danger" type="button" hidden>Delete snippet</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- History -->
-      <section id="tab-history" class="panel" aria-labelledby="legend-history">
-        <h2 class="legend" tabindex="-1" id="legend-history">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
-          History
-        </h2>
-        <div class="card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.keepALocalHistoryOf">Keep a local history of transcriptions</span>
-              <span class="d" data-i18n="settings.storedOnThisComputerOnly">Stored on this computer only. Never uploaded anywhere.</span>
-            </span>
-            <input type="checkbox" id="history-enabled" class="switch" role="switch" />
-          </label>
-        </div>
-        <div class="card" id="recordings-card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.keepRecordings">Keep recordings</span>
-              <span class="d" data-i18n="settings.savesEachDictationsAudioEncrypted">Saves each dictation's audio, encrypted on this computer, to play, export or retranscribe from History. Needs History.</span>
-            </span>
-            <input type="checkbox" id="recordings-keep" class="switch" role="switch" />
-          </label>
-          <p id="recordings-reason" class="hint" hidden></p>
-          <div class="grid-2">
-            <div class="field">
-              <label for="recordings-days" data-i18n="settings.deleteRecordingsAfterDays">Delete recordings after (days)</label>
-              <input id="recordings-days" type="number" min="1" max="365" step="1" />
-            </div>
-            <div class="field">
-              <label for="recordings-mb" data-i18n="settings.keepAtMostMb">Keep at most (MB)</label>
-              <input id="recordings-mb" type="number" min="50" max="10240" step="50" />
-            </div>
-          </div>
-          <div class="row space-between recordings-foot">
-            <span id="recordings-usage" class="muted"></span>
-            <button id="recordings-clear" class="ghost danger" type="button" data-i18n="settings.recordingsClear">Delete all recordings</button>
-          </div>
-          <p id="recordings-status" class="status err" role="status" hidden></p>
-        </div>
-        <div class="row space-between history-head">
-          <span class="muted" data-i18n="settings.recentTranscriptions">Recent transcriptions</span>
-          <button id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
-        </div>
-        <p id="history-clear-status" class="status err" role="alert" hidden></p>
-        <div class="history-search">
-          <label for="history-search" class="sr-only" data-i18n="settings.searchTranscriptions">Search transcriptions</label>
-          <input type="search" id="history-search" placeholder="Search transcriptions" maxlength="200" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:settings.historySearchPlaceholder" />
-        </div>
-        <ul id="history-list"></ul>
-        <div class="row space-between history-pager" id="history-pager" hidden>
-          <button id="history-newer" class="ghost" type="button" data-i18n="settings.historyNewer">Newer</button>
-          <span id="history-range" class="muted" aria-live="polite"></span>
-          <button id="history-older" class="ghost" type="button" data-i18n="settings.historyOlder">Older</button>
-        </div>
-      </section>
-
-      <!-- Usage (#347): counts only, never text; renderer/usage-stats.js -->
-      <section id="tab-usage" class="panel" aria-labelledby="legend-usage">
-        <h2 class="legend" tabindex="-1" id="legend-usage">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M5 21v-6"></path><path d="M12 21V3"></path><path d="M19 21V9"></path></svg>
-          <span data-i18n="settings.usage">Usage</span>
-        </h2>
-        <div class="card" id="runtime-card">
-          <div class="runtime-head">
-            <div class="card-title" data-i18n="settings.runtime">App statistics</div>
-            <button id="runtime-unload" class="ghost runtime-unload" type="button" disabled data-i18n="settings.unloadModels">Unload models</button>
-          </div>
-          <dl class="runtime-list">
-            <div class="runtime-row"><dt data-i18n="settings.appMemory">App memory</dt><dd><span id="runtime-memory">—</span></dd></div>
-            <div class="runtime-row"><dt data-i18n="settings.localSpeech">Speech model</dt><dd><span class="runtime-name" id="runtime-stt">—</span><span class="runtime-where" id="runtime-stt-detail" hidden></span></dd></div>
-            <div class="runtime-row"><dt data-i18n="settings.localCleanup">Cleanup model</dt><dd><span class="runtime-name" id="runtime-cleanup">—</span><span class="runtime-where" id="runtime-cleanup-detail" hidden></span></dd></div>
-            <div class="runtime-row"><dt data-i18n="settings.gpuMemory">GPU memory</dt><dd><span id="runtime-gpu">—</span><span class="runtime-where" id="runtime-gpu-detail" hidden></span></dd></div>
-          </dl>
-          <p id="runtime-unload-status" class="hint runtime-status" role="status" hidden></p>
-        </div>
-        <div class="card">
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.countMyDictations">Count my dictations</span>
-              <span class="d" data-i18n="settings.countsTakesWordsAndSpeaking">Counts takes, words and speaking time on this computer. Never the words themselves, never uploaded.</span>
-            </span>
-            <input type="checkbox" id="usage-enabled" class="switch" role="switch" />
-          </label>
-          <p id="usage-off-hint" class="hint" hidden data-i18n="settings.usageOffHint">Counting is off. Earlier numbers are kept.</p>
-        </div>
-        <div class="card" id="usage-card" aria-live="polite">
-          <p id="usage-empty" class="muted usage-note" hidden data-i18n="settings.usageEmpty">No dictations counted yet.</p>
-          <p id="usage-readonly" class="hint usage-note" hidden></p>
-          <p id="usage-load-status" class="status err usage-note" role="status" hidden></p>
-          <dl class="usage-stats">
-            <div class="usage-stat"><dt data-i18n="settings.takes">Takes</dt><dd id="usage-takes">—</dd></div>
-            <div class="usage-stat"><dt data-i18n="settings.words">Words</dt><dd id="usage-words">—</dd></div>
-            <div class="usage-stat"><dt data-i18n="settings.speakingTime">Speaking time</dt><dd id="usage-speech">—</dd></div>
-            <div class="usage-stat"><dt data-i18n="settings.averageSpeed">Average speed</dt><dd id="usage-wpm">—</dd></div>
-            <div class="usage-stat"><dt data-i18n="settings.streak">Streak</dt><dd id="usage-streak">—</dd></div>
-            <div class="usage-stat"><dt data-i18n="settings.timeSavedEstimate">Time saved (estimate)</dt><dd id="usage-saved">—</dd></div>
-          </dl>
-          <p id="usage-estimate-note" class="hint">Estimate: typing these words at <span id="usage-baseline">40</span> WPM, minus the time you spent speaking them. Not measured.</p>
-          <div class="field usage-baseline">
-            <label for="typing-wpm" data-i18n="settings.yourTypingSpeedWpm">Your typing speed (WPM)</label>
-            <input id="typing-wpm" type="number" min="10" max="200" step="1" />
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-title" id="usage-days-title" data-i18n="settings.usageDaysTitle">Last 14 days</div>
-          <ol id="usage-days" class="usage-days" aria-labelledby="usage-days-title"></ol>
-        </div>
-        <div class="row space-between usage-foot">
-          <span id="usage-since" class="muted"></span>
-          <button id="usage-reset" class="ghost danger" type="button" data-i18n="settings.usageReset">Reset statistics</button>
-        </div>
-        <p id="usage-reset-status" class="status err" role="alert" hidden></p>
-      </section>
-
-      <!-- Advanced -->
-      <section id="tab-advanced" class="panel" aria-labelledby="legend-advanced">
-        <h2 class="legend" tabindex="-1" id="legend-advanced">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="legend-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
-          Advanced
-        </h2>
-        <div class="card">
-          <div class="card-title" data-i18n="settings.performance">Performance</div>
-          <div class="grid-2">
-            <div class="field">
-              <label for="max-seconds" data-i18n="settings.maxDictationLengthS">Max dictation length (s)</label>
-              <input id="max-seconds" type="number" min="10" max="3600" step="10" />
-            </div>
-            <div class="field">
-              <label for="idle-unload" data-i18n="settings.unloadModelsAfterIdleMin">Unload models after idle (min)</label>
-              <input id="idle-unload" type="number" min="0" max="240" step="1" />
-            </div>
-          </div>
-          <p class="hint">
-            <strong data-i18n="settings.maxDictationLength">Max dictation length</strong> — at the cap, the dictation stops and
-            transcribes; nothing is lost. 10–3600 seconds.
-          </p>
-          <p class="hint">
-            <strong data-i18n="settings.unloadModelsAfterIdle">Unload models after idle</strong> — frees about 1.5 GB after this many
-            idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.
-          </p>
-        </div>
-
-        <div class="card">
-          <div class="card-title" data-i18n="settings.setupWizard">Setup wizard</div>
-          <div class="row">
-            <button id="open-wizard" class="ghost" data-i18n="settings.openWizard">Run the setup wizard again…</button>
-          </div>
-          <p class="hint" data-i18n="settings.walksThroughHotkeyMicrophoneSpeechtotext">
-            Runs setup again from the start. Nothing changes until you finish.
-          </p>
-        </div>
-
-        <div class="card">
-          <div class="card-title" data-i18n="settings.updates">Updates</div>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.checkForUpdatesAutomatically">Check for updates automatically</span>
-              <span class="d" data-i18n="settings.looksAtGithubReleasesOn">Checks GitHub on startup and twice a day. Nothing installs without you.</span>
-            </span>
-            <input type="checkbox" id="updates-autocheck" class="switch" role="switch" />
-          </label>
-          <label class="toggle">
-            <span class="toggle-text">
-              <span class="t" data-i18n="settings.tellMeWhenANew">Tell me when a new version is out</span>
-              <span class="d" data-i18n="settings.aPromptOnTheDictation">A prompt on the dictation bar between dictations, plus a system notification. Off: only here and in the Earheart icon's menu.</span>
-            </span>
-            <input type="checkbox" id="updates-remind" class="switch" role="switch" />
-          </label>
-          <div class="dl-bar" id="update-bar" hidden><div class="dl-fill" id="update-fill"></div></div>
-          <div class="row">
-            <button id="update-action" class="ghost">Check for updates</button>
-            <button id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
-          </div>
-          <span id="update-status" class="status" aria-live="polite"></span>
-          <!-- Everything the update brings, version by version — the full list
-               the overlay prompt only has room to summarise. Filled from the
-               release notes published with each version. -->
-          <div id="update-notes" hidden></div>
-          <p class="hint" id="update-hint">
-            Updates are downloaded from the GitHub release and verified before installing.
-          </p>
-        </div>
-
-        <div class="card">
-          <div class="card-title" data-i18n="settings.about">About</div>
-          <p class="hint">
-            Earheart <span id="version"></span> — private, hotkey-driven voice dictation.
-            Free and open source (Apache 2.0).
-          </p>
-          <div class="row">
-            <button id="open-logs" class="ghost" data-i18n="settings.openLogs">Open error log</button>
-            <span id="open-logs-result" class="status" aria-live="polite"></span>
-          </div>
-          <p class="hint" data-i18n="settings.errorsAreWrittenHereAttach">Errors are written here — attach it when reporting a problem.</p>
-        </div>
-      </section>
+      <p id="settings-search-empty" class="search-empty" hidden></p>
+      <span id="model-dl-announce" class="sr-only" aria-live="polite"></span>
       </main>
     </div>
-
-    <footer>
-      <span id="model-dl-announce" class="sr-only" aria-live="polite"></span>
-      <span id="save-status" class="status" aria-live="polite"></span>
-      <button id="close" data-i18n="settings.close">Close</button>
-      <button id="save" class="primary" data-i18n="settings.save">Save</button>
-    </footer>
 
     <script src="i18n.js"></script>
     <script src="locales/en.js"></script>

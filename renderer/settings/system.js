@@ -82,7 +82,7 @@ function renderSetupBanner() {
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
   $("wizard-banner-title").textContent = unavailable ? "Setup saved." : "You\u0027re set.";
   $("wizard-saved-message").textContent = unavailable
-    ? "Your setup is saved. Download speech in Settings → Speech-to-text before dictating."
+    ? "Your setup is saved. Download speech in Settings → Models before dictating."
     : "Your setup is saved — click into any text field and press " + displayHotkey(savedSetup.hotkey) + " to dictate.";
   const id = savedSetup.cleanup.builtin?.model;
   const usesCleanup = savedSetup.cleanup.enabled && savedSetup.cleanup.engine === "builtin";
@@ -94,8 +94,8 @@ function renderSetupBanner() {
     ? " Cleanup downloading — " + download.message + ". Dictations use raw transcripts until it is ready."
     : cleanup && !cleanup.installed
       ? cleanup.error
-        ? " Cleanup download failed (" + cleanup.error + "). Dictations use raw transcripts; retry it in Settings → Cleanup."
-        : " Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Cleanup."
+        ? " Cleanup download failed (" + cleanup.error + "). Dictations use raw transcripts; retry it in Settings → Models."
+        : " Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Models."
       : "";
 }
 async function navigateSettings(destination) {
@@ -111,6 +111,7 @@ async function navigateSettings(destination) {
     populate();
   renderPromptOffer();
     formBaseline = formSnapshot();
+    lastSent = formSignature();
     for (const [el, value] of dirty) {
       el.value = value.value;
       if ("checked" in el) el.checked = value.checked;
@@ -119,9 +120,11 @@ async function navigateSettings(destination) {
     renderStyleLabel(); syncStyleMode();
     syncEngine("stt"); syncEngine("cleanup");
     $("wizard-banner").hidden = false;
+    // Edits made here before the wizard finished are applied on top of it.
+    formChanged();
   }
   renderSetupBanner();
-  if (!["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(destination.section)) return;
+  if (!["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(destination.section)) return;
   if (destination.section === "usage") {
     // History can change the scroll target above Usage; wait for it to settle.
     let history;
@@ -131,7 +134,9 @@ async function navigateSettings(destination) {
       if (navigationVersion !== settingsNavigation) return;
     } while (history !== historyRender);
   }
-  activateTab(destination.section, { focusSection: true });
+  // A pending new default prompt is what a Cleanup notification points at.
+  const promptAnchor = destination.section === "cleanup" && promptOffer && !destination.model ? "group-prompt" : null;
+  openSection(destination.section, { focusSection: true, ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}) });
   if (destination.section === "history" && typeof destination.query === "string") {
     historyQuery = destination.query.slice(0, 200);
     $("history-search").value = historyQuery;

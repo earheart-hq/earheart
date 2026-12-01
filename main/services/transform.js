@@ -26,7 +26,7 @@ const {
  */
 async function transform({ instruction, selection = "" }, cfg, signal) {
   if (!cfg?.baseUrl || !cfg?.model) {
-    throw new Error("The command service isn't set up: add its URL and model in Settings → Commands");
+    throw new Error("The command service isn't set up: add its URL and model in Settings → Dictation → Voice commands");
   }
   const url = serviceUrl(cfg.baseUrl, "/chat/completions");
   const { system, user } = transformMessages({ instruction, selection });

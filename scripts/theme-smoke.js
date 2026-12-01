@@ -113,17 +113,17 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
   // the page, the index entry it lit, an expanded History entry, and a JS
   // global standing in for everything else the page holds in memory.
   await run(`(() => {
-    document.getElementById("tab-history").scrollIntoView({ block: "start", behavior: "instant" });
+    activateTab("activity", { anchor: "group-history" });
     document.querySelector("#history-list li")?.classList.add("expanded");
     window.__themeProbe = "kept";
     return true;
   })()`);
-  await waitFor(() => run(`document.querySelector(".tab[aria-current]")?.dataset.tab === "history"`), "scrolling did not light History");
+  await waitFor(() => run(`document.querySelector(".tab[aria-current]")?.dataset.tab === "activity"`), "opening History did not light Activity");
   // Scroll anchoring adjusts scrollTop if controls above History reflow.
   // Measure the heading relative to the scroller to catch visible movement.
   const snapshot = () => run(`JSON.stringify({
     historyTop: Math.round(
-      document.getElementById("tab-history").getBoundingClientRect().top -
+      document.getElementById("group-history").getBoundingClientRect().top -
       document.querySelector("main").getBoundingClientRect().top
     ),
     active: document.querySelector(".tab[aria-current]")?.dataset.tab,
@@ -134,8 +134,8 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
   // A plain Save first: Save itself settles the layout (it shifts this
   // scroll position by a few dozen px with no theme involved), so the
   // baseline is taken after one, and the checks below isolate the re-theme.
-  await run(`document.getElementById("save").click(); true`);
-  await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the settling Save never reported Saved", 500);
+  await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+  await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the settling Save never reported Saved", 500);
   // Let Chromium paint the result and apply any pending scroll anchoring.
   await run(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
   const before = await snapshot();
@@ -145,12 +145,12 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
     const select = document.getElementById("appearance");
     select.value = "light";
     select.dispatchEvent(new Event("change", { bubbles: true }));
-    document.getElementById("save").click();
+    (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
     return true;
   })()`);
   // The status still says Saved from the settling Save: wait on the store.
   await waitFor(async () => settings.get().appearance === "light" &&
-    (await run(`document.getElementById("save-status").className === "status ok" && !document.getElementById("save").disabled`)),
+    (await run(`document.getElementById("save-status").classList.contains("ok") && !saving`)),
   "Save never stored Light", 500);
   await waitFor(async () => (await pageInk(win)) === INK.light, "Settings did not re-theme to light after Save", 300);
   const afterSave = await snapshot();
@@ -192,7 +192,7 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
       document.body.append(probe);
       const err = getComputedStyle(probe).color;
       probe.remove();
-      const button = document.getElementById("close");
+      const button = document.getElementById("commands");
       button.focus({ focusVisible: true });
       const style = getComputedStyle(button);
       const focus = { color: style.outlineColor, style: style.outlineStyle, width: parseFloat(style.outlineWidth) };
@@ -218,7 +218,7 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
     const select = document.getElementById("appearance");
     select.value = "dark";
     select.dispatchEvent(new Event("change", { bubbles: true }));
-    document.getElementById("save").click();
+    (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
     return true;
   })()`);
   await savedThenClose(win, "restoring the dark appearance never reported Saved");

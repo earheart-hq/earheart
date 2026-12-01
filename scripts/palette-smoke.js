@@ -103,11 +103,11 @@ async function checkPalette({ waitFor, check, invokeHandlers }) {
     });
     palette.open(); await opened(); await search("old query");
     await waitFor(() => Promise.resolve(!!release), "old query was not held");
-    await search("General");
-    await waitFor(() => run('results.textContent.includes("General")'), "new query missing");
+    await search("Dictation");
+    await waitFor(() => run('results.textContent.includes("Dictation")'), "new query missing");
     release();
     await run('Promise.resolve()');
-    check("a delayed old query cannot replace current results", await run('results.textContent.includes("General") && search.value === "General"'));
+    check("a delayed old query cannot replace current results", await run('results.textContent.includes("Dictation") && search.value === "Dictation"'));
     ipcMain.removeHandler("palette:query"); ipcMain.handle("palette:query", originalQuery);
     palette.close();
 

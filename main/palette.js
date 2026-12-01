@@ -1,7 +1,10 @@
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
+// Settings destinations, named as the Settings rail and its groups name them.
 const NAVIGATION = [
-  ["general", "General"], ["live", "Live preview"], ["stt", "Speech-to-text"],
-  ["cleanup", "Cleanup"], ["history", "History"], ["advanced", "Advanced"],
+  ["general", "Dictation"], ["live", "Dictation: Live transcript"], ["sound", "Microphone & sound"],
+  ["stt", "Models: Speech-to-text"], ["cleanup", "Models: Cleanup"], ["words", "Words"],
+  ["snippets", "Words: Snippets"], ["history", "Activity: History"], ["usage", "Activity: Usage"],
+  ["advanced", "System"],
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");

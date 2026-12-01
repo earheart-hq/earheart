@@ -662,6 +662,6 @@ test("transform: a caller's cancel is an AbortError, not a failure to describe",
 });
 
 test("transform: an unset service is explained, and never falls back to another endpoint", async () => {
-  await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "", model: "" }), /isn't set up: add its URL and model in Settings → Commands/);
+  await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "", model: "" }), /isn't set up: add its URL and model in Settings → Dictation → Voice commands/);
   await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "http://127.0.0.1:1/v1", model: "" }), /isn't set up/);
 });

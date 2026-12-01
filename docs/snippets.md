@@ -1,6 +1,6 @@
 # Snippets
 
-Settings → **Snippets** saves blocks of text you would otherwise dictate in
+Settings → Words → **Snippets** saves blocks of text you would otherwise dictate in
 full: an address, a signature, a standing brief for an agent. Say the
 **trigger phrase** and Earheart types the saved text instead, exactly as
 written. It works with cleanup on or off, and History keeps what you said.
@@ -22,13 +22,14 @@ matcher and the cleanup hand-off), the call in `processTake()` and `cleanKept()`
 
 A trigger belongs to one snippet: comparing them ignores capitalization,
 accents written as combining marks and runs of spaces, so `My Address` and
-`my  address` are the same trigger. Saving a second owner is refused with the
-snippet named, and nothing is saved.
+`my  address` are the same trigger. **Add snippet** or **Update snippet** with
+a trigger another snippet owns is refused with that snippet named, and the list
+stays as it was.
 
 The text is inserted byte for byte. Line breaks are stored as `\n`; leading and
 trailing spaces and blank lines are kept. Nothing rewrites it: not cleanup, not
 **Always replace**. The one exception is your own **Deliver as one line**
-option (Settings → General), which joins everything delivered, snippets
+option (Settings → Dictation), which joins everything delivered, snippets
 included, into a single line; History keeps the multiline text.
 
 ## How a trigger is matched
@@ -95,9 +96,11 @@ off, or leave the tag out.
 
 ## Saving and several windows
 
-Add, edit and delete change the list in the window; **Save** writes it with the
-rest of the settings. Save refuses while a snippet is half-edited, and names
-the problem for any invalid snippet before anything is written. Snippets are
+Settings has no Save button. A change takes effect when you press **Add
+snippet**, **Update snippet** or **Delete snippet** in the snippet editor, and
+is written with the rest of the settings straight away; an invalid snippet is
+refused in the editor with the problem named. A half-edited snippet is simply
+not saved, and nothing else waits on it. Snippets are
 merged per id with changes made in another Settings or setup window, so two
 windows adding different snippets keep both; if they gave different snippets the
 same trigger, the later save fails and the earlier one stays.

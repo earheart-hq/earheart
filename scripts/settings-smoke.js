@@ -1,15 +1,14 @@
 // Drives the real settings window and verifies the settings-page contract —
 // the interaction model text-parsing tests can't reach:
 //
-//   1. The panel is one continuous scroll: every section renders at once
-//      (the scroll range is far taller than the viewport), none are
-//      display:none-swapped.
-//      Only the panel scrolls: hidden labels must not create an outer page
-//      scrollbar, including at the minimum window size.
-//   2. The scroll spy works: scrolling to the bottom lights the last index
-//      entry (Advanced) with .active + aria-current.
-//   3. The index navigates: clicking General re-highlights its entry immediately
-//      and glides the panel back to the top.
+//   1. One job page shows at a time and scrolls inside the panel; only the
+//      panel scrolls: hidden labels must not create an outer page
+//      scrollbar, including at the minimum window size. Every section name
+//      main sends lands on the page that now holds it.
+//   2. The rail switches pages by click and arrow key, lighting the entry
+//      with .active + aria-current="page".
+//   3. Clicking a rail entry opens its page at the top and focuses its
+//      heading. Search filters rows across pages with rail counts; Esc clears.
 //   4. The roving tabindex is seated at load: exactly one index button is a
 //      Tab stop before any interaction.
 //   5. The update card renders the full release notes, as text, never markup,
@@ -67,13 +66,12 @@
 //  14. A microphone chosen while permission or device enumeration is pending
 //      survives completion (options and labels still refresh), and Save
 //      writes that choice to disk; an untouched saved microphone stays put.
-//  16. Save with a built-in model that isn't downloaded downloads it first
-//      (with the row's progress), saves only once it is installed, never saves
-//      or says "Saved" when the download fails or is cancelled, starts no
-//      second transfer for repeated clicks or a Download already running, and
-//      downloads nothing when the selection is already installed. Every
-//      Save keeps the window open and says "Saved"; editing the form clears
-//      that, and only the footer's Close closes the window (#298).
+//  16. Changes apply live, with no Save or Close button. Choosing a
+//      built-in model that isn't downloaded keeps the current one, downloads
+//      the chosen one (with the row's progress), and switches when it lands;
+//      a failed or cancelled download says so and keeps the previous model;
+//      one transfer per model. An interaction that edits nothing saves
+//      nothing; a typed change still waiting on its pause is sent on close.
 //  15. Each API key field says how the key is stored, matching what real
 //      safeStorage reports after `ready`, and a saved key reaches disk as
 //      ciphertext that decrypts back to it (secure storage) or, without it
@@ -155,14 +153,14 @@ async function waitFor(read, message, attempts = 100) {
   throw new Error(message);
 }
 
-// Save keeps Settings open (#298): wait for its "Saved", then dismiss the
-// window through the footer's Close button, as a user would. A Save is
+// A save keeps Settings open (#298): wait for its "Saved", then close the
+// window. A Save is
 // several round-trips (models:status, settings:save, hotkey registration), so
 // it gets a longer budget than one poll loop on a loaded machine.
 async function savedThenClose(win, message) {
   const run = (code) => win.webContents.executeJavaScript(code, true);
   await waitFor(
-    () => !win.isDestroyed() && run(`document.getElementById("save-status").className === "status ok"`),
+    () => !win.isDestroyed() && run(`document.getElementById("save-status").classList.contains("ok")`),
     message,
     500
   ).catch(async (err) => {
@@ -172,15 +170,11 @@ async function savedThenClose(win, message) {
   await clickClose(win);
 }
 
-// Click the footer's Close on a later task. Clicked inline, settings:close can
-// reach main ahead of executeJavaScript's own reply, destroy the window, and
-// leave that reply — and the smoke — waiting forever.
+// There is no Close button any more (changes apply live): close the window
+// as the OS frame would.
 async function clickClose(win) {
-  await win.webContents.executeJavaScript(
-    `setTimeout(() => document.getElementById("close").click()); true`,
-    true
-  );
-  await waitFor(() => win.isDestroyed(), "Close did not close Settings");
+  if (!win.isDestroyed()) win.close();
+  await waitFor(() => win.isDestroyed(), "closing did not close Settings");
 }
 
 const checks = [];
@@ -423,22 +417,25 @@ app.whenReady().then(async () => {
       JSON.stringify(unboundRow)
     );
 
-    // 1. One continuous scroll, everything rendered.
+    // 1. One page at a time: the Words page (the tallest) scrolls inside
+    // main, and only the active page shows.
     const layout = JSON.parse(
       await js(`
         (() => {
+          activateTab("words");
           const host = document.querySelector("main");
-          const hidden = [...document.querySelectorAll(".panel")].filter(
-            (p) => getComputedStyle(p).display === "none"
-          ).length;
+          const shown = [...document.querySelectorAll(".panel")].filter(
+            (p) => getComputedStyle(p).display !== "none"
+          ).map((p) => p.id);
           return JSON.stringify({
-            scrollable: host.scrollHeight > host.clientHeight * 2,
-            hidden,
+            scrollable: host.scrollHeight > host.clientHeight,
+            shown,
           });
         })();
       `)
     );
-    check("panel scrolls as one surface", layout.scrollable);
+    check("the page scrolls inside the settings panel", layout.scrollable);
+    check("only the active page shows", layout.shown.length === 1 && layout.shown[0] === "tab-words", JSON.stringify(layout.shown));
     const originalSize = win.getSize();
     for (const [width, height] of [[772, 780], [755, 740], [560, 480]]) {
       win.setSize(width, height);
@@ -447,7 +444,6 @@ app.whenReady().then(async () => {
         const host = document.querySelector("main");
         const root = document.scrollingElement;
         const header = document.querySelector("header");
-        const footer = document.querySelector("footer");
         host.style.scrollBehavior = "auto";
         host.scrollTop = host.scrollHeight;
         window.scrollTo(0, root.scrollHeight);
@@ -456,7 +452,7 @@ app.whenReady().then(async () => {
           pageScroll: window.scrollY,
           panelScroll: host.scrollTop,
           headerTop: header.getBoundingClientRect().top,
-          footerBottom: footer.getBoundingClientRect().bottom,
+          mainBottom: host.getBoundingClientRect().bottom,
           viewport: innerHeight,
           horizontalOverflow: root.scrollWidth - root.clientWidth,
         };
@@ -484,30 +480,33 @@ app.whenReady().then(async () => {
       check(`only the settings panel scrolls at ${width}×${height}`,
         bounds.pageOverflow === 0 && bounds.pageScroll === 0 &&
         bounds.panelScroll > 0 && bounds.headerTop === 0 &&
-        Math.abs(bounds.footerBottom - bounds.viewport) < 1 &&
+        Math.abs(bounds.mainBottom - bounds.viewport) < 1 &&
         bounds.horizontalOverflow === 0, JSON.stringify(bounds));
     }
     win.setSize(...originalSize);
     await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
-    const middleSpy = await js(`(() => {
-      const host = document.querySelector("main");
-      const section = document.getElementById("tab-cleanup");
-      const top = section.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
-      host.style.scrollBehavior = "auto";
-      const activeAt = (offset) => {
-        host.scrollTop = top - offset;
-        host.dispatchEvent(new Event("scroll"));
-        return document.querySelector(".tab.active").dataset.tab;
-      };
-      const before = activeAt(60);
-      const after = activeAt(20);
-      host.scrollTop = 0;
-      host.dispatchEvent(new Event("scroll"));
-      host.style.scrollBehavior = "";
-      return { before, after };
+    // The rail switches pages, and every section name main sends lands on
+    // the page (and group) that now holds it.
+    const pageSwitch = await js(`(() => {
+      const shownPage = () => [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).map((p) => p.id).join(",");
+      document.querySelector('.tab[data-tab="models"]').click();
+      const clicked = { page: shownPage(), tab: document.querySelector(".tab.active").dataset.tab };
+      const places = {};
+      for (const section of ["general", "live", "stt", "cleanup", "snippets", "history", "usage", "advanced"]) {
+        openSection(section);
+        places[section] = shownPage();
+      }
+      activateTab("dictation");
+      return { clicked, places };
     })()`);
-    check("scroll spy changes sections at the panel read line",
-      middleSpy.before === "stt" && middleSpy.after === "cleanup", JSON.stringify(middleSpy));
+    check("clicking a rail entry shows only that page",
+      pageSwitch.clicked.page === "tab-models" && pageSwitch.clicked.tab === "models", JSON.stringify(pageSwitch.clicked));
+    check("old section names land on their new pages",
+      JSON.stringify(pageSwitch.places) === JSON.stringify({
+        general: "tab-dictation", live: "tab-dictation", stt: "tab-models", cleanup: "tab-models",
+        snippets: "tab-words", history: "tab-activity", usage: "tab-activity", advanced: "tab-system",
+      }), JSON.stringify(pageSwitch.places));
+    await js(`activateTab("sound"); true`);
     await js(`document.getElementById("mic-device").focus(); true`);
     await waitFor(() => js(`document.getElementById("mic-device-status").textContent !== ""`), "focusing the microphone picker did not discover devices");
     const microphone = JSON.parse(await js(`JSON.stringify({
@@ -521,18 +520,17 @@ app.whenReady().then(async () => {
         microphone.notice.includes("temporarily use the system default") &&
         microphone.notice.includes("selection stays saved"),
       JSON.stringify(microphone));
-    check("no section is display:none-swapped", layout.hidden === 0, `${layout.hidden} hidden`);
     const ducking = JSON.parse(await js(`JSON.stringify({
       checked: document.getElementById("duck-other-audio").checked,
       level: document.getElementById("duck-level").value,
       status: document.getElementById("duck-status").textContent,
-      card: document.getElementById("duck-other-audio").closest(".card").querySelector(".card-title").textContent,
+      card: document.getElementById("duck-other-audio").closest(".group").querySelector(".group-title").textContent,
       tab: document.getElementById("duck-other-audio").closest(".panel").id,
     })`));
     // Its own card in General, named for what people look for (#365), not
     // tucked into the Microphone card.
-    check("lower-other-audio has its own Background audio card on the General tab",
-      ducking.card === "Background audio" && ducking.tab === "tab-general", JSON.stringify(ducking));
+    check("lower-other-audio has its own Background audio group on the Microphone & sound page",
+      ducking.card === "Background audio" && ducking.tab === "tab-sound", JSON.stringify(ducking));
     check("lower-other-audio is off by default, at 20%, and says plainly when it is unavailable",
       ducking.checked === false &&
         ducking.level === "20" &&
@@ -1154,54 +1152,77 @@ app.whenReady().then(async () => {
       tabStops.join(",")
     );
 
-    // 2. Scroll spy: jump to the bottom (scroll-behavior:smooth governs the
-    // scrollTop setter too, so force an instant jump) and fire the listener.
-    const spy = JSON.parse(
+    // 2. Arrow keys on the rail switch pages and keep the focus on the rail;
+    // the active entry carries aria-current="page".
+    const roved = JSON.parse(
       await js(`
         (() => {
-          const host = document.querySelector("main");
-          host.style.scrollBehavior = "auto";
-          host.scrollTop = host.scrollHeight;
-          host.dispatchEvent(new Event("scroll"));
-          host.style.scrollBehavior = "";
+          activateTab("activity");
+          const tab = document.querySelector('.tab[data-tab="activity"]');
+          tab.focus();
+          tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
           const active = document.querySelector(".tab.active");
           return JSON.stringify({
             tab: active ? active.dataset.tab : null,
             current: active ? active.getAttribute("aria-current") : null,
+            focus: document.activeElement?.dataset?.tab,
+            page: [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).map((p) => p.id).join(","),
           });
         })();
       `)
     );
-    check("scroll spy lights the last section", spy.tab === "advanced", `active=${spy.tab}`);
-    check("active index entry carries aria-current", spy.current === "true");
+    check("an arrow key on the rail moves to the next page", roved.tab === "system" && roved.page === "tab-system", JSON.stringify(roved));
+    check("active rail entry carries aria-current", roved.current === "page");
+    check("arrow keys keep focus on the rail", roved.focus === "system");
 
-    // 3. Index navigation: clicking General re-highlights immediately (the
-    // highlight and the focus move are synchronous; the glide follows).
+    // 3. Clicking a rail entry opens that page at its top and moves focus to
+    // its heading.
     const clicked = JSON.parse(
       await js(`
         (() => {
-          document.getElementById("tabbtn-general").click();
+          document.querySelector("main").scrollTop = 200;
+          document.getElementById("tabbtn-dictation").click();
           const active = document.querySelector(".tab.active");
           return JSON.stringify({
             tab: active ? active.dataset.tab : null,
             focus: document.activeElement ? document.activeElement.id : null,
+            top: document.querySelector("main").scrollTop,
           });
         })();
       `)
     );
-    check("clicking the index re-highlights its entry", clicked.tab === "general");
+    check("clicking the rail highlights its entry", clicked.tab === "dictation");
     check(
-      "clicking the index moves focus into the section's legend",
-      clicked.focus === "legend-general",
+      "clicking the rail moves focus into the page heading",
+      clicked.focus === "legend-dictation",
       `activeElement=${clicked.focus}`
     );
+    check("clicking the rail opens the page at its top", clicked.top === 0, `scrollTop=${clicked.top}`);
 
-    // The glide is asynchronous; wait for it to settle, then assert the
-    // panel came back near the top (threshold, not 0 — scroll-margin leaves
-    // a small offset).
-    await sleep(1500);
-    const top = await js(`document.querySelector("main").scrollTop`);
-    check("clicking the index glides the panel back", top < 60, `scrollTop=${top}`);
+    // Search filters every page in place, counts matches in the rail, and
+    // Esc restores the page.
+    const search = JSON.parse(await js(`(() => {
+      const field = document.getElementById("settings-search");
+      field.value = "hotkey";
+      field.dispatchEvent(new Event("input"));
+      const shown = [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).map((p) => p.id);
+      const count = document.querySelector('.tab[data-tab="dictation"] .tab-count').textContent;
+      const hotkeyRow = !document.getElementById("hotkey").closest(".field").classList.contains("search-miss");
+      const micRow = document.getElementById("mic-mode").closest(".field").classList.contains("search-miss") ||
+        document.getElementById("tab-sound").hidden;
+      const searching = document.body.classList.contains("searching");
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      return JSON.stringify({
+        shown, count, hotkeyRow, micRow, searching,
+        cleared: field.value === "" && !document.body.classList.contains("searching") &&
+          document.querySelectorAll(".search-miss").length === 0 &&
+          [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).length === 1,
+      });
+    })()`));
+    check("search filters rows across pages and counts them in the rail",
+      search.searching && search.shown.includes("tab-dictation") && Number(search.count) > 0 && search.hotkeyRow && search.micRow,
+      JSON.stringify(search));
+    check("Esc clears the search and restores the page", search.cleared, JSON.stringify(search));
 
     // 5. The update card carries the full release notes — the list the
     //    overlay prompt only summarises, and the reason "see Settings" on that
@@ -1259,6 +1280,7 @@ app.whenReady().then(async () => {
     const cleared = await js(`document.getElementById("update-notes").hidden`);
     check("the notes clear when the update does", cleared === true, `hidden=${cleared}`);
 
+    await js(`activateTab("models"); true`);
     // 6. The engine badge tracks the engine choice. Built-in vs
     //    OpenAI-compatible decides whether audio/words ever leave the machine,
     //    so the pill naming that consequence has to follow the radio in both
@@ -1834,7 +1856,7 @@ app.whenReady().then(async () => {
     await js(`(() => {
       document.getElementById("max-seconds").value = "-5";
       document.getElementById("idle-unload").value = "9999";
-      document.getElementById("save").click();
+      (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
     })()`);
     const savedLimits = await waitFor(() => {
       const saved = settings.get();
@@ -1931,6 +1953,7 @@ app.whenReady().then(async () => {
     win.webContents.reload();
     await waitForLoad(win.webContents);
     await sleep(1200);
+    await js(`activateTab("models"); true`);
 
     // A failed delete of the installed, selected custom STT model. The delete
     // is held open first, to see the row while the removal is in flight.
@@ -2036,7 +2059,7 @@ app.whenReady().then(async () => {
       rendererSaves++;
       return saveSettings(next);
     };
-    await js(`document.getElementById("save").click(); true`);
+    await js(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
     await waitFor(() => rendererSaves > 0, "Save after removing custom models did not reach main");
     settings.save = saveSettings;
     const persisted = {
@@ -2078,6 +2101,7 @@ app.whenReady().then(async () => {
         // Keep the saved option the form restored, and hold the media
         // promises when the real control first receives focus.
         const seeded = await run(`(() => {
+          activateTab("sound");
           const select = document.getElementById("mic-device");
           if (${seedAlt}) {
             const alt = document.createElement("option");
@@ -2157,7 +2181,7 @@ app.whenReady().then(async () => {
           return result;
         })()`));
         if (save) {
-          await run(`document.getElementById("save").click()`);
+          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
           await savedThenClose(raceWin, "Save never reported Saved");
           const savedAudio = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8")).audio;
           state.persisted = savedAudio.deviceId;
@@ -2262,7 +2286,7 @@ app.whenReady().then(async () => {
       const state = (kind) => run(`JSON.stringify({
         save: document.getElementById("save-status").textContent,
         saveClass: document.getElementById("save-status").className,
-        saveDisabled: document.getElementById("save").disabled,
+        saveDisabled: saving,
         row: document.querySelector(${JSON.stringify(`#${kind}-model-manage .status`)})?.textContent,
         width: document.querySelector(${JSON.stringify(`#${kind}-model-manage .dl-fill`)})?.style.width,
         buttons: [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})].map((b) => b.textContent),
@@ -2270,214 +2294,175 @@ app.whenReady().then(async () => {
       return { saveWin, run, select, state };
     }
     try {
-      // Download on Save, with progress; a second click starts nothing more.
+      // Choosing a model that isn't downloaded applies everything else at
+      // once, keeps the current model, downloads the chosen one with the
+      // row's progress, and switches when it lands. Repeated saves start no
+      // second transfer.
       {
         const { saveWin, run, select, state } = await openSaveWindow();
         const callsBefore = downloadCalls.length;
         const savesBefore = saveCount;
+        const previous = savedJson().stt.builtin.model;
+        await run(`activateTab("models"); true`);
         await select("stt", saveSttModel);
-        await run(`document.getElementById("save").click(); document.getElementById("save").click(); true`);
-        await waitFor(() => downloadCalls.length > callsBefore, "Save did not start the selected model's download");
+        await waitFor(() => downloadCalls.length > callsBefore, "choosing a missing model did not start its download");
         downloads.get(`stt:${saveSttModel}`).onProgress({ fraction: 0.42, received: 42, total: 100 });
-        await run(`document.getElementById("save").click(); true`);
+        await run(`(lastSent = null, requestSave()); true`);
         const during = await waitFor(
-          () => state("stt").then((s) => s.width === "42%" && s),
-          "Save-triggered download never showed progress"
+          () => state("stt").then((s) => s.width === "42%" && !s.saveDisabled && s),
+          "the switch download never showed progress"
         );
         check(
-          "Save downloads a selected model that isn't downloaded, without a Download click",
+          "choosing a missing model downloads it without a Download click, keeping the current one meanwhile",
           downloadCalls.slice(callsBefore).join() === `stt:${saveSttModel}` &&
-            saveCount === savesBefore &&
-            savedJson().stt.builtin.model !== saveSttModel,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore })
+            saveCount > savesBefore && savedJson().stt.builtin.model === previous,
+          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore, model: savedJson().stt.builtin.model })
         );
         check(
-          "Save shows the download's progress and keeps Save disabled while it runs",
+          "the switch download shows its progress and says it switches when done",
           during.row.startsWith("42%") && during.buttons.includes("Cancel") &&
-            /^Downloading .+ before saving…$/.test(during.save) && during.saveDisabled,
+            /^Downloading .+ switches when it's done\.$/.test(during.save),
           JSON.stringify(during)
         );
         downloads.get(`stt:${saveSttModel}`).resolve();
-        await savedThenClose(saveWin, "Save did not report Saved after the download");
+        await savedThenClose(saveWin, "the model never switched after its download");
         check(
-          "Save persists the model once it is downloaded, once, after repeated clicks",
-          savedJson().stt.builtin.model === saveSttModel &&
-            saveCount === savesBefore + 1 &&
-            downloadCalls.slice(callsBefore).length === 1,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore })
+          "the chosen model is saved once it is downloaded, with one transfer",
+          savedJson().stt.builtin.model === saveSttModel && downloadCalls.slice(callsBefore).length === 1,
+          JSON.stringify({ calls: downloadCalls.slice(callsBefore), model: savedJson().stt.builtin.model })
         );
       }
 
-      // Failure, cancel, then a Download already running when Save is clicked.
+      // Failure, cancel, then a Download already running when the model is chosen.
       {
         const { saveWin, run, select, state } = await openSaveWindow();
-        const savesBefore = saveCount;
+        await run(`activateTab("models"); true`);
         const savedCleanup = savedJson().cleanup.builtin.model;
         await select("cleanup", saveCleanupModel);
-        let callsBefore = downloadCalls.length;
-        await run(`document.getElementById("save").click(); true`);
-        await waitFor(() => downloadCalls.length > callsBefore, "Save did not start the cleanup download");
+        let callsBefore = downloadCalls.length - 1;
+        await waitFor(() => downloadCalls.slice(callsBefore).includes(`cleanup:${saveCleanupModel}`), "choosing the cleanup model did not start its download");
         downloads.get(`cleanup:${saveCleanupModel}`).reject(new Error("checksum mismatch"));
         const failed = await waitFor(
-          // The row settles on models:done after its own status refresh.
-          () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
-          "a failed download never reported Not saved"
+          () => state("cleanup").then((s) => /checksum mismatch/.test(s.save) && !s.buttons.includes("Cancel") && s),
+          "a failed switch download never said so"
         );
         check(
-          "a failed Save-triggered download shows the error and saves nothing",
-          /checksum mismatch/.test(failed.save) && failed.saveClass === "status err" &&
-            !failed.saveDisabled && !saveWin.isDestroyed() &&
-            saveCount === savesBefore && savedJson().cleanup.builtin.model === savedCleanup &&
+          "a failed switch download shows the error and keeps the previous model",
+          /Still using the previous model/.test(failed.save) && failed.saveClass.includes("err") &&
+            !saveWin.isDestroyed() && savedJson().cleanup.builtin.model === savedCleanup &&
             failed.row === "checksum mismatch" && failed.buttons.includes("Retry download"),
           JSON.stringify(failed)
         );
 
+        // An unrelated save keeps holding the failed model back without
+        // starting its download again; the row's Retry does.
         callsBefore = downloadCalls.length;
-        await run(`document.getElementById("save").click(); true`);
-        await waitFor(() => downloadCalls.length > callsBefore, "a second Save did not retry the download");
+        await run(`(lastSent = null, requestSave()); true`);
+        await sleep(300);
+        check(
+          "an unrelated save does not restart a failed switch download",
+          downloadCalls.length === callsBefore && savedJson().cleanup.builtin.model === savedCleanup,
+          JSON.stringify(downloadCalls.slice(callsBefore))
+        );
+        await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Retry download").click(); true`);
+        await waitFor(() => downloadCalls.length > callsBefore, "Retry download did not restart the download");
         await waitFor(
           () => state("cleanup").then((s) => s.buttons.includes("Cancel")),
           "the retried download did not offer Cancel"
         );
         await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Cancel").click(); true`);
         const cancelled = await waitFor(
-          // The row settles on models:done after its own status refresh.
-          () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
-          "a cancelled download never reported Not saved"
+          () => state("cleanup").then((s) => s.row === "Cancelled" && !s.buttons.includes("Cancel") && s),
+          "a cancelled retry never said so"
         );
         check(
-          "cancelling a Save-triggered download says so and saves nothing",
-          /Download cancelled/.test(cancelled.save) && !cancelled.saveDisabled &&
-            saveCount === savesBefore && savedJson().cleanup.builtin.model === savedCleanup,
+          "cancelling a retried download says so and keeps the previous model",
+          savedJson().cleanup.builtin.model === savedCleanup,
           JSON.stringify(cancelled)
         );
 
         callsBefore = downloadCalls.length;
         await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Download").click(); true`);
         await waitFor(() => downloadCalls.length > callsBefore, "Download did not start");
-        await run(`document.getElementById("save").click(); true`);
+        await run(`(lastSent = null, requestSave()); true`);
         await sleep(150);
-        const joined = { calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore, open: !saveWin.isDestroyed() };
+        const joined = { calls: downloadCalls.slice(callsBefore), open: !saveWin.isDestroyed(), model: savedJson().cleanup.builtin.model };
         downloads.get(`cleanup:${saveCleanupModel}`).resolve();
-        await savedThenClose(saveWin, "Save did not report Saved after the running download finished");
+        await savedThenClose(saveWin, "the model never switched after the running download finished");
         check(
-          "Save during a running Download waits for it instead of starting another",
-          joined.calls.length === 1 && joined.saves === 0 && joined.open &&
-            downloadCalls.slice(callsBefore).length === 1 &&
-            saveCount === savesBefore + 1 && savedJson().cleanup.builtin.model === saveCleanupModel,
+          "a save during a running Download joins it instead of starting another",
+          joined.calls.length === 1 && joined.open && joined.model === savedCleanup &&
+            downloadCalls.slice(callsBefore).length === 1 && savedJson().cleanup.builtin.model === saveCleanupModel,
           JSON.stringify(joined)
         );
       }
 
-      // Two missing models in one Save: speech first, then the cleanup model the
-      // form holds when speech finishes (it changed meanwhile); a failure on
-      // the second saves nothing, and the next Save downloads only what is
-      // still missing.
+      // Two missing models: both download, each switches when its own lands,
+      // and a failed one keeps its predecessor while the other switches.
       {
         const missingModels = (kind) => registry.listModels(kind)
           .map((m) => m.id)
           .filter((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
         const [sttTwo] = missingModels("stt");
-        const [cleanupFirst, cleanupSwitched] = missingModels("cleanup");
+        const [cleanupFirst] = missingModels("cleanup");
         const { saveWin, run, select, state } = await openSaveWindow();
-        const savesBefore = saveCount;
+        await run(`activateTab("models"); true`);
         const before = savedJson();
-        let callsBefore = downloadCalls.length;
+        const callsBefore = downloadCalls.length;
         await select("stt", sttTwo);
         await select("cleanup", cleanupFirst);
-        await run(`document.getElementById("save").click(); true`);
-        await waitFor(() => downloadCalls.length > callsBefore, "a two-model Save did not start speech");
-        await select("cleanup", cleanupSwitched);
+        await waitFor(
+          () => downloadCalls.slice(callsBefore).includes(`stt:${sttTwo}`) && downloadCalls.slice(callsBefore).includes(`cleanup:${cleanupFirst}`),
+          "choosing two missing models did not download both"
+        );
+        downloads.get(`cleanup:${cleanupFirst}`).reject(new Error("offline"));
+        await waitFor(() => state("cleanup").then((s) => /offline/.test(s.save)), "the failed cleanup download never said so");
         downloads.get(`stt:${sttTwo}`).resolve();
-        await waitFor(() => downloadCalls.length > callsBefore + 1, "a two-model Save did not continue to cleanup");
-        const sequence = { calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore };
+        await waitFor(() => savedJson().stt.builtin.model === sttTwo, "speech never switched after its download");
         check(
-          "one Save downloads speech, then the cleanup model selected when speech finished, before saving",
-          sequence.calls.join() === `stt:${sttTwo},cleanup:${cleanupSwitched}` && sequence.saves === 0,
-          JSON.stringify(sequence)
+          "each missing model switches on its own download, and a failed one keeps its predecessor",
+          savedJson().stt.builtin.model === sttTwo && savedJson().cleanup.builtin.model === before.cleanup.builtin.model &&
+            downloadCalls.slice(callsBefore).filter((c) => c === `stt:${sttTwo}`).length === 1,
+          JSON.stringify({ calls: downloadCalls.slice(callsBefore), stt: savedJson().stt.builtin.model, cleanup: savedJson().cleanup.builtin.model })
         );
-        downloads.get(`cleanup:${cleanupSwitched}`).reject(new Error("offline"));
-        const failedSecond = await waitFor(
-          () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
-          "a failed second download never reported Not saved"
-        );
-        check(
-          "a failed second download saves neither model",
-          /offline/.test(failedSecond.save) && saveCount === savesBefore &&
-            savedJson().stt.builtin.model === before.stt.builtin.model &&
-            savedJson().cleanup.builtin.model === before.cleanup.builtin.model,
-          JSON.stringify({ failedSecond, saved: savedJson().stt.builtin.model })
-        );
-        callsBefore = downloadCalls.length;
-        await run(`document.getElementById("save").click(); true`);
-        await waitFor(() => downloadCalls.length > callsBefore, "the retried Save did not start cleanup");
-        downloads.get(`cleanup:${cleanupSwitched}`).resolve();
-        await savedThenClose(saveWin, "the retried Save did not report Saved");
-        check(
-          "the next Save downloads only what is still missing and saves both once",
-          downloadCalls.slice(callsBefore).join() === `cleanup:${cleanupSwitched}` &&
-            saveCount === savesBefore + 1 &&
-            savedJson().stt.builtin.model === sttTwo && savedJson().cleanup.builtin.model === cleanupSwitched,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore })
-        );
+        await clickClose(saveWin);
       }
 
-      // Installed selection: Save downloads nothing, keeps the window open
-      // and says "Saved" (#298); an edit clears that; Close closes the window.
+      // Installed selection: a change applies on its own, downloads nothing,
+      // keeps the window open and says "Saved" (#298); an interaction that
+      // changes nothing saves nothing; a captured hotkey applies too; closing
+      // the window doesn't lose a change still waiting on its pause.
       {
         const { saveWin, run, state } = await openSaveWindow();
         const callsBefore = downloadCalls.length;
         const savesBefore = saveCount;
-        await run(`document.getElementById("save").click(); true`);
-        const saved = await waitFor(
-          () => state("stt").then((s) => s.saveClass === "status ok" && s),
-          "a clean Save with installed models never reported Saved"
-        );
-        await sleep(300);
-        const open = !saveWin.isDestroyed();
-        check(
-          "Save with downloaded models downloads nothing and saves once",
-          downloadCalls.length === callsBefore && saveCount === savesBefore + 1,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore })
-        );
-        check(
-          "a clean Save keeps Settings open and says Saved",
-          open && saved.save === "Saved" && !saved.saveDisabled,
-          JSON.stringify({ open, saved })
-        );
-        // An interaction that changes nothing keeps "Saved": the snapshot
-        // must match the form right after Save, not just differ after edits.
-        await run(`(() => {
-          document.querySelector(".tab").click();
-          document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
-        })()`);
-        await sleep(100);
-        const kept = await run(`document.getElementById("save-status").textContent`);
-        check("a click or key that edits nothing keeps Saved", kept === "Saved", JSON.stringify(kept));
-        // Step away from whichever end of the range the value sits at, so
-        // collect()'s clamp can't undo the edit.
         await run(`(() => {
           const field = document.getElementById("max-seconds");
           window.__maxStep = Number(field.value) < Number(field.max) ? 1 : -1;
           field.value = String(Number(field.value) + window.__maxStep);
-          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.dispatchEvent(new Event("change", { bubbles: true }));
         })()`);
-        const edited = await waitFor(
-          () => run(`document.getElementById("save-status").textContent === ""`),
-          "editing the form did not clear Saved"
+        const saved = await waitFor(
+          () => state("stt").then((s) => s.saveClass.includes("ok") && s),
+          "a live change with installed models never reported Saved"
         );
-        check("editing the form after a Save clears Saved", edited);
-        // A hotkey capture sets the value directly and fires no input event;
-        // it must clear "Saved" too.
+        await sleep(300);
+        check(
+          "a live change with downloaded models downloads nothing and saves once",
+          downloadCalls.length === callsBefore && saveCount === savesBefore + 1,
+          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore })
+        );
+        check(
+          "a live change keeps Settings open and says Saved, with no button",
+          !saveWin.isDestroyed() && saved.save === "Saved" && !saved.saveDisabled,
+          JSON.stringify(saved)
+        );
         await run(`(() => {
-          const field = document.getElementById("max-seconds");
-          field.value = String(Number(field.value) - window.__maxStep);
-          document.getElementById("save").click();
+          document.querySelector(".tab").click();
+          document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
         })()`);
-        await waitFor(
-          () => state("stt").then((s) => s.save === "Saved"),
-          "a second clean Save never reported Saved"
-        );
+        await sleep(500);
+        check("a click or key that edits nothing saves nothing", saveCount === savesBefore + 1, JSON.stringify({ saves: saveCount - savesBefore }));
         await run(`(() => {
           const field = document.getElementById("pause-hotkey");
           field.click();
@@ -2487,18 +2472,105 @@ app.whenReady().then(async () => {
           field.blur();
         })()`);
         const captured = await waitFor(
-          () => run(`document.getElementById("save-status").textContent === "" &&
-            document.getElementById("pause-hotkey").value`),
-          "a captured hotkey did not clear Saved"
+          () => /F9$/.test(savedJson().pauseHotkey || "") && run(`document.getElementById("pause-hotkey").value`),
+          "a captured hotkey was not applied"
         );
-        check("capturing a hotkey after a Save clears Saved", /\+Shift\+F9$/.test(captured) && !/CommandOrControl/.test(captured), JSON.stringify(captured));
+        check("capturing a hotkey applies it without a Save", /\+Shift\+F9$/.test(captured) && !/CommandOrControl/.test(captured), JSON.stringify(captured));
+        // A typed edit waits on its pause; closing first still sends it.
+        await run(`(() => {
+          const field = document.getElementById("max-seconds");
+          field.value = String(Number(field.value) - window.__maxStep);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        const typed = Number(await run(`document.getElementById("max-seconds").value`));
+        await sleep(50);
         await clickClose(saveWin);
-        check(
-          "Close closes Settings without saving the edit",
-          saveWin.isDestroyed() && saveCount === savesBefore + 2 &&
-            !/F9$/.test(savedJson().pauseHotkey || ""),
-          JSON.stringify({ saves: saveCount - savesBefore })
-        );
+        await waitFor(() => savedJson().audio.maxRecordingSeconds === typed, "closing lost a typed change waiting on its pause", 300);
+        check("closing the window sends a typed change still waiting on its pause",
+          savedJson().audio.maxRecordingSeconds === typed, JSON.stringify({ typed, saved: savedJson().audio.maxRecordingSeconds }));
+        const after = settings.get();
+        settings.save({ ...after, pauseHotkey: "" });
+      }
+
+      // Hold the first settings:save in main and answer saves in arrival
+      // order, as main does (commitSettings is synchronous), so a check can act
+      // while a save is in flight. Returns release() and a restore().
+      const holdFirstSave = () => {
+        const realSave = invokeHandlers.get("settings:save");
+        let release;
+        const held = new Promise((resolve) => (release = resolve));
+        let calls = 0;
+        let chain = Promise.resolve();
+        ipcMain.removeHandler("settings:save");
+        registerHandler("settings:save", (event, request) => {
+          const first = ++calls === 1;
+          const answer = chain.then(async () => {
+            if (first) await held;
+            return realSave(event, request);
+          });
+          chain = answer.catch(() => {});
+          return answer;
+        });
+        return {
+          release,
+          calls: () => calls,
+          restore: () => { ipcMain.removeHandler("settings:save"); registerHandler("settings:save", realSave); },
+        };
+      };
+
+      // A change queued behind a save still in flight is sent when the
+      // window closes, and lands after that save.
+      {
+        const hold = holdFirstSave();
+        try {
+          const { saveWin, run } = await openSaveWindow();
+          await run(`(lastSent = null, requestSave()); true`);
+          await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
+          await run(`(() => {
+            const field = document.getElementById("max-seconds");
+            field.value = String(Number(field.value) === 600 ? 590 : 600);
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+          })()`);
+          const typed = Number(await run(`document.getElementById("max-seconds").value`));
+          await sleep(300); // past the save delay: queued behind the held save
+          const queued = await run(`saving && saveQueued`);
+          saveWin.close();
+          await waitFor(() => Promise.resolve(saveWin.isDestroyed()), "Settings did not close");
+          hold.release();
+          await waitFor(() => savedJson().audio.maxRecordingSeconds === typed, "closing lost a change queued behind a save in flight", 300);
+          check("closing during a save in flight still sends the change queued behind it",
+            queued && savedJson().audio.maxRecordingSeconds === typed, JSON.stringify({ queued, typed, saved: savedJson().audio.maxRecordingSeconds }));
+        } finally {
+          hold.release();
+          hold.restore();
+        }
+      }
+
+      // A hotkey captured while a save is in flight survives that save's
+      // answer replacing the form's settings, and is applied right after.
+      {
+        const hold = holdFirstSave();
+        try {
+          const { saveWin, run } = await openSaveWindow();
+          await run(`(lastSent = null, requestSave()); true`);
+          await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
+          await run(`(() => {
+            current.pauseHotkey = "Ctrl+Alt+F8";
+            document.getElementById("pause-hotkey").value = displayHotkey("Ctrl+Alt+F8");
+            document.dispatchEvent(new KeyboardEvent("keyup"));
+          })()`);
+          hold.release();
+          await waitFor(() => savedJson().pauseHotkey === "Ctrl+Alt+F8", "a hotkey captured during a save was lost", 300);
+          check("a hotkey captured while a save is in flight is kept and applied",
+            savedJson().pauseHotkey === "Ctrl+Alt+F8" && await run(`current.pauseHotkey === "Ctrl+Alt+F8"`),
+            JSON.stringify({ saved: savedJson().pauseHotkey }));
+          saveWin.close();
+          await waitFor(() => Promise.resolve(saveWin.isDestroyed()), "Settings did not close");
+        } finally {
+          hold.release();
+          hold.restore();
+          settings.save({ ...settings.get(), pauseHotkey: "" });
+        }
       }
 
       // A plain Save whose own settings:changed rewrites the dictionary and
@@ -2513,7 +2585,7 @@ app.whenReady().then(async () => {
           field.value = ["", "  Padded  ", "dupe", "dupe", ...kept, ""].join("\\n");
           field.dispatchEvent(new Event("input", { bubbles: true }));
           document.querySelector('input[name="output-mode"]:not(:checked)').click();
-          document.getElementById("save").click();
+          (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
         })()`);
         await savedThenClose(saveWin, "a dictionary and output edit never reported Saved");
         check(
@@ -2554,24 +2626,35 @@ app.whenReady().then(async () => {
         );
         check("an alias saved elsewhere is appended to the typed rules",
           shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl", JSON.stringify(shown));
-        await run(`document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the alias Save never reported Saved", 500);
+        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
+        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the alias Save never reported Saved", 500);
         check("Save stores the typed and the concurrently saved aliases",
           JSON.stringify(savedJson().cleanup.aliases) === JSON.stringify([
             { term: "Earheart", heard: ["air heart", "ear heart"] },
             { term: "kubectl", heard: ["cube cuddle"] },
           ]), JSON.stringify(savedJson().cleanup.aliases));
-        const refused = await run(`(() => {
+        const singleBefore = savedJson().output.singleLine === true;
+        await run(`(() => {
           const field = document.getElementById("cleanup-aliases");
           field.value += "\\nAir Heart -> Airheart";
           field.dispatchEvent(new Event("input", { bubbles: true }));
-          document.getElementById("save").click();
-          return document.getElementById("save-status").textContent;
+          const other = document.getElementById("output-single-line");
+          other.checked = !other.checked;
+          other.dispatchEvent(new Event("change", { bubbles: true }));
         })()`);
-        check("Save refuses a heard form owned by another term, naming the line",
-          /^Not saved — Always replace, line 3: “Air Heart” already becomes “Earheart”/.test(refused) &&
+        await waitFor(() => savedJson().output.singleLine === !singleBefore, "a change beside an invalid alias was not applied", 500);
+        const refused = await waitFor(() => run(`(() => {
+          const error = document.getElementById("cleanup-aliases-error");
+          return !error.hidden && JSON.stringify({ error: error.textContent, status: document.getElementById("save-status").textContent });
+        })()`), "an invalid alias never showed its error").then(JSON.parse);
+        check("a heard form owned by another term is flagged under the field, naming the line, and not applied",
+          /^Not applied — Always replace, line 3: “Air Heart” already becomes “Earheart”/.test(refused.error) &&
             savedJson().cleanup.aliases.length === 2,
           JSON.stringify(refused));
+        check("an invalid alias doesn't hold back other changes",
+          savedJson().output.singleLine === !singleBefore && /except Always replace/.test(refused.status),
+          JSON.stringify(refused));
+        settings.save({ ...settings.get(), output: { ...settings.get().output, singleLine: singleBefore } });
         await clickClose(saveWin);
         const after = settings.get();
         settings.save({ ...after, cleanup: { ...after.cleanup, enabled: beforeEdit.cleanup.enabled, aliases: beforeEdit.cleanup.aliases } });
@@ -2598,8 +2681,8 @@ app.whenReady().then(async () => {
           return document.querySelectorAll("#format-rules .format-rule").length === 2;
         })()`);
         check("rule rows can be added and removed", ok === true);
-        await run(`document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the formatting Save never reported Saved", 500);
+        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
+        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the formatting Save never reported Saved", 500);
         const saved = savedJson().formatting;
         check("Save stores the normalized rules and the default",
           saved.defaultStyle === "chat" && saved.rules.length === 1 &&
@@ -2663,15 +2746,13 @@ app.whenReady().then(async () => {
           return document.getElementById("snippet-error").textContent;
         })()`);
         check("an unknown tag is refused where it is typed", /Unknown tag {{nope}}/.test(blocked), blocked);
-        const halfEdited = await run(`(() => {
-          document.getElementById("save").click();
-          return document.getElementById("save-status").textContent;
-        })()`);
-        check("Save refuses while a snippet is half-edited and writes nothing new",
-          /^Not saved — add or cancel the snippet/.test(halfEdited) && savedJson().snippets.every((r) => r.id === "snp_elsewhere"),
-          halfEdited);
-        await run(`document.getElementById("snippet-cancel").click(); document.getElementById("save").click()`);
-        await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the snippet Save never reported Saved", 500);
+        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+        const halfEdited = await waitFor(() => run(`(() => { const s = document.getElementById("save-status"); return !saving && s.className !== "status save-line" && s.textContent; })()`), "a save with a snippet half-edited never settled");
+        check("a half-edited snippet never reaches disk, and doesn't block a save",
+          !/Not saved|Could not save/.test(halfEdited) && savedJson().snippets.every((r) => !r.triggers.includes("bad tag")),
+          JSON.stringify({ halfEdited, snippets: savedJson().snippets }));
+        await run(`document.getElementById("snippet-cancel").click(); (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
+        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the snippet Save never reported Saved", 500);
         const stored = savedJson().snippets;
         check("Save stores the typed snippet exactly beside the one saved elsewhere",
           stored.length === 2 && stored.some((r) => r.content === body && r.triggers.join("|") === "my address|home address") &&
@@ -2684,9 +2765,9 @@ app.whenReady().then(async () => {
         await reopened.run(`(() => {
           document.querySelector("#snippet-list li button").click();
           document.getElementById("snippet-delete").click();
-          document.getElementById("save").click();
+          (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
         })()`);
-        await waitFor(() => reopened.run(`document.getElementById("save-status").className === "status ok"`), "the snippet delete never reported Saved", 500);
+        await waitFor(() => reopened.run(`document.getElementById("save-status").classList.contains("ok")`), "the snippet delete never reported Saved", 500);
         check("deleting a snippet and saving removes it from disk", savedJson().snippets.length === 1, JSON.stringify(savedJson().snippets));
         await clickClose(reopened.saveWin);
         settings.save({ ...settings.get(), snippets: beforeEdit.snippets });
@@ -2714,7 +2795,7 @@ app.whenReady().then(async () => {
           return reply;
         });
         try {
-          await run(`document.getElementById("save").click(); true`);
+          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
           await waitFor(() => reached, "the held Save never reached main");
           await run(`(() => {
             const field = document.getElementById(${JSON.stringify(id)});
@@ -2733,20 +2814,18 @@ app.whenReady().then(async () => {
             })()`),
             "the held Save never finished"
           ).then(JSON.parse);
-          await sleep(100);
-          const later = await run(`document.getElementById("save-status").textContent`);
+          await waitFor(() => readSaved() === typed, `${id}: the edit made while saving was never applied`, 500);
           check(
-            `${id}: an edit made while saving survives and is not vouched for by Saved`,
-            during.className === "status" && /aren't saved yet/.test(during.text) &&
-              later === during.text && during.field === String(typed) && readSaved() === before,
-            JSON.stringify({ during, later, saved: readSaved() })
+            `${id}: an edit made while saving survives and is applied right after it`,
+            during.field === String(typed) && readSaved() === typed,
+            JSON.stringify({ during, saved: readSaved() })
           );
         } finally {
           release();
           ipcMain.removeHandler("settings:save");
           registerHandler("settings:save", realSave);
         }
-        await run(`document.getElementById("save").click(); true`);
+        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
         await savedThenClose(saveWin, `${id}: the second Save never reported Saved`);
         check(
           `${id}: a second Save persists the edit made during the first`,
@@ -2785,7 +2864,7 @@ app.whenReady().then(async () => {
         });
         try {
           await setField(sent);
-          await run(`document.getElementById("save").click(); true`);
+          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
           await waitFor(() => reached, "Save did not reach the held handler");
           await setField(edited);
           releaseSave();
@@ -2797,19 +2876,19 @@ app.whenReady().then(async () => {
             broadcastValue === edited && readSaved() === sent,
             JSON.stringify({ shown: broadcastValue, saved: readSaved(), edited, sent }));
           releaseReply();
-          await waitFor(() => run(`!document.getElementById("save").disabled`), "held response did not finish");
+          await waitFor(() => run(`!saving`), "held response did not finish");
           const responseValue = await readField();
-          const status = await run(`document.getElementById("save-status").textContent`);
-          check(`${field}: save response preserves the edit and warns it is unsaved`,
-            responseValue === edited && /aren't saved yet/.test(status) && readSaved() === sent,
-            JSON.stringify({ shown: responseValue, saved: readSaved(), status }));
+          await waitFor(() => readSaved() === edited, `${field}: the later edit was never applied`, 500);
+          check(`${field}: save response preserves the edit and applies it next`,
+            responseValue === edited && readSaved() === edited,
+            JSON.stringify({ shown: responseValue, saved: readSaved() }));
         } finally {
           releaseSave();
           releaseReply();
           ipcMain.removeHandler("settings:save");
           registerHandler("settings:save", realSave);
         }
-        await run(`document.getElementById("save").click(); true`);
+        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
         await savedThenClose(saveWin, `${field}: second Save did not report Saved`);
         check(`${field}: second Save persists the edit protected from the broadcast`,
           readSaved() === edited, JSON.stringify({ saved: readSaved(), edited }));

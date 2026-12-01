@@ -1,6 +1,6 @@
 # Kept recordings
 
-Settings → History → **Keep recordings** saves each dictation's audio on this
+Settings → Activity → History → **Keep recordings** saves each dictation's audio on this
 computer, encrypted, so it can be played, exported or retranscribed from its
 History entry later, after a restart too (#343). It is **off by default**.
 If you never turn it on, Earheart keeps no recording on disk; the only audio

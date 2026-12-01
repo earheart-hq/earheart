@@ -1,7 +1,7 @@
 # Lower other audio while recording
 
-Settings → General → Background audio → **Lower other audio while
-recording** (off by default). While the microphone is capturing, Earheart
+Settings → Microphone & sound → Background audio → **Lower other audio
+while recording** (off by default). While the microphone is capturing, Earheart
 lowers the system output to a percentage of its volume before the take
 (**Lowered volume**, default 20%, 0–80%), then puts it back. Issue #340.
 
