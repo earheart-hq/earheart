@@ -88,14 +88,14 @@ nothing. Bind Ctrl+V to paste in the terminal's preferences, or press
 Ctrl+Shift+V yourself. The transcript is still on the clipboard (see the
 next note).
 
-**The transcript stays on the clipboard when a paste can't be confirmed.**
-Keystroke tools report that a keystroke was sent, not that it pasted
-anything. In **Paste** mode Earheart usually puts your previous clipboard back
-a second after pasting. It skips that restore, and the card says *Pasted &
-copied*, when the focused window is a terminal or an editor that may be
-showing one, and on Linux whenever the window can't be identified (all of
-Wayland). This keeps a paste that went nowhere from erasing the transcript.
-Keeping the transcript wins over putting your old clipboard back. On macOS,
+**Linux: the transcript stays on the clipboard when a paste can't be
+confirmed.** Keystroke tools report that a keystroke was sent, not that it
+pasted anything. In **Paste** mode Earheart usually puts your previous
+clipboard back a second after pasting. On Linux it skips that restore, and the
+card says *Pasted & copied*, when the focused window is a terminal or an
+editor that may be showing one, or can't be identified (all of Wayland). This
+keeps a paste that went nowhere from erasing the transcript. Keeping the
+transcript wins over putting your old clipboard back. On macOS,
 when Secure Input is on (a password field, or Secure Keyboard Entry in
 Terminal or iTerm2), Earheart sends no keystroke at all and says so. The
 transcript is on the clipboard for ⌘V.

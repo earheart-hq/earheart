@@ -19,13 +19,16 @@
 //             there), which needs the focused window identified: X11 only.
 //
 // None of these tools can tell whether the paste landed: they exit 0 when the
-// keystroke was sent, not when it was used. Where that is known to be shaky,
-// plain "paste" skips its restore and leaves the transcript on the clipboard,
-// reported as "paste-copy", rather than erase the one copy the user could
-// still paste: a terminal or an editor that may be showing one, and any Linux
-// window that can't be identified (all of Wayland). macOS with Secure Input on
-// (a password field, a terminal's Secure Keyboard Entry) drops the keystroke
-// silently, so there no keystroke is sent at all.
+// keystroke was sent, not when it was used. On Linux, where a terminal that
+// ignores the chord is the common case, plain "paste" skips its restore and
+// leaves the transcript on the clipboard, reported as "paste-copy", rather
+// than erase the one copy the user could still paste: in a terminal, in an
+// editor that may be showing one, and in any window that can't be identified
+// (all of Wayland). Keeping the transcript wins over restoring the old
+// clipboard. macOS with Secure Input on (a password field, a terminal's Secure
+// Keyboard Entry) drops the keystroke silently, so there none is sent at all.
+// Windows is not probed: an elevated window ignoring SendKeys goes unnoticed,
+// and History is the copy that remains.
 
 const { clipboard, ClipboardItem } = require("electron");
 const { isWaylandSession } = require("../util/session");
@@ -149,19 +152,16 @@ function isWayland() {
 const abortedError = () => Object.assign(new Error("Cancelled"), { aborted: true });
 
 // `terminal`: the focused window is a terminal emulator, which pastes on
-// Ctrl+Shift+V. Only X11 can tell, but the Wayland chords follow suit.
+// Ctrl+Shift+V. Only X11 (xdotool) can tell, so only its chord changes: a
+// Wayland session never identifies a window.
 async function simulatePasteLinux(signal, { terminal = false } = {}) {
   // Each candidate either succeeds or we move on to the next one.
   const candidates = [];
   if (isWayland()) {
     // wtype: works on wlroots compositors (Sway, Hyprland, ...)
-    candidates.push(["wtype", terminal
-      ? ["-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
-      : ["-M", "ctrl", "-k", "v", "-m", "ctrl"]]);
-    // ydotool: works anywhere its daemon runs (29 = LeftCtrl, 42 = LeftShift, 47 = V)
-    candidates.push(["ydotool", terminal
-      ? ["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]
-      : ["key", "29:1", "47:1", "47:0", "29:0"]]);
+    candidates.push(["wtype", ["-M", "ctrl", "-k", "v", "-m", "ctrl"]]);
+    // ydotool: works anywhere its daemon runs (29 = LeftCtrl, 47 = V)
+    candidates.push(["ydotool", ["key", "29:1", "47:1", "47:0", "29:0"]]);
   }
   // X11, or XWayland apps after the Wayland candidates.
   candidates.push(["xdotool", ["key", "--clearmodifiers", terminal ? "ctrl+shift+v" : "ctrl+v"]]);
@@ -454,12 +454,15 @@ async function pasteTarget(signal) {
 // transcript must stay on the clipboard.
 const pasteUncertain = (target) => target.kind !== "other";
 
+const SECURE_INPUT_TIMEOUT_MS = 1500;
+
 // macOS Secure Input; false elsewhere or when the check fails. Never rejects.
 async function secureInputOn(signal) {
   // Untrusted, no keystroke is sent anyway, and nothing is run to ask.
   if (process.platform !== "darwin" || !accessibilityTrusted()) return false;
   try {
-    return await macSecureInputActive(execFileAsync, signal);
+    // A short deadline: this runs on every macOS paste.
+    return await macSecureInputActive(execFileAsync, signal, { timeout: SECURE_INPUT_TIMEOUT_MS });
   } catch {
     return false;
   }
@@ -540,6 +543,12 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   if (await clipboardTakenOver(text)) {
     logger.warn("auto-paste skipped: the clipboard changed during the paste delay");
     return { method: "clipboard-changed", ...clipboardChanged() };
+  }
+  // Cancel during the checks above: no keystroke, and plain paste keeps its
+  // promise to put the previous clipboard back, as during the delay.
+  if (signal?.aborted) {
+    if (previous !== null) await restoreIfUnchanged(previous, text);
+    return { method: "cancelled" };
   }
   let outcome;
   try {

@@ -91,7 +91,9 @@ test/                 node:test unit and contract tests
 5. **Deliver.** The entry is written to History first (when enabled), then
    `main/output/deliver.js` puts the text on the clipboard and sends the
    platform's paste keystroke to the app that had focus, restoring the
-   previous clipboard afterwards. If you opted in, the encrypted recording
+   previous clipboard afterwards. On Linux it skips the restore when the
+   paste can't be confirmed (a terminal, or a window it can't identify), so
+   the transcript is not lost. If you opted in, the encrypted recording
    (`main/recordings.js`) is written a turn after the History entry, so it
    never delays the paste; usage counts (`main/usage.js`) are recorded after
    delivery.

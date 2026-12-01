@@ -211,6 +211,7 @@ for (const mode of ["paste", "paste-copy"]) {
     await new Promise((r) => setImmediate(r));
     assert.strictEqual(state.clip.text, "again");
     assert.deepStrictEqual(state.execs, []);
+    assert.deepStrictEqual(state.probes, [], "untrusted: nothing is run to ask about Secure Input either");
     assert.strictEqual(state.prompts, 1);
   });
 }
@@ -1213,6 +1214,28 @@ test("Cancel during the focused-window check sends no keystroke and keeps the re
   assert.deepStrictEqual(keystrokes(state), []);
   assert.strictEqual(state.clip.text, "old");
 });
+
+// The last await before the keystroke is the takeover check's clipboard read:
+// a Cancel landing there must still stop the keystroke, and plain paste keeps
+// its promise to put the previous clipboard back.
+for (const [platform, setup] of [["linux", onLinuxX11], ["win32", (t) => onPlatform(t, "win32")]]) {
+  test(`${platform}: Cancel during the last clipboard check sends no keystroke`, async (t) => {
+    setup(t);
+    const controller = new AbortController();
+    const { deliver, state, electron } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
+    const pending = deliver("hello", { mode: "paste", restoreClipboard: true, pasteDelayMs: 5 }, controller.signal);
+    await flush();
+    const { readText } = electron.clipboard;
+    electron.clipboard.readText = async () => {
+      electron.clipboard.readText = readText;
+      controller.abort();
+      return readText();
+    };
+    assert.deepStrictEqual(await pending, { method: "cancelled" });
+    assert.deepStrictEqual(state.execs, [], "no keystroke tool ran");
+    assert.strictEqual(state.clip.text, "old");
+  });
+}
 
 for (const [platform, setup, tool] of [
   ["linux", onLinuxX11, "xdotool"],

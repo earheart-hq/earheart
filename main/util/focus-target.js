@@ -92,10 +92,10 @@ async function x11Identity({ exec, hasCommand, readFile }, signal) {
  * known", not "safe"; false too when the check itself fails.
  * Rejects only when `signal` aborts it.
  */
-async function macSecureInputActive(exec, signal) {
+async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
   try {
     const out = await exec("osascript", ["-l", "JavaScript", "-e",
-      "ObjC.import('Carbon'); $.IsSecureEventInputEnabled() ? 'secure' : 'open'"], { timeout: 5000, signal });
+      "ObjC.import('Carbon'); $.IsSecureEventInputEnabled() ? 'secure' : 'open'"], { timeout, signal });
     return String(out).trim() === "secure";
   } catch (err) {
     if (signal?.aborted || err.aborted) throw err;
