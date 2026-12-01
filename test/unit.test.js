@@ -349,6 +349,46 @@ test("stripFillers leaves real words, acronyms and text without fillers alone", 
   assert.strictEqual(stripFillers("Ich bin ermüdet."), "Ich bin ermüdet.");
 });
 
+test("stripFillers keeps 'um' where it is a German or Portuguese word", () => {
+  // Parakeet v3 is multilingual and nothing upstream says which language a
+  // transcript is in: "um" is "at/around/in order to" in German and "a/one" in
+  // Portuguese, so the text itself has to rule it out before it is cut.
+  const kept = [
+    // German: time, purpose clause (comma-fenced!), separable verb, sentence start.
+    "Wir treffen uns um fünf Uhr.",
+    "Wir treffen uns um acht.",
+    "Ich lerne Deutsch, um zu arbeiten.",
+    "Ich ziehe um.",
+    "Um fünf Uhr bin ich da.",
+    "Um zehn geht es los.",
+    // Portuguese: article and counting (comma-fenced too).
+    "tenho um carro",
+    "Tenho um carro novo.",
+    "Um carro e um café, por favor.",
+    "É um bom dia.",
+    "um, dois, três",
+    "Ela comprou um livro hoje.",
+  ];
+  for (const text of kept) assert.strictEqual(stripFillers(text), text, text);
+  // Code-switching: a German clause in the text keeps every "um" — losing the
+  // English filler is the cheap mistake, losing the German word is not.
+  const mixed = "Um, we meet um fünf Uhr.";
+  assert.strictEqual(stripFillers(mixed), mixed);
+  // Romanian has no word "um"; its text comes through untouched either way.
+  const ro = "Ne vedem mâine la ora cinci, bine?";
+  assert.strictEqual(stripFillers(ro), ro);
+  // "uh" / "erm" are not words in these languages, so they still go.
+  assert.strictEqual(stripFillers("Wir treffen uns, uh, um fünf Uhr."), "Wir treffen uns, um fünf Uhr.");
+  assert.strictEqual(stripFillers("Tenho, erm, um carro."), "Tenho, um carro.");
+  assert.strictEqual(stripFillers("Deci, uh, ne vedem mâine."), "Deci, ne vedem mâine.");
+  // English keeps the backstop, bare or fenced.
+  assert.strictEqual(stripFillers("So um we should ship it"), "So we should ship it");
+  assert.strictEqual(stripFillers("I think, um, the build is broken."), "I think, the build is broken.");
+  assert.strictEqual(stripFillers("Um, okay. Let's go."), "Okay. Let's go.");
+  // A curly quote or an elided "'em" is not foreign evidence.
+  assert.strictEqual(stripFillers("Tell ’em um it’s fine."), "Tell ’em it’s fine.");
+});
+
 test("stripFillers repairs the seam only, leaving the rest of the spacing alone", () => {
   // Cutting a filler used to reflow the whole transcript: indentation, aligned
   // columns and the trailing newline are the user's, not the filler's.

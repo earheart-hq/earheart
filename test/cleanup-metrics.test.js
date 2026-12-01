@@ -65,6 +65,9 @@ test("the counters count exactly what the production backstop removes", () => {
     "it is very very fast and we had had enough",
     // #290: literals the backstop keeps are not counted against the model.
     'Run `echo echo` in src/um/parser.js, set it to "um", and um, the the rest.',
+    // "um" as a German / Portuguese word is kept, and so not counted.
+    "Wir treffen uns, uh, um fünf Uhr.",
+    "Tenho, erm, um carro.",
   ];
   for (const text of samples) {
     const out = stripStumbles(text);
@@ -72,6 +75,8 @@ test("the counters count exactly what the production backstop removes", () => {
     assert.strictEqual(countRepeats(out), 0, `repeat left in: ${out}`);
   }
   assert.match(stripStumbles("the UM team"), /UM/);
+  assert.strictEqual(countFillers("Wir treffen uns um acht, uh, oder?"), 1);
+  assert.strictEqual(stripStumbles("Wir treffen uns um acht, uh, oder?"), "Wir treffen uns um acht, oder?");
 });
 
 test("countMarkers counts the directive's other fillers, only where they are fillers", () => {

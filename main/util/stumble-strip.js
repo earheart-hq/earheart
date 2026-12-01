@@ -9,7 +9,8 @@
 // Both passes are deliberately narrow, because never losing the user's words
 // outranks a tidier transcript:
 //   - fillers: the "um" / "uh" / "erm" families only, never words that can
-//     be meaningful ("like", "you know", "so", "right");
+//     be meaningful ("like", "you know", "so", "right"), and a bare "um" only
+//     in a text that reads as English (it is a word in German and Portuguese);
 //   - repeats: an immediately re-spoken word only, and never one whose
 //     doubling can be deliberate ("had had", "very very", "two two",
 //     "dot dot slash").
@@ -24,6 +25,70 @@ const FILLER = /(?<![\p{L}\p{N}_-])(?:u[mh]+|erm+)(?![\p{L}\p{N}_-])/giu;
 // "UM" / "UH" in caps reads as an acronym, not a stumble, so it stays.
 function isStrippableFiller(match) {
   return match !== match.toUpperCase();
+}
+
+// "um" on its own is also a word: "at / around / in order to" in German ("um
+// fünf Uhr", "um zu lernen", "ich ziehe um") and "a / one" in Portuguese
+// ("tenho um carro", "um, dois, três"). Parakeet v3 transcribes 25 languages
+// and nothing upstream says which one a transcript is in (the built-in engine
+// auto-detects and reports no language; stt.language is empty by default and
+// the cleanup config never sees it), so the text has to tell. Neither its
+// position nor its punctuation can: both languages fence it with commas too
+// ("Deutsch, um zu arbeiten"). So a text that shows any sign of being other
+// than English keeps every "um" — a letter outside A–Z, or one of the
+// German/Portuguese function words below. Judged over the whole text, not the
+// sentence, because a short sentence ("Um carro novo.") carries no evidence of
+// its own, and leaving an English filler in is the cheap mistake. "umm",
+// "uhm", "uh" and "erm" are not words in any of these languages and still go.
+const AMBIGUOUS_FILLER = /^um$/i;
+const NON_ENGLISH_LETTER = /(?![A-Za-z])\p{L}/u;
+// ASCII-only function words, so "tenho um carro" and "wir treffen uns um acht"
+// are caught without a diacritic. Nothing here is an English word, filler,
+// name or acronym: one in an English transcript would quietly switch the "um"
+// pass off. That is why "die", "was", "in", "an", "so", "also", "will", "bin",
+// "war", "hat", "mit", "aus", "des", "los" ("Los Angeles"), "er", "do", "no",
+// "as", "os", "dos", "eu", "em" ("em dash"), "num", "nas", "sim", "na", "para"
+// and "com" ("dot com") are missing, and so are single letters ("a", "e", "o":
+// "e.g.", "o'clock").
+const NON_ENGLISH_WORD = new Set([
+  // German
+  "ich", "du", "sie", "wir", "ihr", "uns", "euch", "mich", "dich", "sich",
+  "mir", "dir", "ihm", "ihn", "der", "das", "dem", "ein", "eine", "einen",
+  "einem", "einer", "und", "oder", "aber", "nicht", "ist", "sind", "bist",
+  "haben", "habe", "wird", "werden", "zu", "zum", "zur", "von", "auf", "bei",
+  "nach", "noch", "schon", "auch", "wie", "wo", "dass", "wenn", "uhr", "es",
+  "ja", "nein", "gibt", "kann", "muss", "heute", "morgen", "sehr", "jetzt",
+  "dann", "denn", "weil", "damit", "darum", "herum", "geht", "zwei", "drei",
+  "vier", "sechs", "sieben", "acht", "neun", "zehn",
+  // Portuguese
+  "ele", "ela", "eles", "elas", "nos", "voce", "uma", "umas", "uns", "de",
+  "da", "das", "numa", "por", "que", "nao", "mas", "se", "foi", "esta",
+  "estou", "tenho", "tem", "ter", "muito", "isso", "isto", "aqui", "meu",
+  "minha", "seu", "sua", "quando", "como", "mais", "hoje", "obrigado",
+  "obrigada", "dois", "duas", "quatro", "cinco", "seis", "sete", "oito",
+  "nove", "dez", "bom",
+]);
+// A word not opened by an apostrophe: the "em" in "tell 'em" is English.
+const TEXT_WORD = /(?<![\p{L}\p{N}'’])\p{L}+/gu;
+
+function umMayBeAWord(text) {
+  if (NON_ENGLISH_LETTER.test(text)) return true;
+  for (const [word] of text.matchAll(TEXT_WORD)) {
+    if (NON_ENGLISH_WORD.has(word.toLowerCase())) return true;
+  }
+  return false;
+}
+
+/**
+ * Which FILLER matches in `text` the backstop removes: one rule, shared with
+ * the cleanup benchmark (scripts/cleanup-metrics.js) so it counts exactly
+ * what is stripped.
+ * @param {string} text
+ * @returns {(match: string) => boolean}
+ */
+function fillerFilter(text) {
+  const keepUm = umMayBeAWord(text);
+  return (m) => isStrippableFiller(m) && !(keepUm && AMBIGUOUS_FILLER.test(m));
 }
 
 const CUT = "\u0000"; // stands in for a removed filler
@@ -41,8 +106,9 @@ function stripFillers(text) {
   if (typeof text !== "string" || text === "") return text;
 
   let hit = false;
+  const strippable = fillerFilter(text);
   const marked = text.replace(FILLER, (m) => {
-    if (!isStrippableFiller(m)) return m;
+    if (!strippable(m)) return m;
     hit = true;
     return CUT;
   });
@@ -278,7 +344,10 @@ function stripStumbles(text) {
   return literals.unmask(collapseRepeats(stripFillers(literals.masked)));
 }
 
-// FILLER, REPEAT and isStrippableFiller are exported for the cleanup
-// benchmark (scripts/cleanup-metrics.js), which counts exactly what this
-// backstop strips and so must use the same rules, not a copy of them.
-module.exports = { stripStumbles, stripFillers, collapseRepeats, maskLiterals, FILLER, REPEAT, isStrippableFiller };
+// FILLER, REPEAT, isStrippableFiller and fillerFilter are exported for the
+// cleanup benchmark (scripts/cleanup-metrics.js), which counts exactly what
+// this backstop strips and so must use the same rules, not a copy of them.
+module.exports = {
+  stripStumbles, stripFillers, collapseRepeats, maskLiterals,
+  FILLER, REPEAT, isStrippableFiller, fillerFilter,
+};
