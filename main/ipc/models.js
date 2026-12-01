@@ -1,5 +1,6 @@
 // In-process model management, custom Hugging Face models, and STT/cleanup test IPC handlers.
 
+const { httpFetch } = require("../util/http-fetch");
 const { SECRET_SECTIONS } = require("../secret-store");
 
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
@@ -180,7 +181,7 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = {}) => {
       if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
-      const result = await hfDiscover[kind](parseRepoInput(url), fetch);
+      const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       return { ok: true, ...result };
     }));
 
@@ -191,7 +192,7 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = {}) => {
       if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
-      const listing = await hfDiscover[kind](parseRepoInput(url), fetch);
+      const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       const chosen =
         listing.variants.find((v) => v.label === variant) ||
         listing.variants.find((v) => v.label === listing.recommended);

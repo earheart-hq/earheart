@@ -651,6 +651,7 @@ test("every app window gets its role, isolation and the navigation guard", () =>
     assert.strictEqual(prefs.nodeIntegration, false, role);
     assert.strictEqual(prefs.sandbox, true, role);
     assert.match(prefs.preload, /preload\.js$/, role);
+    assert.strictEqual(prefs.spellcheck, false, `${role}: no spellchecker, so no dictionary download`);
 
     const event = { url: "file:///tmp/evil.html", isSameDocument: false, prevented: false };
     event.preventDefault = () => (event.prevented = true);

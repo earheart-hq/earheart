@@ -7,10 +7,22 @@
 // cleanup.js and models-remote.js. hf-models.js and update-fetch.js keep their
 // own wrapping on purpose: they take an injected fetch and talk to fixed hosts
 // (Hugging Face, the update feed, file:// in tests), not a service the user set up.
+//
+// Requests go through util/http-fetch.js (Electron's net.fetch in the app, so
+// the system proxy and trust store apply). Both its error dialect
+// (`net::ERR_*` messages) and Node fetch's (`cause.code`) are read below.
+
+const { httpFetch } = require("../util/http-fetch");
 
 // Each failure carries a `code` (or, for an HTTP error, its `status`) so the
 // pipeline can tell a passing failure it should retry (util/retry.js) from one
 // a retry would only repeat; the message stays the user-facing copy.
+//
+// The retried calls are paid POSTs, so a transport failure is only
+// SERVICE_UNREACHABLE when the request provably never reached the service
+// (refused, DNS, no network, proxy down). Any other one — a reset after the
+// upload, an empty response, an error not recognised here — may follow a
+// request the service ran: SERVICE_CONNECTION_FAILED, same copy, not retried.
 function coded(err, code, i18n) {
   err.code = code;
   // A stable key plus allowlisted parameters, so the message can be formatted
@@ -30,17 +42,75 @@ function transportError(err, url, { service, timeoutS }) {
   // The caller cancelled: that is not a failure to describe, and the pipeline
   // tells a cancel apart by its name.
   if (err?.name === "AbortError") return err;
-  if (err?.name === "TimeoutError") {
-    return coded(new Error(`${service} didn't answer within ${timeoutS} s`, { cause: err }), "SERVICE_TIMEOUT", {
-      key: "error.serviceTimeout",
-      params: { service, seconds: timeoutS },
+  if (err?.name === "TimeoutError") return timeoutError(err, service, timeoutS);
+  if (isRedirectRefusal(err)) {
+    return coded(new Error(`${service} redirected to another address`, { cause: err }), "SERVICE_REDIRECT", {
+      key: "error.serviceRedirect",
+      params: { service },
     });
   }
   const host = new URL(url).host;
-  return coded(new Error(`Couldn't reach ${host}`, { cause: err }), "SERVICE_UNREACHABLE", {
-    key: "error.serviceUnreachable",
-    params: { host },
+  return coded(
+    new Error(`Couldn't reach ${host}`, { cause: err }),
+    neverSent(err) ? "SERVICE_UNREACHABLE" : "SERVICE_CONNECTION_FAILED",
+    { key: "error.serviceUnreachable", params: { host } }
+  );
+}
+
+function timeoutError(cause, service, timeoutS) {
+  return coded(new Error(`${service} didn't answer within ${timeoutS} s`, { cause }), "SERVICE_TIMEOUT", {
+    key: "error.serviceTimeout",
+    params: { service, seconds: timeoutS },
   });
+}
+
+// Failures before any connection to the service existed, so no request
+// reached it. Node fetch: the cause's errno (an AggregateError when every
+// address of a dual-stack host failed). net.fetch: Chromium's net error, which
+// is the whole message.
+const NEVER_SENT_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EAI_NONAME",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+const NEVER_SENT_NET =
+  /^net::ERR_(CONNECTION_REFUSED|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|PROXY_CONNECTION_FAILED|CONNECTION_TIMED_OUT|UNSAFE_PORT)$/;
+
+function neverSent(err) {
+  if (typeof err?.message === "string" && NEVER_SENT_NET.test(err.message)) return true;
+  const cause = err?.cause;
+  if (!cause) return false;
+  // A port fetch refuses to use (undici's "bad port") is blocked locally.
+  if (NEVER_SENT_CODES.has(cause.code) || cause.message === "bad port") return true;
+  const all = Array.isArray(cause.errors) ? cause.errors : [];
+  return all.length > 0 && all.every((e) => NEVER_SENT_CODES.has(e?.code));
+}
+
+// requestJson asks fetch not to follow redirects (`redirect: "error"`):
+// net.fetch would carry the Authorization header to whatever host a redirect
+// names. This is how each fetch reports the refusal.
+function isRedirectRefusal(err) {
+  return /redirect policy was 'error'/.test(err?.message) || err?.cause?.message === "unexpected redirect";
+}
+
+/**
+ * Retry-After (RFC 9110): delay-seconds or an HTTP-date. Milliseconds from
+ * `now`, never negative; undefined when absent or unreadable.
+ * @param {string|null|undefined} value
+ * @param {number} [now]
+ * @returns {number|undefined}
+ */
+function parseRetryAfter(value, now = Date.now()) {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number(text) * 1000;
+  if (!/[a-z]/i.test(text)) return undefined;
+  const at = Date.parse(text);
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
 
 // The deadline covers the body too: a server that sends headers and then stalls
@@ -71,13 +141,19 @@ async function readJson(res, url, opts) {
 }
 
 // Unauthorized and forbidden almost always mean the key, so say where it lives.
-function statusError(service, status) {
+// A 429 or 503 keeps its Retry-After for util/retry.js.
+function statusError(service, status, headers) {
   const hint = status === 401 || status === 403 ? " — check the API key in Settings" : "";
   const keyIssue = status === 401 || status === 403;
-  return Object.assign(new Error(`${service} error ${status}${hint}`), {
+  const err = Object.assign(new Error(`${service} error ${status}${hint}`), {
     status,
     i18n: { key: keyIssue ? "error.serviceAuth" : "error.serviceStatus", params: { service, status } },
   });
+  if (status === 429 || status === 503) {
+    const retryAfterMs = parseRetryAfter(headers?.get?.("retry-after"));
+    if (retryAfterMs !== undefined) err.retryAfterMs = retryAfterMs;
+  }
+  return err;
 }
 
 /**
@@ -91,14 +167,32 @@ function statusError(service, status) {
 async function requestJson(url, init, { service, timeoutMs, signal }) {
   const failure = { service, timeoutS: timeoutMs / 1000 };
   const timeout = AbortSignal.timeout(timeoutMs);
+  // Which signal fired tells a cancel from a timeout, not the error's name:
+  // net.fetch rejects a body read cut off by the deadline with a plain
+  // AbortError, which would otherwise pass for the user's cancel.
+  const settled = (err) => {
+    if (signal?.aborted) return err?.name === "AbortError" ? err : signal.reason ?? err;
+    if (timeout.aborted) return timeoutError(err, service, failure.timeoutS);
+    return null;
+  };
   let res;
   try {
-    res = await fetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    res = await httpFetch(url, {
+      ...init,
+      // The user's key rides on these requests: never let a redirect carry it
+      // to another host.
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
   } catch (err) {
-    throw transportError(err, url, failure);
+    throw settled(err) || transportError(err, url, failure);
   }
-  if (!res.ok) throw statusError(service, res.status);
-  return readJson(res, url, failure);
+  if (!res.ok) throw statusError(service, res.status, res.headers);
+  try {
+    return await readJson(res, url, failure);
+  } catch (err) {
+    throw settled(err) || err;
+  }
 }
 
-module.exports = { transportError, statusError, readJson, requestJson };
+module.exports = { transportError, statusError, readJson, requestJson, parseRetryAfter };

@@ -28,7 +28,7 @@ const deliver = require("./output/deliver");
 const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
 const { createNotifier, announceStartup, announcePromptOffer, startupDownloads, runStartupDownloads } = require("./setup-notices");
-const { installPermissionHandler } = require("./window-guard");
+const { installPermissionHandler, disableSpellchecker } = require("./window-guard");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
 let palette = null;
@@ -239,6 +239,7 @@ function main() {
     // The renderer asks for microphone and clipboard access; grant those to
     // the app's own pages and nothing else (main/window-guard.js).
     installPermissionHandler(session.defaultSession);
+    disableSpellchecker(session.defaultSession);
 
     // The palette before the first window, so nothing paints in the wrong one.
     appearance.init();

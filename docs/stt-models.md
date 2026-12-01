@@ -28,8 +28,10 @@ speed ranking or justify changing catalog defaults.
 
 ## Accuracy uncertainty
 
-The comparison baseline is v3 int8, as fixed by the evaluation harness; the
-app's default at the measured revision is v3 full precision. Differences below
+The comparison baseline is v3 int8, as fixed by the evaluation harness. The
+app's default was v3 full precision at the measured revision; it is v3 int8
+again since 2026-11-30 (`DEFAULT_STT_MODEL` in `main/engines/registry.js`), so
+the baseline is now also the default. Differences below
 are percentage points relative to v3 int8. Intervals use 1,000 paired bootstrap
 resamples grouped by sentence (seed 1), so repeated readings are not treated
 as independent sentences.

@@ -50,6 +50,10 @@ settings-smoke: ## Drive the settings window and check its UI, microphone picker
 command-smoke: ## Drive the voice command card and check rendering, Apply/Copy rules, cancellation and sender checks
 	xvfb-run -a npx electron scripts/command-smoke.js --no-sandbox
 
+.PHONY: net-smoke
+net-smoke: ## Run the HTTP client under Electron's net.fetch against local servers (retry classes, redirects, timeouts)
+	xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox
+
 .PHONY: icons
 icons: ## Regenerate app/tray icons into assets/
 	node scripts/gen-icons.js

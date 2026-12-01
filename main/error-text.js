@@ -12,6 +12,7 @@ const KEYS = new Set([
   "error.serviceUnreachable",
   "error.serviceBadReply",
   "error.serviceDropped",
+  "error.serviceRedirect",
   "error.serviceAuth",
   "error.serviceStatus",
 ]);
