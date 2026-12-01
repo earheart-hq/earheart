@@ -625,8 +625,9 @@ function cancelSettingsClose(sender) {
 // the page is asked (settings:close-request: Save / Discard / Cancel, in-page,
 // since a native dialog in Settings breaks its <select> popups — see
 // renderer/confirm-dialog.js) and this returns false. The page closes the
-// window itself once the edits are saved or discarded; `then` runs after that
+// window itself once the edits are saved or discarded; `onClosed` runs after that
 // close (a quit or an update install waiting on it).
+/** @param {{onClosed?: () => void}} [opts] */
 function requestSettingsClose({ onClosed } = {}) {
   if (!alive(settingsWindow) || !settingsDirty) return true;
   afterSettingsClose = typeof onClosed === "function" ? onClosed : null;
