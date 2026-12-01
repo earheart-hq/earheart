@@ -4,9 +4,13 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const {
   DEFAULT_FEED_BASE,
+  MIN_MACOS,
+  macosTooOld,
   feedFileFor,
   parseLatestYml,
   compareVersions,
@@ -245,4 +249,31 @@ test("detectInstallKind covers every install shape", () => {
     "appimage"
   );
   assert.strictEqual(detectInstallKind({ ...base, platform: "linux" }), "linux-pkg");
+});
+
+// Electron 44+ needs macOS 13; the build says so in Info.plist, but the
+// updater must not download a build that this Mac then refuses to open.
+test("macosTooOld blocks only a Mac older than the minimum", () => {
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "12.7.4" }), true);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "11.0" }), true);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "13.0" }), false);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "13" }), false);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "15.1.1" }), false);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "26.0" }), false);
+  // Not a Mac, or no version to go on: nothing to block.
+  assert.strictEqual(macosTooOld({ platform: "linux", systemVersion: "6.8.0" }), false);
+  assert.strictEqual(macosTooOld({ platform: "win32", systemVersion: "10.0.19045" }), false);
+  assert.strictEqual(macosTooOld({ platform: "darwin", systemVersion: "" }), false);
+});
+
+// MIN_MACOS has no other source at runtime (electron-builder does not write
+// it into latest-mac.yml), so it must move with the build's own minimum on
+// every Electron major that raises it.
+test("MIN_MACOS matches mac.minimumSystemVersion in electron-builder.yml", () => {
+  const yml = fs.readFileSync(path.join(__dirname, "..", "electron-builder.yml"), "utf8").replace(/\r\n/g, "\n");
+  const mac = yml.match(/^mac:\n((?:[ \t].*\n|\n)*)/m);
+  assert.ok(mac, "electron-builder.yml has a mac: block");
+  const min = mac[1].match(/^\s+minimumSystemVersion:\s*["']?([\d.]+)["']?\s*$/m);
+  assert.ok(min, "mac.minimumSystemVersion is set");
+  assert.strictEqual(MIN_MACOS, min[1]);
 });

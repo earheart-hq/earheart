@@ -183,8 +183,27 @@ function detectInstallKind({ platform, isPackaged, execPath, env }) {
   return env.APPIMAGE ? "appimage" : "linux-pkg";
 }
 
+// The oldest macOS the builds on the feed run on. electron-builder writes it
+// into Info.plist (mac.minimumSystemVersion) but not into latest-mac.yml, so
+// the updater can't learn it from the feed: bump it with electron-builder.yml
+// whenever an Electron major raises the floor. update-feed.test.js pins the
+// two together.
+const MIN_MACOS = "13.0";
+
+/**
+ * Whether this Mac is too old for the builds on the feed — offering one would
+ * download an update that macOS then refuses to open. `systemVersion` is
+ * process.getSystemVersion() ("12.7.4"); without one there's nothing to go on.
+ */
+function macosTooOld({ platform, systemVersion, minimum = MIN_MACOS }) {
+  if (platform !== "darwin" || !systemVersion) return false;
+  return compareVersions(systemVersion, minimum) < 0;
+}
+
 module.exports = {
   REPO_SLUG,
+  MIN_MACOS,
+  macosTooOld,
   DEFAULT_FEED_BASE,
   RELEASES_PAGE,
   feedFileFor,

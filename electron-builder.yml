@@ -40,6 +40,28 @@ asarUnpack:
   - "node_modules/node-llama-cpp/**"
   - "node_modules/@node-llama-cpp/**"
 
+# Electron fuses, flipped in the packaged binary before it is signed. The app
+# never reads NODE_OPTIONS or takes --inspect, so both stay shut. It loads only
+# from its app.asar, and on macOS/Windows checks that archive against the hash
+# electron-builder embeds (asarUnpack'd native addons sit outside it and are
+# covered by the code signature instead).
+# runAsNode is not here: scripts/after-pack.js turns it off on macOS only.
+# node-llama-cpp tests its Linux (and Windows GPU) binaries in a
+# child_process.fork, which needs it; the app's own engines use a
+# utilityProcess and the macOS swap script is /bin/sh, neither needs it.
+# grantFileProtocolExtraPrivileges stays on: the windows load from file://,
+# and without it audioWorklet.addModule("recorder-worklet.js") fails as a
+# cross-origin load, so the overlay could never record.
+afterPack: ./scripts/after-pack.js
+electronFuses:
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: true
+
 linux:
   target:
     - AppImage
