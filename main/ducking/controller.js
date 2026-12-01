@@ -24,8 +24,11 @@
 // never at the first take.
 //
 // Ownership: the restore writes the prior volume only when the device still
-// reads exactly the level we set (in the tool's own units, see `same` in
-// backends.js). A user who moved the volume during the take keeps their
+// reads exactly the level it read back after our set (in the tool's own
+// units, see `same` in backends.js) — the readback, not the asked-for level,
+// since a device with hardware steps holds the nearest step (#427 M6). A
+// marker whose set was never read back (a crash in between) is `unconfirmed`
+// and judged by the backend's readback rule (`matches`) instead. A user who moved the volume during the take keeps their
 // level; a muted output is never touched (and a mute during the take is left
 // alone: only the level is restored). The restore addresses the device that
 // was lowered, never whichever is the default now, so an output-device
@@ -144,11 +147,16 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   // Put a marker's device back when it still sits at the lowered level.
   // Resolves "restored" | "changed" | "gone" | "elsewhere" (a non-addressable
   // backend whose default device is another one: nothing was touched).
-  async function settle({ device, prior, target }) {
+  // `unconfirmed`: `target` is the level that was asked for, never read back
+  // (a crash before the readback, a set that timed out unreadable, a macOS
+  // switch). A device with hardware steps (#427 M6) holds the nearest step,
+  // not that value, so the backend's readback rule (`matches`) decides.
+  async function settle({ device, prior, target, unconfirmed }) {
     const cur = await backend.read(device);
     if (!cur) return "gone";
     if (cur.device !== device) return "elsewhere";
-    if (!backend.same(cur.raw, target)) return "changed";
+    const ours = unconfirmed ? backend.matches(cur.raw, target, prior) : backend.same(cur.raw, target);
+    if (!ours) return "changed";
     const after = await backend.write(device, prior);
     if (!after) return "gone";
     // macOS: the default moved between the read and the set. The marker stays
@@ -218,7 +226,8 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     // The marker lands before the volume moves: a crash in between restores
     // (or, the write never having landed, finds the volume changed and leaves it).
     // No marker, no lowering: a crash would leave nothing to restore from.
-    if (!saveMarker({ device: cur.device, prior: cur.raw, target: targetRaw })) {
+    // It holds the asked-for level until the readback replaces it.
+    if (!saveMarker({ device: cur.device, prior: cur.raw, target: targetRaw, unconfirmed: true })) {
       return skip("could not save the restore marker");
     }
     let after;
@@ -229,9 +238,9 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       // The write may have landed (a timeout) or not: look. Still the prior
       // level → nothing is held. What was asked for → hold that readback.
       // Unreadable, or (macOS) another device is the default now → hold the
-      // asked-for level and keep the marker (the restore's exact check writes
-      // only if that is what reads back; a switched device is recovered when
-      // it is back). Anything else on this device is someone else's change:
+      // asked-for level, unconfirmed, and keep the marker (the restore writes
+      // only if the backend takes what reads back for that set; a switched
+      // device is recovered when it is back). Anything else on this device is someone else's change:
       // leave it, and hold nothing.
       let seen = null;
       try {
@@ -242,11 +251,13 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
         clearMarker();
         return skip("could not lower the output volume");
       }
-      if (mine && !b.matches(seen.raw, targetRaw)) {
+      if (mine && !b.matches(seen.raw, targetRaw, cur.raw)) {
         clearMarker();
         return skip("the volume changed while it was being lowered");
       }
-      held = { device: cur.device, prior: cur.raw, target: mine ? seen.raw : targetRaw };
+      held = mine
+        ? { device: cur.device, prior: cur.raw, target: seen.raw }
+        : { device: cur.device, prior: cur.raw, target: targetRaw, unconfirmed: true };
       saveMarker(held);
       // The set landed after all: the output IS lowered, so Settings must not
       // lead with the timeout (it is in the log).
@@ -269,7 +280,9 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       // can put it back safely (writing the old output's level onto, say,
       // headphones could be far too loud). Hold the original either way, and
       // say so: a quieter new output is Earheart's doing, not a fault.
-      held = { device: cur.device, prior: cur.raw, target: targetRaw };
+      // The original's level was never read back (a stepped output holds the
+      // nearest step): unconfirmed, like the marker already on disk.
+      held = { device: cur.device, prior: cur.raw, target: targetRaw, unconfirmed: true };
       status.state = "lowered";
       status.detail = "";
       status.lastError = "";
@@ -277,12 +290,14 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       logger.warn?.(`audio ducking: ${status.notice}`);
       return;
     }
-    if (!b.matches(after.raw, targetRaw)) {
+    if (!b.matches(after.raw, targetRaw, cur.raw)) {
       // Someone else moved the volume between the set and the readback: it
       // is theirs now, so nothing is held and the restore will not touch it.
       clearMarker();
       return skip("the volume changed while it was being lowered");
     }
+    // The readback, not the asked-for level: a device with hardware steps
+    // holds the nearest step (#427 M6), and the restore compares exactly.
     held = { device: cur.device, prior: cur.raw, target: after.raw };
     saveMarker(held);
     status.state = "lowered";
