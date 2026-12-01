@@ -272,12 +272,14 @@ jobs:
             echo "$dmg_verdict"
             grep -q ": accepted$" <<< "$dmg_verdict"
             grep -q "^source=Notarized Developer ID$" <<< "$dmg_verdict"
-            # The in-app updater installs from the zip and re-signs ad-hoc
-            # anything that doesn't verify, which would void users' grants.
+            # The in-app updater installs from the zip and refuses anything
+            # that fails this exact check (main/util/mac-signature.js), so a
+            # release that doesn't pass it would strand every user's updates.
             staging="$RUNNER_TEMP/zip-check"
             rm -rf "$staging" && mkdir -p "$staging"
             ditto -xk "$zip" "$staging"
-            codesign --verify --deep --strict "$staging/Earheart.app"
+            requirement=$(node -p 'require("./main/util/mac-signature").DESIGNATED_REQUIREMENT')
+            codesign --verify --deep --strict -R="$requirement" "$staging/Earheart.app"
           fi
           # --engine-check loads the native addons inside the packaged app, so
           # the signed bundle's library validation is what gets tested. (The

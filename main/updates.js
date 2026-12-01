@@ -2,10 +2,11 @@
 // verifies its checksum and installs it — per platform:
 //
 //   Windows (NSIS install)  run the new setup silently and relaunch
-//   macOS (.app bundle)     swap the bundle via a detached script, strip the
-//                           com.apple.quarantine attribute (releases are
-//                           notarized, so this only spares a first-open
-//                           dialog), relaunch
+//   macOS (.app bundle)     check the new bundle carries Earheart's Developer
+//                           ID signature (or abort), swap the bundle via a
+//                           detached script, strip the com.apple.quarantine
+//                           attribute (releases are notarized, so this only
+//                           spares a first-open dialog), relaunch
 //   Linux (AppImage)        replace the AppImage in place and relaunch
 //
 // Portable/deb/translocated installs can't be updated in place; those get a
@@ -22,9 +23,10 @@
 // published by CI with every release) is consumed directly instead — see
 // services/update-feed.js.
 //
-// Set EARHEART_UPDATE_FEED to a directory URL (http(s):// or file://) that
-// contains latest*.yml + assets to test the whole flow against a local build;
-// in dev (unpackaged) the install step is a dry-run log.
+// In dev (unpackaged), set EARHEART_UPDATE_FEED to a directory URL (https://,
+// http://localhost or file://) that contains latest*.yml + assets to test the
+// check and download against a local build; the install step is a dry-run
+// log. Packaged builds ignore it and always read the release feed.
 
 const { app, Notification, shell } = require("electron");
 const crypto = require("node:crypto");
@@ -46,7 +48,7 @@ const windows = require("./windows");
 const dictation = require("./pipeline");
 const logger = require("./util/logger");
 const { createNotifier } = require("./setup-notices");
-const { ensureMacSignature } = require("./util/mac-signature");
+const { verifyMacSignature } = require("./util/mac-signature");
 
 const CHECK_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -110,8 +112,20 @@ let whatsNewTimer = null;
 let promptedVersion = null;
 let remindWasOn = true;
 
-const feedBase = () => process.env.EARHEART_UPDATE_FEED || feed.DEFAULT_FEED_BASE;
-const feedOverridden = () => Boolean(process.env.EARHEART_UPDATE_FEED);
+// The feed to read, after resolveFeedBase's gate on EARHEART_UPDATE_FEED
+// (dev builds only; https, loopback http or file). Read on each use, like the
+// environment variable it replaces; an ignored override is logged once.
+let loggedIgnoredFeed = null;
+function feedSource() {
+  const source = feed.resolveFeedBase({ env: process.env, isPackaged: app.isPackaged });
+  if (source.ignored && source.ignored !== loggedIgnoredFeed) {
+    loggedIgnoredFeed = source.ignored;
+    logger.warn(source.ignored);
+  }
+  return source;
+}
+const feedBase = () => feedSource().base;
+const feedOverridden = () => feedSource().overridden;
 
 // Save update bookkeeping onto fresh settings (never an older snapshot), so
 // a write here can't roll back what another writer saved meanwhile.
@@ -688,7 +702,7 @@ async function installNow() {
   }
   try {
     if (installKind === "nsis") installWindows(file);
-    else if (installKind === "mac-app") installMac(file);
+    else if (installKind === "mac-app") await installMac(file);
     else if (installKind === "appimage") installLinux(file);
     else {
       logger.info(`dry-run: would install ${file} (${installKind})`);
@@ -736,7 +750,7 @@ fi
 open "$OLD"
 `;
 
-function installMac(zipPath) {
+async function installMac(zipPath) {
   const bundle = path.resolve(process.execPath, "..", "..", "..");
   if (!bundle.endsWith(".app")) {
     throw new Error(`Not running from an app bundle (${bundle})`);
@@ -770,9 +784,9 @@ function installMac(zipPath) {
     );
   }
 
-  // Make sure the bundle will actually launch on Apple Silicon (a valid
-  // signature is mandatory there) before we commit to swapping it in.
-  ensureMacSignature(newBundle, { warn: (msg) => logger.warn(msg) });
+  // Only Earheart's own Developer ID build is swapped in. A bundle that fails
+  // the check throws here: installNow reports it and the running app stays.
+  await verifyMacSignature(newBundle);
 
   // Our own download carries no quarantine flag (Electron doesn't opt into
   // LSFileQuarantineEnabled), but stripping it here costs nothing.
