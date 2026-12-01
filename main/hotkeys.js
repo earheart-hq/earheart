@@ -52,6 +52,12 @@ const SLOT = Object.fromEntries(SLOTS.map((slot) => [slot.id, slot]));
 // always-held ones among them, move as one transaction.
 const DICTATION = SLOTS.filter((slot) => !slot.optIn).map((slot) => slot.id);
 const PAIR = SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) => slot.id);
+// The voice command hotkey is bound by main/commands, not here (it has its own
+// suspension and status, and is applied after a save lands). It is named in
+// messages like a slot, and the two sides check each other: applyAll refuses
+// to move a slot onto the key it holds, and main/commands refuses a key a slot
+// is saved with (commandHotkeyClash).
+const COMMAND = { id: "command", label: "voice command" };
 
 // ---- accelerator identity
 
@@ -128,7 +134,7 @@ function registrationFailure(key, attempt) {
 }
 
 function usedBy(id, key) {
-  return `"${prettyHotkey(key)}" is already used by the ${SLOT[id].label} hotkey`;
+  return `"${prettyHotkey(key)}" is already used by the ${(SLOT[id] || COMMAND).label} hotkey`;
 }
 
 function notChanged(id) {
@@ -326,8 +332,11 @@ function setDiscard(key, onTrigger) {
  * re-applies the earlier unit's previous keys (vacateFailed, and the
  * correction swap's rollback).
  *
+ * `command` is the key the voice command hotkey holds (see COMMAND): no slot
+ * may move onto it, and one that asks to is charged with the clash.
+ *
  * @param {{record?: string, pause?: string, discard?: string, correct?: string, palette?: string,
- *   onRecord: () => void, onPause: () => void, onDiscard: () => void,
+ *   command?: string, onRecord: () => void, onPause: () => void, onDiscard: () => void,
  *   onCorrect?: () => void, onPalette?: () => void}} next
  * @returns {{record: object, pause: object, discard: object, correct?: object, palette?: object}}
  */
@@ -338,7 +347,7 @@ function applyAll(next) {
   const wasSuspended = suspended;
   suspend(false);
   try {
-    return applyPalette(next);
+    return applyCommandClaim(next);
   } finally {
     if (wasSuspended) suspend(true);
   }
@@ -346,6 +355,35 @@ function applyAll(next) {
 
 const takesPart = (id, next) =>
   !SLOT[id].optIn || next[id] !== undefined || next[SLOT[id].callback] !== undefined;
+
+// The voice command hotkey's key is held outside this module, so it is never
+// handed over: a slot that changed onto it keeps its previous key and is
+// charged with the clash. A slot already holding it is left to main/commands,
+// which refuses the command key instead.
+function applyCommandClaim(next) {
+  const claimed = next.command || "";
+  if (!claimed) return applyPalette(next);
+  const adjusted = { ...next };
+  const charged = {};
+  for (const { id } of SLOTS) {
+    if (!takesPart(id, next) || !sameAccelerator(next[id], claimed) || sameBinding(next[id], accelerator(id))) continue;
+    adjusted[id] = accelerator(id);
+    charged[id] = { ok: false, error: usedBy(COMMAND.id, next[id]) };
+  }
+  return { ...applyPalette(adjusted), ...charged };
+}
+
+/**
+ * The message naming the slot a voice command hotkey would collide with, or
+ * null. `cfg` is the settings object: each slot is read by its settings key.
+ * @param {Record<string, any>} cfg
+ * @param {string} key
+ * @returns {string | null}
+ */
+function commandHotkeyClash(cfg, key) {
+  const slot = SLOTS.find((candidate) => sameAccelerator(cfg?.[candidate.setting], key));
+  return slot ? usedBy(slot.id, key) : null;
+}
 
 // The optional palette slot never takes part in a handoff: it may not take any
 // key another slot holds or asks for (an idle discard key included), and no
@@ -773,4 +811,5 @@ module.exports = {
   toHotkeyResults,
   unregisterAll,
   sameAccelerator,
+  commandHotkeyClash,
 };

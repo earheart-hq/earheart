@@ -202,3 +202,31 @@ test("recording is dispatched before constructing the command card", async () =>
   await t.commandsModule.begin();
   assert.deepStrictEqual(t.log.startup, ["record", "card"]);
 });
+
+// The dictation hotkeys are bound by main/hotkeys; a command hotkey on one of
+// them would only fail at the OS as "in use by another app".
+test("a command hotkey on a dictation hotkey is refused by name, in any spelling", () => {
+  const t = load({ commands: { hotkey: "Shift+CmdOrCtrl+Space" } });
+  Object.assign(t.cfg, { hotkey: "CommandOrControl+Shift+Space", pauseHotkey: "Ctrl+Alt+P", discardHotkey: "", correctHotkey: "", paletteHotkey: "Ctrl+Alt+J" });
+  t.commandsModule.init({ pipeline: t.pipeline });
+  const status = t.commandsModule.getHotkeyStatus();
+  assert.strictEqual(status.ok, false);
+  assert.match(status.error, /already used by the record hotkey/);
+  assert.strictEqual(status.accelerator, "Shift+CmdOrCtrl+Space");
+  assert.strictEqual(t.log.registered.size, 0, "never reaches the OS");
+
+  assert.strictEqual(t.commandsModule.applyHotkey("Ctrl+Alt+1").ok, true);
+  const palette = t.commandsModule.applyHotkey("Alt+Control+J");
+  assert.match(palette.error, /already used by the palette hotkey/);
+  assert.ok(t.log.registered.has("Ctrl+Alt+1"), "the working binding survives a refused change");
+  assert.strictEqual(t.commandsModule.getAccelerator(), "Ctrl+Alt+1");
+});
+
+test("the held command hotkey in another spelling is unchanged, not re-registered", () => {
+  const t = load({ commands: { hotkey: "Ctrl+Alt+1" } });
+  t.commandsModule.init({ pipeline: t.pipeline });
+  const result = t.commandsModule.applyHotkey("Alt+Control+1");
+  assert.deepStrictEqual(result, { ok: true, accelerator: "Alt+Control+1" });
+  assert.deepStrictEqual(t.log.unregistered, []);
+  assert.deepStrictEqual([...t.log.registered.keys()], ["Ctrl+Alt+1"]);
+});

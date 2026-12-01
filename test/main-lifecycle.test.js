@@ -178,6 +178,7 @@ async function loadMain(
       applyHotkey: () => ({ ok: true, empty: true }),
       capabilities: () => ({}),
       getHotkeyStatus: () => ({ ok: true, empty: true }),
+      getAccelerator: () => "",
       isRecording: () => false,
     },
     "./recordings": {
