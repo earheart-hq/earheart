@@ -217,8 +217,8 @@ app.whenReady().then(async () => {
       `(async () => { try { await earheart.invoke("command:apply", { id: 1 }); return "reached"; } catch (e) { return e.message; } })()`, true);
     check("Settings' bridge can't invoke command channels", /Unknown channel/.test(reachable), reachable);
     // Main refuses a request from any sender but the card, even if a bridge let it through.
-    const refused = await handlers.get("command:apply")({ sender: settingsWin.webContents }, { id: 1 });
-    const accepted = await handlers.get("command:get")({ sender: win.webContents }, {});
+    const refused = await handlers.get("command:apply")({ sender: settingsWin.webContents, senderFrame: settingsWin.webContents.mainFrame }, { id: 1 });
+    const accepted = await handlers.get("command:get")({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, {});
     check("main refuses command requests from other windows", refused && refused.ok === false && refused.error === REJECTED.error);
     check("and answers the card", accepted && accepted.ok === true);
     settingsWin.destroy();

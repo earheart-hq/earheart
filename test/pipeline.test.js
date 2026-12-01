@@ -20,6 +20,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { withStubs } = require("./helpers/stub-modules");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const pipelinePath = require.resolve("../main/pipeline");
 const recordingsPath = require.resolve("../main/recordings");
@@ -316,7 +317,7 @@ function dictationRig({
         app: { getPath: () => userData, isReady: () => true },
         safeStorage,
         clipboard: { readText: async () => { clipboardState.reads += 1; return clipboardState.text; } },
-        ipcMain: { on: (channel, fn) => (handlers[channel] = fn) },
+        ipcMain: { on: (channel, fn) => (handlers[channel] = fromAllowedWindow(channel, fn)) },
         Notification: class {
           static isSupported() {
             return notificationsSupported;

@@ -320,7 +320,7 @@ function onChanged(fn) {
 
 // IPC for Settings → Usage. The window refetches on "usage:changed".
 function init() {
-  const { ipcMain } = require("electron");
+  const ipcMain = require("./ipc-guard").guardIpc(require("electron").ipcMain);
   const settings = require("./settings");
   const windows = require("./windows");
   ipcMain.handle("usage:get", () => {

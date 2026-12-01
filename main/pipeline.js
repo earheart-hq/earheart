@@ -12,8 +12,10 @@
 // messages. Events from a torn-down session (late cancels, slow renderers)
 // are ignored instead of corrupting the current one.
 
-const { app, clipboard, ipcMain, Notification } = require("electron");
+const electron = require("electron");
+const { app, clipboard, Notification } = electron;
 const path = require("node:path");
+const { guardIpc } = require("./ipc-guard");
 const windows = require("./windows");
 const settings = require("./settings");
 const route = require("./services/route");
@@ -1231,6 +1233,7 @@ async function retranscribe(id) {
 
 function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
+  const ipcMain = guardIpc(electron.ipcMain);
   ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
     if (sid !== session || state !== "recording") return;
     processTake(sid, wav, { purpose: sessionPurpose });

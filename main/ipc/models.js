@@ -2,12 +2,14 @@
 
 const { httpFetch } = require("../util/http-fetch");
 const { SECRET_SECTIONS } = require("../secret-store");
+const { guardIpc } = require("../ipc-guard");
+const { serviceOrigin: originOf } = require("../services/service-url");
 
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
 function createModelsIpc(deps) {
   const {
-    ipcMain, shell, settings, windows, engines, route, logger,
+    ipcMain: rawIpcMain, shell, settings, windows, engines, route, logger,
     listRemoteModels, parseRepoInput, listGgufQuants, listSttVariants,
     buildCleanupModel, buildSttModel, searchUrl, encodeSilenceWav, wrap,
   } = deps;
@@ -131,14 +133,6 @@ function createModelsIpc(deps) {
     );
   }
 
-  function originOf(url) {
-    try {
-      return new URL(String(url).trim()).origin;
-    } catch {
-      return null;
-    }
-  }
-
   // A Test or model lookup from Settings, which never holds the saved API key
   // (settings:get leaves keys out). A key typed in the form is used as is;
   // with none, main adds the section's saved key, but only for the server it
@@ -160,6 +154,7 @@ function createModelsIpc(deps) {
 
   function register({ onCleanupDownloaded: completed = () => {} } = {}) {
     onCleanupDownloaded = completed;
+    const ipcMain = guardIpc(rawIpcMain);
 
     // Round-trip a short silent WAV through the configured STT service (or the
     // in-process engine) to verify it actually works.

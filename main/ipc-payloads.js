@@ -1,0 +1,82 @@
+// The shape each renderer payload must have before its handler runs: one
+// check per channel that takes data, applied by main/ipc-guard.js. A payload
+// that fails is logged and refused there, instead of throwing deep inside a
+// handler (a `null` destructured, a NaN window position, a string where audio
+// should be).
+//
+// Only the outer shape is checked here. The handlers keep their own checks of
+// meaning (a known model kind, a valid history id, a known decision) and the
+// answers they give for those. Channels whose handler already checks every
+// field it reads and answers a malformed one itself (history ids and search,
+// correction:remember, transcript:copy, the palette and command cards) have
+// no entry.
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isString = (value) => typeof value === "string";
+const isBoolean = (value) => typeof value === "boolean";
+const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+// Audio arrives as the ArrayBuffer the overlay encoded (or a view of one).
+const isBinary = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+const optional = (check) => (value) => value === undefined || check(value);
+// An object whose listed fields each pass their check.
+const shape = (fields) => (value) =>
+  isPlainObject(value) && Object.entries(fields).every(([key, check]) => check(value[key]));
+
+const point = shape({ x: isFiniteNumber, y: isFiniteNumber });
+// A form save: what parseCommitRequest (main/ipc/settings.js) reads.
+const commitRequest = shape({
+  settings: isPlainObject,
+  baseline: optional(isPlainObject),
+  clearKeys: optional((value) => Array.isArray(value) && value.every(isString)),
+});
+const serviceConfig = isPlainObject;
+const model = { kind: isString, modelId: isString };
+
+const PAYLOADS = {
+  // Overlay → main.
+  "audio:captured": shape({ sid: isCount, wav: isBinary }),
+  "audio:partial": shape({
+    sid: isCount,
+    seq: isCount,
+    final: isBoolean,
+    fromSample: isCount,
+    hasSpeech: optional(isBoolean),
+    wav: isBinary,
+  }),
+  "record:capture": shape({ sid: isCount, live: isBoolean }),
+  "record:cancelled": shape({ sid: isCount }),
+  "record:error": shape({ sid: isCount, message: optional(isString) }),
+  "pipeline:cancel": optional(shape({ dismiss: optional(isBoolean) })),
+  "overlay:drag-start": point,
+  "overlay:drag": point,
+  "overlay:resize": shape({ height: isFiniteNumber }),
+  "mics:classes": optional(shape({ wait: optional(isFiniteNumber) })),
+
+  // Settings and wizard → main. (hotkeys:capture and correction:dirty take
+  // anything but `true` as "off", so a malformed one can't strand the hotkeys
+  // or block a close; they have no entry.)
+  "settings:save": commitRequest,
+  "wizard:complete": commitRequest,
+  "cleanup:prompt-offer": shape({ decision: isString }),
+  "stt:test": serviceConfig,
+  "cleanup:test": serviceConfig,
+  "models:list-remote": shape({ section: optional(isString) }),
+  "models:hf-variants": shape({ kind: isString, url: isString }),
+  "models:browse-hf": shape({ kind: isString }),
+  "models:add-custom": shape({ kind: isString, url: isString, variant: optional(isString) }),
+  "models:remove-custom": shape({ modelId: isString }),
+  "models:download": shape({ ...model, owner: optional(isString), join: optional(isBoolean) }),
+  "models:cancel": shape({ ...model, owner: optional(isString) }),
+  "models:remove": shape(model),
+};
+
+// Whether `payload` is acceptable on `channel`. A channel with no entry takes
+// whatever is sent (its handler reads nothing, or checks for itself).
+function validPayload(channel, payload) {
+  const check = Object.hasOwn(PAYLOADS, channel) ? PAYLOADS[channel] : null;
+  return check ? check(payload) === true : true;
+}
+
+module.exports = { PAYLOADS, validPayload, isPlainObject };

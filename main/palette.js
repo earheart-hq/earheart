@@ -1,3 +1,5 @@
+const { guardIpc } = require("./ipc-guard");
+
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
 const NAVIGATION = [
   ["general", "General"], ["live", "Live preview"], ["stt", "Speech-to-text"],
@@ -103,7 +105,8 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       if (session === current && current.lostFocus) close();
     }
   }
-  function install(ipcMain) {
+  function install(rawIpcMain) {
+    const ipcMain = guardIpc(rawIpcMain);
     const answer = fn => async (event, payload) => {
       try { return await fn(event.sender, payload); }
       catch (error) { return { ok: false, error: error.message }; }

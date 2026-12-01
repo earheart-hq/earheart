@@ -676,11 +676,11 @@ function load() {
 // possible, a complete replacement written and fsynced beside the destination,
 // then renamed over it. A crash leaves the previous settings or a stray temp
 // file, never a truncated settings.json. Both files are owner-only (0600).
-function writeFile(merged) {
+function writeFile(merged, unreadable = unreadableSecrets) {
   const { disk, unencrypted } = secretStore.encodeSecrets(merged, {
     status: keyStorageStatus,
     safeStorage,
-    unreadable: unreadableSecrets,
+    unreadable,
     onError: (section, err) =>
       logger.warn(`could not encrypt the ${section} API key, saving it unencrypted: ${err.message}`),
   });
@@ -716,7 +716,10 @@ function writeFile(merged) {
 // the cache change and onChanged fire. Returns a detached copy of what was
 // saved. Refuses before app `ready`: keys couldn't be encrypted yet, and a
 // stored key that hasn't been decrypted would be overwritten.
-function save(next) {
+// `forgetKeys` names sections whose stored key must go even if it could not
+// be decrypted (by default an undecryptable key stays on disk until a new key
+// replaces it): the user removed it, or moved the section to another server.
+function save(next, { forgetKeys = [] } = {}) {
   if (!appReady()) throw new Error("settings cannot be saved before the app is ready");
   const previous = load();
   const merged = normalizeActivation(normalizeMic(normalizeAppearance(normalizeStoredSnippets(normalizeStoredFormatting(normalizeStoredAliases(clampLimits(deepMerge(DEFAULTS, next))))))));
@@ -727,12 +730,15 @@ function save(next) {
   } else if (typeof merged.recordings.keep !== "boolean") {
     merged.recordings = { ...merged.recordings, keep: false };
   }
-  writeFile(merged);
+  const unreadable = Object.fromEntries(
+    Object.entries(unreadableSecrets).filter(([section]) => !forgetKeys.includes(section))
+  );
+  writeFile(merged, unreadable);
   // Only now does the in-memory copy change: a failed save must leave get()
   // agreeing with the file, not handing out values that were never persisted.
   cached = merged;
   for (const section of Object.keys(unreadableSecrets)) {
-    if (merged[section]?.apiKey) delete unreadableSecrets[section];
+    if (merged[section]?.apiKey || !Object.hasOwn(unreadable, section)) delete unreadableSecrets[section];
   }
   notifyChanged(previous);
   return clone(cached);

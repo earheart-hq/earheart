@@ -11,6 +11,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const ipcPath = require.resolve("../main/ipc");
 const settingsPath = require.resolve("../main/settings");
@@ -27,7 +28,7 @@ function loadIpc(t, { remove = async () => {}, canCorrect = () => true, canCopy 
   const stubs = {
     [resolveFrom("electron")]: {
       app: { getPath: () => userData, getVersion: () => "0.35.1", isReady: () => true },
-      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; }, on() {} },
+      ipcMain: { handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); }, on() {} },
       shell: {},
       safeStorage,
       dialog: { showSaveDialog: (win, opts) => saveDialog(opts) },
@@ -212,8 +213,9 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     const { handlers, settings, readFile } = loadIpc(t);
     settings.save({ ...settings.get(), hotkey: "Kept" });
 
-    assert.throws(() => handlers[channel]({}, null), /settings request/);
-    assert.throws(() => handlers[channel]({}, { settings: "nope" }), /settings request/);
+    // Refused at the IPC boundary (main/ipc-guard.js) before the handler runs.
+    assert.deepStrictEqual(handlers[channel]({}, null), { ok: false, error: "Invalid request" });
+    assert.deepStrictEqual(handlers[channel]({}, { settings: "nope" }), { ok: false, error: "Invalid request" });
     assert.strictEqual(readFile().hotkey, "Kept");
   });
 }

@@ -1,7 +1,8 @@
 // IPC orchestrator backing Settings, the setup wizard, models, history and updates.
 // Handlers live by domain under main/ipc/: settings.js, models.js, history.js, runtime.js.
 
-const { ipcMain, app, shell, dialog, BrowserWindow } = require("electron");
+const electron = require("electron");
+const { app, shell, dialog, BrowserWindow } = electron;
 const fs = require("node:fs");
 const path = require("node:path");
 const settings = require("./settings");
@@ -33,6 +34,10 @@ const {
 const { STYLES: CLEANUP_STYLES } = require("./cleanup-styles");
 const { FORMATTING_STYLES } = require("./formatting-profiles");
 const { encodeSilenceWav } = require("./util/wav");
+const { guardIpc } = require("./ipc-guard");
+
+// Every handler below and in main/ipc/ checks its sender and payload first.
+const ipcMain = guardIpc(electron.ipcMain);
 
 const { registerSettingsIpc } = require("./ipc/settings");
 const { createModelsIpc } = require("./ipc/models");

@@ -7,6 +7,7 @@ const assert = require("node:assert");
 const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const ipcPath = require.resolve("../main/ipc");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
@@ -55,8 +56,8 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
     [resolveFrom("electron")]: {
       app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
       ipcMain: {
-        handle: (channel, fn) => { handlers[channel] = fn; },
-        on: (channel, fn) => { handlers[channel] = fn; },
+        handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); },
+        on: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); },
       },
       shell: {},
     },
