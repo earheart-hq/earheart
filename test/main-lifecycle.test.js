@@ -126,6 +126,8 @@ async function loadMain(
           setPermissionRequestHandler: (handler) => {
             permissionHandler = handler;
           },
+          setPermissionCheckHandler() {},
+          setDevicePermissionHandler() {},
           setSpellCheckerEnabled: (on) => events.push(`spellchecker:${on}`),
           setSpellCheckerLanguages: (langs) => events.push(`spellchecker-languages:${langs.length}`),
         },
