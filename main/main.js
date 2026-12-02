@@ -49,15 +49,6 @@ const gotLock = app.requestSingleInstanceLock();
 // request (the latest, if several) waits until startup is done.
 let started = false;
 let pendingLaunch = null;
-if (!gotLock) {
-  app.exit(0);
-} else {
-  app.on("second-instance", (event, argv) => {
-    if (started) onSecondInstance(argv);
-    else pendingLaunch = argv;
-  });
-  main();
-}
 
 function onSecondInstance(argv) {
   if (argv.includes("--toggle")) {
@@ -552,4 +543,16 @@ function main() {
     updates.dispose();
     ducking.close();
   });
+}
+
+// Last, so every module-level binding above (doubleTap, the notifiers) is
+// initialized before startup can reach it.
+if (!gotLock) {
+  app.exit(0);
+} else {
+  app.on("second-instance", (event, argv) => {
+    if (started) onSecondInstance(argv);
+    else pendingLaunch = argv;
+  });
+  main();
 }
