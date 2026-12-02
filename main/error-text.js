@@ -19,6 +19,9 @@ const KEYS = new Set([
   "commands.modelMissing",
   "error.cleanupTooLong",
   "error.cleanupInstructionsTooLong",
+  "error.downloadStalled",
+  "error.diskSpace",
+  "error.diskFull",
 ]);
 
 // Fixed messages of our own that cross the engine worker's process boundary,

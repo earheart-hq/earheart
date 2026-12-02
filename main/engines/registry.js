@@ -342,7 +342,8 @@ const DEFAULT_CLEANUP_MODEL = "granite-4.0-micro";
 // so they resolve through the same getModel/listModels path the built-ins use
 // — no special-casing in the download manager, engines, or IPC layers. Same
 // shape as a MODELS entry; files include sha256 when Hugging Face publishes an
-// LFS checksum, and otherwise rely on their pinned URL and size.
+// LFS checksum, `gitBlobSha1` (the git blob id) for a file kept in git rather
+// than LFS, and otherwise rely on their pinned URL and size.
 let customModels = [];
 
 // A model id or filename becomes one path component under the managed models
