@@ -231,8 +231,10 @@ function recordsFromPairs(pairs) {
     if (!byTerm.has(term)) byTerm.set(term, { term, heard: [] });
     byTerm.get(term).heard.push(heard);
   }
+  // Coded as a refusal worded for the user (translated), which main's IPC
+  // shows as is (main/ipc.js USER_FACING_CODES).
   return normalizeAliases([...byTerm.values()], (_reason, message) => {
-    throw new Error(message);
+    throw Object.assign(new Error(message), { code: "SETTINGS_REFUSED" });
   });
 }
 

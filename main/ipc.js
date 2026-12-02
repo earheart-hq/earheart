@@ -57,6 +57,7 @@ const USER_FACING_CODES = new Set([
   "HF_REFUSED", // services/hf-models.js
   "INVALID_SERVICE_URL", // services/service-url.js
   "REQUEST_REFUSED", // ipc/history.js
+  "SETTINGS_REFUSED", // renderer/aliases.js, renderer/snippets.js (translated)
 ]);
 
 // What a window is told about a failed request. The raw message, which can

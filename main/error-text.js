@@ -47,6 +47,12 @@ const CODE_KEYS = new Map([
   ["HF_NOT_FOUND", { key: "error.hfNotFound", params: [] }],
   ["HF_RATE_LIMITED", { key: "error.hfRateLimited", params: [] }],
   ["HF_HTTP", { key: "error.hfHttp", params: ["status"] }],
+  // Settings saves (settings.js save): refused before init or over a file it
+  // couldn't move aside, or the write itself failed (the message quotes the
+  // settings path and the OS error).
+  ["SETTINGS_NOT_READY", { key: "error.settingsNotReady", params: [] }],
+  ["SETTINGS_FILE_BLOCKED", { key: "error.settingsFileBlocked", params: [] }],
+  ["SETTINGS_WRITE_FAILED", { key: "error.settingsWriteFailed", params: [] }],
 ]);
 
 function codedText(err) {

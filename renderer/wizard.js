@@ -555,6 +555,9 @@ async function finish() {
   let result;
   try {
     result = await earheart.invoke("wizard:complete", { settings: collect(), baseline });
+    // A refused or failed save ({ ok: false, error }, worded by main) saved
+    // nothing: keep the wizard as it is and say why.
+    if (!result?.settings) throw new Error(result?.error || i18n.t("rt.noReply"));
   } catch (err) {
     status.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
     status.className = "status err";

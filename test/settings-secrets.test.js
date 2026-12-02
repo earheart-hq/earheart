@@ -379,14 +379,15 @@ test("before init keys are not decrypted, not cached, and saving is refused", as
   assert.strictEqual(early.stt.apiKey, "", "the ciphertext is never handed out as the key");
   assert.ok(!("apiKeyEncrypted" in early.stt));
   assert.strictEqual(early.cleanup.apiKey, "sk-plain-cleanup");
-  assert.throws(() => settings.save(early), /before the app is ready/);
+  // Coded, so a window shows translated text (main/error-text.js), not this.
+  assert.throws(() => settings.save(early), { code: "SETTINGS_NOT_READY", message: /before the app is ready/ });
   await assert.rejects(settings.init(), /before the app is ready/);
   assert.strictEqual(readRaw(dir), before, "nothing is written before ready");
 
   // Ready, but init() not awaited yet: still nothing decrypted or saved.
   state.ready = true;
   assert.strictEqual(settings.get().stt.apiKey, "");
-  assert.throws(() => settings.save(early), /before they are loaded/);
+  assert.throws(() => settings.save(early), { code: "SETTINGS_NOT_READY", message: /before they are loaded/ });
   assert.strictEqual(settings.keyStorage().secure, false);
   assert.strictEqual(readRaw(dir), before);
 
@@ -548,7 +549,7 @@ test("a settings file that can be neither read nor moved aside is never written 
   }
   assert.deepStrictEqual(settings.takeLoadProblem(), { reason: "corrupt", backup: null });
   assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
-  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), /not overwritten/);
+  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), { code: "SETTINGS_FILE_BLOCKED", message: /not overwritten/ });
   assert.strictEqual(readRaw(dir), "{ not json");
 });
 

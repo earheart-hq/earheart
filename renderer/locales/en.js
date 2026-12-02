@@ -213,6 +213,12 @@
     "error.hfRateLimited": "Hugging Face is limiting requests right now. Wait a few minutes, then try again.",
     "error.hfHttp": "Hugging Face answered with error {status}. Try again later.",
 
+    // Settings saves (main/settings.js save), keyed by error code in
+    // main/error-text.js. The raw cause (a path, an OS error) stays in the log.
+    "error.settingsNotReady": "Settings can't be saved yet because Earheart is still starting. Wait a moment, then try again.",
+    "error.settingsFileBlocked": "Settings were not saved: the existing settings file couldn't be read or moved aside, so it is not overwritten. Check the file's permissions, then restart Earheart.",
+    "error.settingsWriteFailed": "Settings couldn't be written to disk. Check that the disk has free space and the settings folder can be written to, then try again.",
+
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",

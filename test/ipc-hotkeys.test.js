@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
+const catalogs = require("../renderer/locales");
 
 const ipcPath = require.resolve("../main/ipc");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
@@ -340,7 +341,8 @@ for (const channel of ["settings:save", "wizard:complete"]) {
       saveError: writeError,
     });
 
-    await assert.rejects(async () => handlers[channel]({}, request(attempt)), /disk full/);
+    // Answered, not thrown: a raw write error is never shown (main/ipc.js describeFailure).
+    assert.deepStrictEqual(await handlers[channel]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
     assert.strictEqual(calls.applied.length, 2);
     assert.deepStrictEqual(calls.applied[0].overlay, working.overlay);
     assert.deepStrictEqual(calls.applied[1], working);
@@ -366,9 +368,11 @@ test("a failed write keeps its error when hotkey rollback reports a failure", as
     },
   });
 
-  await assert.rejects(async () => handlers["settings:save"]({}, request(attempt)), /disk full/);
-  assert.strictEqual(calls.warnings.length, 1);
+  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
+  // The rollback warning, then the write's own error, kept for the log.
+  assert.strictEqual(calls.warnings.length, 2);
   assert.match(calls.warnings[0], /could not restore hotkeys.*record restore failed/);
+  assert.match(calls.warnings[1], /disk full/);
 });
 
 test("a failed write keeps its error when hotkey rollback throws", async () => {
@@ -382,9 +386,10 @@ test("a failed write keeps its error when hotkey rollback throws", async () => {
     },
   });
 
-  await assert.rejects(async () => handlers["settings:save"]({}, request(attempt)), /disk full/);
-  assert.strictEqual(calls.warnings.length, 1);
+  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
+  assert.strictEqual(calls.warnings.length, 2);
   assert.match(calls.warnings[0], /could not restore hotkeys.*rollback blew up/);
+  assert.match(calls.warnings[1], /disk full/);
 });
 
 // Settings renders the startup registration result when it opens, before any
@@ -556,6 +561,7 @@ test("palette shortcut is restored when saving settings fails", async () => {
   const { handlers, calls } = loadIpcHandlers({ previous, saveError: new Error("read-only"), hotkeyResults: {
     hotkey: { ok: true }, pauseHotkey: { ok: true }, paletteHotkey: { ok: true },
   } });
-  await assert.rejects(async () => handlers["settings:save"]({}, request(submitted({ paletteHotkey: "Control+Alt+K" }))), /read-only/);
+  const reply = await handlers["settings:save"]({}, request(submitted({ paletteHotkey: "Control+Alt+K" })));
+  assert.deepStrictEqual(reply, { ok: false, error: catalogs.en["error.generic"] });
   assert.equal(calls.applied.at(-1).paletteHotkey, previous.paletteHotkey);
 });

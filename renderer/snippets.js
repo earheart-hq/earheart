@@ -150,10 +150,13 @@ const SnippetsLib = (() => {
   // normalized records. `trusted` is the snippets already on disk: one of them
   // that has not changed is accepted even if it holds a tag a newer version
   // would refuse, so an old file can never block saving something else.
+  // Every throw is a translated refusal, coded so main's IPC shows it as is
+  // (main/ipc.js USER_FACING_CODES).
+  const refused = (message) => Object.assign(new Error(message), { code: "SETTINGS_REFUSED" });
   function validateSnippets(value, { trusted = [] } = {}) {
     const { t } = snippetsI18n();
-    if (!Array.isArray(value)) throw new Error(t("snippets.listInvalid"));
-    if (value.length > SNIPPET_MAX) throw new Error(t("snippets.tooMany", { max: String(SNIPPET_MAX) }));
+    if (!Array.isArray(value)) throw refused(t("snippets.listInvalid"));
+    if (value.length > SNIPPET_MAX) throw refused(t("snippets.tooMany", { max: String(SNIPPET_MAX) }));
     const same = new Map(trusted.map((r) => [r?.id, JSON.stringify(r)]));
     const out = [];
     const ids = new Set();
@@ -162,14 +165,14 @@ const SnippetsLib = (() => {
       const unchanged = same.get(entry?.id) === JSON.stringify(entry);
       const { record, problem } = cleanRecord(entry, !unchanged);
       const at = String(index + 1);
-      if (!record) throw new Error(t("snippets.problem", { index: at, problem }));
+      if (!record) throw refused(t("snippets.problem", { index: at, problem }));
       const named = { index: at, trigger: record.triggers[0] };
-      if (ids.has(record.id)) throw new Error(t("snippets.duplicateId", named));
+      if (ids.has(record.id)) throw refused(t("snippets.duplicateId", named));
       ids.add(record.id);
       for (const trigger of record.triggers) {
         const key = aliasKeyOf(trigger);
         if (owners.has(key)) {
-          throw new Error(t("snippets.triggerTaken", { ...named, taken: trigger, owner: owners.get(key) }));
+          throw refused(t("snippets.triggerTaken", { ...named, taken: trigger, owner: owners.get(key) }));
         }
         owners.set(key, record.triggers[0]);
       }

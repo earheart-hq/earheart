@@ -198,7 +198,7 @@ function registerSettingsIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
     logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
-    validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
+    validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap, describeFailure,
   } = deps;
   const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
@@ -411,10 +411,15 @@ function registerSettingsIpc(deps, hooks) {
     await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
   };
 
-  ipcMain.handle("settings:save", async (event, request) => {
+  // A failed save is answered { ok: false, error }, worded for the form (a
+  // coded refusal or write failure, else the generic text); the raw message,
+  // which can quote the settings path, goes to the log.
+  const describeSaveFailure = (err) => describeFailure(err, "settings save failed");
+
+  ipcMain.handle("settings:save", wrap(async (event, request) => {
     await sealCommitKeys(request);
     return commitSettings(request).response;
-  });
+  }, describeSaveFailure));
 
   // Whether the Settings form holds unsaved edits, so closing it (the X, the
   // footer's Close, a quit) asks first (main/windows.js requestSettingsClose).
@@ -424,7 +429,7 @@ function registerSettingsIpc(deps, hooks) {
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", async (event, request) => {
+  ipcMain.handle("wizard:complete", wrap(async (event, request) => {
     await sealCommitKeys(request);
     const { response, hotkeyResults } = commitSettings(request, { wizard: true });
     if (hotkeyResults.hotkey.ok) {
@@ -432,7 +437,7 @@ function registerSettingsIpc(deps, hooks) {
       windows.closeWizard();
     }
     return response;
-  });
+  }, describeSaveFailure));
 
   // Close the settings window: the footer's Close button. Save never closes it
   // (#298), so the saved result stays readable.
