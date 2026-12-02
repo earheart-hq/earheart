@@ -11,16 +11,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": [
-    "main/util/**/*.js",
-    "main/ducking/**/*.js",
-    "main/engines/**/*.js",
-    "main/services/**/*.js",
-    "main/output/**/*.js",
-    "main/dictation/state.js",
-    "main/dictation/session.js",
-    "main/commands/**/*.js",
-    "main/ipc/**/*.js",
-    "preload.js"
-  ]
+  "include": ["main/**/*.js", "main/renderer-globals.d.ts", "preload.js"]
 }

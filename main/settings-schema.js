@@ -254,6 +254,11 @@ function checkEnum(value, allowed, fallback) {
 // a new object stamped with SCHEMA_VERSION; `onInvalid(path, message)` hears
 // each field it changed, with a log line that leaves the value out for
 // secret fields.
+/**
+ * @param {*} merged settings, deepMerged over the defaults
+ * @param {*} defaults
+ * @param {{ onInvalid?: (path: string, message: string) => void }} [opts]
+ */
 function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   const out = structuredClone(merged);
   const report = (path, before, after) => {

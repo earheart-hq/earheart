@@ -8,11 +8,13 @@ const { guardIpc } = require("../ipc-guard");
 const windows = require("../windows");
 const { overlayStatus, hideOverlaySoon } = require("./overlay-bridge");
 
+/** @typedef {import("../live-preview").PartialAudio} PartialAudio */
+
 // Every event carrying a session id is dropped unless it is the current one:
 // a late answer from a torn-down take must not touch the next.
 function registerPipelineIpc({ session, livePreview, takes, processTake, retry, cancel }) {
   const ipcMain = guardIpc(electron.ipcMain);
-  ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
+  ipcMain.on("audio:captured", (event, { sid, wav } = /** @type {{ sid?: number, wav?: ArrayBuffer }} */ ({})) => {
     if (!session.isCurrent(sid) || !session.can("captured")) return;
     processTake(sid, wav, { purpose: session.purpose });
   });
@@ -23,11 +25,11 @@ function registerPipelineIpc({ session, livePreview, takes, processTake, retry, 
   // decoding the whole recording in one shot. `hasSpeech` is the other half of
   // that trust — without it a chunk that decoded to nothing is taken at its
   // word and the speech inside it is never decoded again.
-  ipcMain.on("audio:partial", (event, { sid, seq, final, fromSample, hasSpeech, wav } = {}) => {
+  ipcMain.on("audio:partial", (event, { sid, seq, final, fromSample, hasSpeech, wav } = /** @type {{ sid?: number } & PartialAudio} */ ({})) => {
     livePreview.handleAudio(sid, { seq, final, fromSample, hasSpeech, wav });
   });
 
-  ipcMain.on("record:capture", (event, { sid, live } = {}) => {
+  ipcMain.on("record:capture", (event, { sid, live } = /** @type {{ sid?: number, live?: unknown }} */ ({})) => {
     // A malformed edge is dropped, not read as "stopped": un-ducking mid-take
     // on a bad message would be as wrong as ducking on one.
     if (!session.isCurrent(sid) || session.phase() !== "recording" || typeof live !== "boolean") return;
@@ -37,7 +39,7 @@ function registerPipelineIpc({ session, livePreview, takes, processTake, retry, 
   // A press on the overlay while a take is live (recording or finishing).
   ipcMain.on("overlay:pointer", () => takes.markOverlayPressed());
 
-  ipcMain.on("record:cancelled", (event, { sid } = {}) => {
+  ipcMain.on("record:cancelled", (event, { sid } = /** @type {{ sid?: number }} */ ({})) => {
     if (!session.isCurrent(sid)) return;
     session.endCommand(sid, "cancelled");
     livePreview.cancel();
@@ -45,7 +47,7 @@ function registerPipelineIpc({ session, livePreview, takes, processTake, retry, 
     windows.hideOverlay();
   });
 
-  ipcMain.on("record:error", (event, { sid, message } = {}) => {
+  ipcMain.on("record:error", (event, { sid, message } = /** @type {{ sid?: number, message?: unknown }} */ ({})) => {
     if (!session.isCurrent(sid)) return;
     session.endCommand(sid, "error", typeof message === "string" ? message.slice(0, 200) : undefined);
     livePreview.cancel();
@@ -58,7 +60,7 @@ function registerPipelineIpc({ session, livePreview, takes, processTake, retry, 
   ipcMain.on("pipeline:retry", () => retry.retry());
   ipcMain.on("pipeline:discard-take", () => retry.discard());
 
-  ipcMain.on("pipeline:cancel", (event, { dismiss } = {}) => {
+  ipcMain.on("pipeline:cancel", (event, { dismiss } = /** @type {{ dismiss?: unknown }} */ ({})) => {
     if (dismiss) windows.hideOverlay();
     else cancel();
   });

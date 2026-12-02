@@ -731,12 +731,12 @@ async function isVerified(file, sha512) {
     // rather than hash whatever it points at.
     if (!(await fsp.lstat(file)).isFile()) return false;
     const hash = crypto.createHash("sha512");
-    await new Promise((resolve, reject) => {
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       const stream = fs.createReadStream(file);
       stream.on("data", (chunk) => hash.update(chunk));
       stream.on("end", resolve);
       stream.on("error", reject);
-    });
+    }));
     return hash.digest("base64") === sha512;
   } catch {
     return false;

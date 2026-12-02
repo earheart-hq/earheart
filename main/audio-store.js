@@ -164,6 +164,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
   // write one, and the first recording would be sealed with a key nobody
   // keeps. `generation` moves on with clear(), so a load still in flight
   // then can't bring back the key it deleted.
+  /** @type {Promise<unknown>} */
   let keyQueue = Promise.resolve();
   let generation = 0;
 
@@ -496,6 +497,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
       } catch {
         // Reported as none; the next write or prune logs the cause.
       }
+      /** @type {{ key?: Buffer, error?: string }} */
       let key = { error: "insecure" };
       if (status.secure) {
         try {

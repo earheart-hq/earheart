@@ -223,6 +223,22 @@ function assemble(pieces, owners) {
 }
 
 /**
+ * One range's decode, as decodeChunked fills it in.
+ * @typedef {object} Piece
+ * @property {number} fromFrame
+ * @property {number} toFrame
+ * @property {number} group the pause/cap range it was cut from
+ * @property {boolean} ok
+ * @property {number} attempts
+ * @property {string} [text]
+ * @property {boolean} [skipped] passed over once the failure budget ran out
+ * @property {boolean} [unconfirmed] speech heard, no text decoded
+ * @property {string} [error]
+ * @property {string} [code]
+ * @property {number} [exitCode]
+ */
+
+/**
  * Decode `wav` one stretch of speech at a time.
  *
  * `prefixText` is trusted committed live-preview text that precedes `wav`
@@ -278,6 +294,7 @@ async function transcribeChunked(
   }
 ) {
   const plan = planPieces(wav, maxSec, minPauseSec, salvageChunks, { minSoundSec, minUtteranceSec, keepPauseSec });
+  /** @type {Piece[]} */
   const pieces = plan.ranges.map(([fromFrame, toFrame, group]) => ({
     fromFrame,
     toFrame,

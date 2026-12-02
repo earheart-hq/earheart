@@ -65,7 +65,7 @@ async function cleanKept(raw, settingsCfg, signal) {
     stale: () => signal.aborted,
   });
   if (expansion?.stale) throw cancelledError("cancelled");
-  if (expansion) return expansion;
+  if (expansion) return /** @type {import("../text-expansions").Expanded} */ (expansion);
   const { text, cleaned } = await cleanOne(raw);
   return { text: finish(text), cleaned };
 }

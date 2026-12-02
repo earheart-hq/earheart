@@ -31,6 +31,7 @@ function createCleanupReadiness({ session, isIdle }) {
   const completedCleanup = new Set();
   const announcedCleanup = new Set();
   const primedCleanup = new Set();
+  /** @type {object | false} the token of the warm-up in flight */
   let backgroundPrime = false;
   const cleanupNotifier = createNotifier({
     Notification, logger, settingsWhenUnsupported: false,
