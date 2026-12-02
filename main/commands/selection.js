@@ -73,7 +73,8 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
     /** @type {{done: Promise<unknown>}} */
     const loan = { done: Promise.resolve() };
     const result = pending.then(() => captureOnce(signal, loan));
-    pending = result.then(() => loan.done).catch(() => {});
+    const watched = () => loan.done;
+    pending = result.then(watched, watched).catch(() => {});
     return result;
   }
 

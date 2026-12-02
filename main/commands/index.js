@@ -76,6 +76,9 @@ function init({ pipeline: pipelineModule }) {
     settleClipboard: deliver.settlePendingRestore,
     platform,
   });
+  // A dictation's paste writes the clipboard too: the capture's late-copy
+  // watch must not take that for a slow app's answer and undo it.
+  deliver.beforeClipboardWrite?.(selection.settle);
   session = createCommandSession({
     getConfig: commandConfig,
     selection,

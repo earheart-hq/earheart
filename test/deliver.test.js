@@ -234,6 +234,20 @@ test("startup repair and skipped paste share the once-per-launch permission stat
   assert.deepStrictEqual(state.execs, []);
 });
 
+// #427 L6: a voice command's capture watches the clipboard for a slow app's
+// late Copy; a dictation's write must end that watch before it lands.
+test("before-write hooks run before deliver writes the clipboard", async (t) => {
+  onMac(t);
+  const { deliver, beforeClipboardWrite, state } = loadDeliver({ trusted: true });
+  const seen = [];
+  const remove = beforeClipboardWrite(() => seen.push(state.clip.text));
+  await deliver("hi", { mode: "paste-copy", pasteDelayMs: 0 });
+  assert.deepStrictEqual(seen, ["old"], "ran once, while the clipboard still held the old text");
+  remove();
+  await deliver("again", { mode: "paste-copy", pasteDelayMs: 0 });
+  assert.strictEqual(seen.length, 1);
+});
+
 test("trusted paste drives the keystroke", async (t) => {
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true });
