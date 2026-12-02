@@ -241,8 +241,9 @@ async function loadMain({
         events.push("recordings.startPruning");
         recordingsHooks.onPruned = onPruned;
       },
-      prune: () => {
+      prune: (cfg, previous) => {
         events.push("recordings.prune");
+        recordingsHooks.lastPrune = { cfg, previous };
         return pruned();
       },
     },
@@ -945,8 +946,9 @@ test("an update install asks about an uncopied correction first, then closes the
   }
 });
 
-// Kept recordings (#343): a settings save applies the new limits at once, and
-// when that removes recordings History redraws — keeping its page — so one
+// Kept recordings (#343): a settings save applies the new limits (a lowered
+// one once it settles: recordings.prune gets the previous settings to tell),
+// and when that removes recordings History redraws — keeping its page — so one
 // that was playing stops instead of playing on with stale buttons (review b-4).
 test("a settings save that prunes kept recordings tells History, as an update", async () => {
   let removed = [];
@@ -959,6 +961,11 @@ test("a settings save that prunes kept recordings tells History, as an update", 
   assert.ok(!events.includes("recordings.prune"), "a save that leaves the limits alone doesn't prune");
   limitsChange();
   assert.ok(events.includes("recordings.prune"), "new limits apply on save");
+  assert.deepStrictEqual(
+    recordingsHooks.lastPrune,
+    { cfg, previous: { ...cfg, recordings: { maxAgeDays: 99 } } },
+    "the prune is told the limits before the save"
+  );
   assert.deepStrictEqual(sent(), [], "nothing removed, nothing to redraw");
 
   removed = ["2b0e0a46-2c3f-4b5e-9f00-0123456789ab"];

@@ -1227,3 +1227,111 @@ test("a dropped snippet draft is logged without its text", async (t) => {
   listeners["settings:draft-dropped"]({}, "my secret draft text");
   assert.deepStrictEqual(calls.warnings, ["Settings closed with an unfinished snippet draft; it was not saved"]);
 });
+
+// Commits from the forms apply in the order they arrive, however long the OS
+// keyring takes to encrypt a typed key (a save waits on it before writing).
+const { asyncOnly } = require("./helpers/safe-storage");
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A keyring that takes `ms` to encrypt each API key (the startup probe is quick).
+function slowKeyring(ms = 40) {
+  const base = asyncOnly({
+    encrypt: (text) => Buffer.from(`k:${text}`),
+    decrypt: (buffer) => buffer.toString().slice(2),
+  });
+  return {
+    ...base,
+    encryptStringAsync: async (text) => {
+      if (text.startsWith("sk-")) await pause(ms);
+      return base.encryptStringAsync(text);
+    },
+  };
+}
+
+test("a later save with no key to encrypt commits after an earlier one still encrypting", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t, { safeStorage: slowKeyring() });
+  const { snapshot, baseline } = openForm(settings);
+  const earlier = structuredClone(snapshot);
+  earlier.hotkey = "Alt+A";
+  earlier.stt.apiKey = "sk-typed";
+  const later = structuredClone(snapshot);
+  later.hotkey = "Alt+B";
+  later.stt.apiKey = "";
+  const first = handlers["settings:save"]({}, { settings: earlier, baseline, clearKeys: [] });
+  const second = handlers["settings:save"]({}, { settings: later, baseline, clearKeys: ["stt"] });
+  const replies = await Promise.all([first, second]);
+  assert.ok(
+    replies.every((reply) => reply.settings),
+    JSON.stringify(replies)
+  );
+  assert.strictEqual(readFile().hotkey, "Alt+B");
+  assert.strictEqual(settings.get().hotkey, "Alt+B");
+  assert.strictEqual(settings.get().stt.apiKey, "", "the later save removed the key");
+  assert.ok(!readFile().stt.apiKeyEncrypted, "no key left on disk");
+});
+
+test("the wizard's finish commits after a Settings save that arrived first", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t, { safeStorage: slowKeyring() });
+  const { snapshot, baseline } = openForm(settings);
+  const fromSettings = structuredClone(snapshot);
+  fromSettings.hotkey = "Alt+S";
+  fromSettings.stt.apiKey = "sk-settings";
+  const fromWizard = structuredClone(snapshot);
+  fromWizard.hotkey = "Alt+W";
+  const order = [];
+  const save = handlers["settings:save"]({}, { settings: fromSettings, baseline }).then(() => order.push("save"));
+  const finish = handlers["wizard:complete"]({}, { settings: fromWizard, baseline }).then(() => order.push("wizard"));
+  await Promise.all([save, finish]);
+  assert.deepStrictEqual(order, ["save", "wizard"]);
+  assert.strictEqual(readFile().hotkey, "Alt+W");
+  assert.strictEqual(settings.get().stt.apiKey, "sk-settings", "the Settings save's key is kept");
+});
+
+test("a commit that fails doesn't hold up or reorder the ones behind it", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t, { safeStorage: slowKeyring() });
+  const { snapshot, baseline } = openForm(settings);
+  // Encrypts slowly, then is refused: a snippet with no content.
+  const failing = structuredClone(snapshot);
+  failing.hotkey = "Alt+F";
+  failing.stt.apiKey = "sk-failing";
+  failing.snippets = [{ id: "s1", triggers: ["sig"], content: "" }];
+  const next = structuredClone(snapshot);
+  next.hotkey = "Alt+N";
+  next.cleanup.apiKey = "sk-next";
+  const last = structuredClone(snapshot);
+  last.hotkey = "Alt+L";
+  const order = [];
+  const sent = [
+    ["failing", failing],
+    ["next", next],
+    ["last", last],
+  ].map(([name, form]) =>
+    handlers["settings:save"]({}, { settings: form, baseline }).then((reply) => {
+      order.push(name);
+      return reply;
+    })
+  );
+  const [refused, saved, final] = await Promise.all(sent);
+  assert.strictEqual(refused.ok, false, JSON.stringify(refused));
+  assert.ok(saved.settings && final.settings);
+  assert.deepStrictEqual(order, ["failing", "next", "last"]);
+  assert.strictEqual(readFile().hotkey, "Alt+L");
+  assert.strictEqual(settings.get().stt.apiKey, "", "the refused save stored nothing");
+  assert.strictEqual(settings.get().cleanup.apiKey, "sk-next");
+});
+
+test("the prompt offer, a skipped wizard and a correction wait for a save still encrypting", async (t) => {
+  const { handlers, settings } = await loadIpc(t, { safeStorage: slowKeyring() });
+  const { snapshot, baseline } = openForm(settings);
+  const form = structuredClone(snapshot);
+  form.stt.apiKey = "sk-slow";
+  const order = [];
+  const track = (name, promise) => promise.then(() => order.push(name));
+  await Promise.all([
+    track("save", handlers["settings:save"]({}, { settings: form, baseline })),
+    track("offer", handlers["cleanup:prompt-offer"]({}, { decision: "keep" })),
+    track("skip", handlers["wizard:skip"]()),
+    track("correction", handlers["correction:remember"]({}, "kubectl")),
+  ]);
+  assert.deepStrictEqual(order, ["save", "offer", "skip", "correction"]);
+  assert.ok(settings.get().cleanup.dictionary.includes("kubectl"));
+});

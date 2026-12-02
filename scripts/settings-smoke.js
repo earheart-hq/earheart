@@ -3517,6 +3517,362 @@ app.whenReady().then(async () => {
         }
       }
 
+      // A number field applies once its edit ends (change, Enter, leaving
+      // it, closing), never on a typing pause: backspacing "30" days to "3"
+      // on the way to "14" never saves 3, which would prune kept recordings.
+      // A save made mid-edit (a pause, Retry, a landed download) sends the
+      // saved value, and the field being typed in is never rewritten.
+      {
+        settings.save({
+          ...settings.get(),
+          recordings: { ...settings.get().recordings, maxAgeDays: 30, maxMegabytes: 1024 },
+          audio: { ...settings.get().audio, maxRecordingSeconds: 300 },
+        });
+        const sent = [];
+        const recordedSave = settings.save;
+        settings.save = (next) => {
+          sent.push({
+            days: next.recordings?.maxAgeDays,
+            mb: next.recordings?.maxMegabytes,
+            seconds: next.audio?.maxRecordingSeconds,
+          });
+          return recordedSave(next);
+        };
+        const { saveWin, run } = await openSaveWindow();
+        const settled = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a number field save never settled",
+            1000
+          ).catch(() => false);
+        // A typing pause, and every other save mid-edit: forced here.
+        const pauseThenSave = async () => {
+          await sleep(900);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+          await settled();
+        };
+        const focus = (id) =>
+          run(`(async () => {
+            const { activateTab } = await import("./settings.js");
+            const field = document.getElementById(${JSON.stringify(id)});
+            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+              fold.open = true;
+            }
+            field.focus();
+            return document.activeElement === field;
+          })()`);
+        const typeValue = (id, value) =>
+          run(`(() => {
+            const field = document.getElementById(${JSON.stringify(id)});
+            field.value = ${JSON.stringify(value)};
+            field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+            return true;
+          })()`);
+        const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+        try {
+          // Days: 30, backspaced to 3, a pause, an app switch, then 14 by change.
+          const daysFocused = await focus("recordings-days");
+          await typeValue("recordings-days", "3");
+          await pauseThenSave();
+          const daysAfterPause = { disk: settings.get().recordings.maxAgeDays, shown: await shown("recordings-days") };
+          await run(`(() => {
+            const field = document.getElementById("recordings-days");
+            field.dispatchEvent(new FocusEvent("blur"));
+            field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+            return true;
+          })()`);
+          await pauseThenSave();
+          const daysAfterSwitch = settings.get().recordings.maxAgeDays;
+          await typeValue("recordings-days", "14");
+          await run(
+            `document.getElementById("recordings-days").dispatchEvent(new Event("change", { bubbles: true })); true`
+          );
+          const daysApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxAgeDays === 14),
+            "a deliberate change to the days never applied",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "a typing pause in a recordings limit never applies the half-typed value; a change does",
+            daysFocused &&
+              daysAfterPause.disk === 30 &&
+              daysAfterPause.shown === "3" &&
+              daysAfterSwitch === 30 &&
+              daysApplied &&
+              !sent.some((s) => s.days === 3),
+            JSON.stringify({ daysFocused, daysAfterPause, daysAfterSwitch, daysApplied, sent })
+          );
+          // Megabytes: 1024 backspaced through 102 and 10, then 2048 by Enter.
+          await focus("recordings-mb");
+          await typeValue("recordings-mb", "102");
+          await pauseThenSave();
+          await typeValue("recordings-mb", "10");
+          await pauseThenSave();
+          const mbHeld = settings.get().recordings.maxMegabytes;
+          await typeValue("recordings-mb", "2048");
+          await run(`(() => {
+            const field = document.getElementById("recordings-mb");
+            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            return true;
+          })()`);
+          const mbApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxMegabytes === 2048),
+            "Enter in the megabytes field never applied it",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "backspacing the recordings size limit with pauses saves nothing until Enter",
+            mbHeld === 1024 && mbApplied && !sent.some((s) => s.mb === 102 || s.mb === 50 || s.mb === 10),
+            JSON.stringify({ mbHeld, mbApplied, sent })
+          );
+          // Max dictation length: "3" on the way to "300" isn't rewritten to 10.
+          await focus("max-seconds");
+          await typeValue("max-seconds", "3");
+          await pauseThenSave();
+          const secondsShown = await shown("max-seconds");
+          const secondsHeld = settings.get().audio.maxRecordingSeconds;
+          await typeValue("max-seconds", "240");
+          await run(`document.getElementById("max-seconds").blur(); true`);
+          const secondsApplied = await waitFor(
+            () => Promise.resolve(settings.get().audio.maxRecordingSeconds === 240),
+            "leaving the max length field never applied it",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "the number field being typed in is never rewritten under the user, and applies once left",
+            secondsShown === "3" && secondsHeld === 300 && secondsApplied && !sent.some((s) => s.seconds === 10),
+            JSON.stringify({ secondsShown, secondsHeld, secondsApplied, sent })
+          );
+          // Closing the window mid-edit still sends what the field holds.
+          await focus("recordings-days");
+          await typeValue("recordings-days", "21");
+          await clickClose(saveWin);
+          const closedApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxAgeDays === 21),
+            "closing mid-edit lost the number typed",
+            1500
+          ).catch(() => false);
+          check("closing Settings mid-edit applies the number field as typed", closedApplied, JSON.stringify(sent));
+        } finally {
+          settings.save = recordedSave;
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+        }
+      }
+
+      // An API key typed by hand, a character at a time with pauses and a
+      // switch to another app halfway, is never stored half-typed: a save
+      // mid-edit keeps the saved key, and the field keeps what was typed.
+      // Leaving the field, Enter, or closing the window stores exactly the
+      // full key, and only then does the field empty. A pasted key then
+      // leaving the field works the same.
+      {
+        const seeded = settings.get();
+        const withKey = {
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1", apiKey: "sk-smoke-saved" },
+        };
+        await settings.sealKeys(withKey);
+        settings.save(withKey);
+        const sentKeys = [];
+        const recordedSave = settings.save;
+        settings.save = (next) => {
+          sentKeys.push(next.stt?.apiKey);
+          return recordedSave(next);
+        };
+        const { saveWin, run } = await openSaveWindow();
+        const settled = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a key field save never settled",
+            1000
+          ).catch(() => false);
+        const pauseThenSave = async () => {
+          await sleep(900);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+          await settled();
+        };
+        const focusKey = () =>
+          run(`(async () => {
+            const { activateTab } = await import("./settings.js");
+            const field = document.getElementById("stt-key");
+            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+              fold.open = true;
+            }
+            field.focus();
+            return document.activeElement === field;
+          })()`);
+        const typeKey = (value, inputType = "insertText") =>
+          run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.value = ${JSON.stringify(value)};
+            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
+            return true;
+          })()`);
+        const shownKey = () => run(`document.getElementById("stt-key").value`);
+        // Stored once the field is left, and the field emptied after.
+        const storedThenEmptied = async (key) => {
+          const stored = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === key),
+            `the key ${key} was never stored`,
+            1500
+          ).catch(() => false);
+          await settled();
+          const emptied = await waitFor(
+            () => shownKey().then((v) => v === ""),
+            "the key field never emptied",
+            1000
+          ).catch(() => false);
+          return { stored, emptied };
+        };
+        try {
+          const full = "sk-typed-by-hand-123";
+          const focused = await focusKey();
+          const leaks = [];
+          for (let n = 1; n <= full.length; n++) {
+            await typeKey(full.slice(0, n));
+            // Halfway, the user switches apps to look at the rest of the key.
+            if (n === Math.floor(full.length / 2)) {
+              await run(`(() => {
+                const field = document.getElementById("stt-key");
+                field.dispatchEvent(new FocusEvent("blur"));
+                field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+                return true;
+              })()`);
+            }
+            if (n % 4 === 0 || n === Math.floor(full.length / 2)) {
+              await pauseThenSave();
+              const shown = await shownKey();
+              if (settings.get().stt.apiKey !== "sk-smoke-saved" || shown !== full.slice(0, n)) {
+                leaks.push({ n, stored: settings.get().stt.apiKey, shown });
+              }
+            }
+          }
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const typed = await storedThenEmptied(full);
+          check(
+            "a key typed with pauses and an app switch is stored only when the field is left, and exactly",
+            focused &&
+              leaks.length === 0 &&
+              typed.stored &&
+              typed.emptied &&
+              sentKeys.every((key) => key === "sk-smoke-saved" || key === full),
+            JSON.stringify({ focused, leaks, typed, sentKeys })
+          );
+          // Pasted, then the field left.
+          await focusKey();
+          await typeKey("sk-pasted-key-456", "insertFromPaste");
+          await pauseThenSave();
+          const pastedHeld = settings.get().stt.apiKey === full;
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const pasted = await storedThenEmptied("sk-pasted-key-456");
+          check(
+            "a pasted key is stored once the field is left",
+            pastedHeld && pasted.stored && pasted.emptied,
+            JSON.stringify({ pastedHeld, pasted })
+          );
+          // Enter applies it in place.
+          await focusKey();
+          await typeKey("sk-entered-789");
+          await run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            return true;
+          })()`);
+          const entered = await storedThenEmptied("sk-entered-789");
+          check("Enter in a key field stores the key", entered.stored && entered.emptied, JSON.stringify(entered));
+          // Closing the window mid-edit stores it.
+          await focusKey();
+          await typeKey("sk-closed-000");
+          await clickClose(saveWin);
+          const closed = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === "sk-closed-000"),
+            "closing mid-edit lost the typed key",
+            1500
+          ).catch(() => false);
+          check("closing Settings mid-edit stores the key as typed", closed, JSON.stringify(sentKeys));
+        } finally {
+          settings.save = recordedSave;
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
+
+      // An edit held back from a save in flight, then ended (the field left)
+      // before that save's answer, is sent next: the answer must not count
+      // it as sent. For a number field and a key field.
+      {
+        const seeded = settings.get();
+        settings.save({
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1" },
+          recordings: { ...seeded.recordings, maxAgeDays: 30 },
+        });
+        const { saveWin, run } = await openSaveWindow();
+        const results = {};
+        try {
+          for (const [id, value, stored] of [
+            ["recordings-days", "45", () => settings.get().recordings.maxAgeDays === 45],
+            ["stt-key", "sk-ended-meanwhile", () => settings.get().stt.apiKey === "sk-ended-meanwhile"],
+          ]) {
+            const hold = holdFirstSave();
+            try {
+              await run(`(async () => {
+                const { activateTab } = await import("./settings.js");
+                const field = document.getElementById(${JSON.stringify(id)});
+                activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+                for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+                  fold.open = true;
+                }
+                field.focus();
+                field.value = ${JSON.stringify(value)};
+                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                (await import("./settings.js")).applyAgain();
+                return true;
+              })()`);
+              await waitFor(() => Promise.resolve(hold.calls() >= 1), `the ${id} save never went out`, 1500).catch(
+                () => false
+              );
+              await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+              hold.release();
+              results[id] = await waitFor(
+                () => Promise.resolve(stored()),
+                `the ${id} edit ended during a save was never sent`,
+                2000
+              ).catch(() => false);
+              await waitFor(
+                () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+                "the save never settled",
+                1000
+              ).catch(() => false);
+            } finally {
+              hold.release();
+              hold.restore();
+            }
+          }
+          check(
+            "an edit ended while a save that held it back is in flight is sent next",
+            results["recordings-days"] === true && results["stt-key"] === true,
+            JSON.stringify(results)
+          );
+        } finally {
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
+
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
       {

@@ -3,6 +3,7 @@
 const { httpFetch } = require("../util/http-fetch");
 const { SECRET_SECTIONS } = require("../secret-store");
 const { guardIpc } = require("../ipc-guard");
+const { enqueueCommit } = require("./commit-queue");
 const { serviceOrigin: originOf } = require("../services/service-url");
 
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
@@ -251,10 +252,13 @@ function createModelsIpc(deps) {
         const stale = staleDefinitions(existing, model);
         const customModels = await withModelsBusy(stale, async () => {
           for (const def of stale) await engines.removeFiles(def);
-          const cfg = settings.get();
-          const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
-          settings.save({ ...cfg, customModels: next });
-          return next;
+          // Only the write waits its turn among the commits (enqueueCommit).
+          return enqueueCommit(() => {
+            const cfg = settings.get();
+            const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
+            settings.save({ ...cfg, customModels: next });
+            return next;
+          });
         });
         return { ok: true, modelId: model.id, customModels };
       }, deleteErrorMessage)
@@ -267,18 +271,21 @@ function createModelsIpc(deps) {
         const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
         return await withModelsBusy([{ kind, id: modelId }], async () => {
           if (engines.registry.getModel(kind, modelId)) await engines.remove(kind, modelId);
-          const cfg = settings.get();
-          const customModels = (cfg.customModels || []).filter((m) => m.id !== modelId);
-          const defaults = {
-            stt: engines.registry.DEFAULT_STT_MODEL,
-            cleanup: engines.registry.DEFAULT_CLEANUP_MODEL,
-          };
-          const kindCfg =
-            cfg[kind].builtin.model === modelId
-              ? { ...cfg[kind], builtin: { ...cfg[kind].builtin, model: defaults[kind] } }
-              : cfg[kind];
-          settings.save({ ...cfg, [kind]: kindCfg, customModels });
-          return { ok: true, customModels, kind, model: kindCfg.builtin.model };
+          // Only the write waits its turn among the commits (enqueueCommit).
+          return enqueueCommit(() => {
+            const cfg = settings.get();
+            const customModels = (cfg.customModels || []).filter((m) => m.id !== modelId);
+            const defaults = {
+              stt: engines.registry.DEFAULT_STT_MODEL,
+              cleanup: engines.registry.DEFAULT_CLEANUP_MODEL,
+            };
+            const kindCfg =
+              cfg[kind].builtin.model === modelId
+                ? { ...cfg[kind], builtin: { ...cfg[kind].builtin, model: defaults[kind] } }
+                : cfg[kind];
+            settings.save({ ...cfg, [kind]: kindCfg, customModels });
+            return { ok: true, customModels, kind, model: kindCfg.builtin.model };
+          });
         });
       }, deleteErrorMessage)
     );

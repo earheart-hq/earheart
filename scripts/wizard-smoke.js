@@ -395,6 +395,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         settings.get().pauseHotkey === held.pause,
       JSON.stringify({ before, held })
     );
+    await checkHeldEditsHandoff({ form, settings, windows, installed, active, invokeHandlers, check });
     active.get(cleanupKey).finish();
 
     installed.clear();
@@ -684,4 +685,195 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     engines.isInstalled = original.isInstalled;
   }
 }
+
+// Poll `fn` until it returns something truthy, or give up after `ms` and
+// return null: a check, not a throw, so one run reports every failure.
+async function poll(fn, ms = 3000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await fn();
+    if (value || Date.now() > end) return value || null;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+// Edits a save holds back stay held through the wizard's hand-off: a list
+// that doesn't parse, a core hotkey that couldn't be registered, a built-in
+// model still downloading. The wizard's commit broadcasts settings:changed
+// before Settings is told to show the setup; that broadcast must not count
+// the held edits as saved, or the hand-off reloads them from disk.
+async function checkHeldEditsHandoff({ form, settings, windows, installed, active, invokeHandlers, check }) {
+  const { ipcMain } = require("electron");
+  const realSave = invokeHandlers.get("settings:save");
+  const before = settings.get();
+  // A pause hotkey on F6 can't be registered: main keeps the working one on
+  // disk and answers with the attempt, as for a combination another app holds.
+  ipcMain.removeHandler("settings:save");
+  ipcMain.handle("settings:save", async (event, request) => {
+    const attempted = request?.settings?.pauseHotkey || "";
+    if (!/F6$/.test(attempted)) return realSave(event, request);
+    const kept = settings.get().pauseHotkey;
+    const reply = await realSave(event, { ...request, settings: { ...request.settings, pauseHotkey: kept } });
+    if (!reply?.settings) return reply;
+    return {
+      ...reply,
+      settings: { ...reply.settings, pauseHotkey: attempted },
+      pauseHotkey: { ok: false, error: "That combination is taken", accelerator: attempted },
+    };
+  });
+  const formState = async () =>
+    JSON.parse(
+      await form(`import("./settings.js").then(({ collect }) => JSON.stringify({
+        aliases: document.getElementById("cleanup-aliases").value,
+        dictionary: document.getElementById("cleanup-dictionary").value,
+        pause: collect().pauseHotkey,
+        model: document.getElementById("stt-builtin-model").value,
+        aliasError: !document.getElementById("cleanup-aliases-error").hidden,
+        wpm: document.getElementById("typing-wpm").value,
+      }))`)
+    );
+  let model = null;
+  try {
+    const options = JSON.parse(
+      await form(`JSON.stringify([...document.getElementById("stt-builtin-model").options].map((o) => o.value))`)
+    );
+    model = options.find((id) => id !== before.stt.builtin.model && !installed.has(`stt:${id}`)) || null;
+    await form(`(() => {
+      const set = (id, value) => {
+        const el = document.getElementById(id);
+        el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      set("cleanup-aliases", "foo ->");
+      set("cleanup-dictionary", ${JSON.stringify(`kubectl\n${"x".repeat(400)}`)});
+      const pause = document.getElementById("pause-hotkey");
+      pause.click();
+      pause.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", code: "F6", ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+      pause.blur();
+      set("stt-builtin-model", ${JSON.stringify(model)});
+      return true;
+    })()`);
+    // Applied and held: the form was sent, nothing is in flight, and the
+    // model's download is running.
+    const settled = await poll(() =>
+      form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`).then(
+        (sent) => sent && active.has(`stt:${model}`)
+      )
+    );
+    // And a number still being typed (focused, not applied yet): "7" on the
+    // way to "70" words per minute.
+    const wpmFocused = await form(`(async () => {
+      const { activateTab } = await import("./settings.js");
+      const field = document.getElementById("typing-wpm");
+      activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+      for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+      field.focus();
+      field.value = "7";
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      return document.activeElement === field;
+    })()`);
+    const heldState = await formState();
+    const disk = settings.get();
+    const heldOnDisk =
+      JSON.stringify(disk.cleanup.aliases) === JSON.stringify(before.cleanup.aliases) &&
+      JSON.stringify(disk.cleanup.dictionary) === JSON.stringify(before.cleanup.dictionary) &&
+      disk.pauseHotkey === before.pauseHotkey &&
+      disk.stt.builtin.model === before.stt.builtin.model;
+    // The wizard's commit, in its order: the change is broadcast, then
+    // Settings is told to show the setup.
+    settings.save({ ...settings.get(), hotkey: "F5" });
+    windows.openSettings({ fromWizard: true });
+    const handedOff = await poll(() =>
+      form(`document.getElementById("wizard-saved-message").textContent.includes("F5")`)
+    );
+    // Still held, and applied again from the hand-off without reaching disk.
+    await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+    const after = await formState();
+    const diskAfter = settings.get();
+    check(
+      "the wizard hand-off keeps edits a save held back (a list that doesn't parse, a failed hotkey, a model downloading)",
+      Boolean(settled) &&
+        Boolean(model) &&
+        heldOnDisk &&
+        Boolean(handedOff) &&
+        after.aliases === "foo ->" &&
+        after.dictionary === heldState.dictionary &&
+        /F6$/.test(after.pause) &&
+        after.model === model &&
+        after.aliasError &&
+        wpmFocused &&
+        after.wpm === "7" &&
+        diskAfter.usage.typingWpm === before.usage.typingWpm &&
+        JSON.stringify(diskAfter.cleanup.aliases) === JSON.stringify(before.cleanup.aliases) &&
+        diskAfter.pauseHotkey === before.pauseHotkey &&
+        diskAfter.stt.builtin.model === before.stt.builtin.model,
+      JSON.stringify({ settled, model, heldOnDisk, handedOff, wpmFocused, heldState, after })
+    );
+  } finally {
+    ipcMain.removeHandler("settings:save");
+    ipcMain.handle("settings:save", realSave);
+    // Put the form back as it was, so the checks after this one start clean.
+    await form(`(() => {
+      const set = (id, value) => {
+        const el = document.getElementById(id);
+        el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      set("cleanup-aliases", ${JSON.stringify(require("../renderer/aliases").formatAliases(before.cleanup.aliases))});
+      set("cleanup-dictionary", ${JSON.stringify((before.cleanup.dictionary || []).join("\n"))});
+      set("stt-builtin-model", ${JSON.stringify(before.stt.builtin.model)});
+      const wpm = document.getElementById("typing-wpm");
+      wpm.value = ${JSON.stringify(String(before.usage.typingWpm))};
+      wpm.dispatchEvent(new Event("change", { bubbles: true }));
+      wpm.blur();
+      return true;
+    })()`);
+    await form(`import("./settings/state.js").then(({ current }) => {
+      current.pauseHotkey = ${JSON.stringify(before.pauseHotkey)};
+      return import("./settings.js").then((m) => m.applyAgain());
+    })`);
+    await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+    if (model && active.has(`stt:${model}`)) active.get(`stt:${model}`).finish();
+    installed.delete(`stt:${model}`);
+    settings.save({ ...settings.get(), hotkey: before.hotkey });
+  }
+
+  // A number still being typed, with nothing else pending: the broadcast
+  // finds the form matching what was sent (the field is withheld), but it
+  // isn't clean, so the hand-off keeps the typing.
+  const typed = await form(`(async () => {
+    const { activateTab } = await import("./settings.js");
+    const field = document.getElementById("typing-wpm");
+    activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+    for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+    field.focus();
+    field.value = "8";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    return document.activeElement === field;
+  })()`);
+  await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+  settings.save({ ...settings.get(), hotkey: "F4" });
+  windows.openSettings({ fromWizard: true });
+  const handedOff = await poll(() =>
+    form(`document.getElementById("wizard-saved-message").textContent.includes("F4")`)
+  );
+  const shown = await form(`document.getElementById("typing-wpm").value`);
+  check(
+    "the wizard hand-off keeps a number still being typed",
+    typed && Boolean(handedOff) && shown === "8" && settings.get().usage.typingWpm === before.usage.typingWpm,
+    JSON.stringify({ typed, handedOff, shown, saved: settings.get().usage.typingWpm })
+  );
+  await form(`(() => {
+    const wpm = document.getElementById("typing-wpm");
+    wpm.value = ${JSON.stringify(String(before.usage.typingWpm))};
+    wpm.dispatchEvent(new Event("change", { bubbles: true }));
+    wpm.blur();
+    return true;
+  })()`);
+  await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+  settings.save({ ...settings.get(), hotkey: before.hotkey });
+}
+
 module.exports = { checkWizard };

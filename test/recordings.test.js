@@ -294,3 +294,96 @@ test("recordings are kept only when the user opted in and History is on", () => 
   assert.equal(shouldKeep({ recordings: { keep: true }, history: { enabled: false } }), false);
   assert.equal(shouldKeep({ history: { enabled: true } }), false);
 });
+
+// A lowered recordings limit deletes nothing until it has stood a while
+// (main/recordings.js LIMIT_SETTLE_MS): Settings applies fields live, so a
+// limit can pass through values the user never meant. The real store, under
+// a temp userData, with a keyring that round-trips.
+function loadRecordings(t, historyIds) {
+  const { withStubs } = require("./helpers/stub-modules");
+  const { keyring } = require("./helpers/safe-storage");
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-recordings-"));
+  t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
+  const recordingsPath = require.resolve("../main/recordings");
+  const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(recordingsPath)] });
+  let recordings;
+  withStubs(
+    {
+      [resolveFrom("electron")]: {
+        app: { getPath: () => userData, isReady: () => true },
+        safeStorage: keyring(),
+      },
+      [resolveFrom("./history")]: { list: () => historyIds.map((id) => ({ id })) },
+      [resolveFrom("./util/logger")]: { info() {}, warn() {}, error() {} },
+    },
+    [recordingsPath],
+    () => {
+      recordings = require(recordingsPath);
+    }
+  );
+  return { recordings, dir: path.join(userData, "audio") };
+}
+
+const limits = (maxAgeDays, maxMegabytes = 1024) => ({ recordings: { maxAgeDays, maxMegabytes } });
+
+// One recording kept ten days ago.
+async function keepTenDaysOld(recordings, dir) {
+  const kept = await recordings.getStore().save(ID, WAV, { limits: limits(30).recordings, keepIds: new Set([ID]) });
+  assert.equal(kept.ok, true, JSON.stringify(kept));
+  const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+  for (const name of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, name), tenDaysAgo, tenDaysAgo);
+}
+
+test("a lowered recordings limit waits to settle, so a value passed through on the way deletes nothing", async (t) => {
+  const { recordings, dir } = loadRecordings(t, [ID]);
+  await keepTenDaysOld(recordings, dir);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let live = limits(30);
+  let redraws = 0;
+  recordings.startPruning(
+    () => live,
+    () => redraws++
+  );
+  // "30" backspaced to "3", a pause (saved), then "14".
+  live = limits(3);
+  assert.deepEqual(recordings.prune(live, limits(30)), [], "3 days is held while it settles");
+  // The hourly prune in between applies the looser limit too.
+  assert.deepEqual(recordings.prune(live), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS / 2);
+  live = limits(14);
+  assert.deepEqual(recordings.prune(live, limits(3)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS / 2 + 1);
+  assert.equal(redraws, 0, "the 3 never settled: the change to 14 started the wait again");
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 0, "14 days settled and keeps a ten-day-old recording");
+  assert.deepEqual(recordings.prune(limits(365, 10240)), [], "nothing was deleted");
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.startsWith(ID)),
+    true
+  );
+});
+
+test("a deliberate lower still applies once it has settled, and a raised limit at once", async (t) => {
+  const { recordings, dir } = loadRecordings(t, [ID]);
+  await keepTenDaysOld(recordings, dir);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let live = limits(30);
+  let redraws = 0;
+  recordings.startPruning(
+    () => live,
+    () => redraws++
+  );
+  live = limits(7);
+  assert.deepEqual(recordings.prune(live, limits(30)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 1, "the settled limit pruned and History redrew");
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.startsWith(ID)),
+    false
+  );
+  // Nothing held after a raise: the limit in force is the new one.
+  live = limits(60);
+  assert.deepEqual(recordings.prune(live, limits(7)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 1);
+});

@@ -3,6 +3,7 @@
 const path = require("node:path");
 const { isPlainObject } = require("./settings");
 const { guardIpc } = require("../ipc-guard");
+const { enqueueCommit } = require("./commit-queue");
 
 // A refusal written for the user: coded so the window shows it as is, where
 // any other failure gets the generic text (main/ipc.js describeFailure).
@@ -65,20 +66,23 @@ function registerHistoryIpc(deps, hooks) {
       const { spelling, heard } =
         typeof request === "string" ? { spelling: request } : isPlainObject(request) ? request : {};
       if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
-      const cfg = settings.get();
-      const { dictionary: terms, aliases: savedAliases } = cfg.cleanup;
-      let dictionary;
-      let aliases;
-      try {
-        // Pure checks whose every throw is a translated refusal (a spelling too
-        // long, an alias another term owns); a failed save below is not.
-        dictionary = rememberVocabulary(terms, spelling);
-        aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
-      } catch (err) {
-        throw refused(err.message);
-      }
-      settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
-      return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
+      // In turn with the forms' commits (enqueueCommit).
+      return enqueueCommit(() => {
+        const cfg = settings.get();
+        const { dictionary: terms, aliases: savedAliases } = cfg.cleanup;
+        let dictionary;
+        let aliases;
+        try {
+          // Pure checks whose every throw is a translated refusal (a spelling too
+          // long, an alias another term owns); a failed save below is not.
+          dictionary = rememberVocabulary(terms, spelling);
+          aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
+        } catch (err) {
+          throw refused(err.message);
+        }
+        settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
+        return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
+      });
     })
   );
 

@@ -746,9 +746,11 @@ export function collect() {
     hotkey: current.hotkey,
     activationMode: $("activation-mode").value === "double-tap" ? "double-tap" : "toggle",
     // Clamped as main clamps it; blank or junk keeps the stored value.
-    doubleTapWindowMs: Number.isFinite(parseFloat($("double-tap-window").value))
-      ? Math.round(Math.min(1000, Math.max(250, parseFloat($("double-tap-window").value))))
-      : (current.doubleTapWindowMs ?? 500),
+    doubleTapWindowMs: whenEdited($("double-tap-window"), current.doubleTapWindowMs ?? 500, () =>
+      Number.isFinite(parseFloat($("double-tap-window").value))
+        ? Math.round(Math.min(1000, Math.max(250, parseFloat($("double-tap-window").value))))
+        : (current.doubleTapWindowMs ?? 500)
+    ),
     pauseHotkey: current.pauseHotkey || "",
     discardHotkey: current.discardHotkey || "",
     correctHotkey: current.correctHotkey || "",
@@ -758,7 +760,7 @@ export function collect() {
       hotkey: current.commands?.hotkey || "",
       engine: $("commands-engine").value === "remote" ? "remote" : "builtin",
       baseUrl: urlToApply("commands"),
-      apiKey: $("commands-key").value.trim(),
+      apiKey: keyToApply("commands"),
       model: $("commands-model").value.trim(),
       allowApply: $("commands-allow-apply").checked,
     },
@@ -785,7 +787,7 @@ export function collect() {
       engine: engineValue("stt"),
       builtin: { ...current.stt.builtin, model: $("stt-builtin-model").value },
       baseUrl: urlToApply("stt"),
-      apiKey: $("stt-key").value.trim(),
+      apiKey: keyToApply("stt"),
       model: $("stt-model").value.trim(),
       language: $("stt-language").value.trim(),
       // Preserve the live-preview tuning (interval, caps); only the toggle is
@@ -802,7 +804,7 @@ export function collect() {
       engine: engineValue("cleanup"),
       builtin: { ...current.cleanup.builtin, model: $("cleanup-builtin-model").value },
       baseUrl: urlToApply("cleanup"),
-      apiKey: $("cleanup-key").value.trim(),
+      apiKey: keyToApply("cleanup"),
       model: $("cleanup-model").value.trim(),
       ...collectCleanupStyle(),
       // One term per line in the textarea; stored as an array of trimmed,
@@ -825,25 +827,29 @@ export function collect() {
       micIncludeVirtual: $("mic-virtual").checked !== false,
       // Clamped to the field's own min/max: the markup's limits bind nothing
       // on their own, and a tiny or negative cap ends every dictation at once.
-      maxRecordingSeconds: Math.round(
-        numInRange($("max-seconds"), current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds)
+      maxRecordingSeconds: savedOrTyped(
+        $("max-seconds"),
+        current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds
       ),
       duckOtherAudio: $("duck-other-audio").checked,
-      duckLevelPercent: Math.round(
-        numInRange($("duck-level"), current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent)
+      duckLevelPercent: savedOrTyped(
+        $("duck-level"),
+        current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent
       ),
       recordSounds: $("record-sounds").checked,
-      recordSoundVolumePercent: Math.round(
-        numInRange(
-          $("record-sound-volume"),
-          current.audio?.recordSoundVolumePercent ?? defaults.audio.recordSoundVolumePercent
-        )
+      recordSoundVolumePercent: savedOrTyped(
+        $("record-sound-volume"),
+        current.audio?.recordSoundVolumePercent ?? defaults.audio.recordSoundVolumePercent
       ),
     },
     engines: {
       ...current.engines,
       // 0 (or blank) = never unload; otherwise the idle window in minutes.
-      idleUnloadMinutes: Math.round(numInRange($("idle-unload"), 0)),
+      idleUnloadMinutes: whenEdited(
+        $("idle-unload"),
+        current.engines?.idleUnloadMinutes ?? defaults.engines.idleUnloadMinutes,
+        () => Math.round(numInRange($("idle-unload"), 0))
+      ),
     },
     history: {
       ...current.history,
@@ -853,18 +859,17 @@ export function collect() {
     recordings: {
       ...current.recordings,
       keep: $("recordings-keep").checked,
-      maxAgeDays: Math.round(
-        numInRange($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)
-      ),
-      maxMegabytes: Math.round(
-        numInRange($("recordings-mb"), current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)
+      maxAgeDays: savedOrTyped($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays),
+      maxMegabytes: savedOrTyped(
+        $("recordings-mb"),
+        current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes
       ),
     },
     // Usage counts (#347): the switch and the time-saved typing baseline.
     usage: {
       ...current.usage,
       enabled: $("usage-enabled").checked,
-      typingWpm: Math.round(numInRange($("typing-wpm"), current.usage?.typingWpm ?? defaults.usage.typingWpm)),
+      typingWpm: savedOrTyped($("typing-wpm"), current.usage?.typingWpm ?? defaults.usage.typingWpm),
     },
   };
 }
@@ -959,10 +964,14 @@ function collectCleanupStyle() {
   return {
     style,
     custom: {
-      temperature: num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2),
-      topP: num($("cleanup-top-p"), 0, 1, cur.topP ?? 1),
-      topK: Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0)),
-      minP: num($("cleanup-min-p"), 0, 1, cur.minP ?? 0),
+      temperature: whenEdited($("cleanup-temperature"), cur.temperature ?? 0.2, () =>
+        num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2)
+      ),
+      topP: whenEdited($("cleanup-top-p"), cur.topP ?? 1, () => num($("cleanup-top-p"), 0, 1, cur.topP ?? 1)),
+      topK: whenEdited($("cleanup-top-k"), cur.topK ?? 0, () =>
+        Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0))
+      ),
+      minP: whenEdited($("cleanup-min-p"), cur.minP ?? 0, () => num($("cleanup-min-p"), 0, 1, cur.minP ?? 0)),
     },
   };
 }
@@ -1027,7 +1036,7 @@ async function answerPromptOffer(decision) {
   // prompt (the answer isn't a change to apply again), and `current` takes the
   // decision, which the next save spreads back.
   const field = $("cleanup-prompt");
-  const wasSent = formSignature() === lastSent;
+  const wasSent = formSent();
   field.value = result.systemPrompt;
   formBaseline.set(field, { value: field.value, checked: undefined });
   current.cleanup = {
@@ -1035,7 +1044,7 @@ async function answerPromptOffer(decision) {
     systemPrompt: result.systemPrompt,
     promptOfferDecided: result.promptOfferDecided,
   };
-  if (wasSent) markClean();
+  if (wasSent) keepSent();
   setPromptOffer(null);
   renderPromptOffer();
 }
@@ -1198,8 +1207,12 @@ function applySettingsChange({ previous, current: saved }) {
     if (!preserveEdit) $("updates-remind").checked = remind;
     baseline.remind = remind;
   }
-  // A form that already held changes not yet sent keeps them pending.
-  if (matchedSave) markClean();
+  // A form that already held changes not yet sent keeps them pending. One
+  // whose last save held part of it back (a list that doesn't parse, a
+  // hotkey that failed, a model still downloading, a refusal) doesn't match
+  // disk: it stays unclean, so the wizard hand-off still carries those
+  // edits, and only the merged values above count as sent.
+  if (matchedSave) keepSent();
   // This window's own save, echoed back: nothing changed under the user.
   // Checked once, by the first change after the save.
   const echo = ownSaveEcho !== null && echoKey(saved) === ownSaveEcho;
@@ -1346,46 +1359,98 @@ export function renderUrlWarnings() {
   }
 }
 
-// The service sections whose base URL field is being edited. Live apply
-// sends a base URL mid-edit only while it stays on the saved server
-// (baseUrlToApply), so a pause halfway through retyping an address doesn't
-// move the section and drop its saved key. The edit ends when the field is
-// left or changed (Enter): then it applies. The window losing focus (switching
-// apps to copy an address) blurs the field too, but leaves it the active
-// element: that is still mid-edit. Typing in it again starts a new edit.
-// Registered before the live-apply listeners below, so a blur is seen first.
-const urlEditing = new Set();
-for (const section of KEY_SECTIONS) {
-  const field = $(`${section}-url`);
-  const editing = () => {
-    if (document.activeElement === field) urlEditing.add(section);
+// Fields whose typing applies only once the edit ends, never on a typing
+// pause: the number fields, where a pause mid-edit would apply a half-typed
+// value ("30" days backspaced to "3" prunes kept recordings), the API key
+// fields, where it would store part of a key, and the base URL fields, where
+// it would move the section to another server and drop its saved key
+// (baseUrlToApply). While a field is being edited (`editing`) a
+// save sends what is saved for it instead. The edit ends when the field is
+// left, changed or Enter is pressed: then it applies. The window losing focus
+// (switching apps to copy a value) blurs the field too, but leaves it the
+// active element: that is still mid-edit. Typing in it again starts a new
+// edit. Closing the window, a quit or an install ends every edit
+// (finishEdits). Registered before the live-apply listeners below, so a blur
+// is seen first.
+/** @type {Set<HTMLInputElement>} */
+const editing = new Set();
+/** @type {Set<HTMLInputElement>} */
+const editTracked = new Set();
+/** @param {HTMLInputElement} field @param {{ fromFocus?: boolean }} [options] */
+function trackEdits(field, { fromFocus = false } = {}) {
+  editTracked.add(field);
+  const start = () => {
+    if (document.activeElement === field) editing.add(field);
   };
-  field.addEventListener("focus", editing);
-  field.addEventListener("input", editing);
+  // A base URL field counts as edited from focus: its value can be partly
+  // applied (baseUrlToApply), so a select-all and retype starts the edit.
+  if (fromFocus) field.addEventListener("focus", start);
+  field.addEventListener("input", start);
   field.addEventListener("blur", () => {
-    if (document.activeElement !== field) urlEditing.delete(section);
+    if (document.activeElement !== field) editing.delete(field);
   });
-  field.addEventListener("change", () => urlEditing.delete(section));
+  field.addEventListener("change", () => {
+    // The window losing focus can fire a change too: still mid-edit.
+    if (document.activeElement === field && !document.hasFocus()) return;
+    editing.delete(field);
+  });
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") editing.delete(field);
+  });
+}
+for (const section of KEY_SECTIONS) trackEdits($(`${section}-url`), { fromFocus: true });
+// An API key field: a key half typed by hand must never replace the saved
+// one, and since a stored key leaves the field (resetKeyFields), the rest
+// typed after it would then replace it on its own.
+for (const section of KEY_SECTIONS) trackEdits($(`${section}-key`));
+for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("input[type=number]"))) {
+  trackEdits(field);
+}
+
+/** What a save sends for `field`: `saved` while it is being edited, else `read()`. */
+function whenEdited(field, saved, read) {
+  return editing.has(field) ? saved : read();
+}
+/** A number field clamped to its own range, or `saved` while it is being edited. */
+function savedOrTyped(field, saved) {
+  return whenEdited(field, saved, () => Math.round(numInRange(field, saved)));
+}
+
+/** The key a save sends for `section`: none (keep the saved one) while it is being typed. @param {KeySection} section */
+function keyToApply(section) {
+  const field = $(`${section}-key`);
+  return whenEdited(field, "", () => field.value.trim());
 }
 
 /** @param {KeySection} section */
 function urlToApply(section) {
+  const field = $(`${section}-url`);
   return baseUrlToApply({
-    typed: $(`${section}-url`).value,
+    typed: field.value,
     saved: current?.[section]?.baseUrl ?? "",
-    editing: urlEditing.has(section),
+    editing: editing.has(field),
   });
 }
 
-// A base URL field holds an edit live apply is waiting on (see urlEditing).
-const urlEditWithheld = () =>
-  KEY_SECTIONS.some((section) => urlEditing.has(section) && $(`${section}-url`).value.trim() !== urlToApply(section));
+// The form as it would be sent with every edit ended.
+function signatureWithEditsEnded() {
+  const held = [...editing];
+  editing.clear();
+  try {
+    return formSignature();
+  } finally {
+    for (const field of held) editing.add(field);
+  }
+}
 
-// The window is going away: a base URL still being edited counts as finished.
-function finishUrlEdits() {
+// A field being edited holds a value a save isn't sending yet.
+const editWithheld = () => editing.size > 0 && signatureWithEditsEnded() !== formSignature();
+
+// The window is going away: an edit still open counts as finished.
+function finishEdits() {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && KEY_SECTIONS.some((section) => active.id === `${section}-url`)) active.blur();
-  urlEditing.clear();
+  if (active instanceof HTMLInputElement && editTracked.has(active)) active.blur();
+  editing.clear();
 }
 
 for (const section of KEY_SECTIONS) {
@@ -1424,7 +1489,7 @@ export function renderHotkeyStatus(status) {
 // What Save stored differently from what was typed in the Performance limits
 // (collect() and main both clamp to the fields' ranges), one phrase each.
 // Without this a typed 9999 would quietly become 240.
-function limitAdjustments(saved, sent) {
+function limitAdjustments(saved, sent, held = new Set()) {
   const fields = /** @type {const} */ ([
     { id: "max-seconds", labelKey: "rt.limitMaxSeconds", value: saved.audio?.maxRecordingSeconds },
     { id: "idle-unload", labelKey: "rt.limitIdleUnload", value: saved.engines?.idleUnloadMinutes },
@@ -1435,6 +1500,8 @@ function limitAdjustments(saved, sent) {
   return (
     fields
       .filter(({ id, value }) => {
+        // A field mid-edit was sent as saved: nothing was adjusted.
+        if (held.has($(id))) return false;
         const typed = sent.get($(id)).value.trim();
         return typed !== "" && Number(typed) !== value;
       })
@@ -1465,6 +1532,9 @@ let saveTimer = null;
 // sent twice and a failed save isn't retried until something changes.
 /** @type {string | null} */
 let lastSent = null;
+// Whether the save that set lastSent stored less than it was sent (see
+// saveSettings): the form then isn't what disk holds.
+let lastSaveHeld = false;
 
 // What a save would send: the settings plus the saved keys it would remove.
 function formState() {
@@ -1491,9 +1561,20 @@ export let cleanSettings = null;
 export function markClean() {
   if (!current) return;
   lastSent = formSignature();
+  lastSaveHeld = false;
   cleanSettings = collect();
   setFormBaseline(formSnapshot());
   reportPending();
+}
+
+// The form matched what was last sent and main saved a change under it (a
+// broadcast, a removed model's fallback, the prompt offer): it now matches
+// disk, unless the last save held part of it back or a field still holds an
+// edit not sent yet. Then only the merged values count as sent, and the form
+// stays unclean, so the wizard hand-off still carries those edits.
+export function keepSent() {
+  if (lastSaveHeld || editWithheld()) lastSent = formSignature();
+  else markClean();
 }
 
 // The timer that clears a passing message ("Saved"); errors stay until the
@@ -1544,7 +1625,7 @@ function changePending() {
     snippetEditorDirty() ||
     saving ||
     saveQueued ||
-    (formReady && (formSignature() !== lastSent || urlEditWithheld()))
+    (formReady && (formSignature() !== lastSent || editWithheld()))
   );
 }
 // Sent only when it changes.
@@ -1602,7 +1683,7 @@ export const saveQueuedBehind = () => saving && saveQueued;
 // Send whatever is pending now and resolve once no save is in flight: before
 // the wizard takes over, and when main holds a quit or an install.
 export async function flushSaves() {
-  finishUrlEdits();
+  finishEdits();
   const settle = async () => {
     if (saveTimer || (formReady && formSignature() !== lastSent)) requestSave();
     while (saving || saveQueued) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -1648,7 +1729,7 @@ for (const type of ["input", "change", "click", "keyup"]) {
     (event) =>
       setTimeout(() => {
         if (!formReady) return;
-        // Nothing to send, though a withheld base URL edit is still pending.
+        // Nothing to send, though an edit still open may be pending.
         if (formSignature() === lastSent) return reportPending();
         const typing = type !== "change" && isTyping(event.target);
         scheduleSave(typing ? TYPING_DELAY_MS : SAVE_DELAY_MS);
@@ -1660,9 +1741,20 @@ for (const type of ["input", "change", "click", "keyup"]) {
 document.addEventListener(
   "focusout",
   (event) => {
-    // A base URL field applies what it holds once left (urlEditing).
-    const urlField = KEY_SECTIONS.some((section) => event.target === $(`${section}-url`));
-    if ((saveTimer || urlField) && isTyping(event.target)) requestSave();
+    // A field whose edit applies once it ends (`editing`) applies now.
+    const tracked = event.target instanceof HTMLInputElement && editTracked.has(event.target);
+    if ((saveTimer || tracked) && isTyping(event.target)) requestSave();
+  },
+  true
+);
+// Enter ends an edit in place (trackEdits): apply it now.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || !editTracked.has(event.target)) return;
+    setTimeout(() => {
+      if (formReady && formSignature() !== lastSent) scheduleSave(SAVE_DELAY_MS);
+    });
   },
   true
 );
@@ -1801,9 +1893,9 @@ function holdMissingModels(next, missing) {
 // after any save already in flight.
 function sendBeforeClosing() {
   if (!formReady) return;
-  // A base URL still being edited goes as typed. Not blurred: that would
-  // start a save of its own beside this one.
-  urlEditing.clear();
+  // A field still being edited goes as typed. Not blurred: that would start
+  // a save of its own beside this one.
+  editing.clear();
   // A complete snippet draft goes with it; an incomplete one is dropped.
   foldSnippetDraft();
   const signature = formSignature();
@@ -1842,6 +1934,7 @@ async function saveSettings() {
   } catch (err) {
     setSaveStatus(i18n.t("rt.notSavedMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     lastSent = sentSignature;
+    lastSaveHeld = true;
     return;
   }
   holdMissingModels(next, downloads);
@@ -1856,6 +1949,8 @@ async function saveSettings() {
     // The controls stay live during the round-trip: remember what was sent,
     // so an edit made meanwhile is applied next rather than overwritten.
     const sent = formSnapshot();
+    // Fields mid-edit: sent as saved, so their text isn't what was sent.
+    const heldAtSend = new Set(editing);
     // The same save broadcasts before replying. Protect later edits in both
     // paths while still letting broadcasts advance the saved baseline.
     pendingSaveSnapshot = sent;
@@ -1872,9 +1967,17 @@ async function saveSettings() {
     // Captures made while waiting are kept over main's answer and applied by
     // the next save.
     const capturedMeanwhile = unsavedEdits(sentSettings, current);
+    // A field whose edit this save held back and that ended while waiting
+    // (left, Enter): its value is an edit to send next, though the control
+    // itself didn't change.
+    const editEndedMeanwhile = [...heldAtSend].some((el) => !editing.has(el));
     lastSent = sentSignature;
+    lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
     const returned = formSnapshot();
     const unchanged = (el) => JSON.stringify(returned.get(el)) === JSON.stringify(sent.get(el));
+    // A control main's answer may rewrite: unchanged while waiting, and not
+    // one being edited, or whose edit this save held back.
+    const settled = (el) => unchanged(el) && !editing.has(el) && !heldAtSend.has(el);
     setCurrent(withEdits(result.settings, capturedMeanwhile));
     setBaseline(sharedBaseline(current));
     ownSaveEcho = echoKey({
@@ -1884,12 +1987,19 @@ async function saveSettings() {
       output: current.output,
       updates: current.updates,
     });
-    // A typed key is in main now: empty its field (unless edited meanwhile)
-    // so the key leaves this window, and show the new status.
+    // A typed key is in main now: empty its field so the key leaves this
+    // window, and show the new status. Only a key (or a removal) this save
+    // carried, and only if the field wasn't edited meanwhile: a key still
+    // being typed was held back and stays as typed.
     if (result.keys) adoptKeys(result);
     if (result.keyStorage) setKeyStorage(result.keyStorage);
     resetKeyFields(
-      KEY_SECTIONS.filter((section) => unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`)))
+      KEY_SECTIONS.filter(
+        (section) =>
+          (sentSettings[section]?.apiKey || clearKeys.includes(section)) &&
+          settled($(`${section}-key`)) &&
+          unchanged($(`${section}-key-clear`))
+      )
     );
     renderSnippets();
     // Main may have kept its own value for a shared field (a tray change this
@@ -1899,22 +2009,22 @@ async function saveSettings() {
       showOutputMode(current.output);
     }
     if (unchanged($("updates-remind"))) $("updates-remind").checked = current.updates.remind !== false;
-    const adjusted = limitAdjustments(current, sent);
-    if (unchanged($("max-seconds"))) $("max-seconds").value = current.audio.maxRecordingSeconds;
+    const adjusted = limitAdjustments(current, sent, heldAtSend);
+    if (settled($("max-seconds"))) $("max-seconds").value = current.audio.maxRecordingSeconds;
     if (unchanged($("duck-other-audio"))) $("duck-other-audio").checked = current.audio.duckOtherAudio === true;
     // Each control on its own: one the user touched while saving keeps their value.
     if (unchanged($("mic-mode"))) $("mic-mode").value = current.audio.micMode === "auto" ? "auto" : "manual";
     if (unchanged($("mic-bluetooth"))) $("mic-bluetooth").checked = current.audio.micIncludeBluetooth !== false;
     if (unchanged($("mic-virtual"))) $("mic-virtual").checked = current.audio.micIncludeVirtual !== false;
     renderMicPolicy();
-    if (unchanged($("duck-level"))) $("duck-level").value = current.audio.duckLevelPercent;
+    if (settled($("duck-level"))) $("duck-level").value = current.audio.duckLevelPercent;
     if (unchanged($("record-sounds"))) $("record-sounds").checked = current.audio.recordSounds === true;
-    if (unchanged($("record-sound-volume"))) $("record-sound-volume").value = current.audio.recordSoundVolumePercent;
+    if (settled($("record-sound-volume"))) $("record-sound-volume").value = current.audio.recordSoundVolumePercent;
     refreshDuckStatus();
-    if (unchanged($("idle-unload"))) $("idle-unload").value = current.engines.idleUnloadMinutes;
-    if (unchanged($("recordings-days"))) $("recordings-days").value = current.recordings.maxAgeDays;
-    if (unchanged($("recordings-mb"))) $("recordings-mb").value = current.recordings.maxMegabytes;
-    if (unchanged($("typing-wpm"))) $("typing-wpm").value = current.usage.typingWpm;
+    if (settled($("idle-unload"))) $("idle-unload").value = current.engines.idleUnloadMinutes;
+    if (settled($("recordings-days"))) $("recordings-days").value = current.recordings.maxAgeDays;
+    if (settled($("recordings-mb"))) $("recordings-mb").value = current.recordings.maxMegabytes;
+    if (settled($("typing-wpm"))) $("typing-wpm").value = current.usage.typingWpm;
     // Main turns "keep" back off without secure storage: show what was saved.
     $("recordings-keep").checked = current.recordings.keep === true;
     renderRecordingsStatus();
@@ -1925,12 +2035,14 @@ async function saveSettings() {
     renderHotkeyStatus(hotkeyStatus);
     // Nothing edited while waiting: the fields main rewrote (the clamped
     // limits, the emptied key fields) are part of the form now, not edits.
-    if (!capturedMeanwhile.length && [...returned.keys()].every(unchanged)) {
+    if (!capturedMeanwhile.length && !editEndedMeanwhile && [...returned.keys()].every(unchanged)) {
       // All of it stored as sent: the form matches disk. Otherwise (a
       // failed hotkey, a held list or model) the attempt stays on screen as
       // an edit the wizard hand-off carries over.
-      if (!held.length && !downloads.length && failures.every((slot) => !slot.core)) markClean();
-      else lastSent = formSignature();
+      if (!lastSaveHeld && !editWithheld()) markClean();
+      else {
+        lastSent = formSignature();
+      }
     }
     // Whole sentences per case: a translated "Saved" is never spliced into
     // another message.
@@ -1960,6 +2072,7 @@ async function saveSettings() {
     // A rejected save: nothing changed on disk. Keep what was sent as the
     // last attempt, so it isn't retried until the form changes again.
     lastSent = sentSignature;
+    lastSaveHeld = true;
     setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     return;
   } finally {

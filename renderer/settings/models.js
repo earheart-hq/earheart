@@ -2,7 +2,7 @@
 
 import { $ } from "../forms/dom.js";
 import { current, defaults, modelStatus, setModelStatus } from "./state.js";
-import { clearedKeys, collect, formChanged, formSent, markClean } from "../settings.js";
+import { clearedKeys, collect, formChanged, formSent, keepSent } from "../settings.js";
 import { renderSetupBanner } from "./system.js";
 
 /* ---------- built-in engines + model management ---------- */
@@ -270,7 +270,7 @@ async function removeCustomModel(modelId) {
     if (res.kind && res.model) current[res.kind].builtin.model = res.model;
     announceModelStatus(res.kind || info?.kind, modelId, i18n.t("models.removed"));
     await refreshModels();
-    if (wasSent) markClean();
+    if (wasSent) keepSent();
   } else {
     showModelError(modelId, res.error || i18n.t("models.removeFailed"));
   }
