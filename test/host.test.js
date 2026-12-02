@@ -588,6 +588,22 @@ test("a peek in flight resolves null when the worker exits", async () => {
   assert.equal(await read, null);
 });
 
+test("host: a postMessage that throws rejects without leaving a pending entry behind", async () => {
+  // An argument that can't be structured-cloned (or a child torn down under
+  // us) makes postMessage throw synchronously. The request must reject at
+  // once and not linger in `pending`: a leftover entry keeps busy() true
+  // (blocking idle eviction), and its timer later stop()s whichever worker is
+  // current, failing a healthy successor's requests as ENGINE_EXITED.
+  const { child, host } = setup();
+  child.postMessage = () => {
+    throw new Error("An object could not be cloned.");
+  };
+  await assert.rejects(host.request("transcribe", {}, { timeoutMs: 20 }), /could not be cloned/);
+  assert.strictEqual(host.busy(), false, "the failed request is not left in flight");
+  await new Promise((r) => setTimeout(r, 40)); // past the request's deadline
+  assert.strictEqual(child.killed, false, "its timer must not retire the worker");
+});
+
 test("a failed peek reply resolves null", async () => {
   const { child, host } = setup();
   host.request("ping").catch(() => {});

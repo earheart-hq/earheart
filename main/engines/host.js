@@ -256,7 +256,16 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
           reject(e);
         },
       });
-      child.postMessage({ id, type, ...args });
+      try {
+        child.postMessage({ id, type, ...args });
+      } catch (err) {
+        // A synchronous throw (an uncloneable argument, a torn-down child)
+        // must not leave the entry behind: it would keep busy() true and its
+        // timer would later stop() whichever worker is current by then.
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(err);
+      }
     });
   }
 
