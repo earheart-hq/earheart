@@ -1198,8 +1198,15 @@ function applySettingsChange({ previous, current: saved }) {
     if (!preserveEdit) $("updates-remind").checked = remind;
     baseline.remind = remind;
   }
-  // A form that already held changes not yet sent keeps them pending.
-  if (matchedSave) markClean();
+  // A form that already held changes not yet sent keeps them pending. One
+  // whose last save held part of it back (a list that doesn't parse, a
+  // hotkey that failed, a model still downloading, a refusal) doesn't match
+  // disk: it stays unclean, so the wizard hand-off still carries those
+  // edits, and only the merged values above count as sent.
+  if (matchedSave) {
+    if (lastSaveHeld) lastSent = formSignature();
+    else markClean();
+  }
   // This window's own save, echoed back: nothing changed under the user.
   // Checked once, by the first change after the save.
   const echo = ownSaveEcho !== null && echoKey(saved) === ownSaveEcho;
@@ -1465,6 +1472,9 @@ let saveTimer = null;
 // sent twice and a failed save isn't retried until something changes.
 /** @type {string | null} */
 let lastSent = null;
+// Whether the save that set lastSent stored less than it was sent (see
+// saveSettings): the form then isn't what disk holds.
+let lastSaveHeld = false;
 
 // What a save would send: the settings plus the saved keys it would remove.
 function formState() {
@@ -1491,6 +1501,7 @@ export let cleanSettings = null;
 export function markClean() {
   if (!current) return;
   lastSent = formSignature();
+  lastSaveHeld = false;
   cleanSettings = collect();
   setFormBaseline(formSnapshot());
   reportPending();
@@ -1842,6 +1853,7 @@ async function saveSettings() {
   } catch (err) {
     setSaveStatus(i18n.t("rt.notSavedMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     lastSent = sentSignature;
+    lastSaveHeld = true;
     return;
   }
   holdMissingModels(next, downloads);
@@ -1873,6 +1885,7 @@ async function saveSettings() {
     // the next save.
     const capturedMeanwhile = unsavedEdits(sentSettings, current);
     lastSent = sentSignature;
+    lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
     const returned = formSnapshot();
     const unchanged = (el) => JSON.stringify(returned.get(el)) === JSON.stringify(sent.get(el));
     setCurrent(withEdits(result.settings, capturedMeanwhile));
@@ -1930,7 +1943,10 @@ async function saveSettings() {
       // failed hotkey, a held list or model) the attempt stays on screen as
       // an edit the wizard hand-off carries over.
       if (!held.length && !downloads.length && failures.every((slot) => !slot.core)) markClean();
-      else lastSent = formSignature();
+      else {
+        lastSent = formSignature();
+        lastSaveHeld = true;
+      }
     }
     // Whole sentences per case: a translated "Saved" is never spliced into
     // another message.
@@ -1960,6 +1976,7 @@ async function saveSettings() {
     // A rejected save: nothing changed on disk. Keep what was sent as the
     // last attempt, so it isn't retried until the form changes again.
     lastSent = sentSignature;
+    lastSaveHeld = true;
     setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     return;
   } finally {
