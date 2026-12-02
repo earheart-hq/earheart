@@ -19,6 +19,7 @@ const QUANTUM = 128;
 // and arithmetic sees 0. Assigned properties read back.
 function inert() {
   const store = {};
+  // biome-ignore lint/complexity/useArrowFunction: the construct trap needs a constructible target
   return new Proxy(function () {}, {
     get(target, prop) {
       if (prop === Symbol.toPrimitive) return () => 0;

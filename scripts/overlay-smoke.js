@@ -290,7 +290,7 @@ app.whenReady().then(async () => {
     start(win, 90, "missing-saved-device");
     await waitForStatus(win, "recording");
     let fallbackUi = await uiState();
-    let fallbackCalls = await win.webContents.executeJavaScript("window.__micTest.calls");
+    const fallbackCalls = await win.webContents.executeJavaScript("window.__micTest.calls");
     check("missing saved device retries exactly once with system default",
       JSON.stringify(fallbackCalls) === JSON.stringify(["missing-saved-device", "default"]),
       JSON.stringify(fallbackCalls));

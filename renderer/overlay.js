@@ -37,7 +37,7 @@ let recording = null; // { sid, stream, source, recorder, chunks, startedAt, tim
 let generation = 0; // bumped on every start/teardown to invalidate stale awaits
 let currentSid = null; // session id from the main process
 let stopWhenReady = false; // stop arrived while getUserMedia was still pending
-let levels = new Array(24).fill(0);
+const levels = new Array(24).fill(0);
 // The discard hotkey as the user reads it ("Ctrl+Alt+X"), from record:start;
 // empty when none is set. The ✕ key's tooltip names it.
 let discardHotkeyLabel = "";
@@ -209,7 +209,7 @@ let partialClean = "";
 // don't redraw the wave per message. Instead each frame eases the displayed
 // head level toward the latest levels on a requestAnimationFrame loop: fewer
 // canvas redraws (one per frame, not per audio chunk) and a smoother write.
-let displayLevels = new Array(24).fill(0);
+const displayLevels = new Array(24).fill(0);
 let meterRaf = null;
 
 // The waveform: the dictation's voice drawn as it lands. One column is
@@ -1240,7 +1240,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     track.addEventListener("ended", () => rec.onTrackLost?.(track));
     next = null;
     rememberMicrophoneLabels();
-  } catch (err) {
+  } catch {
     next?.getTracks().forEach((t) => t.stop());
     fail(tr("overlay.micLostKept"));
   }

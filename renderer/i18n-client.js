@@ -8,7 +8,7 @@
 // `rev` is not newer than the last applied one, so a slow initial reply cannot
 // overwrite a change that already arrived.
 
-(function (root) {
+((root) => {
   const core = root.EarheartI18n;
   const listeners = new Set();
   let rev = -1;

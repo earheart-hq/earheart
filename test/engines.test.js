@@ -3046,7 +3046,7 @@ test("engines.transform sends its own request type, prompt and output budget", a
 });
 
 test("engines.transform refuses an empty reply and a missing model", async () => {
-  let reply = "   ";
+  const reply = "   ";
   const facade = loadFacadeWith({ host: fakeHost(async () => reply), manager: installedManager() });
   const opts = { cleanupModelId: registry.DEFAULT_CLEANUP_MODEL };
   await assert.rejects(facade.transform({ instruction: "x" }, {}, undefined, opts), /returned no text/);

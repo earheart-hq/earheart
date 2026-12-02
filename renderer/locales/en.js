@@ -1,6 +1,6 @@
 // English: the canonical catalog. Keys are stable and semantic; see
 // docs/localization.md for the entry format and the review rules.
-(function (root) {
+((root) => {
   const catalog = {
     // The language's own name, shown in the language picker. Never translated.
     "meta.name": "English",

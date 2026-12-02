@@ -5,7 +5,6 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 
 const { withStubs } = require("./helpers/stub-modules");
-const path = require("node:path");
 
 const { encodeWav, encodeSilenceWav, wavToFloat32, wavDurationSec } = require("../main/util/wav");
 const { deepMerge, DEFAULTS, cleanupPromptOffer, promptFingerprint, PREVIOUS_DEFAULT_PROMPTS } = require("../main/settings");

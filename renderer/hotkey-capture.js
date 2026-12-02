@@ -69,6 +69,7 @@ function acceleratorFromEvent(event) {
 // While capturing, main releases the global hotkeys (hotkeys:capture):
 // otherwise the OS swallows a press of the current record hotkey — the
 // field never sees it, and a dictation starts instead.
+// biome-ignore lint/correctness/noUnusedVariables: a classic-script global the pages call
 function wireHotkeyCapture(input, { apply, restore }) {
   function startCapture() {
     if (!input.classList.contains("capturing")) earheart.send("hotkeys:capture", true);

@@ -1,7 +1,6 @@
 // Earheart entry point: app lifecycle, single-instance handling, and wiring
 // between the hotkey, tray, windows and the dictation pipeline.
 
-const path = require("node:path");
 const { app, dialog, session, Menu, Notification, powerMonitor, ipcMain } = require("electron");
 const settings = require("./settings");
 const history = require("./history");

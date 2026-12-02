@@ -175,7 +175,7 @@ function init(rawIpcMain) {
   probe.refresh();
   ipcMain.handle("mics:classes", async (event, request) => {
     const wait = Math.min(Math.max(Number(request?.wait) || 0, 0), 10000);
-    let inflight = probe.stale() ? probe.refresh() : probe.pending();
+    const inflight = probe.stale() ? probe.refresh() : probe.pending();
     if (wait > 0 && inflight && probe.get().length === 0) {
       await Promise.race([inflight, new Promise((resolve) => setTimeout(resolve, wait))]);
     }

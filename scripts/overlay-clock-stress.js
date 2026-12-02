@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
       const sid = 1000 + i * 2;
       const cancel = terminal(win.webContents, sid);
       const take = terminal(win.webContents, sid + 1);
-      let timeline = [];
+      const timeline = [];
       try {
         await js("clockProbe.posts = 0; clockProbe.timeline = []");
         if (mode === "overlay") { start(sid); stop(); }

@@ -11,7 +11,7 @@
 // false. It is a window property, not a const, so the smoke scripts can stub
 // it the way they used to stub window.confirm. choiceDialog (below) is the
 // same dialog with more than two answers.
-(function (root) {
+((root) => {
   const label = (key, fallback) =>
     (typeof i18n !== "undefined" && i18n.t ? i18n.t(key) : fallback);
 

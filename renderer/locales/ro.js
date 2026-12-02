@@ -6,7 +6,7 @@
 // (test/i18n.test.js enforces it).
 //
 // Reviewed: (pending)
-(function (root) {
+((root) => {
   const catalog = {
     "meta.name": "Română",
     "tray.statistics": "Statistici aplicație…",

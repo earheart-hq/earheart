@@ -3111,7 +3111,7 @@ test("pipeline: a command take that hears nothing, is cancelled or errors ends e
   // Heard nothing: the STT path reports it as a failure with its own words.
   let { rig, events, handlers } = commandRig({ transcribe: async () => "" });
   let sid = rig.pipeline.startCommandRecording(handlers);
-  let idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
   assert.deepStrictEqual(events, [["end", sid, "error", GENERIC_ERROR]]);
@@ -3173,7 +3173,7 @@ test("pipeline: ordinary dictation after a command is still a dictation", async 
   let spoken = "rewrite this";
   const { rig, events, handlers } = commandRig({ transcribe: async () => spoken });
   const sid = rig.pipeline.startCommandRecording(handlers);
-  let idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
   assert.strictEqual(events.length, 1);

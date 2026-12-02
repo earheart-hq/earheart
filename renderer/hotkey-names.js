@@ -7,7 +7,7 @@
 // hotkey errors (main/util/hotkey-label.js, CommonJS) and the Settings and
 // wizard capture fields (renderer/hotkey-capture.js, classic-script global
 // `EarheartHotkeyNames`), like renderer/i18n.js. No dependencies.
-(function (root) {
+((root) => {
   // Electron accepts several aliases for the same modifier (CommandOrControl/
   // CmdOrCtrl, Command/Cmd, Control/Ctrl, Alt/Option, Super/Meta), so every
   // alias maps here: a hand-edited settings.json is as valid an input as one

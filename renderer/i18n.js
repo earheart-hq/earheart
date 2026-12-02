@@ -12,7 +12,7 @@
 // Values are inserted as text only — never parsed as HTML, never re-scanned
 // for placeholders — so a hostile value cannot inject markup or tokens.
 
-(function (root) {
+((root) => {
   const DEFAULT_LOCALE = "en";
   const GENERIC_MISSING = "Something went wrong.";
   const PLURAL_CATEGORIES = ["zero", "one", "two", "few", "many", "other"];

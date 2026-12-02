@@ -33,15 +33,12 @@
       "preset": "recommended",
       "correctness": {
         "noUnusedFunctionParameters": "off", // 122 in 37 files
-        "noUnusedVariables": "off" // 18 in 9 files
       },
       "complexity": {
         "useOptionalChain": "off", // 64 in 29 files
-        "useArrowFunction": "off" // 7 in 7 files
       },
       "style": {
         "useTemplate": "off", // 66 in 21 files
-        "useConst": "off" // 15 in 9 files
       },
       "suspicious": {
         "noAssignInExpressions": "off", // 23 in 15 files
