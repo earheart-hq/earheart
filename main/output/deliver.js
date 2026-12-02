@@ -302,7 +302,9 @@ const RESTORE_WINDOW_MS = 1000;
  * @returns {Promise<Record<string, Blob> | null>} the data by MIME type; null
  *   when nothing is capturable — an empty clipboard, or only formats Electron
  *   cannot read — so the caller skips the restore instead of overwriting the
- *   user's contents.
+ *   user's contents. Rejects when the clipboard can't be read: deliver() then
+ *   skips the restore (snapshotForRestore), and a selection capture stops
+ *   before it writes anything.
  */
 async function snapshotClipboard() {
   const snap = {};
@@ -318,6 +320,21 @@ async function snapshotClipboard() {
   }
   // Markers alone are nothing to put back.
   return Object.keys(snap).some((format) => !isSecretMarker(format)) ? snap : null;
+}
+
+// deliver()'s snapshot. The async clipboard API can reject (a clipboard
+// manager re-owning the clipboard between read() and getType() makes the live
+// item reject). The restore is a courtesy, the dictation is not: a failed
+// snapshot is logged and means no restore, so the transcript stays on the
+// clipboard. All or nothing: putting back part of what was there (the text
+// without its image) would quietly lose the rest. Never rejects.
+async function snapshotForRestore() {
+  try {
+    return await snapshotClipboard();
+  } catch (err) {
+    logger.error("clipboard snapshot failed; the transcript stays on the clipboard:", err);
+    return null;
+  }
 }
 
 /**
@@ -531,7 +548,7 @@ async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   // Only plain "paste" mode restores; "paste-copy" exists precisely to keep
   // the transcript on the clipboard after pasting. `null` means no restore —
   // disabled, or nothing on the clipboard worth putting back.
-  const previous = cfg.mode === "paste" && cfg.restoreClipboard ? await snapshotClipboard() : null;
+  const previous = cfg.mode === "paste" && cfg.restoreClipboard ? await snapshotForRestore() : null;
   await clipboard.writeText(text);
   await forgetOwnPrimary(text);
 

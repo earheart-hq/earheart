@@ -34,6 +34,7 @@ function rig({
   copyTimeoutMs = 60,
   lateCopyMs = 50,
   cursor = null,
+  snapshotFails = false,
 } = {}) {
   const calls = { copy: 0, restores: 0, snapshots: 0 };
   const fakePlatform = {
@@ -52,6 +53,7 @@ function rig({
     clipboard,
     snapshot: async () => {
       calls.snapshots++;
+      if (snapshotFails) throw new Error("type not present");
       return clipboard.state.text !== undefined || clipboard.state.other !== undefined ? { ...clipboard.state } : null;
     },
     restore: async (snap) => {
@@ -96,6 +98,15 @@ test("the same text already on the clipboard is not mistaken for 'nothing select
   const r = rig({ clipboard: fakeClipboard({ text: "same" }), copies: "same" });
   assert.deepStrictEqual(await r.capture(), { ok: true, text: "same" });
   assert.deepStrictEqual(r.clipboard.state, { text: "same" });
+});
+
+test("a clipboard that can't be snapshotted is left alone: no marker, no copy keystroke", async () => {
+  const r = rig({ copies: "selected words", snapshotFails: true });
+  const result = await r.capture();
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, "unavailable");
+  assert.strictEqual(r.calls.copy, 0, "no copy chord without a way to put the clipboard back");
+  unchanged(r);
 });
 
 test("a keystroke tool that fails reports unavailable and restores the clipboard", async () => {

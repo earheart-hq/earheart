@@ -682,6 +682,45 @@ test("a clipboard restore that throws is logged and never fails the dictation", 
   assert.strictEqual(state.logs.filter((line) => line.includes("clipboard restore failed")).length, 2);
 });
 
+// A clipboard manager re-owning the clipboard between read() and getType()
+// makes the live item reject. That costs the restore, never the dictation.
+for (const [label, breakRead] of [
+  [
+    "getType",
+    (clipboard) => {
+      const read = clipboard.read;
+      clipboard.read = async () =>
+        (await read()).map((item) => ({ ...item, getType: async () => Promise.reject(new Error("type not present")) }));
+    },
+  ],
+  [
+    "read",
+    (clipboard) => {
+      clipboard.read = async () => {
+        throw new Error("clipboard busy");
+      };
+    },
+  ],
+]) {
+  test(`a snapshot whose ${label} rejects still pastes and keeps the transcript on the clipboard`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    onMac(t);
+    const { deliver, state, electron } = loadDeliver({ trusted: true, clip: { text: "old", image: PNG } });
+    breakRead(electron.clipboard);
+
+    const result = await pasteWithRestore(t, deliver, "my dictation");
+    assert.strictEqual(result.method, "paste");
+    assert.deepStrictEqual(state.execs, ["osascript"], "the keystroke went out");
+    assert.deepStrictEqual(state.clip, { text: "my dictation" });
+    await advance(t, 1000);
+    assert.deepStrictEqual(state.clip, { text: "my dictation" }, "no restore without a snapshot");
+    assert.ok(
+      state.logs.some((line) => line.includes("clipboard snapshot failed")),
+      "the failure is logged"
+    );
+  });
+}
+
 test("a dictation inside the restore window leaves a newer copy alone", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
