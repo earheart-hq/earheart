@@ -6,7 +6,7 @@
 // for the log, never for interpolation.
 
 const { t } = require("./i18n");
-const { CLEAN_RUNAWAY_MESSAGE } = require("./util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, cleanBudgetI18n } = require("./util/clean-budget");
 
 const KEYS = new Set([
   "error.serviceTimeout",
@@ -17,6 +17,8 @@ const KEYS = new Set([
   "error.serviceAuth",
   "error.serviceStatus",
   "commands.modelMissing",
+  "error.cleanupTooLong",
+  "error.cleanupInstructionsTooLong",
 ]);
 
 // Fixed messages of our own that cross the engine worker's process boundary,
@@ -27,7 +29,7 @@ const MESSAGE_KEYS = new Map([
 ]);
 
 function describeError(err) {
-  const i18n = err?.i18n;
+  const i18n = err?.i18n || cleanBudgetI18n(err?.message);
   if (i18n && KEYS.has(i18n.key)) {
     const params = {};
     for (const [name, value] of Object.entries(i18n.params || {})) {

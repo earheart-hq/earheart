@@ -290,7 +290,9 @@ function createCommandSession(deps) {
       // interrupt the shared worker while this command is still active.
       if (!timedOut && signal.aborted) return;
       const { kind, message } = classify(err, { timedOut, timeoutMs });
-      log.warn(`command ${c.id}: transform failed (${kind})`);
+      // The card shows keyed text; the raw message (a service's or the
+      // engine's own words, never the selection or the instruction) is logged.
+      log.warn(`command ${c.id}: transform failed (${kind}): ${String(err?.message).slice(0, 200)}`);
       set({ phase: "failed", output: null, error: { kind, message } });
     }
   }

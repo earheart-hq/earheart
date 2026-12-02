@@ -150,6 +150,9 @@
     "hotkey.enterToStopSkipped": "Oprirea cu Enter este ignorată cât timp scurtătura pentru comenzi vocale este Enter.",
     "error.cleanupEmpty": "Curățarea nu a returnat text utilizabil",
     "error.cleanupRunaway": "Curățarea a atins limita de tokeni de ieșire înainte de a termina",
+    "error.cleanupTooLong": "Transcrierea este prea lungă pentru a fi curățată dintr-o dată (necesită ~{needed} tokeni de context, sunt disponibili {available})",
+    "error.cleanupInstructionsTooLong":
+      "Instrucțiunile de curățare și dicționarul sunt prea lungi pentru a curăța această transcriere (necesită ~{needed} tokeni de context, sunt disponibili {available}; instrucțiunile și dicționarul folosesc ~{instructions}). Elimină cuvinte din dicționar sau scurtează promptul personalizat.",
     // ---- end of main-process block ----
     "pipeline.lessThanMinute": "mai puțin de un minut",
     "pipeline.minutes": {"one": "{count} minut", "few": "{count} minute", "other": "{count} de minute"},

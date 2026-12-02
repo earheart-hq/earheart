@@ -179,6 +179,9 @@
     "hotkey.enterToStopSkipped": "Enter-to-stop is skipped while the voice command hotkey is Enter.",
     "error.cleanupEmpty": "Cleanup returned no usable text",
     "error.cleanupRunaway": "Cleanup reached its output token limit before finishing",
+    "error.cleanupTooLong": "Transcript too long to clean up in one pass (needs ~{needed} tokens of context, have {available})",
+    "error.cleanupInstructionsTooLong":
+      "Cleanup instructions and dictionary too long to clean up this transcript (needs ~{needed} tokens of context, have {available}; the instructions and dictionary use ~{instructions}). Remove dictionary words or shorten the custom prompt.",
     // ---- end of main-process block ----
     "pipeline.lessThanMinute": "less than a minute",
     "pipeline.minutes": { one: "{count} minute", other: "{count} minutes" },

@@ -81,6 +81,7 @@ async function loadMain(
   let pipelineSettingsChanged = 0;
   const updatesSettingsChanged = [];
   const notices = [];
+  const overlayOptions = []; // what main passed windows.createOverlay
   let permissionHandler = null;
   let stateListener = null;
   let captureListener = null;
@@ -184,7 +185,10 @@ async function loadMain(
         return win;
       },
       loadPalette: async () => {},
-      createOverlay: () => events.push("createOverlay"),
+      createOverlay: (opts) => {
+        overlayOptions.push(opts);
+        events.push("createOverlay");
+      },
       rejoinOverlayAfterWake: (reason, opts) => events.push(`rejoin:${reason}:${JSON.stringify(opts)}`),
       destroyOverlay: () => events.push("destroyOverlay"),
       openSettings: (opts) => events.push(opts?.section === "usage" ? "openUsage" : "openSettings"),
@@ -318,6 +322,7 @@ async function loadMain(
   await new Promise((resolve) => setImmediate(resolve));
   return {
     events,
+    overlayOptions,
     settingsCloseThen,
     appHandlers,
     shortcuts,
@@ -394,6 +399,23 @@ test("a save cannot move a dictation hotkey onto the voice command hotkey's key"
   assert.strictEqual(results.pauseHotkey.ok, false);
   assert.match(results.pauseHotkey.error, /already used by the voice command hotkey/);
   assert.ok(shortcuts.has(PAUSE), "pause keeps its binding");
+});
+
+// Audit L4: an overlay renderer that keeps dying stops being reloaded, and
+// the user is told, with where the details are.
+test("an overlay crash loop raises a notice naming the log file", async () => {
+  const logPath = "/home/u/.config/Earheart/logs/earheart.log";
+  const { overlayOptions, notices } = await loadMain({ logPath });
+  assert.strictEqual(overlayOptions.length, 1);
+  assert.strictEqual(typeof overlayOptions[0].onOverlayRendererGone, "function");
+  const before = notices.length;
+  overlayOptions[0].onOverlayCrashLoop();
+  const [note] = notices.slice(before);
+  assert.strictEqual(note.title, "Earheart: the recording window keeps crashing");
+  assert.strictEqual(
+    note.body,
+    `Earheart stopped reloading it. Press the shortcut to try again. Details are in the log file:\n${logPath}`
+  );
 });
 
 test("a healthy launch registers both hotkeys and announces ready", async () => {

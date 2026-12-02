@@ -13,7 +13,7 @@ const catalogs = require("../renderer/locales");
 const draftRo = require("../renderer/locales/ro.js");
 const i18n = require("../main/i18n");
 const { describeError } = require("../main/error-text");
-const { CLEAN_RUNAWAY_MESSAGE } = require("../main/util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, cleanBudgetMessage } = require("../main/util/clean-budget");
 
 // The Romanian draft, registered for one test only (as test/i18n.test.js does).
 function inRomanian(t) {
@@ -48,6 +48,17 @@ test("describeError: our own fixed cleanup messages are keyed; anything near the
   );
 });
 
+test("describeError: a cleanup turn that doesn't fit keeps its English text and numbers, and only those", () => {
+  for (const message of [cleanBudgetMessage(5000, 4096), cleanBudgetMessage(17000, 16384, 16500)]) {
+    assert.strictEqual(describeError(new Error(message)), message, "English is unchanged, byte for byte");
+  }
+  assert.strictEqual(
+    describeError(new Error(`${cleanBudgetMessage(5000, 4096)} <script>`)),
+    catalogs.en["error.generic"],
+    "anything beyond the template is not ours"
+  );
+});
+
 test("Romanian: hotkey errors and warnings name slots and hints in the UI language", (t) => {
   inRomanian(t);
   const hotkeys = loadHotkeys();
@@ -70,4 +81,5 @@ test("Romanian: keyed errors (a command's missing model, cleanup's fixed message
   inRomanian(t);
   assert.strictEqual(describeError({ i18n: { key: "commands.modelMissing" } }), draftRo["commands.modelMissing"]);
   assert.strictEqual(describeError(new Error("Cleanup returned no usable text")), draftRo["error.cleanupEmpty"]);
+  assert.match(describeError(new Error(cleanBudgetMessage(5000, 4096))), /^Transcrierea este prea lungă.*~5000.*4096/);
 });
