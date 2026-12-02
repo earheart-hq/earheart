@@ -661,9 +661,15 @@ async function downloadAsset(info, signal) {
   let lastFraction = 0;
   const meter = new Transform({
     transform(chunk, _enc, cb) {
+      const total = info.size || 0;
+      // Stop at the feed's size: a host that keeps sending must not fill the
+      // disk before the checksum after the stream could catch it.
+      if (total && received + chunk.length > total) {
+        cb(new Error("The download was larger than expected and was discarded; try updating again."));
+        return;
+      }
       hash.update(chunk);
       received += chunk.length;
-      const total = info.size || 0;
       const fraction = total ? received / total : 0;
       // Chunk-rate updates would rebuild the tray menu constantly; 1% steps
       // are plenty for a progress bar.

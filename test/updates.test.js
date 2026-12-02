@@ -56,7 +56,7 @@ function assetNameFor(platform) {
   return `Earheart-${LATEST}.AppImage`;
 }
 
-function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
+function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes.length } = {}) {
   const name = assetNameFor(process.platform);
   fs.writeFileSync(path.join(dir, name), bytes);
   fs.writeFileSync(
@@ -66,7 +66,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
       "files:",
       `  - url: ${name}`,
       `    sha512: ${sha}`,
-      `    size: ${bytes.length}`,
+      `    size: ${size}`,
       `path: ${name}`,
       `sha512: ${sha}`,
       "",
@@ -221,6 +221,20 @@ function asMacApp(t) {
 }
 
 // --- AC4: download and verify against a real file:// feed -----------------
+
+// A host that sends more than the feed's size is cut off at that size, before
+// it can fill the disk: never staged, even when the hash would match.
+test("a download larger than the feed's size fails and leaves nothing staged", async (t) => {
+  const ctx = loadUpdates(t, { feedOpts: { size: ASSET_BYTES.length - 1 } });
+  ctx.updates.init({});
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /larger than expected/);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
 
 test("a wrong sha512 fails with Checksum mismatch and leaves nothing staged", async (t) => {
   const ctx = loadUpdates(t, { feedOpts: { sha: sha512(Buffer.from("something else")) } });
