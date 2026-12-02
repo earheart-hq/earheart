@@ -24,16 +24,11 @@ const {
   transformError,
 } = require("../util/transform-turn");
 const { describeError } = require("../error-text");
+// By code (the engine worker and the facade send one) or the platform's
+// AbortError; never by message.
+const { isCancelled: isAbort } = require("../util/cancelled");
 
 const BUSY = new Set(["capturing", "recording", "transcribing", "transforming", "applying"]);
-
-// By name and code first (the engine worker sends both); the messages are a
-// fallback for errors thrown without them.
-const isAbort = (err) =>
-  err?.name === "AbortError" ||
-  err?.code === "CLEANUP_CANCELLED" ||
-  err?.message === "aborted" ||
-  err?.message === "cleanup cancelled";
 
 /** How a transform error is shown and whether another try could help. */
 function classify(err, { timedOut, timeoutMs }) {

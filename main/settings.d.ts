@@ -16,6 +16,8 @@ export type Settings = {
 };
 
 export function get(): Settings;
+/** The same settings as one deeply frozen snapshot, replaced on save: for read-only hot paths. */
+export function peek(): Readonly<Settings>;
 export function onChanged(fn: (change: { previous: Settings; current: Settings }) => void): () => boolean;
 
 export function init(): Promise<void>;

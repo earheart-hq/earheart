@@ -10,13 +10,14 @@ const engines = require("../engines");
 const logger = require("../util/logger");
 const { t } = require("../i18n");
 const { createNotifier } = require("../setup-notices");
+const { isCancelled } = require("../util/cancelled");
 
 // The builtin cleanup context is sized from Max dictation length, which the
 // engines facade doesn't read itself (#204). Every cleanup call passes this,
 // read at call time — the moment the facade used to read it.
 // test/cleanup-limits-contract.test.js checks that no call site drops it.
 function cleanupLimits() {
-  return { maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds };
+  return { maxRecordingSeconds: settings.peek().audio?.maxRecordingSeconds };
 }
 
 function cleanupAvailability(cfg) {
@@ -48,7 +49,7 @@ function createCleanupReadiness({ session, isIdle }) {
   // A cleanup model finished downloading: say so once, and warm it up in the
   // background as soon as nothing is dictating.
   function reconcile() {
-    const cfg = settings.get().cleanup;
+    const cfg = settings.peek().cleanup;
     const id = cfg?.builtin?.model;
     if (!cfg?.enabled || cfg.engine !== "builtin" || !completedCleanup.has(id) || !cleanupAvailability(cfg).ok) return;
     if (!announcedCleanup.has(id)) {
@@ -62,7 +63,7 @@ function createCleanupReadiness({ session, isIdle }) {
     const prime = {};
     backgroundPrime = prime;
     engines.primeCleanup(cfg, "", cleanupLimits()).catch((err) => {
-      if (err?.name !== "AbortError" && err?.message !== "cleanup cancelled") logger.warn("cleanup warm-up failed:", { model: id }, err);
+      if (!isCancelled(err)) logger.warn("cleanup warm-up failed:", { model: id }, err);
     }).finally(() => { if (backgroundPrime === prime) backgroundPrime = false; });
   }
 
@@ -82,8 +83,7 @@ function createCleanupReadiness({ session, isIdle }) {
   // Cancellation while stopping a recording is expected and stays quiet.
   function primeLogged(cfg, sid, prefix) {
     engines.primeCleanup(cfg, prefix, cleanupLimits()).catch((err) => {
-      if (!session.isCurrent(sid) || session.phase() === "idle" || err?.name === "AbortError" ||
-          err?.message === "cleanup cancelled") return;
+      if (!session.isCurrent(sid) || session.phase() === "idle" || isCancelled(err)) return;
       logger.warn("cleanup warm-up failed:", { model: cfg.builtin?.model }, err);
     });
   }

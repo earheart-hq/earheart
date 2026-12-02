@@ -1,14 +1,24 @@
 // Settings: transcript history and kept recordings.
 
+import { $ } from "../forms/dom.js";
+import { invokeSafe } from "./models.js";
+
 /* ---------- history ---------- */
 
-const HISTORY_PAGE_SIZE = 5;
+export const HISTORY_PAGE_SIZE = 5;
 let historyPage = 0; // 0 = the newest page
-let historyQuery = ""; // what the search field filters by; "" = everything
+export let historyQuery = ""; // what the search field filters by; "" = everything
+// A jump to an entry (settings/system.js navigateSettings) sets both.
+export function setHistoryPage(page) {
+  historyPage = page;
+}
+export function setHistoryQuery(query) {
+  historyQuery = query;
+}
 // Each render asks main for one page; only the newest request may draw it, so
 // a slow answer for an older query or page can't land under the current one.
 let historyRequest = 0;
-let historyRender;
+export let historyRender;
 
 function historyCopyButton(label, value, report) {
   const button = document.createElement("button");
@@ -37,7 +47,7 @@ function historyNotice(message) {
   $("history-list").replaceChildren(li);
 }
 
-function renderHistory() {
+export function renderHistory() {
   historyRender = renderHistoryPage(++historyRequest);
   return historyRender;
 }
@@ -360,7 +370,7 @@ function formatMegabytes(bytes) {
 // The Keep recordings card: whether it can be on here, what is kept, and
 // anything that went wrong keeping it.
 let recordingsRequest = 0;
-async function renderRecordingsStatus() {
+export async function renderRecordingsStatus() {
   const request = ++recordingsRequest;
   let status;
   try {

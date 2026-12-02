@@ -375,8 +375,8 @@ function floatWav(samples, sampleRate = 16000, format = 3) {
 test("stt-eval: float32 WAV -> the overlay's PCM16, parsed by the worker's own reader", () => {
   const ramp = [-1.5, -1, -0.5, 0, 0.25, 0.5, 1, 1.5];
   const { wav, pcm } = e.toPcm16Wav(floatWav(ramp));
-  // Clamped, and scaled/truncated exactly as renderer/overlay.js does.
-  assert.deepStrictEqual([...pcm], [-32768, -32768, -16384, 0, 8191, 16383, 32767, 32767]);
+  // Clamped, and scaled/rounded exactly as renderer/overlay.js does.
+  assert.deepStrictEqual([...pcm], [-32768, -32768, -16384, 0, 8192, 16384, 32767, 32767]);
   const back = wavToFloat32(wav);
   assert.strictEqual(back.sampleRate, 16000);
   assert.strictEqual(back.samples.length, ramp.length);

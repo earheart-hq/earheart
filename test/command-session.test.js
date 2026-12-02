@@ -297,8 +297,11 @@ test("Retry runs the transform again with the same instruction and selection", a
   ]);
 });
 
+// Classified by code (the engine worker's CLEANUP_CANCELLED, the facade's
+// CANCELLED) or the platform's AbortError, so the wording is free to change.
 for (const error of [
-  new Error("cleanup cancelled"),
+  Object.assign(new Error("cleanup operation stopped"), { code: "CLEANUP_CANCELLED" }),
+  Object.assign(new Error("request stopped"), { code: "CANCELLED" }),
   Object.assign(new Error("operation interrupted"), { name: "AbortError" }),
 ]) {
   test(`external transform interruption (${error.name}: ${error.message}) preserves input and allows Retry`, async () => {

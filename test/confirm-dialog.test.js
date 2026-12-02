@@ -13,9 +13,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const RENDERER = path.join(__dirname, "..", "renderer");
-const html = fs.readFileSync(path.join(RENDERER, "settings.html"), "utf8");
-const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+const { RENDERER, pageScriptFiles } = require("./helpers/page-scripts");
+// Classic scripts in tag order, then the page's ES modules (imports followed),
+// which run after every classic script.
+const scripts = pageScriptFiles("settings.html");
 
 test("no script the Settings window loads calls the native confirm or alert", () => {
   for (const src of scripts) {

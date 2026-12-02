@@ -1,11 +1,14 @@
-// renderer/settings-form.js: the Settings form's unsaved-edit helpers and
-// its hotkey Save result (epic #427 M1, M2, L1).
+// renderer/forms/settings-form.js: the Settings form's unsaved-edit helpers
+// and its hotkey Save result (epic #427 M1, M2, L1). An ES module, so it is
+// imported once before the tests run.
 
-const { test } = require("node:test");
+const { test, before } = require("node:test");
 const assert = require("node:assert");
-const {
-  hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits, editableSettings,
-} = require("../renderer/settings-form");
+let hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits, editableSettings;
+before(async () => {
+  ({ hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits, editableSettings } =
+    await import("../renderer/forms/settings-form.js"));
+});
 const { createTranslator } = require("../renderer/i18n");
 
 const { t } = createTranslator({ locale: "en" });

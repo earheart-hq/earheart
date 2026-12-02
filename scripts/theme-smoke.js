@@ -148,10 +148,21 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
     document.getElementById("save").click();
     return true;
   })()`);
-  // The status still says Saved from the settling Save: wait on the store.
-  await waitFor(async () => settings.get().appearance === "light" &&
-    (await run(`document.getElementById("save-status").className === "status ok" && !document.getElementById("save").disabled`)),
-  "Save never stored Light", 500);
+  // The status still says Saved from the settling Save: wait on the store,
+  // polling against a wall-clock deadline (like waitForSaved), not a count of
+  // attempts whose length depends on how slow each page read is.
+  const stored = Date.now() + 15000;
+  let seen;
+  for (;;) {
+    seen = {
+      stored: settings.get().appearance,
+      ...(await waitFor(() => run(`({ status: document.getElementById("save-status").className,
+        saveDisabled: document.getElementById("save").disabled })`), "Save never stored Light (a read failed)", 1)),
+    };
+    if (seen.stored === "light" && seen.status === "status ok" && !seen.saveDisabled) break;
+    if (Date.now() >= stored) throw new Error(`Save never stored Light; last: ${JSON.stringify(seen)}`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
   await waitFor(async () => (await pageInk(win)) === INK.light, "Settings did not re-theme to light after Save", 300);
   const afterSave = await snapshot();
   check("Save stores the appearance", savedAppearance() === "light" && settings.get().appearance === "light",
