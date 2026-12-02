@@ -222,7 +222,7 @@ test("every overlay dictation key has a keyboard route", () => {
   const { DEFAULTS } = require("../main/settings");
   // Panel actions (the update card, a failed take's recovery row) aren't
   // dictation keys; their own keyboard routes are pinned in PANEL_ROUTES.
-  const keys = [...html.matchAll(/<button id="([a-z-]+)"/g)]
+  const keys = [...html.matchAll(/<button [^>]*\bid="([a-z-]+)"/g)]
     .map((m) => m[1])
     .filter((id) => !id.startsWith("update-") && !id.startsWith("take-"));
   assert.deepStrictEqual(
@@ -253,7 +253,7 @@ for (const [id, route] of Object.entries(KEYBOARD_ROUTES)) {
 }
 
 test("a failed take's Retry and Discard send their pipeline channel", () => {
-  const ids = [...html.matchAll(/<button id="(take-[a-z-]+)"/g)].map((m) => m[1]);
+  const ids = [...html.matchAll(/<button [^>]*\bid="(take-[a-z-]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(ids.sort(), Object.keys(PANEL_ROUTES).sort(), "a new take- button needs a route in PANEL_ROUTES");
   for (const [id, route] of Object.entries(PANEL_ROUTES)) {
     const rig = createOverlayVm({ elements: true });

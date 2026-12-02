@@ -43,20 +43,29 @@
   },
   "overrides": [
     {
-      // Markup a11y findings in the renderer pages: 84 across 6 files.
-      "includes": ["renderer/**/*.html"],
+      // Native checkboxes styled as switches (role="switch"): the browser
+      // exposes their checked state, so a static aria-checked would only go
+      // stale.
+      "includes": ["renderer/settings.html"],
+      "linter": { "rules": { "a11y": { "useAriaPropsForRole": "off" } } }
+    },
+    {
+      // Scrollable <pre> boxes take tabindex="0" so the keyboard can scroll
+      // them, with an aria-label naming them. Giving them a role instead
+      // changes what screen readers announce: a separate a11y decision.
+      "includes": ["renderer/settings.html", "renderer/command.html"],
       "linter": {
         "rules": {
-          "a11y": {
-            "useButtonType": "off",
-            "useAriaPropsForRole": "off",
-            "useAriaPropsSupportedByRole": "off",
-            "noNoninteractiveTabindex": "off",
-            "useSemanticElements": "off",
-            "noLabelWithoutControl": "off"
-          }
+          "a11y": { "noNoninteractiveTabindex": "off", "useAriaPropsSupportedByRole": "off" }
         }
       }
+    },
+    {
+      // role="group"/"list"/"region" on divs the scripts fill and the
+      // stylesheet lays out; <fieldset>/<ul>/<section> bring their own
+      // default styling, so the swap is a restyle, not a lint fix.
+      "includes": ["renderer/settings.html"],
+      "linter": { "rules": { "a11y": { "useSemanticElements": "off" } } }
     },
     {
       // Stylesheet findings: 24 across 3 files.

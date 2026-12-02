@@ -746,15 +746,15 @@ test("settings action rows keep their fields visually separate", () => {
   for (const [name, pattern] of [
     [
       "STT Hugging Face field",
-      /<input id="stt-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button id="stt-hf-find"/,
+      /<input id="stt-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button [^>]*\bid="stt-hf-find"/,
     ],
     [
       "cleanup Hugging Face field",
-      /<input id="cleanup-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button id="cleanup-hf-find"/,
+      /<input id="cleanup-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button [^>]*\bid="cleanup-hf-find"/,
     ],
     [
       "cleanup model field",
-      /<input id="cleanup-model"[\s\S]*?\/>\s*<datalist id="cleanup-model-list"><\/datalist>\s*<div class="row">\s*<button id="cleanup-fetch-models"/,
+      /<input id="cleanup-model"[\s\S]*?\/>\s*<datalist id="cleanup-model-list"><\/datalist>\s*<div class="row">\s*<button [^>]*\bid="cleanup-fetch-models"/,
     ],
   ]) {
     assert.match(html, pattern, `${name} should precede its action row`);
@@ -905,7 +905,7 @@ test("Save never closes Settings; the footer's Close button does", () => {
   assert.ok(save.length > 0, "saveSettings must exist");
   assert.doesNotMatch(save, /settings:close/, "Save must not close the window");
   const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
-  assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
+  assert.match(footer, /<button [^>]*\bid="close"[^>]*>Close<\/button>\s*<button [^>]*\bid="save" class="primary"[^>]*>Save<\/button>/);
   assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
   // The close question's own Save / Discard (epic #427 M2) is exercised in
   // settings-smoke.js and test/windows.test.js, not pinned here.

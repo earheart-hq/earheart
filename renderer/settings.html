@@ -19,40 +19,40 @@
         <p data-i18n="settings.pressTheHotkeySpeakPress">Press the hotkey, speak, press it again — your words appear where you type.</p>
       </div>
       <p id="commands-status" class="status" role="status"></p>
-      <button id="commands" class="ghost"><span data-i18n="tray.commands">Commands…</span> <span id="commands-shortcut"></span></button>
+      <button type="button" id="commands" class="ghost"><span data-i18n="tray.commands">Commands…</span> <span id="commands-shortcut"></span></button>
     </header>
 
     <div class="deck">
       <nav id="tabs" aria-label="Settings sections" data-i18n-attr="aria-label:settings.tabsAriaLabel">
-        <button class="tab active" id="tabbtn-general" data-tab="general" aria-current="true">
+        <button type="button" class="tab active" id="tabbtn-general" data-tab="general" aria-current="true">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
           <span class="tab-label" data-i18n="settings.general">General</span>
         </button>
-        <button class="tab" data-tab="live">
+        <button type="button" class="tab" data-tab="live">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></svg>
           <span class="tab-label" data-i18n="settings.liveTranscript">Live transcript</span>
         </button>
-        <button class="tab" data-tab="stt">
+        <button type="button" class="tab" data-tab="stt">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>
           <span class="tab-label" data-i18n="settings.speechtotext">Speech-to-text</span>
         </button>
-        <button class="tab" data-tab="cleanup">
+        <button type="button" class="tab" data-tab="cleanup">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
           <span class="tab-label" data-i18n="settings.cleanup">Cleanup</span>
         </button>
-        <button class="tab" data-tab="snippets">
+        <button type="button" class="tab" data-tab="snippets">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M21 5H3"></path><path d="M15 12H3"></path><path d="M17 19H3"></path></svg>
           <span class="tab-label" data-i18n="settings.snippets">Snippets</span>
         </button>
-        <button class="tab" data-tab="history">
+        <button type="button" class="tab" data-tab="history">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
           <span class="tab-label" data-i18n="settings.history">History</span>
         </button>
-        <button class="tab" data-tab="usage">
+        <button type="button" class="tab" data-tab="usage">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M5 21v-6"></path><path d="M12 21V3"></path><path d="M19 21V9"></path></svg>
           <span class="tab-label" data-i18n="settings.usage">Usage</span>
         </button>
-        <button class="tab" data-tab="advanced">
+        <button type="button" class="tab" data-tab="advanced">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
           <span class="tab-label" data-i18n="settings.advanced">Advanced</span>
         </button>
@@ -64,7 +64,7 @@
           <strong id="wizard-banner-title" data-i18n="settings.wizardBannerSet">You're set.</strong> <span id="wizard-saved-message"></span>
           <span id="wizard-cleanup-progress" class="hint"></span>
         </span>
-        <button id="wizard-banner-dismiss" class="ghost" data-i18n="settings.wizardBannerDismiss">Dismiss</button>
+        <button type="button" id="wizard-banner-dismiss" class="ghost" data-i18n="settings.wizardBannerDismiss">Dismiss</button>
       </div>
 
       <!-- General -->
@@ -79,7 +79,7 @@
             <label for="hotkey" data-i18n="settings.globalHotkey">Global hotkey</label>
             <div class="row">
               <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
-              <button id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
+              <button type="button" id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
             </div>
             <p class="hint">
               <span data-i18n="settings.hotkeyHint">Press to start dictating, again to stop and transcribe.</span>
@@ -113,7 +113,7 @@
             <label for="pause-hotkey" data-i18n="settings.pauseHotkey">Pause hotkey</label>
             <div class="row">
               <input id="pause-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
-              <button id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
+              <button type="button" id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
             </div>
             <p class="hint">
               <span data-i18n="settings.pauseHotkeyHint">Optional. Pauses and resumes the take without ending it.</span>
@@ -126,7 +126,7 @@
             <label for="discard-hotkey" data-i18n="settings.discardHotkey">Discard hotkey</label>
             <div class="row">
               <input id="discard-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
-              <button id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
+              <button type="button" id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
             </div>
             <p class="hint">
               <span data-i18n="settings.discardHotkeyHint">Optional. Throws away the dictation in progress.</span>
@@ -138,7 +138,7 @@
             <label for="correct-hotkey" data-i18n="settings.correctLastTranscriptHotkey">Correct last transcript hotkey</label>
             <div class="row">
               <input id="correct-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
-              <button id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
+              <button type="button" id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
             </div>
             <p class="hint"><span data-i18n="settings.correctHotkeyHint">Optional. Opens your last transcript to fix a spelling and remember it.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --correct-last</code>.</span></p>
             <p id="correct-hotkey-status" class="status" aria-live="polite"></p>
@@ -147,7 +147,7 @@
             <label for="palette-hotkey" data-i18n="settings.paletteHotkey">Commands hotkey</label>
             <div class="row">
               <input id="palette-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
-              <button id="palette-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
+              <button type="button" id="palette-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
             </div>
             <p class="hint"><span data-i18n="settings.paletteHotkeyHint">Opens navigation, actions and saved dictations. Leave empty to turn it off.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --palette</code>.</span></p>
             <p id="palette-hotkey-status" class="status" aria-live="polite"></p>
@@ -265,7 +265,7 @@
         <div class="card" id="accessibility-field" hidden>
           <div class="card-title" data-i18n="settings.autopastePermission">Auto-paste permission</div>
           <div class="row">
-            <button id="accessibility-fix" class="ghost" data-i18n="settings.accessibilityFix">Fix auto-paste permission…</button>
+            <button type="button" id="accessibility-fix" class="ghost" data-i18n="settings.accessibilityFix">Fix auto-paste permission…</button>
             <span id="accessibility-status" class="status" aria-live="polite"></span>
           </div>
           <p class="hint" data-i18n="settings.autopasteTypesIntoTheFocused">
@@ -328,7 +328,7 @@
             <label for="commands-hotkey" data-i18n="settings.commandsHotkey">Voice command hotkey</label>
             <div class="row">
               <input id="commands-hotkey" readonly placeholder="Not set — click, then press a key combination" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
-              <button id="commands-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
+              <button type="button" id="commands-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
             </div>
             <p class="hint"><span data-i18n="settings.optional">Optional.</span> <span data-os="darwin" hidden data-i18n="settings.commandsInMenuBar">Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden data-i18n="settings.commandsInTray">Also in the tray icon's menu.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --command</code>.</span></p>
             <p id="commands-hotkey-status" class="status" aria-live="polite"></p>
@@ -492,7 +492,7 @@
               <span id="stt-fetch-result" class="status" aria-live="polite"></span>
             </div>
             <div class="row">
-              <button id="stt-test" data-i18n="settings.sttTest">Test connection</button>
+              <button type="button" id="stt-test" data-i18n="settings.sttTest">Test connection</button>
               <span id="stt-test-result" class="status" aria-live="polite"></span>
             </div>
           </div>
@@ -615,7 +615,7 @@
                 </div>
               </div>
               <div class="row" id="cleanup-test-row">
-                <button id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
+                <button type="button" id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
                 <span id="cleanup-test-result" class="status" aria-live="polite"></span>
               </div>
             </div>
@@ -738,8 +738,8 @@
               </p>
               <pre id="prompt-offer-diff" class="prompt-diff" tabindex="0" aria-label="Changes from your prompt to the new default" hidden data-i18n-attr="aria-label:settings.promptOfferDiffAriaLabel"></pre>
               <div class="row">
-                <button id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
-                <button id="prompt-offer-keep" class="ghost" data-i18n="settings.promptOfferKeep">Keep mine</button>
+                <button type="button" id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
+                <button type="button" id="prompt-offer-keep" class="ghost" data-i18n="settings.promptOfferKeep">Keep mine</button>
               </div>
               <p id="prompt-offer-status" class="hint" role="status"></p>
             </div>
@@ -748,7 +748,7 @@
               <p class="hint" data-i18n="settings.baseInstructionsSentWithEvery">
                 Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.
               </p>
-              <button id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
+              <button type="button" id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
             </div>
           </div>
         </div>
@@ -855,7 +855,7 @@
         </div>
         <div class="row space-between history-head">
           <span class="muted" data-i18n="settings.recentTranscriptions">Recent transcriptions</span>
-          <button id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
+          <button type="button" id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
         </div>
         <p id="history-clear-status" class="status err" role="alert" hidden></p>
         <div class="history-search">
@@ -957,7 +957,7 @@
         <div class="card">
           <div class="card-title" data-i18n="settings.setupWizard">Setup wizard</div>
           <div class="row">
-            <button id="open-wizard" class="ghost" data-i18n="settings.openWizard">Run the setup wizard again…</button>
+            <button type="button" id="open-wizard" class="ghost" data-i18n="settings.openWizard">Run the setup wizard again…</button>
           </div>
           <p class="hint" data-i18n="settings.walksThroughHotkeyMicrophoneSpeechtotext">
             Runs setup again from the start. Nothing changes until you finish.
@@ -982,8 +982,8 @@
           </label>
           <div class="dl-bar" id="update-bar" hidden><div class="dl-fill" id="update-fill"></div></div>
           <div class="row">
-            <button id="update-action" class="ghost" data-i18n="rt.checkForUpdates">Check for updates</button>
-            <button id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
+            <button type="button" id="update-action" class="ghost" data-i18n="rt.checkForUpdates">Check for updates</button>
+            <button type="button" id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
           </div>
           <span id="update-status" class="status" aria-live="polite"></span>
           <!-- Everything the update brings, version by version — the full list
@@ -1001,7 +1001,7 @@
             Earheart <span id="version"></span> <span data-i18n="settings.aboutTagline">— private, hotkey-driven voice dictation. Free and open source (Apache 2.0).</span>
           </p>
           <div class="row">
-            <button id="open-logs" class="ghost" data-i18n="settings.openLogs">Open error log</button>
+            <button type="button" id="open-logs" class="ghost" data-i18n="settings.openLogs">Open error log</button>
             <span id="open-logs-result" class="status" aria-live="polite"></span>
           </div>
           <p class="hint" data-i18n="settings.errorsAreWrittenHereAttach">Errors are written here — attach it when reporting a problem.</p>
@@ -1013,8 +1013,8 @@
     <footer>
       <span id="model-dl-announce" class="sr-only" aria-live="polite"></span>
       <span id="save-status" class="status" aria-live="polite"></span>
-      <button id="close" data-i18n="settings.close">Close</button>
-      <button id="save" class="primary" data-i18n="settings.save">Save</button>
+      <button type="button" id="close" data-i18n="settings.close">Close</button>
+      <button type="button" id="save" class="primary" data-i18n="settings.save">Save</button>
     </footer>
 
     <script src="i18n.js"></script>
