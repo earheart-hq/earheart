@@ -18,24 +18,26 @@ const CLOSER = /<\/think>/gi;
 // text. `source` is what the model was given (transcript, selection); closers
 // it already contained may legitimately reappear in the answer.
 function stripThinking(text, { preserveWhitespace = false, source = "" } = {}) {
+  const sourceClosers = (String(source).match(CLOSER) || []).length;
   let answer = text;
-  while (LEADING_BLOCK.test(answer)) answer = answer.replace(LEADING_BLOCK, "");
-  // A response can hit its token/time limit before the closing tag. Treat
-  // everything after an unmatched leading opener as reasoning too; clean() will
-  // reject it when that leaves no answer; the pipeline preserves raw text.
-  if (/^\s*<think>/i.test(answer)) answer = "";
-  // R1-style chat templates put the opener in the prompt, so the reply starts
-  // mid-reasoning and only the closer arrives — sometimes more than once. The
-  // closers beyond those the source had are reasoning's, and so is everything
-  // up to the last of them, unless an opener comes first (then it's a mention).
-  // Runs after the paired rule, so a closer a leading block consumed can't
-  // take an answer with it.
-  const closers = [...answer.matchAll(CLOSER)];
-  const extra = closers.length - (String(source).match(CLOSER) || []).length;
-  if (extra > 0) {
-    const last = closers[extra - 1];
-    const end = last.index + last[0].length;
-    if (!/<think>/i.test(answer.slice(0, last.index))) answer = answer.slice(end);
+  for (;;) {
+    while (LEADING_BLOCK.test(answer)) answer = answer.replace(LEADING_BLOCK, "");
+    // A response can hit its token/time limit before the closing tag. Treat
+    // everything after an unmatched leading opener as reasoning too; clean()
+    // will reject it when that leaves no answer; the pipeline preserves raw text.
+    if (/^\s*<think>/i.test(answer)) return "";
+    // R1-style chat templates put the opener in the prompt, so the reply
+    // starts mid-reasoning and only the closer arrives — sometimes more than
+    // once, and sometimes followed by another paired block. While there are
+    // closers beyond those the source had, everything up to the first one is
+    // reasoning, unless an opener comes first (then it's a mention); after
+    // each cut the leading-block rule runs again. Runs after the paired rule,
+    // so a closer a leading block consumed can't take an answer with it.
+    const closers = [...answer.matchAll(CLOSER)];
+    if (closers.length <= sourceClosers) break;
+    const first = closers[0];
+    if (/<think>/i.test(answer.slice(0, first.index))) break;
+    answer = answer.slice(first.index + first[0].length);
   }
   return preserveWhitespace ? answer : answer.trim();
 }
