@@ -116,9 +116,14 @@ test("requestJson: a body-read deadline that net.fetch reports as AbortError is 
     status: 200,
     json: () =>
       new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () =>
-          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
-        );
+        // A real body read holds its socket open; without a stand-in, the
+        // unref'd AbortSignal.timeout timer is all that is left and Node 22's
+        // test runner sees an empty event loop before the deadline fires.
+        const socket = setTimeout(() => {}, 60_000);
+        init.signal.addEventListener("abort", () => {
+          clearTimeout(socket);
+          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+        });
       }),
   }));
   const err = await requestJson("https://api.example.test/v1/x", POST, { ...opts, timeoutMs: 30 }).catch((e) => e);
