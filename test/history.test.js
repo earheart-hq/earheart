@@ -50,6 +50,66 @@ test("history preserves a corrupt file before accepting new entries", async (t) 
   assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")), []);
 });
 
+test("history that can't be read is never overwritten by a new entry", async (t) => {
+  // An unreadable file (EACCES, a locked file on Windows) used to load as an
+  // empty list, and the next add() replaced it, losing every transcript in it
+  // (#427 audit 01 L10). usage.js already refuses to write in that case.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "history.json");
+  const body = JSON.stringify([{ id: "kept-1", text: "precious words", at: "2026-01-01T00:00:00.000Z" }]);
+  fs.writeFileSync(file, body);
+  const history = loadHistory(dir);
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return realRead.call(this, p, ...rest);
+  };
+  try {
+    history.add({ text: "new words" }, { enabled: true, limit: 100 });
+    assert.strictEqual(history.list()[0].text, "new words", "this session still shows it");
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    fs.readFileSync = realRead;
+  }
+  assert.strictEqual(fs.readFileSync(file, "utf8"), body);
+});
+
+test("history keeps a copy of a file whose bad rows it is about to drop", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "history.json");
+  const body = JSON.stringify([{ id: "a", text: "good" }, { id: "b", text: 42 }, null]);
+  fs.writeFileSync(file, body);
+  const history = loadHistory(dir);
+  history.add({ text: "new" }, { enabled: true, limit: 100 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const backup = fs.readdirSync(dir).find((name) => name.startsWith("history.json.corrupt-"));
+  assert.ok(backup, "the rows that didn't load are kept somewhere");
+  assert.strictEqual(fs.readFileSync(path.join(dir, backup), "utf8"), body);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, "utf8")).map((e) => e.text), ["new", "good"]);
+});
+
+test("history copies a file with bad rows aside once, not on every launch", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify([{ id: "a", text: "good" }, null]));
+  for (let launch = 0; launch < 3; launch++) {
+    assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["good"]);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.strictEqual(fs.readdirSync(dir).filter((name) => name.startsWith("history.json.corrupt-")).length, 1);
+});
+
+test("history.list() hands out a copy, so a caller can't reorder History", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const history = loadHistory(dir);
+  history.add({ text: "one" }, { enabled: true, limit: 100 });
+  history.list().length = 0;
+  assert.strictEqual(history.list().length, 1);
+});
+
 test("history removes a temp file when the replacement fails", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

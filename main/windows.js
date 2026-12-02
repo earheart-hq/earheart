@@ -81,6 +81,15 @@ let overlayWakeRejoin = null;
 
 const alive = (win) => Boolean(win && !win.isDestroyed());
 
+// Load a page without leaving a floating promise: a window closed or
+// re-navigated mid-load rejects with ERR_ABORTED, which would otherwise end
+// up as an unhandled rejection in the log, hiding a real load failure.
+function loadPage(win, role, file, options) {
+  Promise.resolve(win.loadFile(path.join(RENDERER, file), options)).catch((err) =>
+    logger.warn(`${role} window: page load failed: ${err?.message || err}`)
+  );
+}
+
 // Every app window goes through here: the same preload with this window's role
 // (preload.js gives each role only the IPC channels its page uses; the role
 // travels on the renderer's command line, out of the page's reach), context
@@ -232,7 +241,12 @@ function init() {
   ipcMain.on("overlay:drag-end", () => {
     overlayDragOrigin = null;
     if (!overlayCustomPosition) return;
-    settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    try {
+      settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    } catch (err) {
+      // The card stays where it was dragged for this session.
+      logger.warn(`could not save the overlay position: ${err.message}`);
+    }
   });
 
   // The live transcript grows the overlay's content upward (the card stays pinned
@@ -337,7 +351,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   // re-asserts the bit on every show and depends on this call having stayed on that
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  overlayWindow.loadFile(path.join(RENDERER, "overlay.html"));
+  loadPage(overlayWindow, "overlay", "overlay.html");
   const win = overlayWindow;
   win.webContents.on("render-process-gone", () => {
     if (win !== overlayWindow) return; // a replaced window's last gasp
@@ -655,7 +669,7 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     ...(fromWizard ? { wizard: "1" } : {}),
     ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
   };
-  const load = (win) => win.loadFile(path.join(RENDERER, "settings.html"), Object.keys(query).length ? { query } : undefined);
+  const load = (win) => loadPage(win, "settings", "settings.html", Object.keys(query).length ? { query } : undefined);
   if (alive(settingsWindow)) {
     if (fromWizard || destination) {
       const target = settingsWindow;
@@ -746,7 +760,7 @@ function openCorrection(entry = null) {
     width: 720, height: 780, minWidth: 520, minHeight: 600,
     title: t("window.correction.title"),
   });
-  correctionWindow.loadFile(path.join(RENDERER, "correction.html"));
+  loadPage(correctionWindow, "correction", "correction.html");
   correctionWindow.on("close", (event) => {
     if (!confirmCorrectionClose()) event.preventDefault();
   });
@@ -823,7 +837,7 @@ function openCommand({ onClosed } = {}) {
     webPreferences: { backgroundThrottling: false },
   });
   commandWindow.setAlwaysOnTop(true, "screen-saver");
-  commandWindow.loadFile(path.join(RENDERER, "command.html"));
+  loadPage(commandWindow, "command", "command.html");
   commandWindow.once("ready-to-show", () => {
     if (alive(commandWindow)) commandWindow.showInactive();
   });
@@ -862,7 +876,7 @@ function openWizard() {
     minHeight: 560,
     title: t("window.wizard.title"),
   });
-  wizardWindow.loadFile(path.join(RENDERER, "wizard.html"));
+  loadPage(wizardWindow, "wizard", "wizard.html");
   wizardWindow.on("closed", () => {
     wizardWindow = null;
   });
@@ -875,12 +889,6 @@ function closeWizard() {
 
 function closeSettings() {
   if (alive(settingsWindow)) settingsWindow.close();
-}
-
-// True when `contents` is the Settings window's own page: the agent:* handlers
-// (#345) accept requests from nowhere else.
-function isSettingsContents(contents) {
-  return alive(settingsWindow) && settingsWindow.webContents === contents;
 }
 
 function sendToSettings(channel, payload) {
@@ -928,7 +936,6 @@ function refreshInk() {
 }
 
 module.exports = {
-  isSettingsContents,
   init,
   INK_COLORS,
   inkColor,

@@ -32,8 +32,7 @@ const {
 } = require("../util/clean-budget");
 const {
   transformContextNeed,
-  TRANSFORM_TRUNCATED_MESSAGE,
-  TRANSFORM_EMPTY_MESSAGE,
+  transformError,
 } = require("../util/transform-turn");
 const { cleanupUserTurn, cleanupTurnPrefix, cleanupSamplingOptions, cleanupChatWrapper } = require("../util/cleanup-turn");
 
@@ -81,10 +80,24 @@ let cleanupContextSize = 0;
 // asked for it again on every dictation; 0 = none failed.
 let cleanupGrowFailedAt = 0;
 
+// A failure crosses the process boundary as its message plus, when they are
+// strings, its `code` and `name` — host.js rebuilds the Error from them, so
+// callers classify on those rather than on the English text.
 function reply(id, promise) {
   Promise.resolve(promise)
     .then((result) => port.postMessage({ id, ok: true, result }))
-    .catch((err) => port.postMessage({ id, ok: false, error: String(err && err.message || err) }));
+    .catch((err) => {
+      const msg = { id, ok: false, error: String(err && err.message || err) };
+      if (typeof err?.code === "string") msg.code = err.code;
+      if (typeof err?.name === "string" && err.name !== "Error") msg.name = err.name;
+      port.postMessage(msg);
+    });
+}
+
+// A cleanup op stopped by cancel-clean. Named like a DOM abort so callers'
+// AbortError checks see it; the message is kept as callers have always seen it.
+function cancelledError() {
+  return Object.assign(new Error("cleanup cancelled"), { name: "AbortError", code: "CLEANUP_CANCELLED" });
 }
 
 // Interim { id, progress } sender for a request, throttled at the source so a
@@ -190,8 +203,17 @@ async function loadStt({ dir, sherpa, modelId }) {
 
 // Builtin recognition ignores the per-request HTTP language option. Language
 // behavior comes from the selected model configuration.
-async function transcribe({ wav }) {
+//
+// `modelId` names the model the caller loaded for this request. Another
+// caller's load-stt can land in between (a Settings test during a dictation),
+// so a request for a model that is no longer resident is refused with
+// STT_MODEL_MISMATCH rather than decoded on the wrong one. A request without
+// one (scripts) takes whatever is resident.
+async function transcribe({ wav, modelId }) {
   if (!recognizer) throw new Error("STT model not loaded");
+  if (modelId && modelId !== sttModelId) {
+    throw Object.assign(new Error("Another speech model was loaded in the meantime"), { code: "STT_MODEL_MISMATCH" });
+  }
   const buf = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   const { samples, sampleRate } = wavToFloat32(buf);
   const stream = recognizer.createStream();
@@ -333,7 +355,7 @@ function queuedCleanupOp(fn, operationId, cancellable = true) {
   if (cancellable) cleanupAborts.set(ac, operationId);
   const run = cleanupQueue.then(async () => {
     try {
-      if (ac.signal.aborted) throw new Error("cleanup cancelled");
+      if (ac.signal.aborted) throw cancelledError();
       return await fn(ac.signal);
     } finally {
       cleanupAborts.delete(ac);
@@ -469,8 +491,11 @@ function transcriptTokens(transcript) {
 async function clean({ model, operationId, transcript, systemPrompt, sampling, outputRatio }, emitProgress) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    // A load can't be interrupted, but sizing the context for a turn that was
+    // cancelled meanwhile would be wasted work.
+    if (signal.aborted) throw cancelledError();
     await fitCleanupContext(model, systemPrompt, outputRatio);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     // Re-prompting with the same leading text re-uses the context's evaluated
@@ -541,6 +566,7 @@ async function fitTransformContext(turnTokens, maxTokens) {
 async function transform({ model, operationId, turn, maxTokens, sampling }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     let turnTokens;
     try {
       turnTokens = llamaModel.tokenize(turn).length;
@@ -548,7 +574,7 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
       turnTokens = Math.ceil(turn.length / 2);
     }
     await fitTransformContext(turnTokens, maxTokens);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     const { responseText, stopReason } = await session.promptWithMeta(turn, {
@@ -556,9 +582,9 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
       signal,
       maxTokens,
     });
-    if (stopReason === "maxTokens") throw new Error(TRANSFORM_TRUNCATED_MESSAGE);
+    if (stopReason === "maxTokens") throw transformError("TRANSFORM_TRUNCATED");
     const text = responseText || "";
-    if (!text.trim()) throw new Error(TRANSFORM_EMPTY_MESSAGE);
+    if (!text.trim()) throw transformError("TRANSFORM_EMPTY");
     return text;
   }, operationId);
 }
@@ -570,9 +596,10 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
 async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     // Sized as clean() will size it, so the primed state survives to the turn.
     if (systemPrompt !== undefined) await fitCleanupContext(model, systemPrompt, outputRatio);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     await session.preloadPrompt(text || "", { signal });

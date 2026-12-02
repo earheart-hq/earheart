@@ -259,6 +259,21 @@ test("full disk: the temp file is removed, nothing half-written remains, and the
   assert.equal((await s.status()).lastError, null);
 });
 
+test("status() answers even when the recordings folder can't be listed", async (t) => {
+  // Settings asks for status() on open; an unreadable folder (EACCES) used to
+  // reject it through the key check's own listing.
+  const denied = {
+    ...fs,
+    readdirSync() {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    },
+  };
+  const { s } = store(t, { fs: denied });
+  const status = await s.status();
+  assert.equal(status.count, 0);
+  assert.equal(status.key, "none");
+});
+
 test("expiry: older than the age limit goes, the rest stay", async (t) => {
   const h = store(t);
   await h.s.save(ID_A, wav(), { limits: LIMITS });

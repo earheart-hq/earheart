@@ -86,6 +86,23 @@ def test_unknown_provider_raises(monkeypatch):
         server.load_asr_model(server.ServerConfig(provider="gpu"))
 
 
+def test_honours_language_is_false_when_onnx_asr_moves_its_model_classes(monkeypatch):
+    # The detection imports onnx-asr internals; a release that moves them must
+    # not take the server down, only stop passing `language`.
+    monkeypatch.setitem(sys.modules, "onnx_asr.models.whisper", None)
+    assert server.honours_language(SimpleNamespace(asr=object())) is False
+
+
+def test_quantization_offers_only_int8(monkeypatch, capsys):
+    monkeypatch.delenv("EARHEART_STT_QUANTIZATION", raising=False)
+    monkeypatch.setattr(sys, "argv", ["earheart-stt", "--help"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    help_text = capsys.readouterr().out
+    assert "{int8}" in help_text
+    assert "None" not in help_text
+
+
 def test_honours_language_detects_whisper_and_canary():
     assert server.honours_language(SimpleNamespace(asr=object.__new__(WhisperHf)))
     assert server.honours_language(SimpleNamespace(asr=object.__new__(WhisperOrt)))

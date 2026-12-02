@@ -382,6 +382,27 @@ test("host: failures carry stable codes, and a worker exit keeps its exit code",
   await assert.rejects(failed, (err) => err.message === "STT model not loaded" && err.code === undefined);
 });
 
+test("host: a worker-reported error keeps its code and name across the process boundary", async () => {
+  // Callers classify a failure by err.code / err.name (a cancelled cleanup is
+  // an AbortError, a cut-off transform TRANSFORM_TRUNCATED), not by matching
+  // the English message, so both have to survive the trip.
+  const { child, host } = setup();
+  const failed = host.request("clean", {});
+  child.emit("message", {
+    id: child.sent[0].id, ok: false, error: "cleanup cancelled", code: "CLEANUP_CANCELLED", name: "AbortError",
+  });
+  await assert.rejects(failed, (err) => {
+    assert.strictEqual(err.message, "cleanup cancelled");
+    assert.strictEqual(err.code, "CLEANUP_CANCELLED");
+    assert.strictEqual(err.name, "AbortError");
+    return true;
+  });
+  // Only strings are taken: a malformed field can't become an engine code.
+  const odd = host.request("clean", {});
+  child.emit("message", { id: child.sent[1].id, ok: false, error: "x", code: { evil: 1 }, name: 7 });
+  await assert.rejects(odd, (err) => err.code === undefined && err.name === "Error");
+});
+
 test("the loadcheck deadline covers Metal init on the macOS CI runner with headroom", () => {
   // scripts/engine-smoke.js and --engine-check share it. Measured: 34.9 s for
   // getLlama({ gpu: "metal" }) on macos-latest (llama.cpp v0.5.0 compiles its
@@ -586,6 +607,22 @@ test("a peek in flight resolves null when the worker exits", async () => {
   const read = host.peek("memory");
   child.emit("exit", 1);
   assert.equal(await read, null);
+});
+
+test("host: a postMessage that throws rejects without leaving a pending entry behind", async () => {
+  // An argument that can't be structured-cloned (or a child torn down under
+  // us) makes postMessage throw synchronously. The request must reject at
+  // once and not linger in `pending`: a leftover entry keeps busy() true
+  // (blocking idle eviction), and its timer later stop()s whichever worker is
+  // current, failing a healthy successor's requests as ENGINE_EXITED.
+  const { child, host } = setup();
+  child.postMessage = () => {
+    throw new Error("An object could not be cloned.");
+  };
+  await assert.rejects(host.request("transcribe", {}, { timeoutMs: 20 }), /could not be cloned/);
+  assert.strictEqual(host.busy(), false, "the failed request is not left in flight");
+  await new Promise((r) => setTimeout(r, 40)); // past the request's deadline
+  assert.strictEqual(child.killed, false, "its timer must not retire the worker");
 });
 
 test("a failed peek reply resolves null", async () => {

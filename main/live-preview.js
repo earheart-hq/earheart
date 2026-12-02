@@ -232,7 +232,19 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
           pushRaw();
           scheduleCleanup(sid, cfg, signal);
         }
-      } else if (!final) {
+      } else if (final) {
+        // A final chunk at or behind the last committed one: a duplicate, or
+        // one whose decode finished after a later chunk's. A repeat of a range
+        // already kept changes nothing. Anything else can't extend the
+        // contiguous coverage, so the snapshot breaks, and its words are kept
+        // as exact-range salvage for the final pass.
+        const frames = wavSampleFrames(wav);
+        const valid = Number.isInteger(fromSample) && fromSample >= 0 && frames > 0;
+        if (!valid || !committedChunks.some((c) => c.from === fromSample && c.to === fromSample + frames)) {
+          broken = true;
+          if (text && valid) committedChunks.push({ from: fromSample, to: fromSample + frames, text });
+        }
+      } else {
         // In-progress chunk: replace the live tail. A stale in-progress result
         // for an already-committed seq must not resurrect its text.
         if (seq <= lastSeq) return;

@@ -12,11 +12,18 @@ GET  /health
 
 Because it speaks the standard API, it works with the Earheart desktop app —
 and with any other client that supports a custom OpenAI-compatible
-transcription endpoint (OpenWhispr, scripts using the OpenAI SDK, `curl`, …).
+transcription endpoint (OpenWhispr, scripts using the OpenAI SDK, `curl`, …)
+and sends a format it can decode. Audio is decoded with libsndfile: WAV, FLAC,
+OGG (Vorbis or Opus) and MP3 work; WebM, MP4/M4A and AAC (what a browser's
+MediaRecorder usually produces) do not, and get `400`, so convert those first.
+The `model` form field is accepted for compatibility and ignored: the server
+transcribes with the model it was started with (`GET /v1/models` names it).
 
 No audio ever leaves your machine.
 
 ## Quick start
+
+Needs Python 3.11 or newer (CI tests 3.11 and 3.14).
 
 From a checkout of this repo (with [uv](https://docs.astral.sh/uv/), recommended):
 
@@ -68,12 +75,18 @@ streamed body without a length stops being read, with `413`, once it passes
 that size.
 
 Decoded and resampling work is capped at 256 MiB for the complete
-simultaneously live working set: decoded float32 samples, downmix data, and
-the linear resampler's float64 sample, timeline, and result intermediates.
-This permits about 70 minutes of 16 kHz mono (no resampling), about 9 minutes
-of 8 kHz mono, or about 4 minutes of 44.1 kHz stereo; non-16-kHz durations
-include their projected 16 kHz output. Uploads that exceed the bound are
-rejected with `413` before decoding.
+simultaneously live working set: decoded float32 samples, downmix data, the
+low-passed copy a downsample interpolates, and the linear resampler's float64
+sample, timeline, and result intermediates. This permits about 70 minutes of
+16 kHz mono (no resampling), about 9 minutes of 8 kHz mono, or about 3
+minutes of 44.1 kHz stereo; non-16-kHz durations include their projected
+16 kHz output. Uploads that exceed the bound are rejected with `413` before
+decoding. The cap covers the decode only: the encoded upload (up to 64 MiB)
+is held in memory next to it, so one transcription's peak is about 320 MiB
+plus the model's own working memory.
+
+Audio above 16 kHz is low-passed before it is resampled, so nothing above
+8 kHz folds back into the speech band.
 
 One transcription runs at a time. Up to 4 are admitted at once (the one
 running and those waiting for it); more get `503` with a `Retry-After`
@@ -120,7 +133,7 @@ address without an API key, and when it accepts any host name.
 | `--port` | `EARHEART_STT_PORT` | `8484` | |
 | `--model` | `EARHEART_STT_MODEL` | `nemo-parakeet-tdt-0.6b-v3` | Multilingual (25 European languages) |
 | `--quantization` | `EARHEART_STT_QUANTIZATION` | full precision | `int8` is smaller and faster on CPU |
-| `--provider` | `EARHEART_STT_PROVIDER` | `cpu` | `cuda`, `tensorrt`, `coreml`, `directml` |
+| `--provider` | `EARHEART_STT_PROVIDER` | `cpu` | `cuda`, `tensorrt`, `coreml`, `directml` (see below for what each needs) |
 | `--cache-dir` | `EARHEART_STT_CACHE_DIR` | HF cache | Hugging Face cache root; several models can share it |
 | `--api-key` | `EARHEART_STT_API_KEY` | none | Require `Authorization: Bearer <key>`; prefer the env var (command lines are visible to other users) |
 | `--allowed-host` | `EARHEART_STT_ALLOWED_HOSTS` | loopback | Extra `Host` names to answer to; repeatable flag, comma-separated env var |
@@ -148,6 +161,13 @@ cd stt-server && uv run --extra gpu earheart-stt --provider cuda
 pip install "./stt-server[gpu]"
 earheart-stt --provider cuda
 ```
+
+What each provider needs installed (the server refuses to start when the
+chosen one is missing): `cuda` the `gpu` extra plus CUDA and cuDNN;
+`tensorrt` the `gpu` extra plus the TensorRT libraries; `coreml` the `cpu`
+extra on macOS (the macOS `onnxruntime` wheel includes it); `directml` the
+separate `onnxruntime-directml` wheel on Windows, installed in place of
+either extra's.
 
 The `gpu` extra installs only `onnxruntime-gpu`. Switching an existing
 environment between the extras with uv (`uv sync --extra gpu`) removes the

@@ -99,7 +99,7 @@ function retryable(failure) {
 // that piece is decoded (see takeSamples).
 function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
-  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0) };
+  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE };
   const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
   shape = { ...shape, quietRms };
   const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
@@ -121,7 +121,7 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     while (group < natural.length && natural[group] <= from) group++;
     ranges.push([from, edges[i], group]);
   }
-  return { ranges, floats };
+  return { ranges, floats, sampleRate };
 }
 
 // PCM16 full scale: wavToFloat32 divides by this.
@@ -161,11 +161,11 @@ const EMPTY_SPEECH_MAX_SEC = 2;
 // Up to EMPTY_RETRY_PAD_SEC a side, but never past maxSec in total: the
 // padded retry is a worker input like any other. Null when there is no room —
 // then the retry would be the same audio, and decode the same.
-function padded(samples, maxSec) {
-  const room = Math.floor((maxSec * SAMPLE_RATE - samples.length) / 2);
-  const pad = Math.min(Math.round(EMPTY_RETRY_PAD_SEC * SAMPLE_RATE), room);
+function padded(samples, maxSec, rate) {
+  const room = Math.floor((maxSec * rate - samples.length) / 2);
+  const pad = Math.min(Math.round(EMPTY_RETRY_PAD_SEC * rate), room);
   if (pad <= 0) return null;
-  return encodeWav(toPcm16(samples, pad), SAMPLE_RATE);
+  return encodeWav(toPcm16(samples, pad), rate);
 }
 
 function emptySpeechError() {
@@ -285,6 +285,9 @@ async function transcribeChunked(
     ok: false,
     attempts: 0,
   }));
+  // Every producer in the app writes SAMPLE_RATE, but a piece is cut, squeezed
+  // and re-encoded at the take's own rate, which the worker passes on too.
+  const rate = plan.sampleRate;
   let firstError = null;
   let consecutiveFailures = 0;
   let lastFailedGroup = null; // the group the budget last counted
@@ -304,7 +307,7 @@ async function transcribeChunked(
       const needsSqueeze = Number.isFinite(keepPauseSec);
       const merged =
         needsSoundCheck || needsSqueeze
-          ? mergedRuns(pieceSamples, SAMPLE_RATE, { minSoundSec })
+          ? mergedRuns(pieceSamples, rate, { minSoundSec })
           : null;
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
@@ -323,8 +326,8 @@ async function transcribeChunked(
       if (
         needsSoundCheck &&
         soundSecondsFromMerged(merged.runs) < minSoundSec &&
-        !containsSpeech(pieceSamples, SAMPLE_RATE) &&
-        (pieces.length > 1 || steadyBackground(pieceSamples, SAMPLE_RATE))
+        !containsSpeech(pieceSamples, rate) &&
+        (pieces.length > 1 || steadyBackground(pieceSamples, rate))
       ) {
         Object.assign(piece, { ok: true, text: "", noise: true });
         continue;
@@ -332,12 +335,12 @@ async function transcribeChunked(
       // A merged piece's long inner pauses are shortened for the decoder; any
       // other piece goes as recorded.
       const decodeSamples = needsSqueeze
-        ? squeezeFromMerged(pieceSamples, SAMPLE_RATE, merged, { keepPauseSec, minPauseSec })
+        ? squeezeFromMerged(pieceSamples, rate, merged, { keepPauseSec, minPauseSec })
         : pieceSamples;
       // squeezeFromMerged hands back the same array when it dropped nothing.
       const squeezed = decodeSamples !== pieceSamples;
       let pieceWav;
-      if (squeezed) pieceWav = encodeWav(toPcm16(decodeSamples), SAMPLE_RATE);
+      if (squeezed) pieceWav = encodeWav(toPcm16(decodeSamples), rate);
       else if (pieces.length === 1) pieceWav = wav;
       else pieceWav = wavSlice(wav, piece.fromFrame, piece.toFrame);
       let tries = 0;
@@ -346,21 +349,21 @@ async function transcribeChunked(
         piece.attempts++;
         try {
           let text = ((await runTranscribe(pieceWav, { onDecodeMs })) || "").trim();
-          if (!text && containsSpeech(pieceSamples, SAMPLE_RATE)) {
+          if (!text && containsSpeech(pieceSamples, rate)) {
             // Speech in, nothing out: one more try with room around it. A still
             // empty piece is a gap unless a covering live-preview salvage chunk
             // supplies its words during final assembly.
-            const paddedWav = padded(decodeSamples, maxSec);
+            const paddedWav = padded(decodeSamples, maxSec, rate);
             if (paddedWav) {
               piece.attempts++;
               text = ((await runTranscribe(paddedWav, { onDecodeMs })) || "").trim();
             }
             if (!text) {
-              const sec = (piece.toFrame - piece.fromFrame) / SAMPLE_RATE;
+              const sec = (piece.toFrame - piece.fromFrame) / rate;
               if (sec > EMPTY_SPEECH_MAX_SEC) throw emptySpeechError(); // lost: fails the piece below
               piece.unconfirmed = true;
               log?.warn(
-                `STT decode: piece ${(piece.fromFrame / SAMPLE_RATE).toFixed(1)}-${(piece.toFrame / SAMPLE_RATE).toFixed(1)}s ` +
+                `STT decode: piece ${(piece.fromFrame / rate).toFixed(1)}-${(piece.toFrame / rate).toFixed(1)}s ` +
                   `(${sec.toFixed(1)} s) heard speech but decoded to no text; awaiting covering salvage`
               );
             }
@@ -370,8 +373,8 @@ async function transcribeChunked(
           break;
         } catch (err) {
           if (stale()) return false;
-          const fromSec = (piece.fromFrame / SAMPLE_RATE).toFixed(1);
-          const toSec = (piece.toFrame / SAMPLE_RATE).toFixed(1);
+          const fromSec = (piece.fromFrame / rate).toFixed(1);
+          const toSec = (piece.toFrame / rate).toFixed(1);
           log?.warn(
             `STT decode: piece ${fromSec}-${toSec}s attempt ${piece.attempts} failed:`,
             err?.message,

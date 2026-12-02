@@ -580,6 +580,27 @@ test("snapshotFinal keeps each committed chunk's sample range, even across a gap
   assert.deepStrictEqual(h.lp.snapshotFinal().chunks, [], "reset with the rest of the session");
 });
 
+test("a final chunk that arrives late keeps its words as salvage and breaks the snapshot", async () => {
+  // Out of order: chunk 1's decode lands before chunk 0's. Chunk 0 used to be
+  // dropped without a trace — its words were in neither the committed text
+  // nor the salvage the final pass falls back on (#427 audit 04 L8).
+  const h = harness();
+  h.setTranscribe(async () => "chunk one");
+  await h.lp.handleAudio(1, finalChunk(1, 16000, 16000));
+  h.setTranscribe(async () => "chunk zero");
+  await h.lp.handleAudio(1, finalChunk(0, 0, 16000));
+  const snap = h.lp.snapshotFinal();
+  assert.strictEqual(snap.broken, true);
+  assert.deepStrictEqual(snap.chunks, [
+    { from: 16000, to: 32000, text: "chunk one" },
+    { from: 0, to: 16000, text: "chunk zero" },
+  ]);
+  // A repeat of a chunk already kept adds nothing.
+  h.setTranscribe(async () => "chunk one");
+  await h.lp.handleAudio(1, finalChunk(1, 16000, 16000));
+  assert.strictEqual(h.lp.snapshotFinal().chunks.length, 2);
+});
+
 test("a failed final-chunk decode breaks the snapshot", async () => {
   const h = harness();
   h.setTranscribe(async () => {

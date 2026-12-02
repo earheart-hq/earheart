@@ -188,7 +188,14 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
   } catch (err) {
     throw settled(err) || transportError(err, url, failure);
   }
-  if (!res.ok) throw statusError(service, res.status, res.headers);
+  if (!res.ok) {
+    // The error body is never read; left unread it holds its connection until
+    // garbage collection. Released in the background: its outcome is moot.
+    Promise.resolve()
+      .then(() => res.body?.cancel?.())
+      .catch(() => {});
+    throw statusError(service, res.status, res.headers);
+  }
   try {
     return await readJson(res, url, failure);
   } catch (err) {
