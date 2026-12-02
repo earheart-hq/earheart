@@ -328,3 +328,22 @@ test("a refused alias keeps the draft and replaces nothing", async () => {
   assert.equal(e.transcript.value, "Run cube cuddle next.");
   assert.match(e.nodes.get("status").textContent, /already becomes “kubectl”.*Replace only/);
 });
+
+test("a refused open ({ ok: false, error }) is reported, not shown as an empty transcript", async () => {
+  const e = await editor({ invoke: (channel) =>
+    channel === "correction:get" ? { ok: false, error: "Not available from this window" } : undefined });
+  assert.equal(e.transcript.readOnly, true);
+  assert.equal(e.spelling.disabled, true);
+  assert.equal(e.nodes.get("status").textContent, "Could not open transcript: Not available from this window");
+});
+
+test("a refused Cancel or Esc close says so instead of doing nothing", async () => {
+  const e = await editor({ invoke: (channel) =>
+    channel === "correction:close" ? { ok: false, error: "Not available from this window" } : undefined });
+  await e.click("cancel");
+  assert.equal(e.nodes.get("status").textContent, "Not available from this window");
+  e.nodes.get("status").textContent = "";
+  e.transcript.focus();
+  await e.key("transcript", "Escape");
+  assert.equal(e.nodes.get("status").textContent, "Not available from this window");
+});

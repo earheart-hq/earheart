@@ -156,7 +156,12 @@ async function copy() {
   }
 }
 $("copy").addEventListener("click", copy);
-$("cancel").addEventListener("click", () => earheart.invoke("correction:close"));
+// Cancel and Esc close without copying; a refused close says so.
+async function close() {
+  const closed = /** @type {IpcFailure | undefined} */ (await earheart.invoke("correction:close"));
+  if (closed?.ok === false) $("status").textContent = closed.error || i18n.t("correction.closeFailed");
+}
+$("cancel").addEventListener("click", close);
 document.addEventListener("keydown", (event) => {
   if (compositionEvent(event)) return;
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); copy(); }
@@ -170,7 +175,7 @@ document.addEventListener("keydown", (event) => {
       transcript.setSelectionRange(start, start);
       $("status").textContent = i18n.t("correction.pendingCancelled");
       updateActions();
-    } else earheart.invoke("correction:close");
+    } else close();
   }
 });
 earheart.on("correction:notice", (notice) => {
@@ -191,6 +196,10 @@ updateActions();
 (async () => {
   try {
     const data = await earheart.invoke("correction:get");
+    // A get main refuses (main/ipc-guard.js) answers { ok: false, error }; it
+    // is no empty transcript to edit.
+    const refused = /** @type {IpcFailure} */ (/** @type {unknown} */ (data));
+    if (refused?.ok === false) throw new Error(refused.error);
     transcript.value = data.text || "";
     original = transcript.value;
     ready = true;
