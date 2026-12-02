@@ -349,10 +349,12 @@ app.whenReady().then(async () => {
     check("the cancelled backoff timer reloads nothing later", stray.length === 0, `${stray.length} stray reload(s)`);
 
     // ---- 5. A renderer that dies mid-reload comes back -------------------
-    // Its 3rd crash waits 2 s; kill the reload's renderer the moment that
-    // reload starts (its 4th crash, 4 s), before the page could load.
+    // Its 3rd crash waits 2 s; kill the reload's renderer as soon as that
+    // reload commits (its 4th crash, 4 s), before the page could finish
+    // loading. Not at did-start-loading: on macOS and Windows the reload's new
+    // renderer process doesn't exist yet there, so the kill would do nothing.
     const midFrom = events.length;
-    replacement.webContents.once("did-start-loading", () => replacement.webContents.forcefullyCrashRenderer());
+    replacement.webContents.once("did-navigate", () => replacement.webContents.forcefullyCrashRenderer());
     replacement.webContents.forcefullyCrashRenderer();
     const midGone = await nextEvent(replacement, "render-process-gone", midFrom, 9000);
     const secondGone =
