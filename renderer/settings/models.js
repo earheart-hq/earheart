@@ -1,22 +1,29 @@
 // Settings: built-in engines, model downloads, connection tests, and custom HF models.
 
+import { $ } from "../forms/dom.js";
+import { current, defaults, modelStatus, setModelStatus } from "./state.js";
+import {
+  clearStaleSaved, clearedKeys, collect, formDirty, markClean, reportDirty,
+} from "../settings.js";
+import { renderSetupBanner } from "./system.js";
+
 /* ---------- built-in engines + model management ---------- */
 
 // The settings UI offers a simple Built-in / External choice; anything that
 // isn't the in-process engine routes through the "remote" OpenAI-compatible
 // path, so the external option always maps to "remote".
-function engineValue(kind) {
+export function engineValue(kind) {
   const v = document.querySelector(`input[name="${kind}-engine"]:checked`).value;
   return v === "builtin" ? "builtin" : "remote";
 }
 
-function selectEngine(kind, engine) {
+export function selectEngine(kind, engine) {
   const v = engine === "builtin" ? "builtin" : "external";
   const radio = document.querySelector(`input[name="${kind}-engine"][value="${v}"]`);
   if (radio) radio.checked = true;
 }
 
-function syncEngine(kind) {
+export function syncEngine(kind) {
   const builtin =
     document.querySelector(`input[name="${kind}-engine"]:checked`).value === "builtin";
   $(`${kind}-builtin-fields`).hidden = !builtin;
@@ -26,7 +33,7 @@ function syncEngine(kind) {
   renderManage(kind);
 }
 
-function populateModelSelect(kind) {
+export function populateModelSelect(kind) {
   const select = $(`${kind}-builtin-model`);
   select.replaceChildren();
   for (const m of modelStatus[kind]) {
@@ -40,9 +47,9 @@ function populateModelSelect(kind) {
 // Per-kind handles to the live progress bar / status so download progress
 // events can find their row.
 const manage = { stt: {}, cleanup: {} };
-const modelDownloads = new Map();
+export const modelDownloads = new Map();
 
-function modelDownloadKey(kind, modelId) {
+export function modelDownloadKey(kind, modelId) {
   return `${kind}:${modelId}`;
 }
 
@@ -60,7 +67,7 @@ function showModelError(modelId, error) {
   if (kind) announceModelStatus(kind, modelId, error);
 }
 
-function renderManage(kind) {
+export function renderManage(kind) {
   const container = $(`${kind}-model-manage`);
   if (!container || !modelStatus) return;
   const modelId = $(`${kind}-builtin-model`).value;
@@ -160,7 +167,7 @@ async function downloadModel(kind, modelId) {
   }
 }
 
-async function finishModelDownload(result) {
+export async function finishModelDownload(result) {
   const { kind, modelId, ok, cancelled, error } = result;
   modelDownloads.delete(modelDownloadKey(kind, modelId));
   const selectedModelId = manage[kind]?.modelId;
@@ -192,7 +199,7 @@ i18n.onChange(() => {
 // earheart.invoke that never rejects: a throw in the handler, a channel the
 // bridge refuses, or no reply at all all come back as { ok: false, error },
 // the same shape as a handler's own failure (and the IPC guard's refusal).
-async function invokeSafe(channel, payload) {
+export async function invokeSafe(channel, payload) {
   try {
     const res = await (payload === undefined ? earheart.invoke(channel) : earheart.invoke(channel, payload));
     return res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") };
@@ -272,7 +279,7 @@ async function removeCustomModel(modelId) {
 // Re-pull model status and rebuild the dropdowns (custom models may have been
 // added or removed), keeping the current selection — or a `preferred` id per
 // kind, e.g. to select a model that was just added.
-async function refreshModels(preferred = {}) {
+export async function refreshModels(preferred = {}) {
   // A failed status read keeps the last one: the rows and selects stay as
   // they were rather than breaking on a refusal.
   const status = await invokeSafe("models:status");
@@ -280,7 +287,7 @@ async function refreshModels(preferred = {}) {
     console.warn("models:status failed:", status.error);
     return false;
   }
-  modelStatus = status;
+  setModelStatus(status);
   for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
     if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
       fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),

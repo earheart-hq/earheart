@@ -1,0 +1,17 @@
+// What the Settings and wizard page modules both start from (epic #427 M7).
+//
+// renderer/forms/ holds the form modules the two pages import (most of them
+// both pages; settings-form.js only Settings). Its package.json marks them as
+// ES modules for Node too, so the unit tests can import them; the pages load
+// them as <script type="module"> imports (no bundler).
+
+/** The page's element with this id. */
+export const $ = (id) => document.getElementById(id);
+
+/** A reply that should carry `field`, or a throw with why it doesn't: the IPC
+ * guard's { ok: false, error } refusal, or nothing at all. `t` is the window's
+ * translator. */
+export function loadedReply(reply, field, t) {
+  if (reply && typeof reply === "object" && reply[field]) return reply;
+  throw new Error(reply?.error || t("rt.noReply"));
+}

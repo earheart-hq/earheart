@@ -1,4 +1,22 @@
-// Settings: window bootstrap.
+// Settings: window bootstrap. settings.js runs bootSettings() once every
+// section module has loaded.
+
+import { $, loadedReply } from "../forms/dom.js";
+import {
+  current, modelStatus, platform, setBaseline, setCleanupStyles, setCurrent, setDefaults,
+  setFormReady, setFormattingStyles, setKeyStorage, setModelStatus, setPlatform, setPromptOffer,
+  setSavedSetup,
+} from "./state.js";
+import {
+  DUCK_STATUS_REFRESH_MS, adoptKeys, initMicrophonePolicy, markClean, populate, refreshDuckStatus,
+  renderCommandCapabilities, renderHotkeyStatus, renderPromptOffer, saveButton,
+  settingsChangesReady,
+} from "../settings.js";
+import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
+import { renderHistory } from "./history.js";
+import {
+  navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateState,
+} from "./system.js";
 
 /* ---------- init ---------- */
 
@@ -8,7 +26,7 @@
 // Retry. Close keeps working: an unloaded form has no edits.
 function showLoadFailure(err) {
   console.error("Settings failed to load:", err);
-  formReady = false;
+  setFormReady(false);
   document.querySelector("main").inert = true;
   saveButton.disabled = true;
   const status = $("save-status");
@@ -32,24 +50,19 @@ function showLoadFailure(err) {
   }
 }
 
-// A reply that should carry `field` but is the guard's refusal, or nothing.
-function loadedReply(reply, field) {
-  if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw new Error(reply?.error || i18n.t("rt.noReply"));
-}
-
-async function bootSettings() {
+export async function bootSettings() {
   try {
-    const data = loadedReply(await earheart.invoke("settings:get"), "settings");
-    current = data.settings;
-    baseline = sharedBaseline(current);
-    defaults = data.defaults;
-    platform = data.platform;
+    const data = loadedReply(await earheart.invoke("settings:get"), "settings", i18n.t);
+    setCurrent(data.settings);
+    setBaseline(sharedBaseline(current));
+    setDefaults(data.defaults);
+    setPlatform(data.platform);
+    setHotkeyPlatform(platform);
     showForPlatform(document, { platform, wayland: data.wayland });
-    cleanupStyles = data.cleanupStyles || [];
-    formattingStyles = data.formattingStyles || [];
-    promptOffer = data.promptOffer || null;
-    keyStorage = data.keyStorage || null;
+    setCleanupStyles(data.cleanupStyles || []);
+    setFormattingStyles(data.formattingStyles || []);
+    setPromptOffer(data.promptOffer || null);
+    setKeyStorage(data.keyStorage || null);
     adoptKeys(data);
     // A hotkey that failed at launch shows now, not after a Save — and before
     // the update and model round-trips below.
@@ -60,11 +73,11 @@ async function bootSettings() {
     $("version").textContent = `v${data.version}`;
     // The update card is optional: its failure must not block the form.
     try {
-      renderUpdateState(loadedReply(await earheart.invoke("updates:get"), "status"));
+      renderUpdateState(loadedReply(await earheart.invoke("updates:get"), "status", i18n.t));
     } catch (err) {
       console.warn("update state unavailable:", err);
     }
-    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt");
+    setModelStatus(loadedReply(await earheart.invoke("models:status"), "stt", i18n.t));
     for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
       if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
         fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
@@ -86,14 +99,14 @@ async function bootSettings() {
   initMicrophonePolicy();
   // A copy: hotkey capture edits `current` in place, and the banner must
   // name the saved hotkey, not an unsaved one.
-  savedSetup = structuredClone(current);
+  setSavedSetup(structuredClone(current));
   const query = new URLSearchParams(location.search);
   const destination = pendingNavigation || {
     fromWizard: query.has("wizard"), section: query.get("section"), model: query.has("model"),
     ...(query.has("query") ? { query: query.get("query"), entryId: query.get("entryId") } : {}),
   };
   if (destination.section !== "history" || typeof destination.query !== "string") renderHistory();
-  formReady = true;
+  setFormReady(true);
   try {
     await navigateSettings(destination);
   } catch (err) {
@@ -109,4 +122,3 @@ async function bootSettings() {
     if (!document.hidden) refreshDuckStatus();
   }, DUCK_STATUS_REFRESH_MS);
 }
-bootSettings();

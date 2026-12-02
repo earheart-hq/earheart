@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src blob:"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title data-i18n="window.settings.title">Earheart</title>
     <link rel="stylesheet" href="tokens.css" />
@@ -1030,7 +1030,6 @@
     <script src="snippets.js"></script>
     <script src="prompt-diff.js"></script>
     <script src="settings-sync.js"></script>
-    <script src="settings-form.js"></script>
     <script src="url-safety.js"></script>
     <script src="permission-status.js"></script>
     <script src="model-progress.js"></script>
@@ -1040,11 +1039,9 @@
     <script src="record-cues.js"></script>
     <script src="runtime-stats.js"></script>
     <script src="usage-stats.js"></script>
-    <script src="settings.js"></script>
-    <script src="settings/models.js"></script>
-    <script src="settings/history.js"></script>
-    <script src="settings/automation.js"></script>
-    <script src="settings/system.js"></script>
-    <script src="settings/init.js"></script>
+    <!-- The page itself: an ES module that imports its sections (settings/*.js)
+         and the shared form modules (forms/*.js). Deferred, so it runs after
+         the classic helpers above, whose globals it uses. -->
+    <script type="module" src="settings.js"></script>
   </body>
 </html>

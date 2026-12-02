@@ -33,7 +33,7 @@ async function checkPalette({ waitFor, check, invokeHandlers }) {
     await waitFor(() => run(`!document.getElementById("status").textContent.includes("Loading") && search.value === ${JSON.stringify(value)}`), "query not set");
   }
   try {
-    await waitFor(() => formRun('typeof formReady !== "undefined" && formReady'), "Settings not ready for Commands");
+    await waitFor(() => formRun('import("./settings/state.js").then(({ formReady }) => formReady)'), "Settings not ready for Commands");
     await formRun('document.getElementById("cleanup-dictionary").value = "unsaved palette draft"; document.getElementById("commands").focus()');
     form.focus();
     key(form, "K", [process.platform === "darwin" ? "meta" : "control"]);

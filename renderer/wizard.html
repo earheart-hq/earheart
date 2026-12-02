@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title data-i18n="window.wizard.title">Welcome to Earheart</title>
     <link rel="stylesheet" href="tokens.css" />
@@ -295,6 +295,8 @@
     <script src="model-progress.js"></script>
     <script src="ducking-status.js"></script>
     <script src="mic-policy.js"></script>
-    <script src="wizard.js"></script>
+    <!-- The page itself: an ES module (deferred, so it runs after the classic
+         helpers above, whose globals it uses). -->
+    <script type="module" src="wizard.js"></script>
   </body>
 </html>

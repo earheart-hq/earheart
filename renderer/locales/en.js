@@ -276,7 +276,7 @@
     "rt.fetching": "Fetching…",
     "rt.lookingUpVersions": "Looking up versions…",
     "rt.adding": "Adding…",
-    // Save status for hotkeys that failed to register (renderer/settings-form.js)
+    // Save status for hotkeys that failed to register (renderer/forms/settings-form.js)
     "rt.savedHotkeysNotChanged": "Saved, but the hotkeys could not be changed",
     "rt.savedHotkeyNotRegistered": "Saved, but the {field} could not be registered",
     "rt.hotkeySlotRecord": "hotkey",
@@ -856,7 +856,6 @@
     "wizard.getStarted": "Get started",
     "wizard.next": "Next",
     "wizard.finishSetup": "Finish setup",
-    "wizard.microphoneNumbered": "Microphone {number}",
     "wizard.noMicrophone": "No microphone found (or access was denied). You can pick one later in Settings.",
     "wizard.modelNoteDownloaded": "{note} · already downloaded",
     "wizard.summaryHotkey": "Hotkey",

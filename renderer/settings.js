@@ -1,26 +1,38 @@
-// Settings window renderer.
+// Settings window renderer: the index, hotkeys, microphone, the form's
+// populate/collect, and Save. An ES module (epic #427 M6), like the section
+// modules beside it in settings/; settings/init.js boots the page. The state
+// the sections share is in settings/state.js. The shared helpers (i18n,
+// hotkey-capture.js, settings-sync.js, …) are classic scripts settings.html
+// loads first, used here as the globals they define.
 
-let current = null; // settings object being edited
-// The shared fields as this window last saw them from main; sent with every
-// save (sharedBaseline in settings-sync.js).
-let baseline = null;
-let defaults = null;
-let platform = "linux";
-let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
-let keyStorage = null; // how main stores API keys (settings:get keyStorage)
-// Section → whether main holds an API key for it (settings:get keys). The key
-// itself never reaches this window: its field stays empty unless the user
-// types a new key, and an empty field saves as "keep the saved key".
-let keys = {};
+import { $ } from "./forms/dom.js";
+import {
+  checkOutputMode, num, numInRange, outputModeChanged, showStyleLabel, sliderStyle, sliderStyleId,
+  styleIndex, syncCleanupFields, takeMainOwned,
+} from "./forms/controls.js";
+import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
+import { HOTKEY_SLOTS, editableSettings, hotkeyFailures, hotkeySaveMessage } from "./forms/settings-form.js";
+import {
+  baseline, cleanupStyles, current, defaults, formBaseline, keyStorage, keys, modelStatus,
+  nextNavigation, platform, promptOffer, setBaseline, setCurrent, setFormBaseline, setKeyStorage,
+  setKeys, setPromptOffer,
+} from "./settings/state.js";
+import {
+  engineValue, finishModelDownload, invokeSafe, modelDownloadKey, modelDownloads, refreshModels,
+  renderManage, selectEngine, syncEngine,
+} from "./settings/models.js";
+import { renderRecordingsStatus } from "./settings/history.js";
+import {
+  collectFormatting, renderFormatting, renderSnippets, snippetEditorDirty, snippetsList,
+} from "./settings/automation.js";
+import { formSnapshot } from "./settings/system.js";
+import { bootSettings } from "./settings/init.js";
+
 // Section → the server (URL origin) its saved key was saved for, and the
 // sections whose saved key the last save removed because their server
 // changed (main/ipc/settings.js withResolvedKeys).
 let keyServers = {};
 let droppedKeys = new Set();
-let formattingStyles = []; // [{ id, label, hint }] — destination formatting styles
-let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
-
-const $ = (id) => document.getElementById(id);
 
 /* ---------- section index ---------- */
 
@@ -77,14 +89,13 @@ syncRailTooltips();
 // While a click-initiated glide is in flight, the spy would highlight every
 // entry the scroll passes through; hold the chosen one until the scroll settles.
 let spyHeld = false;
-let settingsNavigation = 0;
 
 // `focus` keeps focus on the index button (arrow-key roving); `focusSection`
 // commits focus into the section itself (click/Enter activation) so the next
 // Tab continues from the jumped-to section instead of the top of the page —
 // all sections are always in the DOM now, so without this the index saves
 // keyboard users nothing.
-function activateTab(name, { focus = false, focusSection = false } = {}) {
+export function activateTab(name, { focus = false, focusSection = false } = {}) {
   markActiveTab(name);
   if (focus) tabButtons.find((t) => t.dataset.tab === name)?.focus();
   const section = panels.find((p) => p.id === `tab-${name}`);
@@ -155,7 +166,7 @@ panelHost.addEventListener("scrollend", () => {
 tabButtons.forEach((tab, i) => {
   // Click covers Enter/Space on the focused button too (native semantics).
   tab.addEventListener("click", () => {
-    settingsNavigation++;
+    nextNavigation();
     activateTab(tab.dataset.tab, { focusSection: true });
   });
   tab.addEventListener("keydown", (event) => {
@@ -168,7 +179,7 @@ tabButtons.forEach((tab, i) => {
     if (!step) return;
     event.preventDefault();
     const next = tabButtons[(i + step + tabButtons.length) % tabButtons.length];
-    settingsNavigation++;
+    nextNavigation();
     activateTab(next.dataset.tab, { focus: true });
   });
 });
@@ -282,7 +293,7 @@ i18n.onChange(renderCommandsEngine);
 // What this OS can do, from main (settings:get commandCapabilities).
 // The reasons are main's own text; only the framing here is translated.
 let lastCommandCapabilities = null;
-function renderCommandCapabilities(caps) {
+export function renderCommandCapabilities(caps) {
   if (!caps) return;
   lastCommandCapabilities = caps;
   const parts = [];
@@ -299,11 +310,11 @@ i18n.onChange(() => renderCommandCapabilities(lastCommandCapabilities));
 
 /* ---------- background audio ---------- */
 
-const DUCK_STATUS_REFRESH_MS = 2000;
+export const DUCK_STATUS_REFRESH_MS = 2000;
 
 // The "Lower other audio while recording" status line, shared with the setup
 // wizard (renderer/ducking-status.js).
-const refreshDuckStatus = () => DuckingStatus.show($("duck-status"));
+export const refreshDuckStatus = () => DuckingStatus.show($("duck-status"));
 // A language change resets the line to its static default: say it again.
 i18n.onChange(() => refreshDuckStatus());
 
@@ -316,7 +327,7 @@ const RECORD_SOUND_PREVIEW_GAP_MS = 300;
 $("record-sound-test").addEventListener("click", () => {
   let ctx = null;
   try {
-    const percent = numInRange("record-sound-volume", defaults?.audio?.recordSoundVolumePercent ?? 60);
+    const percent = numInRange($("record-sound-volume"), defaults?.audio?.recordSoundVolumePercent ?? 60);
     ctx = new AudioContext();
     const volume = percent / 100;
     ctx.resume().catch(() => {});
@@ -330,54 +341,25 @@ $("record-sound-test").addEventListener("click", () => {
   }
 });
 
-// Saving from any section must preserve the configured device, even before
-// the user opens the microphone picker or grants microphone access.
-function showSavedMicrophone(deviceId) {
-  const select = $("mic-device");
-  if (deviceId && !select.querySelector(`option[value="${CSS.escape(deviceId)}"]`)) {
-    const saved = document.createElement("option");
-    saved.value = deviceId;
-    saved.textContent = i18n.t("rt.configuredMicrophone");
-    select.appendChild(saved);
-  }
-  select.value = deviceId || "";
-}
-
+// The picker itself is shared with the wizard (forms/microphones.js). Saving
+// from any section must preserve the configured device, even before the user
+// opens the picker or grants microphone access: populate() shows it first.
 async function loadMicrophones() {
   const select = $("mic-device");
-  const status = $("mic-device-status");
+  const listed = await listMicrophones(select, { document, mediaDevices: navigator.mediaDevices, t: i18n.t });
+  // Keep the current choice if device discovery is unavailable.
+  if (!listed) return;
   try {
-    // Ask for permission once so device labels are populated.
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop());
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const microphones = devices.filter(
-      (d) => d.kind === "audioinput" && d.deviceId !== "default"
-    );
-    microphones.forEach((d) => {
-      const existing = select.querySelector(`option[value="${CSS.escape(d.deviceId)}"]`);
-      if (existing) {
-        existing.textContent = d.label || existing.textContent;
-        return;
-      }
-      const option = document.createElement("option");
-      option.value = d.deviceId;
-      option.textContent = d.label || i18n.t("rt.microphoneNumbered", { n: String(select.length) });
-      select.appendChild(option);
-    });
-    if (
-      current.audio.deviceId &&
-      !microphones.some((d) => d.deviceId === current.audio.deviceId)
-    ) {
-      const configured = select.querySelector(`option[value="${CSS.escape(current.audio.deviceId)}"]`);
-      if (configured) {
-        configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-        status.textContent = i18n.t("rt.savedMicrophoneNotFound");
-      }
+    // Settings says so when the saved device isn't connected; the wizard, a
+    // first pass through the choices, keeps it plainly "configured".
+    const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
+    if (configured) {
+      configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
+      $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
     }
-    if (typeof onMicrophonesListed === "function") onMicrophonesListed(devices);
+    onMicrophonesListed(listed.devices);
   } catch {
-    // Keep the current choice if device discovery is unavailable.
+    // As with discovery itself: the picker keeps working without the report.
   }
 }
 
@@ -388,6 +370,8 @@ async function loadMicrophones() {
 // controls to draw the preview. So a choice made while enumeration runs can't
 // be overwritten by it.
 let micDevices = [];
+// The discovery the first focus started (settings-smoke awaits it).
+export let micDiscovery = null;
 let micClasses = null; // { records, available } once the probe answered
 
 function showMicPolicy(audio) {
@@ -402,7 +386,7 @@ function onMicrophonesListed(devices) {
   renderMicPolicy();
 }
 
-function renderMicPolicy() {
+export function renderMicPolicy() {
   const auto = $("mic-mode").value === "auto";
   $("mic-auto-options").hidden = !auto;
   // The probe answered with nothing: say the toggles may be inert here.
@@ -432,13 +416,13 @@ function renderMicPolicy() {
 }
 i18n.onChange(renderMicPolicy);
 
-async function initMicrophonePolicy() {
+export async function initMicrophonePolicy() {
   // The native picker needs permission for device labels. Start discovery
   // once, when a microphone control receives keyboard or pointer focus.
   const focusListeners = new AbortController();
   const discover = () => {
     focusListeners.abort();
-    loadMicrophones();
+    micDiscovery = loadMicrophones();
   };
   for (const id of ["mic-mode", "mic-bluetooth", "mic-virtual", "mic-device"]) {
     $(id).addEventListener("focus", discover, { signal: focusListeners.signal });
@@ -456,15 +440,11 @@ async function initMicrophonePolicy() {
 /* ---------- populate / collect ---------- */
 
 function showOutputMode(output) {
-  const mode = displayedOutputMode(output);
-  (
-    document.querySelector(`input[name="output-mode"][value="${mode}"]`) ||
-    document.querySelector('input[name="output-mode"][value="paste"]')
-  ).checked = true;
+  checkOutputMode(document, displayedOutputMode(output));
 }
 
 // The hotkey fields show `current`'s accelerators; no control holds them.
-function showHotkeys() {
+export function showHotkeys() {
   hotkeyInput.value = displayHotkey(current.hotkey);
   pauseHotkeyInput.value = displayHotkey(current.pauseHotkey || "");
   discardHotkeyInput.value = displayHotkey(current.discardHotkey || "");
@@ -473,7 +453,7 @@ function showHotkeys() {
   commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
 }
 
-function populate() {
+export function populate() {
   showHotkeys();
   $("activation-mode").value = current.activationMode || "toggle";
   $("double-tap-window").value = current.doubleTapWindowMs ?? 500;
@@ -530,7 +510,7 @@ function populate() {
   $("updates-remind").checked = current.updates?.remind !== false;
   $("max-seconds").value = current.audio.maxRecordingSeconds;
   $("duck-other-audio").checked = current.audio.duckOtherAudio === true;
-  showSavedMicrophone(current.audio.deviceId);
+  showSavedMicrophone($("mic-device"), current.audio.deviceId, { document, t: i18n.t });
   showMicPolicy(current.audio);
   $("duck-level").value = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;
   $("record-sounds").checked = current.audio.recordSounds === true;
@@ -556,7 +536,7 @@ $("activation-mode").addEventListener("change", () => {
   $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
 });
 
-function collect() {
+export function collect() {
   return {
     ...current,
     hotkey: current.hotkey,
@@ -643,21 +623,21 @@ function collect() {
       // on their own, and a tiny or negative cap ends every dictation at once.
       maxRecordingSeconds: Math.round(
         numInRange(
-          "max-seconds",
+          $("max-seconds"),
           current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds
         )
       ),
       duckOtherAudio: $("duck-other-audio").checked,
       duckLevelPercent: Math.round(
         numInRange(
-          "duck-level",
+          $("duck-level"),
           current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent
         )
       ),
       recordSounds: $("record-sounds").checked,
       recordSoundVolumePercent: Math.round(
         numInRange(
-          "record-sound-volume",
+          $("record-sound-volume"),
           current.audio?.recordSoundVolumePercent ?? defaults.audio.recordSoundVolumePercent
         )
       ),
@@ -665,7 +645,7 @@ function collect() {
     engines: {
       ...current.engines,
       // 0 (or blank) = never unload; otherwise the idle window in minutes.
-      idleUnloadMinutes: Math.round(numInRange("idle-unload", 0)),
+      idleUnloadMinutes: Math.round(numInRange($("idle-unload"), 0)),
     },
     history: {
       ...current.history,
@@ -675,27 +655,20 @@ function collect() {
     recordings: {
       ...current.recordings,
       keep: $("recordings-keep").checked,
-      maxAgeDays: Math.round(numInRange("recordings-days", current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)),
-      maxMegabytes: Math.round(numInRange("recordings-mb", current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)),
+      maxAgeDays: Math.round(numInRange($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)),
+      maxMegabytes: Math.round(numInRange($("recordings-mb"), current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)),
     },
     // Usage counts (#347): the switch and the time-saved typing baseline.
     usage: {
       ...current.usage,
       enabled: $("usage-enabled").checked,
-      typingWpm: Math.round(numInRange("typing-wpm", current.usage?.typingWpm ?? defaults.usage.typingWpm)),
+      typingWpm: Math.round(numInRange($("typing-wpm"), current.usage?.typingWpm ?? defaults.usage.typingWpm)),
     },
   };
 }
 
-function syncCleanupEnabled() {
-  const on = $("cleanup-enabled").checked;
-  const fields = $("cleanup-fields");
-  fields.classList.toggle("disabled", !on);
-  // The .disabled class dims and sets pointer-events:none, which blocks the
-  // mouse but leaves the controls in the tab order; `inert` also removes them
-  // from keyboard focus and the accessibility tree so the visual and real
-  // interactivity match.
-  fields.inert = !on;
+export function syncCleanupEnabled() {
+  syncCleanupFields($("cleanup-enabled"), $("cleanup-fields"));
 }
 $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
 
@@ -731,10 +704,7 @@ function populateCleanupStyle() {
   const c = current.cleanup;
   setStyleMode(c.style === "custom" ? "custom" : "preset");
 
-  let idx = cleanupStyles.findIndex((s) => s.id === c.style);
-  if (idx < 0) idx = cleanupStyles.findIndex((s) => s.id === "clean");
-  if (idx < 0) idx = 0;
-  $("cleanup-style").value = String(idx);
+  $("cleanup-style").value = String(styleIndex(cleanupStyles, c.style));
 
   const custom = c.custom || {};
   $("cleanup-temperature").value = custom.temperature ?? "";
@@ -746,14 +716,12 @@ function populateCleanupStyle() {
   syncStyleMode();
 }
 
-function renderStyleLabel() {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const style = cleanupStyles[idx];
+export function renderStyleLabel() {
+  const style = showStyleLabel(cleanupStyles, $("cleanup-style"), {
+    label: $("cleanup-style-label"),
+    hint: $("cleanup-style-hint"),
+  });
   if (!style) return;
-  $("cleanup-style-label").textContent = style.label;
-  $("cleanup-style-hint").textContent = style.hint;
-  // Without this the slider announces bare "0/1/2" to screen readers.
-  $("cleanup-style").setAttribute("aria-valuetext", `${style.label} — ${style.hint}`);
   // The custom pane's seed button tracks the slider's last position, which
   // persists while the preset pane is hidden.
   $("cleanup-custom-from-preset").textContent = i18n.t("rt.startFromPresetLabel", { label: style.label });
@@ -761,39 +729,24 @@ function renderStyleLabel() {
 
 // Show only the active mode's controls; `hidden` also removes the inactive
 // ones from the tab order and accessibility tree.
-function syncStyleMode() {
+export function syncStyleMode() {
   const custom = styleMode() === "custom";
   $("cleanup-style-preset").hidden = custom;
   $("cleanup-style-custom").hidden = !custom;
 }
 
-// Clamp a parsed number into [min, max], falling back when the field is blank
-// or unparseable so a stray entry never writes NaN into settings.
-function num(id, min, max, fallback) {
-  const v = parseFloat($(id).value);
-  if (!Number.isFinite(v)) return fallback;
-  return Math.min(max, Math.max(min, v));
-}
-
-// num() bounded by the field's own min/max attributes, so the markup stays the
-// one place each range is written down.
-function numInRange(id, fallback) {
-  return num(id, Number($(id).min), Number($(id).max), fallback);
-}
-
 function collectCleanupStyle() {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const style = styleMode() === "custom" ? "custom" : cleanupStyles[idx]?.id || "clean";
+  const style = styleMode() === "custom" ? "custom" : sliderStyleId(cleanupStyles, $("cleanup-style"));
   // A blanked field falls back to its saved value, not a neutral constant —
   // clearing a box must never silently change behaviour on save.
   const cur = current.cleanup.custom || {};
   return {
     style,
     custom: {
-      temperature: num("cleanup-temperature", 0, 2, cur.temperature ?? 0.2),
-      topP: num("cleanup-top-p", 0, 1, cur.topP ?? 1),
-      topK: Math.round(num("cleanup-top-k", 0, 200, cur.topK ?? 0)),
-      minP: num("cleanup-min-p", 0, 1, cur.minP ?? 0),
+      temperature: num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2),
+      topP: num($("cleanup-top-p"), 0, 1, cur.topP ?? 1),
+      topK: Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0)),
+      minP: num($("cleanup-min-p"), 0, 1, cur.minP ?? 0),
     },
   };
 }
@@ -806,8 +759,7 @@ document
 // Seed the custom fields from the preset the slider points at, so tweaking
 // can start from a known-good profile instead of whatever was last saved.
 $("cleanup-custom-from-preset").addEventListener("click", () => {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const sampling = cleanupStyles[idx]?.sampling;
+  const sampling = sliderStyle(cleanupStyles, $("cleanup-style"))?.sampling;
   if (!sampling) return;
   $("cleanup-temperature").value = sampling.temperature;
   $("cleanup-top-p").value = sampling.topP;
@@ -822,8 +774,7 @@ $("cleanup-custom-from-preset").addEventListener("click", () => {
 // decided on (settings.cleanupPromptOffer). An untouched earlier default only
 // needs a yes or no; an edited prompt shows what the new default changes
 // against theirs, so they can see what they would gain or lose.
-let promptOffer = null;
-function renderPromptOffer() {
+export function renderPromptOffer() {
   const box = $("prompt-offer");
   box.hidden = !promptOffer;
   if (!promptOffer) return;
@@ -863,7 +814,7 @@ async function answerPromptOffer(decision) {
   formBaseline.set(field, { value: field.value, checked: field.checked });
   current.cleanup = { ...current.cleanup, systemPrompt: result.systemPrompt, promptOfferDecided: result.promptOfferDecided };
   if (wasClean) markClean();
-  promptOffer = null;
+  setPromptOffer(null);
   renderPromptOffer();
 }
 $("prompt-offer-use").addEventListener("click", () => answerPromptOffer("use"));
@@ -908,7 +859,7 @@ function collectVocabPacks() {
 
 // What the cleanup prompt will carry: the user's terms plus the pack terms that
 // fit under the prompt cap, against the dictionary's own limits.
-function updateVocabCount() {
+export function updateVocabCount() {
   const user = vocabularyTerms($("cleanup-dictionary").value.split("\n"));
   const total = mergePromptTerms(user, collectVocabPacks()).length;
   const problem = dictionaryProblem(user);
@@ -991,17 +942,8 @@ function applySettingsChange({ previous, current: saved }) {
       // Surfaces as an error on Save.
     }
   }
-  current.overlay = saved.overlay;
-  current.customModels = saved.customModels;
-  current.updates = {
-    ...current.updates,
-    skippedVersion: saved.updates.skippedVersion,
-    lastSeenVersion: saved.updates.lastSeenVersion,
-  };
-  if (
-    previous.output.mode !== saved.output.mode ||
-    previous.output.restoreClipboard !== saved.output.restoreClipboard
-  ) {
+  takeMainOwned(current, saved);
+  if (outputModeChanged(previous, saved)) {
     const shownBefore = document.querySelector('input[name="output-mode"]:checked')?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);
@@ -1063,7 +1005,7 @@ function announceSettingsChange(message) {
   }, 4000);
 }
 
-const settingsChangesReady = followSettingsChanges(applySettingsChange);
+export const settingsChangesReady = followSettingsChanges(applySettingsChange);
 
 /* ---------- save ---------- */
 
@@ -1099,7 +1041,7 @@ const keyCleared = (section) => $(`${section}-key-clear`).value === "1";
 
 // The sections whose saved key a save removes: chosen for removal, with no
 // new key typed instead (a typed key replaces the saved one anyway).
-function clearedKeys() {
+export function clearedKeys() {
   return KEY_SECTIONS.filter((section) => keyCleared(section) && !$(`${section}-key`).value.trim());
 }
 
@@ -1115,8 +1057,8 @@ function urlOrigin(url) {
 
 // Take main's answer on which keys are saved (settings:get, or a save's reply
 // with its `settings`), and which server each was saved for.
-function adoptKeys(data) {
-  keys = data.keys || {};
+export function adoptKeys(data) {
+  setKeys(data.keys || {});
   keyServers = Object.fromEntries(KEY_SECTIONS.map((section) => [section, urlOrigin(data.settings?.[section]?.baseUrl)]));
   droppedKeys = new Set(Array.isArray(data.droppedKeys) ? data.droppedKeys : []);
 }
@@ -1126,7 +1068,7 @@ function adoptKeys(data) {
 const movesServer = (section) => urlOrigin($(`${section}-url`).value) !== keyServers[section];
 
 // Each key field's placeholder, its "Remove saved key" button and its note.
-function renderKeyStorage() {
+export function renderKeyStorage() {
   for (const section of KEY_SECTIONS) {
     const field = $(`${section}-key`);
     const value = field.value.trim();
@@ -1145,7 +1087,7 @@ function renderKeyStorage() {
 }
 
 // Back to "nothing typed, nothing to remove": on open and after a save.
-function resetKeyFields(sections = KEY_SECTIONS) {
+export function resetKeyFields(sections = KEY_SECTIONS) {
   for (const section of sections) {
     $(`${section}-key`).value = "";
     $(`${section}-key-clear`).value = "";
@@ -1164,7 +1106,7 @@ for (const section of KEY_SECTIONS) {
 // Plain http:// to another machine sends the key, audio and transcripts
 // unencrypted. Allowed, since a server on the local network is a real setup,
 // but said under the field (renderer/url-safety.js).
-function renderUrlWarnings() {
+export function renderUrlWarnings() {
   for (const section of KEY_SECTIONS) {
     $(`${section}-url-warning`).hidden = !plainHttpToRemote($(`${section}-url`).value);
   }
@@ -1184,7 +1126,7 @@ i18n.onChange(renderKeyStorage);
 // rejected one would describe a combination that is no longer there. Two kinds
 // are shown regardless: a result without an accelerator (an older main), and an
 // `unbound` one — a failed restore left the saved hotkey itself unregistered.
-function renderHotkeyStatus(status) {
+export function renderHotkeyStatus(status) {
   const rows = [
     [$("commands-hotkey-status"), status?.commandsHotkey, current.commands?.hotkey],
     [$("hotkey-status"), status?.hotkey, current.hotkey],
@@ -1271,7 +1213,7 @@ async function downloadSelectedModels(save) {
   }
 }
 
-const saveButton = $("save");
+export const saveButton = $("save");
 // Set before Save's first await, so a second click (or a programmatic one)
 // can't start another save while a download or the commit is in flight.
 let saving = false;
@@ -1294,7 +1236,7 @@ let savedForm = null;
 function formState() {
   return JSON.stringify({ settings: collect(), clearKeys: clearedKeys() });
 }
-function clearStaleSaved() {
+export function clearStaleSaved() {
   const save = $("save-status");
   if (savedForm === null || save.className !== "status ok") return;
   if (formState() === savedForm) return;
@@ -1316,20 +1258,20 @@ $("close").addEventListener("click", () => earheart.invoke("settings:close"));
 let cleanForm = null;
 // The same moment as settings, for the edits held only in `current` (the
 // hotkeys) that a reload must carry over (navigateSettings).
-let cleanSettings = null;
+export let cleanSettings = null;
 function editableState() {
   return JSON.stringify({ settings: editableSettings(collect()), clearKeys: clearedKeys() });
 }
 // The form now matches disk: after the first load, a Save, or a change main
 // saved into a form that had no edits.
-function markClean() {
+export function markClean() {
   if (!current) return;
   cleanForm = editableState();
   cleanSettings = collect();
-  formBaseline = formSnapshot();
+  setFormBaseline(formSnapshot());
   reportDirty();
 }
-function formDirty() {
+export function formDirty() {
   if (!current || cleanForm === null) return false;
   try {
     return snippetEditorDirty() || editableState() !== cleanForm;
@@ -1342,7 +1284,7 @@ function formDirty() {
 // Main holds the window's close while this is true (main/windows.js
 // requestSettingsClose). Sent only when it changes.
 let reportedDirty = false;
-function reportDirty() {
+export function reportDirty() {
   const dirty = formDirty();
   if (dirty === reportedDirty) return;
   reportedDirty = dirty;
@@ -1446,7 +1388,7 @@ async function saveSettings() {
   save.className = "status";
   const previous = current;
   try {
-    current = next;
+    setCurrent(next);
     // The controls stay live during the round-trip: remember what was sent, so
     // an edit made meanwhile is never vouched for by "Saved".
     const sent = formSnapshot();
@@ -1457,7 +1399,7 @@ async function saveSettings() {
     // A refused or malformed reply ({ ok: false, error }) saved nothing: keep
     // `current` as it was.
     if (!result?.settings) {
-      current = previous;
+      setCurrent(previous);
       throw new Error(result?.error || i18n.t("rt.noReply"));
     }
     // The Hugging Face add-model fields aren't settings: a Find versions
@@ -1467,8 +1409,8 @@ async function saveSettings() {
     const editedWhileSaving = [...returned.keys()].some(
       (el) => !/-hf-/.test(el.id) && !unchanged(el)
     );
-    current = result.settings;
-    baseline = sharedBaseline(current);
+    setCurrent(result.settings);
+    setBaseline(sharedBaseline(current));
     ownSaveEcho = echoKey({
       dictionary: current.cleanup?.dictionary || [], aliases: current.cleanup?.aliases || [],
       snippets: current.snippets || [], output: current.output, updates: current.updates,
@@ -1476,7 +1418,7 @@ async function saveSettings() {
     // A typed key is in main now: empty its field (unless edited meanwhile)
     // so the key leaves this window, and show the new status.
     if (result.keys) adoptKeys(result);
-    if (result.keyStorage) keyStorage = result.keyStorage;
+    if (result.keyStorage) setKeyStorage(result.keyStorage);
     resetKeyFields(KEY_SECTIONS.filter((section) =>
       unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`))));
     renderSnippets();
@@ -1560,3 +1502,8 @@ async function saveSettings() {
   return false;
 }
 
+
+/* ---------- boot ---------- */
+
+// Last, so every section module above has wired its controls first.
+bootSettings();
