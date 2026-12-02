@@ -26,6 +26,7 @@ const fs = require("node:fs");
 const { execFileAsync } = require("../util/exec-file");
 const deliver = require("../output/deliver");
 const { isTerminal, x11Identity: readX11Identity, macSecureInputActive } = require("../util/focus-target");
+const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
 
 const MODIFIER_WAIT_MS = 1500;
 
@@ -33,7 +34,15 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const PS = (script) => ["-NoProfile", "-NonInteractive", "-Command", script];
+// The scripts below are multi-line with embedded quotes: powershellArgs sends
+// them encoded, so argv quoting can't mangle them.
+const powershell = (exec, script, opts) => exec(powershellPath(), powershellArgs(script), opts);
+
+// macOS: the frontmost app as "pid|name". `unix id` is an integer, and in
+// AppleScript integer & text makes a list ({123, "|", "Finder"}, printed
+// "123, |, Finder"), so it is made text before the join.
+const MAC_FINGERPRINT_SCRIPT =
+  'tell application "System Events" to get ((unix id of first application process whose frontmost is true) as text) & "|" & (name of first application process whose frontmost is true)';
 
 // Windows: block (inside one PowerShell) until Shift/Ctrl/Alt/Win are all up,
 // or the deadline. Prints "released" or "held".
@@ -154,9 +163,9 @@ function createPlatform({
 
   async function sendCopy(signal) {
     if (platform === "darwin") {
-      await exec("osascript", ["-e", 'tell application "System Events" to keystroke "c" using command down'], { timeout: 5000, signal });
+      await exec(OSASCRIPT, ["-e", 'tell application "System Events" to keystroke "c" using command down'], { timeout: 5000, signal });
     } else if (platform === "win32") {
-      await exec("powershell.exe", PS("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')"), { timeout: 5000, signal });
+      await powershell(exec, "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')", { timeout: 5000, signal });
     } else {
       let last = null;
       for (const [cmd, args] of linuxCopyCommands()) {
@@ -180,11 +189,11 @@ function createPlatform({
   async function waitForModifiersReleased(ms = MODIFIER_WAIT_MS, signal) {
     try {
       if (platform === "win32") {
-        const out = await exec("powershell.exe", PS(WIN_MODIFIER_SCRIPT(ms)), { timeout: ms + 4000, signal });
+        const out = await powershell(exec, WIN_MODIFIER_SCRIPT(ms), { timeout: ms + 4000, signal });
         return String(out).trim() === "released";
       }
       if (platform === "darwin") {
-        const out = await exec("osascript", ["-l", "JavaScript", "-e", MAC_MODIFIER_SCRIPT(ms)], { timeout: ms + 4000, signal });
+        const out = await exec(OSASCRIPT, ["-l", "JavaScript", "-e", MAC_MODIFIER_SCRIPT(ms)], { timeout: ms + 4000, signal });
         return String(out).trim() === "released";
       }
     } catch (err) {
@@ -199,17 +208,15 @@ function createPlatform({
   async function fingerprint(signal) {
     try {
       if (platform === "darwin") {
-        const out = await exec("osascript", ["-e",
-          'tell application "System Events" to get (unix id of first application process whose frontmost is true) & "|" & (name of first application process whose frontmost is true)'],
-        { timeout: 5000, signal });
+        const out = await exec(OSASCRIPT, ["-e", MAC_FINGERPRINT_SCRIPT], { timeout: 5000, signal });
         const [pid, ...name] = String(out).trim().split("|");
         return pid ? { id: `mac:${pid}`, label: name.join("|") } : null;
       }
       if (platform === "win32") {
-        const out = await exec("powershell.exe", PS(`
+        const out = await powershell(exec, `
 Add-Type -Namespace E -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);'
 $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId($h, [ref]$p)
-"$($h.ToInt64())|$p|$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)"`), { timeout: 8000, signal });
+"$($h.ToInt64())|$p|$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)"`, { timeout: 8000, signal });
         const [hwnd, pid, name] = String(out).trim().split("|");
         return hwnd && hwnd !== "0" ? { id: `win:${hwnd}:${pid}`, label: name || "" } : null;
       }
@@ -239,4 +246,4 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
   return { captureSupport, fingerprintSupport, primarySelection, copyTarget, sendCopy, waitForModifiersReleased, fingerprint, secureInputActive };
 }
 
-module.exports = { createPlatform, isTerminal, MODIFIER_WAIT_MS };
+module.exports = { createPlatform, isTerminal, MODIFIER_WAIT_MS, MAC_FINGERPRINT_SCRIPT };

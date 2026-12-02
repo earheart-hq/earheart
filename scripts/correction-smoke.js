@@ -83,7 +83,9 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   settings.save = () => { throw new Error("simulated disk failure"); };
   try {
     await run('document.getElementById("remember").click()');
-    await waitFor(() => run('document.getElementById("status").textContent.includes("simulated disk failure")'), "save failure missing");
+    // The raw write error is for the log; the editor shows the generic text (error-text.js).
+    const failedText = JSON.stringify(require("../main/i18n").t("error.generic"));
+    await waitFor(() => run(`document.getElementById("status").textContent.includes(${failedText})`), "save failure missing");
     check("save failure retains draft and does not learn a spelling", await run('document.getElementById("transcript").value') === corrected && !settings.get().cleanup.dictionary.includes("other"));
   } finally { settings.save = save; }
   await run('document.getElementById("spelling").focus()');

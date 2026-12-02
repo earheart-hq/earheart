@@ -13,7 +13,13 @@ const catalogs = require("../renderer/locales");
 const draftRo = require("../renderer/locales/ro.js");
 const i18n = require("../main/i18n");
 const { describeError } = require("../main/error-text");
-const { CLEAN_RUNAWAY_MESSAGE, cleanBudgetMessage } = require("../main/util/clean-budget");
+const {
+  CLEAN_RUNAWAY_MESSAGE,
+  CLEAN_EMPTY_MESSAGE,
+  cleanBudgetMessage,
+  cleanBudgetError,
+  cleanupError,
+} = require("../main/util/clean-budget");
 
 // The Romanian draft, registered for one test only (as test/i18n.test.js does).
 function inRomanian(t) {
@@ -38,9 +44,14 @@ function loadHotkeys() {
   }
 }
 
-test("describeError: our own fixed cleanup messages are keyed; anything near them is not", () => {
-  assert.strictEqual(describeError(new Error("Cleanup returned no usable text")), catalogs.en["error.cleanupEmpty"]);
-  assert.strictEqual(describeError(new Error(CLEAN_RUNAWAY_MESSAGE)), catalogs.en["error.cleanupRunaway"]);
+test("describeError: our own coded cleanup failures are keyed; their messages alone are not", () => {
+  assert.strictEqual(describeError(cleanupError("CLEANUP_EMPTY")), catalogs.en["error.cleanupEmpty"]);
+  assert.strictEqual(describeError(cleanupError("CLEANUP_RUNAWAY")), catalogs.en["error.cleanupRunaway"]);
+  assert.strictEqual(describeError(cleanupError("CLEANUP_EMPTY")), CLEAN_EMPTY_MESSAGE, "English is unchanged, byte for byte");
+  assert.strictEqual(describeError(cleanupError("CLEANUP_RUNAWAY")), CLEAN_RUNAWAY_MESSAGE, "English is unchanged, byte for byte");
+  // By code, never by message: the same words without the code are someone else's.
+  assert.strictEqual(describeError(new Error(CLEAN_EMPTY_MESSAGE)), catalogs.en["error.generic"]);
+  assert.strictEqual(describeError(new Error(CLEAN_RUNAWAY_MESSAGE)), catalogs.en["error.generic"]);
   assert.strictEqual(
     describeError(new Error("Cleanup returned no usable text: sk-secret")),
     catalogs.en["error.generic"],
@@ -49,13 +60,29 @@ test("describeError: our own fixed cleanup messages are keyed; anything near the
 });
 
 test("describeError: a cleanup turn that doesn't fit keeps its English text and numbers, and only those", () => {
-  for (const message of [cleanBudgetMessage(5000, 4096), cleanBudgetMessage(17000, 16384, 16500)]) {
-    assert.strictEqual(describeError(new Error(message)), message, "English is unchanged, byte for byte");
+  for (const args of [[5000, 4096], [17000, 16384, 16500]]) {
+    assert.strictEqual(describeError(cleanBudgetError(...args)), cleanBudgetMessage(...args), "English is unchanged, byte for byte");
   }
+  assert.strictEqual(
+    describeError(new Error(cleanBudgetMessage(5000, 4096))),
+    catalogs.en["error.generic"],
+    "the message alone is not classified"
+  );
   assert.strictEqual(
     describeError(new Error(`${cleanBudgetMessage(5000, 4096)} <script>`)),
     catalogs.en["error.generic"],
     "anything beyond the template is not ours"
+  );
+  // Only finite numbers, under the names the key takes.
+  const forged = (params) => Object.assign(new Error("x"), { code: "CLEANUP_TOO_LONG", params });
+  assert.strictEqual(describeError(forged({ needed: "<script>", available: 4096 })), catalogs.en["error.generic"]);
+  assert.strictEqual(describeError(forged({ needed: 5000 })), catalogs.en["error.generic"], "a missing number");
+  assert.strictEqual(describeError(forged({ needed: Infinity, available: 4096 })), catalogs.en["error.generic"]);
+  assert.strictEqual(describeError(forged(undefined)), catalogs.en["error.generic"]);
+  assert.strictEqual(
+    describeError(forged({ needed: 5000, available: 4096, extra: "sk-secret" })),
+    cleanBudgetMessage(5000, 4096),
+    "an unlisted name is ignored"
   );
 });
 
@@ -80,6 +107,6 @@ test("Romanian: hotkey errors and warnings name slots and hints in the UI langua
 test("Romanian: keyed errors (a command's missing model, cleanup's fixed messages) are translated", (t) => {
   inRomanian(t);
   assert.strictEqual(describeError({ i18n: { key: "commands.modelMissing" } }), draftRo["commands.modelMissing"]);
-  assert.strictEqual(describeError(new Error("Cleanup returned no usable text")), draftRo["error.cleanupEmpty"]);
-  assert.match(describeError(new Error(cleanBudgetMessage(5000, 4096))), /^Transcrierea este prea lungă.*~5000.*4096/);
+  assert.strictEqual(describeError(cleanupError("CLEANUP_EMPTY")), draftRo["error.cleanupEmpty"]);
+  assert.match(describeError(cleanBudgetError(5000, 4096)), /^Transcrierea este prea lungă.*~5000.*4096/);
 });

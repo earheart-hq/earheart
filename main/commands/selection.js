@@ -10,7 +10,9 @@
 // put back on EVERY path out (success, empty selection, timeout, cancel, a
 // failing keystroke tool), but only while it still holds what this capture put
 // there. If another app copied something meanwhile, that copy is the user's
-// newer intent and stays.
+// newer intent and stays. A copy the app answers only after the deadline is
+// undone too, for a short while after (watchLateCopy), and the next capture
+// waits that out so it can't take the late copy for its own selection.
 //
 // A sentinel is written before the copy so "the selection is the same text as
 // what was on the clipboard" and "nothing was copied" can be told apart: the
@@ -29,6 +31,9 @@ const crypto = require("node:crypto");
 const { MAX_SELECTION_CHARS } = require("../util/transform-turn");
 
 const POLL_MS = 25;
+// How long after a capture gave up on the copy its late arrival is still
+// recognised and undone (watchLateCopy).
+const LATE_COPY_MS = 2000;
 
 /**
  * `text` when ok; `reason` and `message` when not. One shape rather than a
@@ -46,43 +51,94 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {(snap: object) => Promise<void>} deps.restore deliver.restoreSnapshot
  * @param {ReturnType<typeof import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
+ * @param {number} [deps.lateCopyMs] how long a copy that missed copyTimeoutMs is still undone (0: not at all)
  * @param {number} [deps.modifierWaitMs] how long to wait for the hotkey's modifiers to come up
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  * @param {() => Promise<void>} [deps.settleClipboard] deliver.settlePendingRestore: a dictation's pending restore, kept first
  */
-function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, modifierWaitMs, forgetPrimary = () => {}, settleClipboard = async () => {} }) {
+function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, lateCopyMs = LATE_COPY_MS, modifierWaitMs, forgetPrimary = () => {}, settleClipboard = async () => {} }) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
   /** @type {Promise<unknown>} */
   let pending = Promise.resolve();
+  // The late-copy watch still running, if any (see watchLateCopy).
+  /** @type {{stopped: boolean}|null} */
+  let watch = null;
 
   // Cancellation can leave Copy or a polling tick in flight. Serialize the
-  // entire clipboard loan, including restoration, so a restarted command
-  // never snapshots the preceding capture's sentinel. Recording is independent
+  // entire clipboard loan, including restoration and the late-copy watch, so
+  // a restarted command never snapshots the preceding capture's sentinel and
+  // never reads its late copy as its own selection. Recording is independent
   // of this queue and still starts immediately.
   function capture(signal) {
-    const result = pending.then(() => captureOnce(signal));
-    pending = result.catch(() => {});
+    /** @type {{done: Promise<unknown>}} */
+    const loan = { done: Promise.resolve() };
+    const result = pending.then(() => captureOnce(signal, loan));
+    const watched = () => loan.done;
+    pending = result.then(watched, watched).catch(() => {});
     return result;
+  }
+
+  /**
+   * End a running late-copy watch now: Earheart itself is about to write the
+   * clipboard (the card's Copy, Apply's paste), which the watch would take for
+   * the app's late copy and undo.
+   */
+  function settle() {
+    if (watch) watch.stopped = true;
+    watch = null;
   }
 
   // Put the user's clipboard back, but only if it still holds one of our own
   // values. Never throws: a failed restore must not hide the capture result.
+  // → whether it put the snapshot back.
   async function restoreIfOurs(snap, ours) {
     try {
       const current = await clipboard.readText();
-      if (!ours.includes(current)) return;
+      if (!ours.includes(current)) return false;
       if (snap) await restore(snap);
       else clipboard.clear();
+      return true;
     } catch {
       // Best effort; the clipboard is a courtesy, not the result.
+      return false;
+    }
+  }
+
+  // A copy that missed the deadline can still land: a slow app (an Electron
+  // editor, a remote desktop, a VM) answers Ctrl+C after the user's clipboard
+  // was put back, and the selection would then replace it for good. For
+  // lateCopyMs after such a restore, a change of the clipboard is taken to be
+  // that copy and the snapshot goes back again. Stops at the first change, or
+  // when settle() says Earheart is writing the clipboard itself. (A copy the
+  // user makes in those moments is indistinguishable, and is undone too.)
+  async function watchLateCopy(snap) {
+    const self = { stopped: false };
+    watch = self;
+    try {
+      const baseline = await clipboard.readText();
+      const end = Date.now() + lateCopyMs;
+      while (!self.stopped && Date.now() < end) {
+        await sleep(POLL_MS);
+        if (self.stopped) return;
+        const now = await clipboard.readText();
+        if (now === baseline) continue;
+        if (snap) await restore(snap);
+        else clipboard.clear();
+        return;
+      }
+    } catch {
+      // Best effort, like the restore itself.
+    } finally {
+      if (watch === self) watch = null;
     }
   }
 
   /**
    * @param {AbortSignal} [signal]
+   * @param {{done: Promise<unknown>}} [loan] gets the late-copy watch, if one runs
    * @returns {Promise<CaptureResult>}
    */
-  async function captureOnce(signal) {
+  async function captureOnce(signal, loan = { done: Promise.resolve() }) {
     /** @type {(reason: string, message: string) => CaptureResult} */
     const fail = (reason, message) => ({ ok: false, reason, message });
     if (signal?.aborted) return fail("cancelled", "Cancelled");
@@ -127,6 +183,10 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
     const snap = await snapshot();
     const marker = sentinel();
     const ours = [marker];
+    // Whether a copy keystroke went out (or may have), and whether its copy
+    // arrived in time; one that didn't can still land later.
+    let copySent = false;
+    let answered = false;
     try {
       if (await platform.secureInputActive(signal)) {
         return fail("secure", "A secure field has the keyboard, so Earheart won't read the selection");
@@ -138,6 +198,7 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       await clipboard.writeText(marker);
       await forgetPrimary(marker);
       try {
+        copySent = true;
         await platform.sendCopy(signal);
       } catch (err) {
         if (signal?.aborted || err.aborted) return fail("cancelled", "Cancelled");
@@ -149,19 +210,24 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       while (Date.now() < deadline) {
         if (signal?.aborted) return fail("cancelled", "Cancelled");
         text = await clipboard.readText();
-        if (text !== marker) break;
+        // "" is no answer yet: on Windows a read comes back empty while the
+        // app that is copying holds the clipboard open.
+        if (text !== marker && text !== "") break;
         await sleep(POLL_MS);
       }
-      if (text === marker) return fail("empty", "Nothing is selected, or the app doesn't allow copying it");
       ours.push(text);
+      if (text === marker) return fail("empty", "Nothing is selected, or the app doesn't allow copying it");
+      if (text === "") return fail("empty", "Nothing is selected");
+      answered = true;
       if (text.trim() === "") return fail("empty", "Nothing is selected");
       return checked(text);
     } finally {
-      await restoreIfOurs(snap, ours);
+      const restored = await restoreIfOurs(snap, ours);
+      if (copySent && !answered && restored && lateCopyMs > 0) loan.done = watchLateCopy(snap);
     }
   }
 
-  return { capture };
+  return { capture, settle };
 }
 
 module.exports = { createSelectionCapture };

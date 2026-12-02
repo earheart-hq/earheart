@@ -70,6 +70,36 @@ function linuxAutostartPath() {
   return path.join(configHome, "autostart", LINUX_DESKTOP_FILE);
 }
 
+// Whether an XDG autostart entry will actually launch. Desktop tools turn one
+// off by editing it rather than deleting it: Hidden=true (the spec's way, also
+// what a user-level override of a system entry uses) or, on GNOME,
+// X-GNOME-Autostart-enabled=false (GNOME Tweaks).
+function linuxEntryEnabled(text) {
+  const keys = new Map();
+  let inEntry = false;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("[")) {
+      inEntry = line === "[Desktop Entry]";
+      continue;
+    }
+    const eq = line.indexOf("=");
+    if (inEntry && eq > 0 && !line.startsWith("#")) keys.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
+  }
+  if (keys.get("Hidden") === "true") return false;
+  if (keys.get("X-GNOME-Autostart-enabled") === "false") return false;
+  return true;
+}
+
+function linuxIsEnabled(read = (file) => fs.readFileSync(file, "utf8")) {
+  try {
+    return linuxEntryEnabled(read(linuxAutostartPath()));
+  } catch (err) {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+}
+
 function applyLinux(enabled) {
   const file = linuxAutostartPath();
   if (enabled) {
@@ -85,8 +115,9 @@ function applyLinux(enabled) {
   }
 }
 
-// Set whether Earheart launches at login. Idempotent and safe to call on every
-// startup to reconcile the OS state with the saved setting.
+// Set whether Earheart launches at login. Idempotent. Called when the user
+// saves Settings; a launch calls reconcile() instead, which never overrides a
+// choice made in the OS.
 function apply(enabled) {
   if (process.platform === "linux") {
     applyLinux(enabled);
@@ -132,13 +163,29 @@ function wasOpenedAtLogin({
 // Whether autostart is currently registered with the OS. Used as the source of
 // truth so the settings UI reflects reality even if it drifted.
 function isEnabled() {
-  if (process.platform === "linux") return fs.existsSync(linuxAutostartPath());
+  if (process.platform === "linux") return linuxIsEnabled();
   return loginItemEnabled(app.getLoginItemSettings({ args: LOGIN_ITEM_ARGS }));
+}
+
+// At launch: refresh the login item's launch command (a moved AppImage, an
+// updated install path) when the setting is on AND the OS still has the item
+// enabled. Nothing else is written. A login item the user turned off in the
+// OS (Task Manager's Startup apps, System Settings ▸ Login Items, GNOME Tweaks)
+// stays off, and Settings shows it off (settings:get reads isEnabled()); one
+// they added there stays on. Only a save in Settings changes the OS state.
+// → whether it wrote.
+function reconcile(wanted, { enabled = isEnabled, write = apply } = {}) {
+  if (!wanted || !enabled()) return false;
+  write(true);
+  return true;
 }
 
 module.exports = {
   apply,
   isEnabled,
+  reconcile,
+  linuxEntryEnabled,
+  linuxIsEnabled,
   wasOpenedAtLogin,
   // Exported for unit tests (pure, no Electron).
   loginItemEnabled,

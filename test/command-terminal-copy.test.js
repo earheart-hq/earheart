@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { decodeArgs, toolName } = require("./helpers/powershell");
 const { createSelectionCapture } = require("../main/commands/selection");
 const { createCommandSession } = require("../main/commands/session");
 
@@ -59,10 +60,10 @@ function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"]
   const forgetPrimary = async (text) => { if ((await clipboard.selection.readText()) === text) clipboard.selection.clear(); };
   const calls = [];
   const exec = async (cmd, args) => {
-    calls.push(`${cmd} ${args.join(" ")}`);
+    calls.push(`${toolName(cmd)} ${decodeArgs(args).join(" ")}`);
     const line = calls.at(-1);
     if (line.includes("getactivewindow")) return "4242\n";
-    if (cmd === "xprop") return windowClass ? `WM_CLASS(STRING) = "${windowClass}", "${windowClass}"\n` : "WM_CLASS:  not found.\n";
+    if (toolName(cmd) === "xprop") return windowClass ? `WM_CLASS(STRING) = "${windowClass}", "${windowClass}"\n` : "WM_CLASS:  not found.\n";
     if (line.includes("getwindowpid")) return comm ? "777\n" : "";
     if (line.includes("GetForegroundWindow")) return `394566|8120|${winProcess}\n`;
     if (line.includes("GetAsyncKeyState") || line.includes("modifierFlags")) return "released\n";

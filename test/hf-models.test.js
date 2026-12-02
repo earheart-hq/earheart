@@ -860,3 +860,133 @@ test("searchUrl points each kind at the hub filtered to what its discoverer acce
   assert.throws(() => searchUrl("video"), /Unknown model kind/);
   assert.throws(() => searchUrl(), /Unknown model kind/);
 });
+
+/* ---- #427 audit 05: tree pagination (L5), git blob ids (L6), name collisions (N4) ---- */
+
+const COMMIT = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+const TREE_BASE = `https://huggingface.co/api/models/u/r/tree/${COMMIT}`;
+
+// A fetch that serves the repo info, then the tree in pages chained by a
+// `Link: <…>; rel="next"` header, the way the Hub paginates (1000 entries a
+// page by default). `pages` maps a page's full URL to { body, next }.
+function pagedFetch(pages, calls = []) {
+  return async (url) => {
+    calls.push(url);
+    const headers = (link) => ({ get: (name) => (name.toLowerCase() === "link" ? link : null) });
+    if (Object.hasOwn(pages, url)) {
+      const { body, next } = pages[url];
+      return { ok: true, status: 200, headers: headers(next ? `<${next}>; rel="next"` : null), async json() { return body; } };
+    }
+    if (url === "https://huggingface.co/api/models/u/r") {
+      return { ok: true, status: 200, headers: headers(null), async json() { return { sha: COMMIT }; } };
+    }
+    return { ok: false, status: 404, headers: headers(null), async json() { return {}; } };
+  };
+}
+
+const gguf = (name, extra = {}) => ({ type: "file", path: name, size: 10, ...extra });
+
+test("the tree listing follows the Link header across pages", async () => {
+  const first = `${TREE_BASE}?recursive=true`;
+  const second = `${TREE_BASE}?recursive=true&cursor=page2`;
+  const calls = [];
+  const out = await listGgufQuants({ owner: "u", repo: "r" }, pagedFetch({
+    [first]: { body: [gguf("m-Q4_K_M-00001-of-00002.gguf")], next: second },
+    [second]: { body: [gguf("m-Q4_K_M-00002-of-00002.gguf"), gguf("m-Q8_0.gguf")] },
+  }, calls));
+  assert.deepStrictEqual(calls.slice(1), [first, second]);
+  const q4 = out.variants.find((v) => v.label === "Q4_K_M");
+  assert.deepStrictEqual(q4.files.map((f) => f.name), [
+    "m-Q4_K_M-00001-of-00002.gguf",
+    "m-Q4_K_M-00002-of-00002.gguf",
+  ], "a sharded quant keeps the shard from the second page");
+  assert.ok(out.variants.some((v) => v.label === "Q8_0"));
+});
+
+test("a next link off the repo's tree endpoint is refused, not followed", async () => {
+  const first = `${TREE_BASE}?recursive=true`;
+  for (const next of [
+    "https://evil.example/api/models/u/r/tree/x?cursor=2",
+    `http://huggingface.co/api/models/u/r/tree/${COMMIT}?cursor=2`,
+    "https://huggingface.co/api/models/other/repo/tree/main?cursor=2",
+    `https://huggingface.co/api/models/u/r/tree/${COMMIT}/../../../other/repo/tree/main?cursor=2`,
+  ]) {
+    const calls = [];
+    await assert.rejects(
+      listGgufQuants({ owner: "u", repo: "r" }, pagedFetch({ [first]: { body: [gguf("m-Q4_K_M.gguf")], next } }, calls)),
+      /file listing/,
+      next
+    );
+    assert.ok(!calls.includes(next), `never fetched ${next}`);
+  }
+});
+
+test("a listing that never ends is refused rather than truncated", async () => {
+  const first = `${TREE_BASE}?recursive=true`;
+  const loop = `${TREE_BASE}?recursive=true&cursor=again`;
+  await assert.rejects(
+    listGgufQuants({ owner: "u", repo: "r" }, pagedFetch({
+      [first]: { body: [gguf("m-Q4_K_M.gguf")], next: loop },
+      [loop]: { body: [gguf("m-Q8_0.gguf")], next: loop },
+    })),
+    /file listing/
+  );
+});
+
+test("non-LFS files carry their git blob id; LFS files keep only the sha256", async () => {
+  const blob = "0123456789abcdef0123456789abcdef01234567";
+  const pointer = "fedcba9876543210fedcba9876543210fedcba98";
+  const fetchImpl = stubFetch([
+    ["/tree/", { body: [
+      { type: "file", path: "encoder.int8.onnx", oid: pointer, size: 600, lfs: { oid: "d".repeat(64), size: 600 } },
+      { type: "file", path: "decoder.int8.onnx", oid: blob.toUpperCase(), size: 12 },
+      { type: "file", path: "joiner.int8.onnx", oid: blob, size: 8 },
+      { type: "file", path: "tokens.txt", oid: blob, size: 1 },
+    ] }],
+    ["/api/models/", { body: { sha: COMMIT } }],
+  ]);
+  const out = await listSttVariants({ owner: "u", repo: "parakeet" }, fetchImpl);
+  const files = Object.fromEntries(out.variants[0].files.map((f) => [f.name, f]));
+  assert.strictEqual(files["encoder.int8.onnx"].sha256, "d".repeat(64));
+  assert.strictEqual(files["encoder.int8.onnx"].gitBlobSha1, undefined, "an LFS oid hashes the pointer, not the bytes");
+  assert.strictEqual(files["decoder.int8.onnx"].gitBlobSha1, blob);
+  assert.strictEqual(files["tokens.txt"].gitBlobSha1, blob);
+
+  const model = buildSttModel("u/parakeet", out.variants[0]);
+  assert.strictEqual(model.files.find((f) => f.name === "tokens.txt").gitBlobSha1, blob);
+  assert.match(model.note, / · checksum-verified$/, "every file is now verifiable");
+
+  const malformed = stubFetch([
+    ["/tree/", { body: [gguf("m-Q4_K_M.gguf", { oid: "not-a-sha1" })] }],
+    ["/api/models/", { body: { sha: COMMIT } }],
+  ]);
+  const listed = await listGgufQuants({ owner: "u", repo: "r" }, malformed);
+  assert.strictEqual(listed.variants[0].files[0].gitBlobSha1, undefined);
+});
+
+test("a quant whose files collide on name in different folders is not offered", async () => {
+  const fetchImpl = stubFetch([
+    ["/tree/", { body: [
+      gguf("a/m-Q4_K_M.gguf"),
+      gguf("b/m-Q4_K_M.gguf"),
+      gguf("m-Q8_0.gguf"),
+    ] }],
+    ["/api/models/", { body: { sha: COMMIT } }],
+  ]);
+  const out = await listGgufQuants({ owner: "u", repo: "r" }, fetchImpl);
+  assert.deepStrictEqual(out.variants.map((v) => v.label), ["Q8_0"]);
+
+  const only = stubFetch([
+    ["/tree/", { body: [gguf("a/m-Q4_K_M.gguf"), gguf("b/m-Q4_K_M.gguf")] }],
+    ["/api/models/", { body: { sha: COMMIT } }],
+  ]);
+  await assert.rejects(listGgufQuants({ owner: "u", repo: "r" }, only), /same name.*m-Q4_K_M\.gguf/);
+});
+
+test("the builders refuse a variant whose files share a name", () => {
+  const files = [
+    { name: "m.gguf", url: "https://hf/a/m.gguf", bytes: 1 },
+    { name: "m.gguf", url: "https://hf/b/m.gguf", bytes: 1 },
+  ];
+  assert.throws(() => buildCleanupModel("o/r", { label: "X", totalBytes: 2, files }), /same name/);
+});

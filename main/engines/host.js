@@ -49,12 +49,17 @@ function engineError(message, code, extra) {
 }
 
 // The error a worker reported, rebuilt with the `code` and `name` it sent
-// (engine-worker.js reply); anything that isn't a string is left out.
+// (engine-worker.js reply); anything that isn't a string is left out. Of its
+// `params`, only finite numbers are kept (the numbers a coded error shows).
 function workerError(msg) {
-  /** @type {Error & { code?: string }} */
+  /** @type {Error & { code?: string, params?: Record<string, number> }} */
   const err = new Error(msg.error || "engine error");
   if (typeof msg.code === "string") err.code = msg.code;
   if (typeof msg.name === "string") err.name = msg.name;
+  if (msg.params && typeof msg.params === "object") {
+    const params = Object.entries(msg.params).filter(([, value]) => typeof value === "number" && Number.isFinite(value));
+    if (params.length) err.params = Object.fromEntries(params);
+  }
   return err;
 }
 

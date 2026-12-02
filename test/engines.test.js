@@ -9,6 +9,7 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { Writable } = require("node:stream");
 
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
@@ -713,6 +714,266 @@ test("a download that runs past the file's size is cut off, not written to the e
     server.closeAllConnections();
     server.close();
   }
+});
+
+// #427 audit 05 L2: a host that goes quiet mid-body must not hold the download
+// at "43%" for minutes. The idle watchdog fails it as a stall (not a cancel),
+// and the partial stays for the next attempt to resume.
+test("a download that stops sending bytes fails as stalled and keeps its partial", { timeout: 10000 }, async () => {
+  const body = Buffer.from("stalling model bytes ".repeat(50));
+  const { server, base } = await listen((req, res) => {
+    res.setHeader("content-length", body.length);
+    res.setHeader("etag", '"strong"');
+    res.write(body.subarray(0, 100)); // then nothing, connection open
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = {
+        kind: "cleanup", id: "stalls",
+        files: [{ name: "m.gguf", bytes: body.length, url: `${base}/m.gguf` }],
+      };
+      const started = Date.now();
+      await assert.rejects(
+        () => manager.download(dir, model, { idleTimeoutMs: 1000 }),
+        (err) => {
+          assert.strictEqual(err.code, "ESTALLED");
+          assert.doesNotMatch(err.message, /abort/i);
+          return true;
+        }
+      );
+      assert.ok(Date.now() - started < 5000, "fails at the idle interval, not undici's minutes");
+      const dest = manager.filePath(dir, model, model.files[0]);
+      assert.strictEqual(fs.statSync(`${dest}.part`).size, 100, "the partial is kept for a resume");
+      assert.ok(fs.existsSync(`${dest}.part.json`));
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("a host that never answers the request fails as stalled too", { timeout: 10000 }, async () => {
+  const { server, base } = await listen(() => {}); // headers never come
+  try {
+    await withTmp(async (dir) => {
+      const model = {
+        kind: "cleanup", id: "silent",
+        files: [{ name: "m.gguf", bytes: 10, url: `${base}/m.gguf` }],
+      };
+      await assert.rejects(() => manager.download(dir, model, { idleTimeoutMs: 500 }), { code: "ESTALLED" });
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+// #427 audit 05 L3: a multi-GB download on a near-full disk is refused up
+// front with both sizes, before any request, instead of failing late with
+// "ENOSPC: no space left on device, write".
+test("a download that cannot fit is refused before any request", async () => {
+  let requests = 0;
+  const { server, base } = await listen((req, res) => {
+    requests++;
+    res.end("x");
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = {
+        kind: "cleanup", id: "huge",
+        files: [{ name: "m.gguf", bytes: 7_300_000_000, url: `${base}/m.gguf` }],
+      };
+      const statfs = async () => ({ bavail: 1000, bsize: 4096 });
+      await assert.rejects(
+        () => manager.download(dir, model, { statfs }),
+        (err) => {
+          assert.strictEqual(err.code, "ENOSPC");
+          assert.match(err.message, /GB/);
+          assert.doesNotMatch(err.message, /ENOSPC/);
+          return true;
+        }
+      );
+      assert.strictEqual(requests, 0);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test("the free-space check counts only the bytes still to fetch", async () => {
+  const body = Buffer.from("resumable bytes ".repeat(64));
+  const cut = 600;
+  const { server, base } = await listen((req, res) => {
+    res.statusCode = 206;
+    res.setHeader("etag", '"stable"');
+    res.setHeader("content-range", `bytes ${cut}-${body.length - 1}/${body.length}`);
+    res.setHeader("content-length", body.length - cut);
+    res.end(body.subarray(cut));
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = {
+        kind: "cleanup", id: "almost",
+        files: [{ name: "m.gguf", bytes: body.length, url: `${base}/m.gguf` }],
+      };
+      const dest = manager.filePath(dir, model, model.files[0]);
+      await fsp.mkdir(path.dirname(dest), { recursive: true });
+      await seedPartial(dest, body.subarray(0, cut), resumeMeta(model.files[0].url, body.length, '"stable"'));
+      const asked = [];
+      const statfs = async (p) => {
+        asked.push(p);
+        return { bavail: 1e9, bsize: 4096 };
+      };
+      await manager.download(dir, model, { statfs });
+      assert.deepStrictEqual(asked, [manager.modelDir(dir, model)]);
+      assert.strictEqual(manager.isInstalled(dir, model), true);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test(
+  "a disk that fills mid-download reports it in plain words, not ENOSPC",
+  async (t) => {
+    const body = Buffer.from("bytes for a full disk ".repeat(20));
+    const { server, base } = await serveFiles({ "/m.gguf": body });
+    // Every write to a .part fails the way a full disk does.
+    const { createWriteStream } = fs;
+    fs.createWriteStream = (file, ...rest) =>
+      String(file).endsWith(".part")
+        ? new Writable({
+          write(_chunk, _enc, cb) {
+            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+          },
+        })
+        : createWriteStream(file, ...rest);
+    t.after(() => {
+      fs.createWriteStream = createWriteStream;
+    });
+    try {
+      await withTmp(async (dir) => {
+        const model = {
+          kind: "cleanup", id: "full-disk",
+          files: [{ name: "m.gguf", bytes: body.length, url: `${base}/m.gguf` }],
+        };
+        await assert.rejects(
+          () => manager.download(dir, model),
+          (err) => {
+            assert.strictEqual(err.code, "ENOSPC");
+            assert.doesNotMatch(err.message, /ENOSPC|no space left on device/);
+            assert.match(err.message, /space/i);
+            return true;
+          }
+        );
+      });
+    } finally {
+      server.close();
+    }
+  }
+);
+
+// L2 remainder: a custom file without a configured size is capped at the size
+// the server announces, and checked against it afterwards; one whose size
+// nobody knows cannot be verified at all and is refused.
+test("a size-less custom file downloads against the announced Content-Length", async () => {
+  const body = Buffer.from("size-less custom file ".repeat(30));
+  const { server, base } = await serveFiles({ "/m.gguf": body });
+  try {
+    await withTmp(async (dir) => {
+      const model = { kind: "cleanup", id: "sizeless", files: [{ name: "m.gguf", url: `${base}/m.gguf` }] };
+      await manager.download(dir, model);
+      assert.strictEqual(manager.isInstalled(dir, model), true);
+      assert.deepStrictEqual(fs.readFileSync(manager.filePath(dir, model, model.files[0])), body);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test("a size-less custom file announced as empty installs empty", async () => {
+  const { server, base } = await serveFiles({ "/empty.txt": Buffer.alloc(0) });
+  try {
+    await withTmp(async (dir) => {
+      const model = { kind: "stt", id: "empty", files: [{ name: "empty.txt", url: `${base}/empty.txt` }] };
+      await manager.download(dir, model);
+      assert.strictEqual(manager.isInstalled(dir, model), true);
+      assert.strictEqual(fs.statSync(manager.filePath(dir, model, model.files[0])).size, 0);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test("a size-less custom file from a host that announces no size is refused", async () => {
+  const { server, base } = await listen((req, res) => {
+    res.write("chunked, "); // no content-length: chunked transfer
+    res.end("no size anywhere");
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = { kind: "cleanup", id: "unsized", files: [{ name: "m.gguf", url: `${base}/m.gguf` }] };
+      await assert.rejects(() => manager.download(dir, model), /did not say how large the file is/);
+      const dest = manager.filePath(dir, model, model.files[0]);
+      assert.strictEqual(fs.existsSync(dest), false);
+      assert.strictEqual(manager.isInstalled(dir, model), false);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+// L6: a non-LFS Hugging Face file has no sha256, but the tree API gives its
+// git blob id, sha1("blob <size>\0" + bytes). Verify that instead of nothing.
+const gitBlobSha1 = (buf) =>
+  crypto.createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+
+test("a file pinned by its git blob id installs when the bytes match and is refused otherwise", async () => {
+  const good = Buffer.from("tokens.txt contents\n");
+  const { server, base } = await serveFiles({ "/tokens.txt": good });
+  try {
+    await withTmp(async (dir) => {
+      const ok = {
+        kind: "stt", id: "blob-ok",
+        files: [{ name: "tokens.txt", bytes: good.length, url: `${base}/tokens.txt`, gitBlobSha1: gitBlobSha1(good) }],
+      };
+      await manager.download(dir, ok);
+      assert.strictEqual(manager.isInstalled(dir, ok), true);
+
+      const bad = {
+        kind: "stt", id: "blob-bad",
+        files: [{
+          name: "tokens.txt", bytes: good.length, url: `${base}/tokens.txt`,
+          gitBlobSha1: gitBlobSha1(Buffer.from("tokens.txt contentz\n")),
+        }],
+      };
+      await assert.rejects(() => manager.download(dir, bad), /Checksum mismatch for tokens\.txt/);
+      const dest = manager.filePath(dir, bad, bad.files[0]);
+      assert.strictEqual(fs.existsSync(dest), false);
+      assert.strictEqual(fs.existsSync(`${dest}.part`), false);
+      assert.strictEqual(manager.isInstalled(dir, bad), false);
+    });
+  } finally {
+    server.close();
+  }
+});
+
+// N4: every file of a model lands in one flat directory, so two files with the
+// same name would overwrite each other; such a definition is refused.
+test("a model whose files share a name is refused before downloading", async () => {
+  await withTmp(async (dir) => {
+    const model = {
+      kind: "cleanup", id: "dupes",
+      files: [
+        { name: "m.gguf", bytes: 1, url: "https://huggingface.co/o/r/resolve/x/a/m.gguf" },
+        { name: "m.gguf", bytes: 1, url: "https://huggingface.co/o/r/resolve/x/b/m.gguf" },
+      ],
+    };
+    await assert.rejects(() => manager.download(dir, model), /same name/);
+    // macOS and Windows filesystems are case-insensitive: still one path.
+    model.files[1].name = "M.gguf";
+    await assert.rejects(() => manager.download(dir, model), /same name/);
+  });
 });
 
 test("download skips files already on disk and remove frees them", async () => {
@@ -1668,6 +1929,31 @@ test("engines.clean rejects empty cleanup so the pipeline records raw fallback",
   cleanReply = "Hello, world.";
   assert.strictEqual(await facade.clean("Hello, world.", cfg), "Hello, world.");
   assert.ok(calls.includes("clean"));
+});
+
+test("engines.clean passes a worker's coded failure through unchanged, so it is shown by its code", async () => {
+  // error-text.js keys our cleanup failures by code (and a budget's numbers by
+  // params), never by message: a facade that re-wrapped the error would lose
+  // both and show the generic text.
+  const { cleanBudgetError, cleanBudgetMessage, cleanupError } = require("../main/util/clean-budget");
+  const { describeError } = require("../main/error-text");
+  let failure = null;
+  const hostModule = fakeHost(async (type) => {
+    if (type === "load-cleanup") return { ready: true };
+    if (type === "clean") throw failure;
+    throw new Error(`unexpected request: ${type}`);
+  });
+  const facade = loadFacadeWith({ host: hostModule, manager: installedManager() });
+  const cfg = { builtin: { model: registry.DEFAULT_CLEANUP_MODEL }, systemPrompt: "rules" };
+
+  failure = cleanBudgetError(5000, 4096);
+  const err = await facade.clean("hello world", cfg).then(() => null, (e) => e);
+  assert.strictEqual(err?.code, "CLEANUP_TOO_LONG");
+  assert.strictEqual(describeError(err), cleanBudgetMessage(5000, 4096));
+
+  failure = cleanupError("CLEANUP_RUNAWAY");
+  const runaway = await facade.clean("hello world", cfg).then(() => null, (e) => e);
+  assert.strictEqual(describeError(runaway), "Cleanup reached its output token limit before finishing");
 });
 
 test("engines.clean refuses a reply that answers the dictation, so the pipeline keeps the raw text", async () => {

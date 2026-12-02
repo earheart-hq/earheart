@@ -70,7 +70,7 @@ function onSecondInstance(argv) {
     palette?.open();
   } else if (argv.includes("--command")) {
     // A voice command (#344) for desktops where global hotkeys are blocked.
-    commands.begin();
+    commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
   } else if (argv.includes("--correct-last")) {
     openLastCorrection();
   } else {
@@ -239,10 +239,11 @@ function main() {
     // later save (engines/catalog.js).
     bindCustomModels(settings);
 
-    // Reconcile the OS login item with the saved setting on every launch, so a
-    // moved AppImage or an externally-cleared registration self-heals.
+    // Refresh the login item's launch command (a moved AppImage) while it is
+    // on both here and in the OS. A login item the user turned off in the OS
+    // stays off: only a save in Settings writes it (main/autostart.js).
     try {
-      autostart.apply(cfg.startOnBoot);
+      autostart.reconcile(cfg.startOnBoot);
     } catch (err) {
       logger.warn(`could not apply start-on-boot: ${err.message}`);
     }

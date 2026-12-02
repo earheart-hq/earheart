@@ -10,7 +10,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { createCommandSession } = require("../main/commands/session");
-const { TRANSFORM_TRUNCATED_MESSAGE, TRANSFORM_EMPTY_MESSAGE } = require("../main/util/transform-turn");
+const { TRANSFORM_TRUNCATED_MESSAGE, transformError } = require("../main/util/transform-turn");
 
 const SELECTION = "TOP-SECRET-SELECTION the quick brown fox";
 const INSTRUCTION = "make this friendlier SPOKEN-INSTRUCTION";
@@ -31,8 +31,10 @@ function rig({
   transform = async () => OUTPUT,
   paste = async () => ({ method: "paste" }),
   startRecording,
+  // Called with every view after it is recorded (a window that throws).
+  onView = () => {},
 } = {}) {
-  const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [] };
+  const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [], order: [] };
   const logger = {
     info: (...a) => calls.logs.push(a.join(" ")),
     warn: (...a) => calls.logs.push(a.join(" ")),
@@ -46,15 +48,15 @@ function rig({
   };
   const session = createCommandSession({
     getConfig: () => ({ engine: "builtin", timeoutMs: 5000, allowApply: true, ...config }),
-    selection: { capture: (signal) => selection(signal) },
+    selection: { capture: (signal) => selection(signal), settle: () => calls.order.push("settle") },
     platform,
     transform: (request, signal) => { calls.transform.push(request); return transform(request, signal); },
     startRecording: startRecording || ((h) => { handlers = h; calls.recordings.push(h); return ++nextSid; }),
     stopRecording: () => { calls.stops++; },
     cancelRecording: () => { calls.cancels++; },
-    writeClipboard: async (text) => { calls.copied.push(text); },
-    paste: (text, signal) => { calls.pasted.push(text); return paste(text, signal); },
-    onView: (view) => calls.views.push(view),
+    writeClipboard: async (text) => { calls.copied.push(text); calls.order.push("write"); },
+    paste: (text, signal) => { calls.pasted.push(text); calls.order.push("paste"); return paste(text, signal); },
+    onView: (view) => { calls.views.push(view); onView(view); },
     logger,
   });
   return {
@@ -136,6 +138,18 @@ test("Apply pastes the result — never the instruction — and finishes", async
   assert.deepStrictEqual(r.calls.pasted, [OUTPUT]);
   assert.ok(!r.calls.pasted.includes(INSTRUCTION));
   assert.strictEqual(r.last().phase, "applied");
+});
+
+// A capture that gave up on a slow app's Copy undoes the late answer for a
+// moment (selection.js); Earheart's own clipboard writes must end that first.
+test("Copy and Apply end the selection's late-copy watch before writing the clipboard", async () => {
+  const r = rig();
+  const id = await toReady(r);
+  await r.session.copy(id);
+  assert.deepStrictEqual(r.calls.order, ["settle", "write"]);
+  r.calls.order.length = 0;
+  await r.session.apply(id);
+  assert.deepStrictEqual(r.calls.order.slice(-2), ["settle", "paste"]);
 });
 
 test("Apply is refused when the focused window is no longer the one the selection came from", async () => {
@@ -233,10 +247,12 @@ test("a paste that throws leaves the result on screen", async () => {
 });
 
 for (const [name, failure, kind] of [
-  ["a result cut off at the length limit", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "truncated"],
-  ["an empty result", () => { throw new Error(TRANSFORM_EMPTY_MESSAGE); }, "empty"],
+  ["a result cut off at the length limit", () => { throw transformError("TRANSFORM_TRUNCATED"); }, "truncated"],
+  ["an empty result", () => { throw transformError("TRANSFORM_EMPTY"); }, "empty"],
   // Classified by code, whatever the wording (#427 audit 01 L12).
   ["a cut-off result reworded", () => { throw Object.assign(new Error("cut off"), { code: "TRANSFORM_TRUNCATED" }); }, "truncated"],
+  // Never by message: an uncoded error in the same words is not ours.
+  ["an uncoded error worded like a cut-off result", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "failed"],
   ["an empty result reworded", () => { throw Object.assign(new Error("nothing"), { code: "TRANSFORM_EMPTY" }); }, "empty"],
   ["a blank result from a client that didn't check", () => "   \n ", "empty"],
   ["a remote service error", () => { throw Object.assign(new Error("Command service error 500"), { status: 500 }); }, "failed"],
@@ -702,4 +718,26 @@ test("the command hotkey stops recording while selection capture is pending", as
   assert.strictEqual(r.last().phase, "transcribing", "context completion cannot restart recording");
   assert.strictEqual(r.calls.stops, 1);
   assert.strictEqual(r.calls.recordings.length, 1);
+});
+
+// The transform runs fire-and-forget (from the transcript, the capture or
+// Retry). A throw its own catch can't absorb (here the card's view update as
+// the failure is shown) must be logged, never an unhandled rejection.
+test("a transform whose failure can't be shown is logged, not an unhandled rejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const r = rig({
+      transform: async () => { throw new Error("service down"); },
+      onView: (view) => { if (view?.phase === "failed") throw new Error("card gone"); },
+    });
+    await r.session.begin();
+    r.speak();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(r.calls.logs.some((line) => line.includes("card gone")), "the failure is logged");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });

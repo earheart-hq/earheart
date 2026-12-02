@@ -38,13 +38,10 @@ function classify(err, { timedOut, timeoutMs }) {
   if (isAbort(err)) {
     return { kind: "failed", message: "The command was interrupted. Retry when dictation has finished." };
   }
-  const message = String(err?.message || "The command failed");
-  if (err?.code === "TRANSFORM_TRUNCATED" || message === TRANSFORM_TRUNCATED_MESSAGE) {
-    return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
-  }
-  if (err?.code === "TRANSFORM_EMPTY" || message === TRANSFORM_EMPTY_MESSAGE) {
-    return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
-  }
+  // Every source of these (the engine worker, the facade, the remote client,
+  // runTransform below) throws transformError: by code, never by message.
+  if (err?.code === "TRANSFORM_TRUNCATED") return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
+  if (err?.code === "TRANSFORM_EMPTY") return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
   // Anything else is shown as keyed text (error-text.js); the raw message
   // is for the log.
   if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message: describeError(err) };
@@ -80,7 +77,7 @@ function classify(err, { timedOut, timeoutMs }) {
 /**
  * @param {object} deps
  * @param {() => Record<string, any>} deps.getConfig        settings.commands (read per command)
- * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>}} deps.selection
+ * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>, settle?(): void}} deps.selection  settle(): Earheart is about to write the clipboard
  * @param {{captureSupport(): {ok: boolean, reason?: string}, fingerprintSupport(): {ok: boolean, reason?: string}, fingerprint(signal?: AbortSignal): Promise<{id: string, label?: string}|null>}} deps.platform
  * @param {(request: object, signal: AbortSignal) => Promise<string>} deps.transform
  * @param {(handlers: {onTranscript: Function, onEnd: Function}) => number|false} deps.startRecording  pipeline: returns the recording sid
@@ -233,7 +230,7 @@ function createCommandSession(deps) {
     // A short take may already be transcribed. Generate only once both the
     // instruction and its selection/target are ready, without reviving a
     // cancelled or failed recording.
-    if (c.instruction !== null && !c.recordingFailed) runTransform(c);
+    if (c.instruction !== null && !c.recordingFailed) startTransform(c);
     else push();
     return { ok: true, id: c.id };
   }
@@ -266,8 +263,14 @@ function createCommandSession(deps) {
     c.recordingSid = null;
     c.instruction = instruction;
     // Keep the command busy even if STT wins the race with selection capture.
-    if (c.contextReady) runTransform(c);
+    if (c.contextReady) startTransform(c);
     else set({ phase: "transcribing" });
+  }
+
+  // Every caller fires and forgets. runTransform shows its own failures; one
+  // it can't (the card's update throwing) is logged, never left unhandled.
+  function startTransform(c) {
+    runTransform(c).catch((err) => log.warn(`command ${c.id}: transform could not finish: ${String(err?.message).slice(0, 200)}`));
   }
 
   async function runTransform(c) {
@@ -342,13 +345,14 @@ function createCommandSession(deps) {
   function retry(commandId) {
     const c = current(commandId);
     if (!c || c.instruction === null || (c.phase !== "failed" && c.phase !== "ready")) return { ok: false, stale: !c };
-    runTransform(c);
+    startTransform(c);
     return { ok: true };
   }
 
   async function copy(commandId) {
     const c = current(commandId);
     if (!c || c.output === null || (c.phase !== "ready" && c.phase !== "applied")) return { ok: false, stale: !c };
+    deps.selection.settle?.(); // our own write is no late copy to undo
     await deps.writeClipboard(c.output);
     set({ notice: "Copied to the clipboard" });
     return { ok: true };
@@ -394,6 +398,7 @@ function createCommandSession(deps) {
         if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
         if (again.ok || again.reason !== "empty") return blocked(DRIFT);
       }
+      deps.selection.settle?.(); // the paste writes the clipboard: no late copy to undo
       const result = await deps.paste(c.output, signal);
       if (cmd !== c || signal.aborted || result.method === "cancelled") return { ok: false, cancelled: true };
       if (result.method === "paste" || result.method === "paste-copy") {

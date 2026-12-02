@@ -18,7 +18,7 @@
 //
 // Pure, so it is tested directly (test/cleanup-output.test.js).
 
-const { MAX_OUTPUT_RATIO } = require("./clean-budget");
+const { MAX_OUTPUT_RATIO, cleanupError } = require("./clean-budget");
 const { OPEN_TAG, CLOSE_TAG } = require("./cleanup-turn");
 
 // Cleanup removes fillers and adds punctuation, so a 1x style's reply runs
@@ -183,7 +183,7 @@ function unfence(input, output) {
  */
 function checkCleanupOutput(input, output, opts) {
   const text = unfence(input, output);
-  if (text.trim().length === 0) throw new Error("Cleanup returned no usable text");
+  if (text.trim().length === 0) throw cleanupError("CLEANUP_EMPTY");
   const problem = cleanupOutputProblem(input, text, opts);
   if (problem) throw new Error(`Cleanup output rejected: ${REASONS[problem]} (${problem})`);
   return text;

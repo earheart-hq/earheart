@@ -9,7 +9,8 @@
 //   - a body that stalls after the headers is a timeout, not a cancel,
 //   - a 429 carries its Retry-After,
 //   - a ranged download streams through a redirect with its headers intact,
-//   - a model download survives a cut, resumes, verifies, and cancels,
+//   - a model download survives a cut, resumes, verifies, cancels, and fails
+//     as stalled when its host goes quiet,
 //   - the session proxy carries the request.
 //
 //   xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox   # Linux
@@ -192,6 +193,16 @@ async function modelDownload() {
     check(
       cancelled instanceof Error && controller.signal.aborted && !manager.isInstalled(baseDir, c),
       `a cancel mid-stream stops the download (${cancelled?.name})`
+    );
+
+    // A host that goes quiet mid-body is a stall (an error the user sees),
+    // not a cancel, and the partial stays for a resume (#427 audit 05 L2).
+    const s = model("stall", "stall");
+    const stalled = await manager.download(baseDir, s, { idleTimeoutMs: 500 }).catch((e) => e);
+    const stalledPart = fs.statSync(path.join(manager.modelDir(baseDir, s), "model.bin.part")).size;
+    check(
+      stalled?.code === "ESTALLED" && stalledPart > 0 && !manager.isInstalled(baseDir, s),
+      `a stalled download fails as stalled and keeps its partial (${stalled?.code}, ${stalledPart} bytes)`
     );
   } finally {
     for (const s of [cdn, hub]) {

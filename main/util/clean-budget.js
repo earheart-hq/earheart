@@ -109,64 +109,83 @@ function remoteCleanMaxTokens(transcript, outputRatio = 1) {
 }
 
 /**
- * The message for a turn that doesn't fit. It reaches the user (the body of the
- * cleanup-failed notification, through error-text.js and cleanBudgetI18n
- * below, in the UI language), so it says what happened in whole words and
- * carries the numbers that explain it. When
- * the instructions (rules, style, dictionary) outgrow the allowance an ordinary
- * prompt gets, they are the part the user can change, so it names them (#297).
+ * A turn that doesn't fit: its code, the numbers that explain it, and the
+ * English message. One place decides which case it is, so the code, the
+ * numbers and the wording can't drift apart. It reaches the user (the body of
+ * the cleanup-failed notification, keyed by code in error-text.js, in the UI
+ * language), so it says what happened in whole words. When the instructions
+ * (rules, style, dictionary) outgrow the allowance an ordinary prompt gets,
+ * they are the part the user can change, so it names them (#297).
  * @param {number} needed
  * @param {number} available
  * @param {number} [instructionTokens] tokens in the instructions alone
- * @returns {string}
+ * @returns {{ code: "CLEANUP_INSTRUCTIONS_TOO_LONG" | "CLEANUP_TOO_LONG", params: Record<string, number>, message: string }}
  */
-function cleanBudgetMessage(needed, available, instructionTokens = 0) {
+function cleanBudget(needed, available, instructionTokens = 0) {
   // Blame the instructions only when they are why it overflowed: with them at
   // the allowance, the turn would have fit.
   const overAllowance = instructionTokens - CLEAN_PROMPT_TOKENS;
   if (overAllowance > 0 && needed - overAllowance <= available) {
-    return (
-      `Cleanup instructions and dictionary too long to clean up this transcript ` +
-      `(needs ~${needed} tokens of context, have ${available}; the instructions and dictionary ` +
-      `use ~${instructionTokens}). Remove dictionary words or shorten the custom prompt.`
-    );
+    return {
+      code: "CLEANUP_INSTRUCTIONS_TOO_LONG",
+      params: { needed, available, instructions: instructionTokens },
+      message:
+        `Cleanup instructions and dictionary too long to clean up this transcript ` +
+        `(needs ~${needed} tokens of context, have ${available}; the instructions and dictionary ` +
+        `use ~${instructionTokens}). Remove dictionary words or shorten the custom prompt.`,
+    };
   }
-  return `Transcript too long to clean up in one pass (needs ~${needed} tokens of context, have ${available})`;
+  return {
+    code: "CLEANUP_TOO_LONG",
+    params: { needed, available },
+    message: `Transcript too long to clean up in one pass (needs ~${needed} tokens of context, have ${available})`,
+  };
 }
 
-// The locale key and numbers of a cleanBudgetMessage() text, or null. The
-// message crosses the engine worker's process boundary as plain text, so the
-// key is recovered from it here, next to the template; only the digits are
-// taken from it.
-const BUDGET_PATTERNS = [
-  {
-    re: /^Cleanup instructions and dictionary too long to clean up this transcript \(needs ~(\d+) tokens of context, have (\d+); the instructions and dictionary use ~(\d+)\)\. Remove dictionary words or shorten the custom prompt\.$/,
-    key: "error.cleanupInstructionsTooLong",
-    names: ["needed", "available", "instructions"],
-  },
-  {
-    re: /^Transcript too long to clean up in one pass \(needs ~(\d+) tokens of context, have (\d+)\)$/,
-    key: "error.cleanupTooLong",
-    names: ["needed", "available"],
-  },
-];
+/**
+ * The English message for a turn that doesn't fit (cleanBudget).
+ * @param {number} needed
+ * @param {number} available
+ * @param {number} [instructionTokens]
+ * @returns {string}
+ */
+function cleanBudgetMessage(needed, available, instructionTokens = 0) {
+  return cleanBudget(needed, available, instructionTokens).message;
+}
 
 /**
- * @param {string} message
- * @returns {{ key: string, params: Record<string, number> } | null}
+ * The error for a turn that doesn't fit: the message, plus the `code` and
+ * `params` the engine worker carries across its process boundary (an `i18n`
+ * property wouldn't survive it).
+ * @param {number} needed
+ * @param {number} available
+ * @param {number} [instructionTokens]
+ * @returns {Error & { code: string, params: Record<string, number> }}
  */
-function cleanBudgetI18n(message) {
-  for (const { re, key, names } of BUDGET_PATTERNS) {
-    const m = typeof message === "string" ? re.exec(message) : null;
-    if (m) return { key, params: Object.fromEntries(names.map((name, i) => [name, Number(m[i + 1])])) };
-  }
-  return null;
+function cleanBudgetError(needed, available, instructionTokens = 0) {
+  const { code, params, message } = cleanBudget(needed, available, instructionTokens);
+  return Object.assign(new Error(message), { code, params });
 }
 
 // Reaches the user the same way — it is the body of the cleanup-failed
 // notification — so it says what happened rather than naming a token count. The
 // title already says the raw transcript was used; repeating it here doubled it.
 const CLEAN_RUNAWAY_MESSAGE = "Cleanup reached its output token limit before finishing";
+const CLEAN_EMPTY_MESSAGE = "Cleanup returned no usable text";
+const CLEANUP_MESSAGES = {
+  CLEANUP_RUNAWAY: CLEAN_RUNAWAY_MESSAGE,
+  CLEANUP_EMPTY: CLEAN_EMPTY_MESSAGE,
+};
+
+/**
+ * A cleanup that ran but gave nothing to deliver, coded so callers (and
+ * error-text.js) classify it by code, never by its English message.
+ * @param {"CLEANUP_RUNAWAY" | "CLEANUP_EMPTY"} code
+ * @returns {Error & { code: string }}
+ */
+function cleanupError(code) {
+  return Object.assign(new Error(CLEANUP_MESSAGES[code]), { code });
+}
 
 // Sizing the context from the dictation cap. The floor is what an ordinary
 // dictation needs; the ceiling is where the KV cache stops being worth it (a
@@ -230,7 +249,9 @@ module.exports = {
   CLEAN_CONTEXT_MIN,
   CLEAN_CONTEXT_MAX,
   CLEAN_RUNAWAY_MESSAGE,
-  cleanBudgetI18n,
+  CLEAN_EMPTY_MESSAGE,
+  cleanupError,
+  cleanBudgetError,
   CLEAN_PROMPT_TOKENS,
   MAX_OUTPUT_RATIO,
   cleanOutputTokens,

@@ -43,6 +43,7 @@ const { trayOrMenuBar } = require("./util/tray-place");
 const { t } = require("./i18n");
 const { fetchUpdateText } = require("./services/update-fetch");
 const { httpFetch } = require("./util/http-fetch");
+const guard = require("./util/download-guard");
 const releaseNotes = require("./services/release-notes");
 const settings = require("./settings");
 const windows = require("./windows");
@@ -535,7 +536,8 @@ function stopReminding() {
  */
 async function startUpdate() {
   if (state.method === "open-releases") {
-    shell.openExternal(feed.RELEASES_PAGE);
+    // Not awaited (callers fire and forget): a browser that won't open is logged.
+    shell.openExternal(feed.RELEASES_PAGE).catch((err) => logger.warn(`could not open the releases page: ${err?.message}`));
     hidePrompt(); // the browser has it from here
     return;
   }
@@ -635,14 +637,37 @@ function writeFresh(file, content, mode) {
 
 /**
  * Stream the release asset to the staging dir, verifying its sha512 in the
- * same pass. A verified file from an earlier attempt is reused as-is.
+ * same pass. A verified file from an earlier attempt is reused as-is. Refused
+ * up front when it won't fit on the disk; a transfer that receives nothing for
+ * DOWNLOAD_IDLE_MS fails as stalled (an error, not a cancel), and a disk that
+ * fills mid-stream is reported in plain words.
  */
 async function downloadAsset(info, signal) {
   const dir = ensureUpdateDir();
   const dest = path.join(dir, path.basename(info.path));
 
   if (await isVerified(dest, info.sha512)) return dest;
+  await guard.ensureFreeSpace(dir, info.size);
 
+  const watchdog = guard.idleWatchdog(guard.DOWNLOAD_IDLE_MS, signal);
+  try {
+    await streamAsset(info, dest, watchdog);
+  } catch (err) {
+    if (watchdog.stalled) throw guard.stalledError(guard.DOWNLOAD_IDLE_MS);
+    throw guard.asDiskFull(err);
+  } finally {
+    watchdog.stop();
+  }
+  return dest;
+}
+
+/**
+ * @param {{ path: string, version: string, sha512: string, size: number }} info
+ * @param {string} dest
+ * @param {ReturnType<typeof guard.idleWatchdog>} watchdog
+ */
+async function streamAsset(info, dest, watchdog) {
+  const { signal } = watchdog;
   const part = `${dest}.part`;
   const url = feed.assetUrl(feedBase(), info.version, info.path, {
     overridden: feedOverridden(),
@@ -669,6 +694,7 @@ async function downloadAsset(info, signal) {
         cb(new Error("The download was larger than expected and was discarded; try updating again."));
         return;
       }
+      watchdog.touch();
       hash.update(chunk);
       received += chunk.length;
       const fraction = total ? received / total : 0;
@@ -697,7 +723,6 @@ async function downloadAsset(info, signal) {
     await fsp.rm(part, { force: true }).catch(() => {});
     throw err;
   }
-  return dest;
 }
 
 async function isVerified(file, sha512) {

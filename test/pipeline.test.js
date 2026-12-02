@@ -213,6 +213,7 @@ test("pipeline: an idle window of 0 never arms at all", (t) => {
 /* ---------------- final transcription ---------------- */
 
 const { encodeWav, encodeSilenceWav, wavDurationSec, wavToFloat32 } = require("../main/util/wav");
+const { cleanupError } = require("../main/util/clean-budget");
 
 const SR = 16000;
 
@@ -972,7 +973,7 @@ test("pipeline: failed cleanup delivers raw once, records failure and notifies",
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "Keep these words.",
-    clean: async () => { throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
   });
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(rig.log.delivered, ["Keep these words."]);
@@ -1546,6 +1547,68 @@ test("pipeline: a take whose setup throws still returns to idle and shows the er
   }
 });
 
+// The same failure while the take is still recording: nothing awaits the
+// take's formatting yet (with built-in cleanup on, only priming's
+// fire-and-forget chain does). The rejection must be logged, not left
+// unhandled, while the take itself still sees it and fails visibly.
+for (const cleanup of [false, true]) test(`pipeline: a take whose formatting rejects mid-recording leaves no unhandled rejection (cleanup ${cleanup ? "on" : "off"})`, async () => {
+  let lookups = 0;
+  const detector = {
+    supported: true,
+    detect: async () => (lookups++ === 0 ? { get app() { throw new Error("unreadable destination"); } } : { app: null }),
+  };
+  const rig = dictationRig({ detector, cleanup, transcribe: async () => "never decoded" });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    rig.pipeline.toggle();
+    // Let the rejection settle with nobody but the priming chain listening.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepStrictEqual(unhandled, [], "the priming chain left its rejection unhandled");
+    assert.ok(
+      rig.log.logs.some(([, ...rest]) => rest.join(" ").includes("unreadable destination")),
+      "the formatting failure is logged"
+    );
+    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+    const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
+    assert.strictEqual(outcome, "idle");
+    assert.ok(rig.log.statuses.includes("error"), "the take still sees the rejection and fails visibly");
+    assert.deepStrictEqual(rig.log.delivered, []);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+// processTake runs fire-and-forget from the overlay's audio:captured (and from
+// a retry). A throw before its own try (here the settings read) rejects it with
+// nobody listening: it must be logged, never an unhandled rejection.
+test("pipeline: a take that throws before its own error handling is logged, not an unhandled rejection", async () => {
+  const rig = dictationRig({ transcribe: async () => "never decoded" });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    rig.pipeline.toggle();
+    const { stt } = rig.cfg;
+    Object.defineProperty(rig.cfg, "stt", { configurable: true, get() { throw new Error("settings unreadable"); } });
+    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    Object.defineProperty(rig.cfg, "stt", { configurable: true, writable: true, value: stt });
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(
+      rig.log.logs.some(([level, ...rest]) => level === "error" && rest.some((a) => a?.message === "settings unreadable")),
+      "the failure is logged"
+    );
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    rig.pipeline.cancel();
+  }
+});
+
 test("pipeline: an empty or stale audio:captured payload is ignored, not thrown", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   rig.pipeline.toggle();
@@ -1868,6 +1931,31 @@ test("pipeline: only a new dictation that transcribes lets the failed take go", 
   await rig.dictate(speechWav(3));
   assert.strictEqual(rig.pipeline.getFailedTake(), null);
   assert.deepStrictEqual(rig.log.delivered, ["said again"]);
+});
+
+// A take that fails before its audio is readable (here an ArrayBuffer the IPC
+// guard accepts but that was detached on the way, so Buffer.from throws) has
+// nothing to hold: the card offers no retry, the notice says nothing was
+// delivered, and a take held from before is left exactly as it was.
+test("pipeline: a take whose audio can't be read holds nothing and keeps the earlier held take", async () => {
+  const stt = flakyStt();
+  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const take = speechWav(5);
+  await rig.dictate(take);
+  const held = rig.pipeline.getFailedTake();
+  assert.strictEqual(held.bytes, take.length);
+  const cards = rig.log.failedTakeCards.length;
+
+  const detached = new ArrayBuffer(16);
+  structuredClone(detached, { transfer: [detached] });
+  await rig.dictate(detached);
+
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.strictEqual(rig.log.statuses.at(-1), "error");
+  assert.strictEqual(rig.log.failedTakeCards.length, cards, "the error card offers no retry");
+  assert.strictEqual(rig.log.notifications.at(-1).title, "Earheart: dictation failed, nothing was delivered");
+  assert.strictEqual(rig.pipeline.getFailedTake()?.bytes, held.bytes, "the earlier take is still held, unchanged");
+  assert.deepStrictEqual(rig.log.delivered, []);
 });
 
 test("pipeline: a longer new failure replaces the held take", async () => {
@@ -2634,7 +2722,7 @@ test("pipeline: aliases apply to cleaned text and to the raw fallback when clean
   const failed = dictationRig({
     cleanup: true,
     transcribe: async () => "Ship air heart.",
-    clean: async () => { throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
   });
   failed.cfg.cleanup.aliases = ALIASES;
   await failed.dictate(speechWav(1));
@@ -3334,7 +3422,7 @@ test("pipeline: a failing cleanup falls back to raw words around a snippet, noti
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "hi my address and my address thanks",
-    clean: async () => { calls += 1; throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { calls += 1; throw cleanupError("CLEANUP_EMPTY"); },
   });
   rig.cfg.snippets = SNIPPETS;
   await rig.dictate(speechWav(1));

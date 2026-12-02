@@ -12,6 +12,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
+const catalogs = require("../renderer/locales");
 
 const ipcPath = require.resolve("../main/ipc");
 const settingsPath = require.resolve("../main/settings");
@@ -398,7 +399,8 @@ test("remember failure preserves existing dictionary and reports failure", async
   const originalSave = settings.save;
   settings.save = () => { throw new Error("disk full"); };
   try {
-    assert.deepStrictEqual(await handlers["correction:remember"]({}, "kubectl"), { ok: false, error: "disk full" });
+    // A failed write is not written for the user (error-text.js): generic text.
+    assert.deepStrictEqual(await handlers["correction:remember"]({}, "kubectl"), { ok: false, error: catalogs.en["error.generic"] });
   } finally { settings.save = originalSave; }
   assert.deepStrictEqual(settings.get().cleanup.dictionary, before);
 });

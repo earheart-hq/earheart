@@ -5,6 +5,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { withRetry, attemptsFor, MAX_ATTEMPTS, RETRY_DELAYS_MS, MAX_RETRY_AFTER_MS } = require("../main/util/retry");
+const { cleanupError } = require("../main/util/clean-budget");
 
 const coded = (code) => Object.assign(new Error(code), { code });
 const status = (s) => Object.assign(new Error(`service error ${s}`), { status: s });
@@ -63,6 +64,8 @@ test("retry: failures a retry would only repeat are not retried", () => {
   for (const s of [400, 401, 403, 404, 422]) assert.strictEqual(attemptsFor(status(s)), 1, String(s));
   assert.strictEqual(attemptsFor(new Error("model not installed")), 1);
   assert.strictEqual(attemptsFor(new Error("Cleanup returned no usable text")), 1);
+  assert.strictEqual(attemptsFor(cleanupError("CLEANUP_EMPTY")), 1);
+  assert.strictEqual(attemptsFor(cleanupError("CLEANUP_RUNAWAY")), 1);
   assert.strictEqual(attemptsFor(Object.assign(new Error("aborted"), { name: "AbortError" })), 1);
   assert.strictEqual(attemptsFor(coded("EMPTY_SPEECH")), 1);
   assert.strictEqual(attemptsFor(undefined), 1);

@@ -32,7 +32,7 @@ const TRANSFORM_TEMPERATURE = 0.4;
 
 // These reach the user verbatim. The session classifies a failure by the
 // error's code (transformError), which the engine worker carries across the
-// process boundary; the messages are only a fallback for an uncoded error.
+// process boundary, never by these messages.
 const TRANSFORM_TRUNCATED_MESSAGE = "The result reached its length limit before it was finished";
 const TRANSFORM_EMPTY_MESSAGE = "The model returned no text";
 const TRANSFORM_MESSAGES = {
