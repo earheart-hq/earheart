@@ -47,7 +47,10 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      // Recommended reports this one as info, which --error-on-warnings
+      // lets through; the concatenations were rewritten, so hold the line.
+      "style": { "useTemplate": "error" }
     }
   },
   "overrides": [
