@@ -1654,11 +1654,13 @@ app.whenReady().then(async () => {
       status: document.querySelector("#stt-model-manage .status")?.textContent,
       announcement: document.getElementById("model-dl-announce").textContent,
     })`).then(JSON.parse);
+    // A raw transfer error is for the log; the row shows the generic text (error-text.js).
+    const failedText = require("../main/i18n").t("error.generic");
     check(
       "failed downloads retain an error and retry action",
       failedState.button === "Retry download" &&
-        failedState.status === "offline" &&
-        failedState.announcement.endsWith("offline"),
+        failedState.status === failedText &&
+        failedState.announcement.endsWith(failedText),
       JSON.stringify(failedState)
     );
     const cancelModel = downloadModels.stt.find(
@@ -1686,7 +1688,8 @@ app.whenReady().then(async () => {
     );
 
     engines.remove = async () => {
-      throw new Error("model files are busy");
+      // A refusal written for the user (engines/index.js), so the row shows it.
+      throw Object.assign(new Error("model files are busy"), { code: "MODEL_IN_USE" });
     };
     await js(`window.confirmDialog = async () => true; true`);
     await js(`(() => {
@@ -2069,7 +2072,7 @@ app.whenReady().then(async () => {
     const removalHeld = new Promise((resolve) => (releaseRemoval = resolve));
     engines.remove = async () => {
       await removalHeld;
-      throw new Error("custom model files are busy");
+      throw Object.assign(new Error("custom model files are busy"), { code: "MODEL_IN_USE" });
     };
     await js(`window.confirms = []; window.confirmDialog = async (m) => (window.confirms.push(m), true); true`);
     if (!(await clickRowButton("stt", "Remove"))) throw new Error("custom STT row has no Remove");
@@ -2605,12 +2608,15 @@ app.whenReady().then(async () => {
           () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
           "a failed download never reported Not saved"
         );
+        // The raw transfer error is for the log; the form shows the generic
+        // text (error-text.js).
+        const genericError = require("../main/i18n").t("error.generic");
         check(
           "a failed Save-triggered download shows the error and saves nothing",
-          /checksum mismatch/.test(failed.save) && failed.saveClass === "status err" &&
+          failed.save.includes(genericError) && failed.saveClass === "status err" &&
             !failed.saveDisabled && !saveWin.isDestroyed() &&
             saveCount === savesBefore && savedJson().cleanup.builtin.model === savedCleanup &&
-            failed.row === "checksum mismatch" && failed.buttons.includes("Retry download"),
+            failed.row === genericError && failed.buttons.includes("Retry download"),
           JSON.stringify(failed)
         );
 
@@ -2685,7 +2691,7 @@ app.whenReady().then(async () => {
         );
         check(
           "a failed second download saves neither model",
-          /offline/.test(failedSecond.save) && saveCount === savesBefore &&
+          failedSecond.save.includes(require("../main/i18n").t("error.generic")) && saveCount === savesBefore &&
             savedJson().stt.builtin.model === before.stt.builtin.model &&
             savedJson().cleanup.builtin.model === before.cleanup.builtin.model,
           JSON.stringify({ failedSecond, saved: savedJson().stt.builtin.model })

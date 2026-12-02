@@ -18,6 +18,7 @@ const ipcPath = require.resolve("../main/ipc");
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const hfModels = require("../main/services/hf-models");
+const catalogs = require("../renderer/locales");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
 
@@ -595,7 +596,7 @@ test("re-adding over a hand-edited definition that names no directory replaces i
   assert.deepStrictEqual(stored.map((m) => m.kind), ["cleanup"]);
 });
 
-test("models:remove gives actionable copy for a locked file and passes other errors through", async (t) => {
+test("models:remove gives actionable copy for a locked file and words any other error generically", async (t) => {
   t.after(() => registry.setCustomModels([]));
   let next;
   const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
@@ -609,9 +610,11 @@ test("models:remove gives actionable copy for a locked file and passes other err
   const other = await handlers["models:remove"]({}, key);
 
   assert.match(locked.error, /in use or locked/);
-  assert.strictEqual(warnings.length, 1);
+  assert.strictEqual(warnings.length, 2);
   assert.match(warnings[0], /EACCES/);
-  assert.strictEqual(other.error, "Unknown cleanup model: gemma-3-1b");
+  // Not written for the user (error-text.js): the generic text, the message logged.
+  assert.strictEqual(other.error, catalogs.en["error.generic"]);
+  assert.match(warnings[1], /Unknown cleanup model: gemma-3-1b/);
 });
 
 test("re-adding an id under the other kind wipes the bytes under both kinds", async (t) => {
@@ -875,7 +878,7 @@ test("every Test and lookup handler turns a throw into { ok: false, error }", as
     ["models:hf-variants", { kind: "cleanup", url: "o/r" }],
     ["models:browse-hf", { kind: "cleanup" }],
   ]) {
-    assert.deepStrictEqual(await handlers[channel]({}, payload), { ok: false, error: "boom" }, channel);
+    assert.deepStrictEqual(await handlers[channel]({}, payload), { ok: false, error: catalogs.en["error.generic"] }, channel);
   }
   // A kind the renderer shouldn't send is refused before anything is fetched.
   assert.deepStrictEqual(await handlers["models:hf-variants"]({}, { kind: "tts", url: "o/r" }), {
@@ -1001,7 +1004,7 @@ test("a join request with nothing in flight starts the download like a plain req
 
   const result = await handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3", join: true });
 
-  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: "checksum mismatch" });
+  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: catalogs.en["error.generic"] });
   assert.deepStrictEqual(transfers, ["stt:parakeet-tdt-0.6b-v3"]);
 });
 
@@ -1025,7 +1028,7 @@ test("models:status keeps a model's last download failure until a new transfer s
     (await handlers["models:status"]()).cleanup.find((m) => m.id === key.modelId);
 
   await handlers["models:download"]({}, key);
-  assert.strictEqual((await statusOf()).error, "offline");
+  assert.strictEqual((await statusOf()).error, catalogs.en["error.generic"]);
 
   outcome = "hold";
   const running = handlers["models:download"]({}, key);
@@ -1081,7 +1084,7 @@ test("a failed download is reported as an error, not a cancellation, and can be 
   });
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
 
-  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: "HTTP 503" });
+  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: catalogs.en["error.generic"] });
   fail = false;
   // The failed transfer left no entry behind, so a retry isn't "Already downloading".
   assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: true });
@@ -1128,7 +1131,9 @@ for (const kind of ["stt", "cleanup"]) {
       },
     });
     const key = { kind, modelId: "gone" };
-    const rejected = { ok: false, error: `Unknown ${kind} model: gone` };
+    // The identity travels in kind and modelId; the registry's own message is not
+    // written for the user, so the text is the generic one (error-text.js).
+    const rejected = { ok: false, error: catalogs.en["error.generic"] };
     const rejectedNotification = { channel: "models:done", payload: { ...key, ...rejected } };
 
     assert.deepStrictEqual(await handlers["models:download"]({}, key), rejected);
@@ -1408,3 +1413,59 @@ for (const readiness of [
     assert.equal(started, 0);
   });
 }
+
+/* ---------------- failures reach the renderer as keyed text (error-text.js) ---------------- */
+
+// An arbitrary exception's message is for the log, never for a window: it can
+// quote a path, a response body or a key. Each handler answers the generic,
+// translated text in the same { ok: false, error } shape and logs the raw one.
+test("model, Test and Hugging Face failures never send a raw message to a window, only to the log", async (t) => {
+  t.after(() => registry.setCustomModels([]));
+  const SECRET = "sk-secret-value /home/someone/.config/earheart";
+  const leak = () => new Error(`boom ${SECRET}`);
+  const generic = catalogs.en["error.generic"];
+  const { handlers, broadcasts, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+    engines: {
+      download: async () => { throw leak(); },
+      remove: async () => { throw leak(); },
+    },
+    route: { transcribe: async () => { throw leak(); }, clean: async () => { throw leak(); } },
+    hf: { listGgufQuants: async () => { throw leak(); } },
+  });
+  const key = { kind: "cleanup", modelId: "gemma-3-1b" };
+
+  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: generic });
+  assert.deepStrictEqual(broadcasts.filter((b) => b.channel === "models:done").map((b) => b.payload),
+    [{ ...key, ok: false, cancelled: false, error: generic }]);
+  assert.strictEqual(handlers["models:status"]().cleanup.find((m) => m.id === key.modelId).error, generic);
+  for (const [channel, payload] of [
+    ["models:remove", key],
+    ["models:hf-variants", { kind: "cleanup", url: "o/r" }],
+    ["models:add-custom", { kind: "cleanup", url: "o/r" }],
+    ["stt:test", {}],
+    ["cleanup:test", {}],
+  ]) {
+    assert.deepStrictEqual(await handlers[channel]({}, payload), { ok: false, error: generic }, channel);
+  }
+  // Each raw message reaches the log once.
+  assert.strictEqual(warnings.filter((w) => String(w).includes(SECRET)).length, 6, JSON.stringify(warnings));
+});
+
+test("authored, user-facing refusals still reach the window as written", async () => {
+  const inUse = Object.assign(new Error("This model is in use right now. Try again once the current dictation or test finishes."), { code: "MODEL_IN_USE" });
+  const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+    engines: { remove: async () => { throw inUse; } },
+  });
+  const key = { kind: "cleanup", modelId: "gemma-3-1b" };
+  assert.deepStrictEqual(await handlers["models:remove"]({}, key), { ok: false, error: inUse.message });
+  for (const [url, message] of [
+    ["", /Paste a Hugging Face URL/],
+    ["https://example.com/o/r", /Only huggingface\.co URLs/],
+  ]) {
+    const result = await handlers["models:hf-variants"]({}, { kind: "cleanup", url });
+    assert.match(result.error, message, url);
+  }
+  const badUrl = await handlers["models:list-remote"]({}, { baseUrl: "" });
+  assert.match(badUrl.error, /Base URL is required/);
+  assert.deepStrictEqual(warnings, [], "nothing was hidden, so nothing extra is logged");
+});

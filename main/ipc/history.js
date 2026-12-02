@@ -4,6 +4,10 @@ const path = require("node:path");
 const { isPlainObject } = require("./settings");
 const { guardIpc } = require("../ipc-guard");
 
+// A refusal written for the user: coded so the window shows it as is, where
+// any other failure gets the generic text (main/ipc.js describeFailure).
+const refused = (message) => Object.assign(new Error(message), { code: "REQUEST_REFUSED" });
+
 function registerHistoryIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain, app, dialog, BrowserWindow, settings, history, recordings,
@@ -20,10 +24,10 @@ function registerHistoryIpc(deps, hooks) {
   const ipcMain = guardIpc(rawIpcMain);
 
   ipcMain.handle("correction:open", wrap((event, entry) => {
-    if (!canCorrect()) throw new Error("Finish the current dictation before correcting a transcript.");
+    if (!canCorrect()) throw refused("Finish the current dictation before correcting a transcript.");
     // Resolve against saved history by entry id, not renderer-supplied text.
     const found = history.isValidId(entry?.id) && history.list().find((item) => item.id === entry.id);
-    if (!found) throw new Error("This transcript is no longer in History.");
+    if (!found) throw refused("This transcript is no longer in History.");
     windows.openCorrection(found);
     return { ok: true };
   }));
@@ -38,20 +42,27 @@ function registerHistoryIpc(deps, hooks) {
   // conflicting alias saves nothing. A bare string is the spelling alone.
   ipcMain.handle("correction:remember", wrap((event, request) => {
     const { spelling, heard } = typeof request === "string" ? { spelling: request } : (isPlainObject(request) ? request : {});
-    if (heard !== undefined && typeof heard !== "string") throw new Error("Select the words to replace.");
+    if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
     const cfg = settings.get();
-    const dictionary = rememberVocabulary(cfg.cleanup.dictionary, spelling);
-    const aliases = heard === undefined
-      ? normalizeAliases(cfg.cleanup.aliases)
-      : rememberAlias(cfg.cleanup.aliases, heard, spelling);
+    const { dictionary: terms, aliases: savedAliases } = cfg.cleanup;
+    let dictionary;
+    let aliases;
+    try {
+      // Pure checks whose every throw is a translated refusal (a spelling too
+      // long, an alias another term owns); a failed save below is not.
+      dictionary = rememberVocabulary(terms, spelling);
+      aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
+    } catch (err) {
+      throw refused(err.message);
+    }
     settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
     return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
   }));
 
   ipcMain.handle("transcript:copy", wrap(async (event, text) => {
-    if (!canCopy()) throw new Error("Wait for the current dictation to finish processing before copying a transcript.");
+    if (!canCopy()) throw refused("Wait for the current dictation to finish processing before copying a transcript.");
     if (typeof text !== "string" || !text.trim() || text.length > 1000000) {
-      throw new Error("The corrected prompt must contain text and be at most 1 million characters.");
+      throw refused("The corrected prompt must contain text and be at most 1 million characters.");
     }
     // Settle any pending paste restoration so it cannot undo this explicit copy.
     await deliver.deliver(deliverText(text, settings.get().output), { mode: "clipboard" });

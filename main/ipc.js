@@ -35,6 +35,7 @@ const { STYLES: CLEANUP_STYLES } = require("./cleanup-styles");
 const { FORMATTING_STYLES } = require("./formatting-profiles");
 const { encodeSilenceWav } = require("./util/wav");
 const { guardIpc } = require("./ipc-guard");
+const { describeError } = require("./error-text");
 
 // Every handler below and in main/ipc/ checks its sender and payload first.
 const ipcMain = guardIpc(electron.ipcMain);
@@ -44,9 +45,31 @@ const { createModelsIpc } = require("./ipc/models");
 const { registerHistoryIpc } = require("./ipc/history");
 const { registerRuntimeIpc } = require("./ipc/runtime");
 
+// Codes of errors whose English message was written for the user at the
+// throw site (a refusal with the way out), so a window shows it as is. Any
+// other failure is worded by error-text.js: keyed text, or the generic text.
+const USER_FACING_CODES = new Set([
+  "MODEL_IN_USE", // engines/index.js
+  "MODEL_UNAVAILABLE", // engines/index.js
+  "MODEL_BUSY", // ipc/models.js
+  "SAVED_KEY_ELSEWHERE", // ipc/models.js
+  "HF_REFUSED", // services/hf-models.js
+  "INVALID_SERVICE_URL", // services/service-url.js
+  "REQUEST_REFUSED", // ipc/history.js
+]);
+
+// What a window is told about a failed request. The raw message, which can
+// quote a path, a response body or a key, goes to the log instead.
+function describeFailure(err, what = "request failed") {
+  if (USER_FACING_CODES.has(err?.code) && typeof err.message === "string") return err.message;
+  const text = describeError(err);
+  if (text !== err?.message) logger.warn(`${what}: ${err?.message ?? err}`);
+  return text;
+}
+
 // Wrap a handler whose failures are answers, not exceptions: whatever it
 // throws reaches the renderer as { ok: false, error }, worded by `describe`.
-function wrap(fn, describe = (err) => err.message) {
+function wrap(fn, describe = (err) => describeFailure(err)) {
   return async (...args) => {
     try {
       return await fn(...args);
@@ -89,7 +112,7 @@ const deps = {
   listRemoteModels, parseRepoInput, listGgufQuants, listSttVariants,
   buildCleanupModel, buildSttModel, searchUrl,
   CLEANUP_STYLES, FORMATTING_STYLES, encodeSilenceWav,
-  wrap,
+  wrap, describeFailure,
 };
 
 const modelsIpc = createModelsIpc(deps);

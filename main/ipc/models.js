@@ -17,7 +17,7 @@ function createModelsIpc(deps) {
   const {
     ipcMain: rawIpcMain, shell, settings, windows, engines, route, logger,
     listRemoteModels, parseRepoInput, listGgufQuants, listSttVariants,
-    buildCleanupModel, buildSttModel, searchUrl, encodeSilenceWav, wrap,
+    buildCleanupModel, buildSttModel, searchUrl, encodeSilenceWav, wrap, describeFailure,
   } = deps;
 
   // One model's key in `downloads` and `busyModels` (the renderer's
@@ -69,7 +69,9 @@ function createModelsIpc(deps) {
       result = { ok: true };
     } catch (err) {
       const aborted = controller.signal.aborted;
-      result = { ok: false, cancelled: aborted, error: err.message };
+      // A cancel is the user's own doing: a fixed word, nothing to explain.
+      const error = aborted ? "aborted" : describeFailure(err, `${kind} model ${modelId} download failed`);
+      result = { ok: false, cancelled: aborted, error };
     } finally {
       downloads.delete(modelKey(kind, modelId));
     }
@@ -98,7 +100,7 @@ function createModelsIpc(deps) {
     try {
       installed = engines.isInstalled(kind, modelId); // throws for a model the registry lacks
     } catch (err) {
-      return settle({ ok: false, error: err.message });
+      return settle({ ok: false, error: describeFailure(err, `${kind} model ${modelId} download refused`) });
     }
     if (installed) return settle({ ok: true });
     const controller = new AbortController();
@@ -114,7 +116,9 @@ function createModelsIpc(deps) {
   async function withModelsBusy(models, fn) {
     const keys = [...new Set(models.map(({ kind, id }) => modelKey(kind, id)))];
     for (const key of keys) {
-      if (busyModels.has(key)) throw new Error("This model is already being changed");
+      if (busyModels.has(key)) {
+        throw Object.assign(new Error("This model is already being changed"), { code: "MODEL_BUSY" });
+      }
     }
     keys.forEach((key) => busyModels.add(key));
     try {
@@ -126,7 +130,7 @@ function createModelsIpc(deps) {
   }
 
   function deleteErrorMessage(err) {
-    if (!FILES_IN_USE_CODES.has(err.code)) return err.message;
+    if (!FILES_IN_USE_CODES.has(err.code)) return describeFailure(err, "could not change model files");
     logger.warn(`could not delete model files: ${err.message}`);
     return "The model's files are in use or locked. Close anything using the model, then try again.";
   }
@@ -156,7 +160,10 @@ function createModelsIpc(deps) {
     // No usable address: let the service report it (serviceUrl), keyless.
     if (!origin) return rest;
     if (origin === originOf(saved.baseUrl)) return { ...rest, apiKey: saved.apiKey };
-    throw new Error("The saved API key is only sent to the saved server. Enter the API key to test a different one.");
+    throw Object.assign(
+      new Error("The saved API key is only sent to the saved server. Enter the API key to test a different one."),
+      { code: "SAVED_KEY_ELSEWHERE" }
+    );
   }
 
   function register({ onCleanupDownloaded: completed = () => {} } = {}) {
