@@ -29,7 +29,7 @@
       if (root.document) {
         root.document.documentElement.lang = current.locale;
         core.applyDom(root.document, current.t);
-        const title = root.document.querySelector("title[data-i18n]");
+        const title = /** @type {HTMLTitleElement | null} */ (root.document.querySelector("title[data-i18n]"));
         if (title) root.document.title = current.t(title.dataset.i18n);
       }
       for (const fn of [...listeners]) {

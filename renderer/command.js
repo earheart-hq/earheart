@@ -3,7 +3,10 @@
 // window) is enforced in main/commands/session.js. All text from the app, the
 // speech engine and the model is shown with textContent, never as markup.
 
-const $ = (id) => document.getElementById(id);
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<CommandPageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 // Each phase's status line (catalog keys, formatted when shown).
 const PHASES = {

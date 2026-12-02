@@ -2,7 +2,7 @@
 // scrolling away leaves the tray app with no background monitoring work.
 (() => {
   const card = document.getElementById("runtime-card");
-  const unloadButton = document.getElementById("runtime-unload");
+  const unloadButton = /** @type {HTMLButtonElement} */ (document.getElementById("runtime-unload"));
   const unloadStatus = document.getElementById("runtime-unload-status");
   let interval = null;
   let inView = false;

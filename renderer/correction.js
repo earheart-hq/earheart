@@ -1,4 +1,7 @@
-const $ = (id) => document.getElementById(id);
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<CorrectionPageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const transcript = $("transcript");
 const spelling = $("spelling");
 let selection = null;

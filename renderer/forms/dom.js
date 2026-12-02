@@ -5,8 +5,12 @@
 // ES modules for Node too, so the unit tests can import them; the pages load
 // them as <script type="module"> imports (no bundler).
 
-/** The page's element with this id. */
-export const $ = (id) => document.getElementById(id);
+/** The page's element with this id, typed by the tag that carries it in
+ * settings.html or wizard.html (renderer/types/page-ids.d.ts).
+ * The cast: the tag behind an id is in the markup, which tsc cannot see;
+ * page-ids.d.ts records it and test/renderer-types.test.js keeps it in step.
+ * @type {ById<SettingsPageIds & WizardPageIds>} */
+export const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 /** A reply that should carry `field`, or a throw with why it doesn't: the IPC
  * guard's { ok: false, error } refusal, or nothing at all. `t` is the window's

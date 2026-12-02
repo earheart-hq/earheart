@@ -95,8 +95,11 @@ window.addEventListener("focus", async () => {
 // A jump asked for before the form loaded, taken once it has.
 export let pendingNavigation = null;
 export function formSnapshot() {
-  return new Map([...document.querySelectorAll("input, select, textarea")].map((el) =>
-    [el, { value: el.value, checked: el.checked }]));
+  const fields = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>} */ (
+    document.querySelectorAll("input, select, textarea"));
+  // Only an <input> has `checked`; the others read as undefined, as they always did.
+  return new Map([...fields].map((el) =>
+    [el, { value: el.value, checked: "checked" in el ? el.checked : undefined }]));
 }
 export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
@@ -209,7 +212,7 @@ export async function navigateSettings(destination) {
     }
     await renderHistory();
     if (navigationVersion !== settingsNavigation) return;
-    const card = [...$("history-list").children].find(item => item.dataset.id === destination.entryId);
+    const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(item => item.dataset.id === destination.entryId);
     if (card) {
       card.tabIndex = -1;
       card.focus();

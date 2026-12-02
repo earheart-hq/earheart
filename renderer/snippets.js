@@ -117,6 +117,7 @@ const SnippetsLib = (() => {
   // be hand-edited or written by another version. Invalid snippets are
   // dropped; a trigger claimed twice stays with the first snippet that has it.
   // Idempotent. `onDrop(reason)` reports each dropped entry.
+  /** @param {(reason: string) => void} [onDrop] */
   function normalizeSnippets(value, onDrop = () => {}) {
     const records = [];
     const ids = new Set();

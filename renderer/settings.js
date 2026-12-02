@@ -41,8 +41,8 @@ let droppedKeys = new Set();
 // spy), and clicking an entry glides the panel to that section (the easing
 // comes from CSS scroll-behavior, which prefers-reduced-motion collapses).
 // Roving tabindex keeps the index a single tab stop; arrows move within it.
-const tabButtons = [...document.querySelectorAll(".tab")];
-const panels = [...document.querySelectorAll(".panel")];
+const tabButtons = [.../** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll(".tab"))];
+const panels = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".panel"))];
 const panelHost = document.querySelector("main");
 
 // Which index entry is lit — no scrolling. aria-current (not aria-selected):
@@ -116,7 +116,7 @@ export function activateTab(name, { focus = false, focusSection = false } = {}) 
   // preventScroll: the glide above owns the motion; focus() must not fight
   // it with its own instant scroll.
   if (focusSection) {
-    section.querySelector(".legend")?.focus({ preventScroll: true });
+    /** @type {HTMLElement | null} */ (section.querySelector(".legend"))?.focus({ preventScroll: true });
   }
 }
 
@@ -569,7 +569,7 @@ export function collect() {
     },
     output: {
       ...current.output,
-      mode: document.querySelector('input[name="output-mode"]:checked').value,
+      mode: /** @type {HTMLInputElement} */ (document.querySelector('input[name="output-mode"]:checked')).value,
       singleLine: $("output-single-line").checked,
       // Legacy files could hold restoreClipboard: false from the era when
       // that was the only way to keep the transcript on the clipboard; the
@@ -678,12 +678,12 @@ $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
 // clean → polished); "Custom values" shows the raw sampling fields. Only the
 // active mode's controls are visible, so switching is one click.
 function styleMode() {
-  const el = document.querySelector('input[name="cleanup-style-mode"]:checked');
+  const el = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="cleanup-style-mode"]:checked'));
   return el ? el.value : "preset";
 }
 
 function setStyleMode(mode) {
-  const el = document.querySelector(`input[name="cleanup-style-mode"][value="${mode}"]`);
+  const el = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name="cleanup-style-mode"][value="${mode}"]`));
   if (el) el.checked = true;
 }
 
@@ -811,7 +811,7 @@ async function answerPromptOffer(decision) {
   const field = $("cleanup-prompt");
   const wasClean = !formDirty();
   field.value = result.systemPrompt;
-  formBaseline.set(field, { value: field.value, checked: field.checked });
+  formBaseline.set(field, { value: field.value, checked: undefined });
   current.cleanup = { ...current.cleanup, systemPrompt: result.systemPrompt, promptOfferDecided: result.promptOfferDecided };
   if (wasClean) markClean();
   setPromptOffer(null);
@@ -854,7 +854,7 @@ i18n.onChange(() => {
 });
 
 function collectVocabPacks() {
-  return [...$("vocab-packs").querySelectorAll("input:checked")].map((input) => input.value);
+  return [.../** @type {NodeListOf<HTMLInputElement>} */ ($("vocab-packs").querySelectorAll("input:checked"))].map((input) => input.value);
 }
 
 // What the cleanup prompt will carry: the user's terms plus the pack terms that
@@ -893,7 +893,7 @@ function applySettingsChange({ previous, current: saved }) {
   if (Array.isArray(saved.dictionary) && JSON.stringify(previous.dictionary) !== JSON.stringify(saved.dictionary)) {
     const field = $("cleanup-dictionary");
     const focused = document.activeElement === field;
-    const caret = [field.selectionStart, field.selectionEnd, field.selectionDirection];
+    const caret = /** @type {const} */ ([field.selectionStart, field.selectionEnd, field.selectionDirection]);
     const merged = mergeVocabulary(baseline.dictionary, field.value.split("\n"), saved.dictionary);
     field.value = !focused && !field.value ? merged.join("\n")
       : mergeVocabularyText(baseline.dictionary, field.value, saved.dictionary);
@@ -907,7 +907,7 @@ function applySettingsChange({ previous, current: saved }) {
     // the field doesn't have yet as new lines and never rewrite what the user
     // typed, even when it doesn't parse yet; the save merges by heard form.
     const field = $("cleanup-aliases");
-    const caret = [field.selectionStart, field.selectionEnd, field.selectionDirection];
+    const caret = /** @type {const} */ ([field.selectionStart, field.selectionEnd, field.selectionDirection]);
     const focused = document.activeElement === field;
     const shown = new Set();
     for (const line of field.value.split("\n")) {
@@ -944,7 +944,7 @@ function applySettingsChange({ previous, current: saved }) {
   }
   takeMainOwned(current, saved);
   if (outputModeChanged(previous, saved)) {
-    const shownBefore = document.querySelector('input[name="output-mode"]:checked')?.value;
+    const shownBefore = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="output-mode"]:checked'))?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);
     if (!preserveEdit) showOutputMode(saved.output);
@@ -1033,11 +1033,12 @@ function keyStorageNote(section, value) {
   return i18n.t("rt.keyUnencrypted");
 }
 
-const KEY_SECTIONS = ["stt", "cleanup", "commands"];
+const KEY_SECTIONS = /** @type {const} */ (["stt", "cleanup", "commands"]);
+/** @typedef {typeof KEY_SECTIONS[number]} KeySection */
 
 // Whether the user chose "Remove saved key" for `section`: a hidden input, so
 // it counts as a form edit like any other control.
-const keyCleared = (section) => $(`${section}-key-clear`).value === "1";
+const keyCleared = (/** @type {KeySection} */ section) => $(`${section}-key-clear`).value === "1";
 
 // The sections whose saved key a save removes: chosen for removal, with no
 // new key typed instead (a typed key replaces the saved one anyway).
@@ -1065,7 +1066,7 @@ export function adoptKeys(data) {
 
 // Whether saving now would move `section` to another server: main then
 // removes its saved key instead of sending it there.
-const movesServer = (section) => urlOrigin($(`${section}-url`).value) !== keyServers[section];
+const movesServer = (/** @type {KeySection} */ section) => urlOrigin($(`${section}-url`).value) !== keyServers[section];
 
 // Each key field's placeholder, its "Remove saved key" button and its note.
 export function renderKeyStorage() {
@@ -1087,6 +1088,7 @@ export function renderKeyStorage() {
 }
 
 // Back to "nothing typed, nothing to remove": on open and after a save.
+/** @param {readonly KeySection[]} [sections] */
 export function resetKeyFields(sections = KEY_SECTIONS) {
   for (const section of sections) {
     $(`${section}-key`).value = "";
@@ -1150,13 +1152,13 @@ export function renderHotkeyStatus(status) {
 // (collect() and main both clamp to the fields' ranges), one phrase each.
 // Without this a typed 9999 would quietly become 240.
 function limitAdjustments(saved, sent) {
-  const fields = [
+  const fields = /** @type {const} */ ([
     { id: "max-seconds", labelKey: "rt.limitMaxSeconds", value: saved.audio?.maxRecordingSeconds },
     { id: "idle-unload", labelKey: "rt.limitIdleUnload", value: saved.engines?.idleUnloadMinutes },
     { id: "recordings-days", labelKey: "rt.limitRecordingsDays", value: saved.recordings?.maxAgeDays },
     { id: "recordings-mb", labelKey: "rt.limitRecordingsMb", value: saved.recordings?.maxMegabytes },
     { id: "typing-wpm", labelKey: "rt.limitTypingWpm", value: saved.usage?.typingWpm },
-  ];
+  ]);
   return fields
     .filter(({ id, value }) => {
       const typed = sent.get($(id)).value.trim();
@@ -1168,6 +1170,7 @@ function limitAdjustments(saved, sent) {
 
 // Start (or join) one model's download for Save, through the same row state a
 // Download click uses, and resolve with its outcome.
+/** @param {import("./settings/models.js").ModelKind} kind */
 async function saveDownload(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
   if (!modelDownloads.has(key)) modelDownloads.set(key, { fraction: 0, message: i18n.t("rt.downloadingEllipsis") });

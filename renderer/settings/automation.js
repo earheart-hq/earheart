@@ -83,9 +83,10 @@ export function renderFormatting(formatting) {
 // Rows → stored shape. Empty rows are skipped; main validates the rest
 // (exact host / app id, no duplicates) when it saves.
 export function collectFormatting() {
-  const rules = [...document.querySelectorAll("#format-rules .format-rule")]
+  const rules = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#format-rules .format-rule"))]
     .map((row) => {
-      const [type, value, style] = row.querySelectorAll("select, input");
+      const [type, value, style] = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement>} */ (
+        row.querySelectorAll("select, input"));
       return { id: row.dataset.ruleId, scope: { type: type.value, value: value.value.trim() }, style: style.value };
     })
     .filter((rule) => rule.scope.value);
@@ -94,7 +95,7 @@ export function collectFormatting() {
 
 $("format-add").addEventListener("click", () => {
   addFormatRow({ id: `rule-${Date.now().toString(36)}`, scope: { type: "host", value: "" }, style: "standard" });
-  document.querySelector("#format-rules .format-rule:last-child input").focus();
+  /** @type {HTMLInputElement} */ (document.querySelector("#format-rules .format-rule:last-child input")).focus();
 });
 
 /* ---------- snippets (#334) ---------- */
@@ -220,11 +221,11 @@ const snippetsLocked = () => saveButton.disabled;
 $("snippet-new").addEventListener("click", () => { if (!snippetsLocked()) openSnippetEditor(null); });
 $("snippet-cancel").addEventListener("click", closeSnippetEditor);
 $("snippet-search").addEventListener("input", (event) => {
-  snippetQuery = event.target.value;
+  snippetQuery = /** @type {HTMLInputElement} */ (event.target).value;
   renderSnippets();
 });
 for (const id of ["snippet-triggers", "snippet-content"]) $(id).addEventListener("input", renderSnippetPreview);
-for (const button of document.querySelectorAll("[data-snippet-tag]")) {
+for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-snippet-tag]"))) {
   button.addEventListener("click", () => {
     const field = $("snippet-content");
     field.setRangeText(`{{${button.dataset.snippetTag}}}`, field.selectionStart, field.selectionEnd, "end");

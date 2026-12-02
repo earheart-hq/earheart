@@ -71,7 +71,10 @@ function usageLoadError(hadFigures) {
 
 (function initUsageStats() {
   if (typeof document === "undefined" || typeof earheart === "undefined") return;
-  const el = (id) => document.getElementById(id);
+  // The cast: the tag behind an id is in the markup, which tsc cannot see;
+  // renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+  /** @type {ById<SettingsPageIds>} */
+  const el = (id) => /** @type {any} */ (document.getElementById(id));
   if (!el("tab-usage")) return;
 
   function renderDays(days) {

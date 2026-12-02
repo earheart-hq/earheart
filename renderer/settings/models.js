@@ -9,23 +9,27 @@ import { renderSetupBanner } from "./system.js";
 
 /* ---------- built-in engines + model management ---------- */
 
+/** The two engines with built-in models: their element ids start with it.
+ * @typedef {"stt" | "cleanup"} ModelKind */
+
 // The settings UI offers a simple Built-in / External choice; anything that
 // isn't the in-process engine routes through the "remote" OpenAI-compatible
 // path, so the external option always maps to "remote".
+/** @param {ModelKind} kind */
 export function engineValue(kind) {
-  const v = document.querySelector(`input[name="${kind}-engine"]:checked`).value;
+  const v = /** @type {HTMLInputElement} */ (document.querySelector(`input[name="${kind}-engine"]:checked`)).value;
   return v === "builtin" ? "builtin" : "remote";
 }
 
 export function selectEngine(kind, engine) {
   const v = engine === "builtin" ? "builtin" : "external";
-  const radio = document.querySelector(`input[name="${kind}-engine"][value="${v}"]`);
+  const radio = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name="${kind}-engine"][value="${v}"]`));
   if (radio) radio.checked = true;
 }
 
+/** @param {ModelKind} kind */
 export function syncEngine(kind) {
-  const builtin =
-    document.querySelector(`input[name="${kind}-engine"]:checked`).value === "builtin";
+  const builtin = engineValue(kind) === "builtin";
   $(`${kind}-builtin-fields`).hidden = !builtin;
   $(`${kind}-external-fields`).hidden = builtin;
   $(`${kind}-engine-state-builtin`).hidden = !builtin;
@@ -33,6 +37,7 @@ export function syncEngine(kind) {
   renderManage(kind);
 }
 
+/** @param {ModelKind} kind */
 export function populateModelSelect(kind) {
   const select = $(`${kind}-builtin-model`);
   select.replaceChildren();
@@ -67,6 +72,7 @@ function showModelError(modelId, error) {
   if (kind) announceModelStatus(kind, modelId, error);
 }
 
+/** @param {ModelKind} kind */
 export function renderManage(kind) {
   const container = $(`${kind}-model-manage`);
   if (!container || !modelStatus) return;
@@ -295,7 +301,7 @@ export async function refreshModels(preferred = {}) {
     });
   }
   renderSetupBanner();
-  for (const kind of ["stt", "cleanup"]) {
+  for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
     const select = $(`${kind}-builtin-model`);
     const want = preferred[kind] || select.value || current[kind].builtin.model;
     populateModelSelect(kind);
@@ -449,6 +455,7 @@ function humanSize(bytes) {
 // variants (GGUF quantizations for cleanup, transducer precisions for STT) →
 // "Add" registers the chosen one as a custom model, which then downloads and
 // removes through the same UI as the built-ins.
+/** @param {ModelKind} kind */
 function bindAddCustomModel(kind) {
   const urlInput = $(`${kind}-hf-url`);
   const findBtn = $(`${kind}-hf-find`);

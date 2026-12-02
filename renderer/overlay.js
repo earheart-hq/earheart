@@ -4,13 +4,13 @@
 const SAMPLE_RATE = 16000;
 
 const card = document.getElementById("card");
-const stopBtn = document.getElementById("stop");
-const pauseBtn = document.getElementById("pause");
+const stopBtn = /** @type {HTMLButtonElement} */ (document.getElementById("stop"));
+const pauseBtn = /** @type {HTMLButtonElement} */ (document.getElementById("pause"));
 const cancelBtn = document.getElementById("cancel");
 const statusText = document.getElementById("status-text");
 const detailText = document.getElementById("detail-text");
 const timerEl = document.getElementById("timer");
-const meter = document.getElementById("meter");
+const meter = /** @type {HTMLCanvasElement} */ (document.getElementById("meter"));
 const meterCtx = meter.getContext("2d");
 const transcriptEl = document.getElementById("transcript");
 const transcriptCleanEl = document.getElementById("transcript-clean");
@@ -1284,7 +1284,7 @@ function teardown({ collectTail = false } = {}) {
   // Tear down the session's graph but keep the shared context: disconnect the
   // nodes, retire the worklet processor, release the microphone.
   if (collectTail) {
-    rec.flushed = new Promise((resolve) => {
+    rec.flushed = new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
       let fallback = null;
       const done = () => {
         clearTimeout(fallback);
@@ -1744,7 +1744,7 @@ cancelBtn.addEventListener("click", cancelRecording);
 // natively.
 let dragging = false;
 card.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || event.target.closest("button")) return;
+  if (event.button !== 0 || /** @type {Element} */ (event.target).closest("button")) return;
   dragging = true;
   card.classList.add("dragging");
   card.setPointerCapture(event.pointerId);

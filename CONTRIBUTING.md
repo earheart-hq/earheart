@@ -123,8 +123,15 @@ npm run test:coverage          # unit tests plus a coverage table for main/ and 
 ```
 
 The code stays plain JavaScript: `tsconfig.json` sets `checkJs`, so JSDoc
-annotations are what `tsc` checks. It covers `main/util/` and `preload.js` for
-now (non-strict); widen its `include` as more directories come clean. Biome's
+annotations are what `tsc` checks. It covers part of `main/` and `preload.js`
+for now (non-strict); widen its `include` as more directories come clean.
+`tsconfig.renderer.json` checks all of `renderer/` against the DOM library,
+with the shared declarations in `renderer/types/`: the preload bridge's
+channels per window (`bridge.d.ts`, held equal to `preload.js` by a test), the
+classic-script globals the pages share (`globals.d.ts`), and each page's
+element ids by tag (`page-ids.d.ts`, generated: after changing an id in a
+page's HTML, run `node scripts/gen-page-ids.js`). `npm run typecheck` runs both
+configs. Biome's
 formatter is off until one dedicated reformat commit, and each rule switched off
 in `biome.jsonc` is debt to pay down, not a style choice. `.editorconfig` sets
 the basics (2-space indent, LF, final newline). Coverage has no threshold. CI

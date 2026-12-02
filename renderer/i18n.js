@@ -47,6 +47,7 @@
   // The effective UI locale. `override` is the stored preference ("system" or
   // a supported tag); an unsupported or malformed one behaves as "system".
   // `system` is the OS language list in preference order. Falls back to English.
+  /** @param {{ override?: string, system?: string[], supported?: string[] }} [options] */
   function resolveLocale({ override = "system", system = [], supported } = {}) {
     const tags = supported || Object.keys(registry());
     if (override !== "system") {
@@ -84,8 +85,11 @@
 
   // `catalogs` maps tag → { key: entry }. `onMissing(key, locale)` is a
   // development diagnostic hook; the user still gets readable English.
+  /** @param {{ locale?: string, catalogs?: Record<string, Record<string, string | Record<string, string>>>,
+   *   onMissing?: (key: string, locale: string) => void }} [options] */
   function createTranslator({ locale = DEFAULT_LOCALE, catalogs = registry(), onMissing } = {}) {
     const active = catalogs[locale] ? locale : DEFAULT_LOCALE;
+    /** @param {string} key @param {Record<string, unknown>} [params] */
     function t(key, params = {}) {
       const safe = params && typeof params === "object" ? params : {};
       let entry = catalogs[active]?.[key];
