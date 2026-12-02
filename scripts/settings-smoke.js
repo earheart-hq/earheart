@@ -3262,6 +3262,123 @@ app.whenReady().then(async () => {
         }
       }
 
+      // A base URL is applied live too, but a pause in the middle of typing
+      // one must not move its section to another server: main drops a
+      // section's saved key when its origin changes. Typing a section's
+      // address over a character at a time, with a save at every pause, and
+      // ending on the same server keeps the key; leaving the field on
+      // another server drops it. Each pause is forced (applyAgain) and waited
+      // out, so the check doesn't depend on the 800 ms typing timer.
+      {
+        const urls = {
+          stt: "http://127.0.0.1:8484/v1",
+          cleanup: "http://127.0.0.1:11434/v1",
+          commands: "https://llm.example/v1",
+        };
+        const seeded = settings.get();
+        const withKeys = {
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: urls.stt, apiKey: "sk-smoke-stt" },
+          cleanup: {
+            ...seeded.cleanup,
+            enabled: true,
+            engine: "remote",
+            baseUrl: urls.cleanup,
+            apiKey: "sk-smoke-cleanup",
+          },
+          commands: { ...seeded.commands, engine: "remote", baseUrl: urls.commands, apiKey: "sk-smoke-commands" },
+        };
+        await settings.sealKeys(withKeys);
+        settings.save(withKeys);
+        const { saveWin, run } = await openSaveWindow();
+        const settle = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a base URL save never settled",
+            1000
+          );
+        const pause = () => run(`import("./settings.js").then((m) => (m.applyAgain(), true))`).then(settle);
+        try {
+          for (const section of ["stt", "cleanup", "commands"]) {
+            const id = `${section}-url`;
+            const url = urls[section];
+            const focused = await run(`(async () => {
+              const { activateTab } = await import("./settings.js");
+              const field = document.getElementById(${JSON.stringify(id)});
+              activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+              field.focus();
+              field.select();
+              return document.activeElement === field;
+            })()`);
+            const typeValue = (value) =>
+              run(`(() => {
+                const field = document.getElementById(${JSON.stringify(id)});
+                field.value = ${JSON.stringify(value)};
+                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                return true;
+              })()`);
+            const seen = [];
+            for (let n = 1; n <= url.length; n++) {
+              await typeValue(url.slice(0, n));
+              await pause();
+              if (!settings.get()[section].apiKey) seen.push(url.slice(0, n));
+            }
+            await typeValue(`${url}x`);
+            await pause();
+            await typeValue(url);
+            await pause();
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `typing the ${section} base URL over with pauses, back to the same server, keeps its key`,
+              focused &&
+                seen.length === 0 &&
+                settings.get()[section].apiKey === `sk-smoke-${section}` &&
+                settings.get()[section].baseUrl === url,
+              JSON.stringify({ focused, lostAt: seen[0], baseUrl: settings.get()[section].baseUrl })
+            );
+            // Another server: held while typing, applied (and the key dropped)
+            // once the field is left.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("https://elsewhere.example/v1");
+            await pause();
+            const heldWhileTyping = settings.get()[section].apiKey === `sk-smoke-${section}`;
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await waitFor(
+              () => Promise.resolve(settings.get()[section].baseUrl === "https://elsewhere.example/v1"),
+              `leaving the ${section} base URL field never applied it`,
+              1000
+            );
+            await settle();
+            check(
+              `pointing ${section} at another server drops its key once the field is left`,
+              heldWhileTyping && settings.get()[section].apiKey === "",
+              JSON.stringify({ heldWhileTyping, key: Boolean(settings.get()[section].apiKey) })
+            );
+          }
+        } finally {
+          await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+            cleanup: {
+              ...after.cleanup,
+              enabled: seeded.cleanup.enabled,
+              engine: seeded.cleanup.engine,
+              baseUrl: seeded.cleanup.baseUrl,
+              apiKey: "",
+            },
+            commands: {
+              ...after.commands,
+              engine: seeded.commands.engine,
+              baseUrl: seeded.commands.baseUrl,
+              apiKey: "",
+            },
+          });
+        }
+      }
+
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
       {

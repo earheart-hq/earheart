@@ -151,3 +151,43 @@ test("the picker reports a refused or failed discovery as null", async () => {
   assert.strictEqual(await listMicrophones(select, { document: fakeDocument, t, mediaDevices: denied }), null);
   assert.strictEqual(select.options.length, 1);
 });
+
+// Live apply sends a base URL field on its typing pause; a pause mid-edit
+// must not point a section at another server (main would drop its saved key).
+test("a base URL being typed applies only when complete and on the same server", async () => {
+  const { baseUrlToApply } = await controls();
+  const saved = "http://127.0.0.1:8484/v1";
+  const apply = (typed, editing = true) => baseUrlToApply({ typed, saved, editing });
+  // Done editing (blur, change, close): what the field holds, trimmed.
+  assert.strictEqual(apply(" https://elsewhere.example/v1 ", false), "https://elsewhere.example/v1");
+  assert.strictEqual(apply("htt", false), "htt");
+  // Mid-edit: a complete http(s) URL on the saved origin applies as typed.
+  assert.strictEqual(apply("http://127.0.0.1:8484/v2"), "http://127.0.0.1:8484/v2");
+  assert.strictEqual(apply(" http://127.0.0.1:8484 "), "http://127.0.0.1:8484");
+  // Mid-edit: anything else waits, and the saved URL goes instead.
+  for (const typed of [
+    "",
+    "h",
+    "http://",
+    "http://1",
+    "http://127.0.0.1:848",
+    "ftp://127.0.0.1:8484",
+    "https://elsewhere.example/v1",
+  ]) {
+    assert.strictEqual(apply(typed), saved, typed);
+  }
+  // Typing the whole URL over, a character at a time, never leaves the origin.
+  for (let n = 0; n <= saved.length; n++) {
+    assert.strictEqual(new URL(apply(saved.slice(0, n))).origin, new URL(saved).origin, saved.slice(0, n));
+  }
+  // No saved URL yet (a fresh voice command section): a new server waits too.
+  assert.strictEqual(
+    baseUrlToApply({ typed: "https://llm.example/v1", saved: "", editing: true }),
+    "",
+    "a new server waits for the edit to end"
+  );
+  assert.strictEqual(
+    baseUrlToApply({ typed: "https://llm.example/v1", saved: "", editing: false }),
+    "https://llm.example/v1"
+  );
+});

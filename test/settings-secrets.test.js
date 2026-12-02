@@ -1010,3 +1010,49 @@ test("moving to another server also drops a saved key that couldn't be decrypted
   assert.ok(!("apiKeyEncrypted" in readFile(dir).cleanup), "the locked key would reach the new server once unlocked");
   assert.deepStrictEqual(result.keyStorage.unreadable, []);
 });
+
+// Live apply (renderer/settings.js) sends a base URL field on every typing
+// pause, as baseUrlToApply (renderer/forms/controls.js) shapes it. Typing a
+// section's address over, a character at a time with a save at each pause,
+// and ending on the same server keeps its saved key; only finishing the edit
+// on another server drops it.
+test("typing a base URL over with pauses keeps the key; ending on another server drops it", async (t) => {
+  const { baseUrlToApply } = await import("../renderer/forms/controls.js");
+  const original = {
+    stt: "http://127.0.0.1:8484/v1",
+    cleanup: "http://127.0.0.1:11434/v1",
+    commands: "https://llm.example/v1",
+  };
+  for (const section of ["stt", "cleanup", "commands"]) {
+    const dir = makeDir(t);
+    const { handlers, settings, form } = await savedForm(t, dir, {
+      [section]: { engine: "remote", baseUrl: original[section], apiKey: `sk-${section}-secret` },
+    });
+    let shown = form;
+    const pause = async (typed, editing) => {
+      const baseUrl = baseUrlToApply({ typed, saved: shown[section].baseUrl, editing });
+      const result = await handlers["settings:save"](
+        {},
+        { settings: { ...shown, [section]: { ...shown[section], baseUrl, apiKey: "" } }, baseline: {} }
+      );
+      assert.ok(result.settings, `${section}: ${typed}`);
+      shown = result.settings;
+      return result;
+    };
+    // Select all and type over it: every prefix, then a typo backed out.
+    const url = original[section];
+    for (let n = 1; n <= url.length; n++) await pause(url.slice(0, n), true);
+    await pause(`${url}x`, true);
+    await pause(url, true);
+    const done = await pause(url, false);
+    assert.deepStrictEqual(done.droppedKeys, [], section);
+    assert.strictEqual(settings.get()[section].apiKey, `sk-${section}-secret`, `${section} keeps its key`);
+    assert.strictEqual(settings.get()[section].baseUrl, url);
+    // A genuinely different server, once the edit ends, drops it.
+    await pause("https://elsewhere.example/v1", true);
+    assert.strictEqual(settings.get()[section].apiKey, `sk-${section}-secret`, `${section}: mid-edit move waits`);
+    const moved = await pause("https://elsewhere.example/v1", false);
+    assert.deepStrictEqual(moved.droppedKeys, [section]);
+    assert.strictEqual(settings.get()[section].apiKey, "", `${section} drops its key on a real move`);
+  }
+});

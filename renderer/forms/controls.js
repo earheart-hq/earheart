@@ -92,3 +92,31 @@ export function showStyleLabel(styles, slider, { label, hint }) {
   slider.setAttribute("aria-valuetext", `${style.label} — ${style.hint}`);
   return style;
 }
+
+/* ---------- service base URLs ---------- */
+
+/** The origin (scheme, host, port) of a complete http(s) URL, else null. Must
+ * agree with serviceOrigin in main/services/service-url.js. */
+function httpOrigin(url) {
+  try {
+    const parsed = new URL(String(url ?? "").trim());
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** The base URL a save sends for a service section. Settings apply on each
+ * typing pause, and main drops a section's saved API key when its origin
+ * changes, so a pause mid-edit must not move the section: while the field is
+ * being edited (`editing`) only a complete http(s) URL on the saved origin
+ * applies as typed, and anything else sends the `saved` URL. Once the edit
+ * ends (blur, change, the window closing) the field's value applies, wherever
+ * it points. */
+export function baseUrlToApply({ typed, saved, editing }) {
+  const value = String(typed ?? "").trim();
+  if (!editing) return value;
+  const origin = httpOrigin(value);
+  return origin !== null && origin === httpOrigin(saved) ? value : String(saved ?? "");
+}

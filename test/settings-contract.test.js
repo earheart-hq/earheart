@@ -319,6 +319,12 @@ function settingsCollectSource() {
     extractFunction(js, "collectAliases"),
     extractFunction(js, "collectFormatting"),
     extractFunction(js, "collectVocabPacks"),
+    // A service base URL goes as baseUrlToApply shapes it (none is being
+    // edited here, so as typed).
+    extractFunction(js, "httpOrigin"),
+    extractFunction(js, "baseUrlToApply"),
+    extractFunction(js, "urlToApply"),
+    "const urlEditing = new Set();",
     extractFunction(js, "collect"),
     "this.collect = collect;",
   ].join("\n");

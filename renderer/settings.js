@@ -7,6 +7,7 @@
 
 import { $ } from "./forms/dom.js";
 import {
+  baseUrlToApply,
   checkOutputMode,
   num,
   numInRange,
@@ -749,7 +750,7 @@ export function collect() {
       ...current.commands,
       hotkey: current.commands?.hotkey || "",
       engine: $("commands-engine").value === "remote" ? "remote" : "builtin",
-      baseUrl: $("commands-url").value.trim(),
+      baseUrl: urlToApply("commands"),
       apiKey: $("commands-key").value.trim(),
       model: $("commands-model").value.trim(),
       allowApply: $("commands-allow-apply").checked,
@@ -776,7 +777,7 @@ export function collect() {
       ...current.stt,
       engine: engineValue("stt"),
       builtin: { ...current.stt.builtin, model: $("stt-builtin-model").value },
-      baseUrl: $("stt-url").value.trim(),
+      baseUrl: urlToApply("stt"),
       apiKey: $("stt-key").value.trim(),
       model: $("stt-model").value.trim(),
       language: $("stt-language").value.trim(),
@@ -793,7 +794,7 @@ export function collect() {
       enabled: $("cleanup-enabled").checked,
       engine: engineValue("cleanup"),
       builtin: { ...current.cleanup.builtin, model: $("cleanup-builtin-model").value },
-      baseUrl: $("cleanup-url").value.trim(),
+      baseUrl: urlToApply("cleanup"),
       apiKey: $("cleanup-key").value.trim(),
       model: $("cleanup-model").value.trim(),
       ...collectCleanupStyle(),
@@ -1339,6 +1340,37 @@ export function renderUrlWarnings() {
   }
 }
 
+// The service sections whose base URL field is being edited (focused). Live
+// apply sends a base URL mid-edit only while it stays on the saved server
+// (baseUrlToApply), so a pause halfway through retyping an address doesn't
+// move the section and drop its saved key; leaving the field applies it.
+// Registered before the live-apply listeners below, so a blur is seen first.
+const urlEditing = new Set();
+for (const section of KEY_SECTIONS) {
+  $(`${section}-url`).addEventListener("focus", () => urlEditing.add(section));
+  $(`${section}-url`).addEventListener("blur", () => urlEditing.delete(section));
+}
+
+/** @param {KeySection} section */
+function urlToApply(section) {
+  return baseUrlToApply({
+    typed: $(`${section}-url`).value,
+    saved: current?.[section]?.baseUrl ?? "",
+    editing: urlEditing.has(section),
+  });
+}
+
+// A base URL field holds an edit live apply is waiting on (see urlEditing).
+const urlEditWithheld = () =>
+  KEY_SECTIONS.some((section) => urlEditing.has(section) && $(`${section}-url`).value.trim() !== urlToApply(section));
+
+// The window is going away: a base URL still being edited counts as finished.
+function finishUrlEdits() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && KEY_SECTIONS.some((section) => active.id === `${section}-url`)) active.blur();
+  urlEditing.clear();
+}
+
 for (const section of KEY_SECTIONS) {
   $(`${section}-url`).addEventListener("input", renderUrlWarnings);
   // A new server address changes what a save does with the saved key.
@@ -1472,7 +1504,9 @@ function setSaveStatus(text, kind = "", { retry = false } = {}) {
 // a save in flight. Main holds a quit or an update install while this is
 // true and asks the page to send it first (settings:close-request).
 function changePending() {
-  return Boolean(saveTimer) || saving || saveQueued || (formReady && formSignature() !== lastSent);
+  return (
+    Boolean(saveTimer) || saving || saveQueued || (formReady && (formSignature() !== lastSent || urlEditWithheld()))
+  );
 }
 // Sent only when it changes.
 let reportedPending = false;
@@ -1529,6 +1563,7 @@ export const saveQueuedBehind = () => saving && saveQueued;
 // Send whatever is pending now and resolve once no save is in flight: before
 // the wizard takes over, and when main holds a quit or an install.
 export async function flushSaves() {
+  finishUrlEdits();
   if (saveTimer || (formReady && formSignature() !== lastSent)) requestSave();
   while (saving || saveQueued) await new Promise((resolve) => setTimeout(resolve, 25));
 }
@@ -1566,7 +1601,9 @@ for (const type of ["input", "change", "click", "keyup"]) {
     type,
     (event) =>
       setTimeout(() => {
-        if (!formReady || formSignature() === lastSent) return;
+        if (!formReady) return;
+        // Nothing to send, though a withheld base URL edit is still pending.
+        if (formSignature() === lastSent) return reportPending();
         const typing = type !== "change" && isTyping(event.target);
         scheduleSave(typing ? TYPING_DELAY_MS : SAVE_DELAY_MS);
       }),
@@ -1577,7 +1614,9 @@ for (const type of ["input", "change", "click", "keyup"]) {
 document.addEventListener(
   "focusout",
   (event) => {
-    if (saveTimer && isTyping(event.target)) requestSave();
+    // A base URL field applies what it holds once left (urlEditing).
+    const urlField = KEY_SECTIONS.some((section) => event.target === $(`${section}-url`));
+    if ((saveTimer || urlField) && isTyping(event.target)) requestSave();
   },
   true
 );
@@ -1716,6 +1755,9 @@ function holdMissingModels(next, missing) {
 // after any save already in flight.
 function sendBeforeClosing() {
   if (!formReady) return;
+  // A base URL still being edited goes as typed. Not blurred: that would
+  // start a save of its own beside this one.
+  urlEditing.clear();
   const signature = formSignature();
   if (signature === null || signature === lastSent) return;
   const next = collect();
