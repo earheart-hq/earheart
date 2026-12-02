@@ -148,7 +148,11 @@ function register(accelerator) {
 // reverse), and the held key in another spelling is unchanged.
 function applyHotkey(accelerator) {
   const next = typeof accelerator === "string" ? accelerator.trim() : "";
-  if (next === hotkey.accelerator) return hotkey.status;
+  if (next === hotkey.accelerator) {
+    // Every save re-applies: a held key's warning follows the settings.
+    if (next && hotkey.status.ok) hotkey = { ...hotkey, status: boundStatus(next) };
+    return hotkey.status;
+  }
   if (!next) {
     if (hotkey.accelerator && !suspended) globalShortcut.unregister(hotkey.accelerator);
     hotkey = { accelerator: "", status: { ok: true, empty: true } };
@@ -163,7 +167,7 @@ function applyHotkey(accelerator) {
   if (hotkeys.sameAccelerator(next, hotkey.accelerator)) {
     // Still held under the spelling it was registered with; the status names
     // the new one, which is what Settings shows.
-    hotkey = { ...hotkey, status: { ok: true, accelerator: next } };
+    hotkey = { ...hotkey, status: boundStatus(next) };
     return hotkey.status;
   }
   const result = suspended ? { ok: true } : register(next);
@@ -173,8 +177,15 @@ function applyHotkey(accelerator) {
     return hotkey.status;
   }
   if (hotkey.accelerator && !suspended) globalShortcut.unregister(hotkey.accelerator);
-  hotkey = { accelerator: next, status: { ok: true, accelerator: next } };
+  hotkey = { accelerator: next, status: boundStatus(next) };
   return hotkey.status;
+}
+
+// The status of a key the command hotkey holds, with the warning it carries
+// (main/hotkeys' commandHotkeyNotice: Enter while Enter-to-stop is on).
+function boundStatus(accelerator) {
+  const warning = hotkeys.commandHotkeyNotice(settings.get(), accelerator);
+  return warning ? { ok: true, accelerator, warning } : { ok: true, accelerator };
 }
 
 // While a Settings field captures a combination the OS must not swallow it.

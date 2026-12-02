@@ -1171,8 +1171,11 @@ function renderHotkeyStatus(status) {
   for (const [row, result, shown] of rows) {
     const stale =
       !result?.unbound && result?.accelerator !== undefined && result.accelerator !== (shown || "");
-    row.textContent = result && !result.ok && !stale ? result.error : "";
-    row.className = "status err";
+    // A bound key can carry a warning (the voice command hotkey on Enter
+    // while Enter-to-stop is on), shown plainly rather than as an error.
+    const warning = result?.ok && result.warning;
+    row.textContent = !result || stale ? "" : result.ok ? warning || "" : result.error;
+    row.className = warning ? "status" : "status err";
   }
 }
 
