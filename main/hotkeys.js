@@ -28,10 +28,12 @@
 const { globalShortcut } = require("electron");
 const logger = require("./util/logger");
 const { prettyHotkey, registrationHint } = require("./util/hotkey-label");
+const { t } = require("./i18n");
 
 /**
  * The hotkey slots, in the order results are reported.
- * - `label`: how messages name the slot.
+ * - `label`: how messages name the slot: the suffix of its hotkey.slot.*
+ *   locale key, resolved at call time in the UI language.
  * - `setting`: its settings.json key, and its key in toHotkeyResults.
  * - `callback`: the handler's key in applyAll's argument.
  * - `required`: record must stay bound; a cold start keeps it over pause.
@@ -44,7 +46,7 @@ const SLOTS = [
   { id: "record", label: "record", setting: "hotkey", callback: "onRecord", required: true },
   { id: "pause", label: "pause", setting: "pauseHotkey", callback: "onPause" },
   { id: "discard", label: "discard", setting: "discardHotkey", callback: "onDiscard", whileLive: true },
-  { id: "correct", label: "correction", setting: "correctHotkey", callback: "onCorrect", optIn: true },
+  { id: "correct", label: "correct", setting: "correctHotkey", callback: "onCorrect", optIn: true },
   { id: "palette", label: "palette", setting: "paletteHotkey", callback: "onPalette", optIn: true },
 ];
 const SLOT = Object.fromEntries(SLOTS.map((slot) => [slot.id, slot]));
@@ -57,7 +59,10 @@ const PAIR = SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) =
 // messages like a slot, and the two sides check each other: applyAll refuses
 // to move a slot onto the key it holds, and main/commands refuses a key a slot
 // is saved with (commandHotkeyClash).
-const COMMAND = { id: "command", label: "voice command" };
+const COMMAND = { id: "command", label: "command" };
+
+// A slot's name in messages ("the {slot} hotkey"), in the UI language.
+const slotName = (id) => t(`hotkey.slot.${(SLOT[id] || COMMAND).label}`);
 
 // ---- accelerator identity
 
@@ -138,17 +143,18 @@ function attemptRegister(key, onTrigger) {
 }
 
 function registrationFailure(key, attempt) {
+  // `detail` is Electron's own accelerator parse error: local, short, clipped.
   return attempt.error
-    ? `Invalid hotkey "${prettyHotkey(key)}": ${attempt.error.message}`
-    : `Could not register "${prettyHotkey(key)}" (${registrationHint()}).`;
+    ? t("hotkey.invalid", { key: prettyHotkey(key), detail: String(attempt.error.message).slice(0, 120) })
+    : t("hotkey.registerFailed", { key: prettyHotkey(key), hint: registrationHint() });
 }
 
 function usedBy(id, key) {
-  return `"${prettyHotkey(key)}" is already used by the ${(SLOT[id] || COMMAND).label} hotkey`;
+  return t("hotkey.usedBy", { key: prettyHotkey(key), slot: slotName(id) });
 }
 
 function notChanged(id) {
-  return `Not changed: the ${SLOT[id].label} hotkey could not be registered`;
+  return t("hotkey.notChanged", { slot: slotName(id) });
 }
 
 function withSentence(error, sentence) {
@@ -158,8 +164,11 @@ function withSentence(error, sentence) {
 // A rollback could not take a slot's previous key back: say so, and log it.
 // `saved`: the slot's saved key (not only an attempted one) is what is lost.
 function lostOnRollback(id, key, attempt, { saved = false } = {}) {
-  const detail = attempt?.error ? `: ${attempt.error.message}` : "";
-  const message = `Could not restore "${prettyHotkey(key)}" after rollback${detail}. The ${saved ? "saved " : ""}${SLOT[id].label} hotkey is now unbound until you save again or restart.`;
+  const pretty = prettyHotkey(key);
+  const restore = attempt?.error
+    ? t("hotkey.restoreFailedDetail", { key: pretty, detail: String(attempt.error.message).slice(0, 120) })
+    : t("hotkey.restoreFailed", { key: pretty });
+  const message = `${restore} ${t(saved ? "hotkey.savedNowUnbound" : "hotkey.nowUnbound", { slot: slotName(id) })}`;
   logger.warn(message);
   return message;
 }
@@ -228,7 +237,9 @@ function transact(ids, target) {
       const lost = lostOnRollback(id, entry.accelerator, attempt);
       // `unbound`: this result is about the slot itself — its saved hotkey
       // is gone — not only about the accelerator that was attempted.
-      const prior = results[id].error.replace(/^Not changed: the /, "The ");
+      // The failure that made it roll back, said as a fact rather than as
+      // "Not changed": this slot did change, it lost its key.
+      const prior = id === failed ? failure : t("hotkey.slotFailed", { slot: slotName(failed) });
       results[id] = { ok: false, unbound: true, error: withSentence(prior, lost) };
     }
     return results;
@@ -406,7 +417,7 @@ function commandHotkeyClash(cfg, key) {
  */
 function commandHotkeyNotice(cfg, key) {
   if (!cfg?.enterToStop || !sameAccelerator(key, "Enter")) return null;
-  return "Enter-to-stop is skipped while the voice command hotkey is Enter.";
+  return t("hotkey.enterToStopSkipped");
 }
 
 // The optional palette slot never takes part in a handoff: it may not take any
@@ -678,7 +689,7 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
   }
   if (undo[taker].ok && !sameAccelerator(accelerator(taker), kept)) {
     const stillHeld = (id, key) =>
-      `Not changed: "${prettyHotkey(key)}" is still the ${id === taker ? "discard" : taker} hotkey, because the new discard hotkey could not be set.`;
+      t("hotkey.stillHeld", { key: prettyHotkey(key), slot: slotName(id === taker ? "discard" : taker) });
     pair[taker] = { ok: false, error: stillHeld(taker, kept) };
     if (both && undo[other].ok) pair[other] = { ok: false, error: stillHeld(other, previous[taker]) };
     return null;
@@ -689,7 +700,7 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
   return {
     ok: false,
     cleared: true,
-    error: withSentence(failure.error, `The discard hotkey is now unbound: "${prettyHotkey(kept)}" went to the ${taker} hotkey.`),
+    error: withSentence(failure.error, t("hotkey.discardMoved", { key: prettyHotkey(kept), slot: slotName(taker) })),
   };
 }
 
@@ -825,7 +836,7 @@ function toHotkeyResults(results, accelerators) {
   for (const slot of SLOTS) {
     let result = results[slot.id];
     if (!result) continue;
-    if (slot.required && result.empty) result = { ok: false, empty: true, error: "No hotkey configured" };
+    if (slot.required && result.empty) result = { ok: false, empty: true, error: t("hotkey.none") };
     out[slot.setting] = accelerators ? { ...result, accelerator: accelerators[slot.setting] || "" } : result;
   }
   return out;

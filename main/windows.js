@@ -25,6 +25,13 @@ const OVERLAY_WIDTH = 500;
 // dragged positions (bottom-anchored against it, see overlayCustomPosition)
 // don't jump on upgrade.
 const OVERLAY_HEIGHT = 95;
+// A renderer that dies on load (a GPU or driver bug) would otherwise be
+// reloaded forever, burning CPU. The first death reloads at once; each further
+// one within the window waits twice as long as the last; past the limit the
+// overlay stops reloading until the user asks for it again.
+const OVERLAY_CRASH_WINDOW_MS = 60_000;
+const OVERLAY_MAX_RELOADS = 4; // the 5th death within the window gives up
+const OVERLAY_RELOAD_BASE_MS = 500; // 2nd death: 1 s, 3rd: 2 s, 4th: 4 s
 // Matches the card's fade-out transition in overlay.css.
 const OVERLAY_FADE_MS = 200;
 // Match --ink in each palette of renderer/tokens.css (which every framed
@@ -56,6 +63,16 @@ let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
 let overlayHideTimer = null;
 let overlayPinned = false; // update prompt holds the card on screen
 let overlayRendererReloading = false;
+// The overlay's crash-loop guard (audit L4): when its renderer died recently,
+// a reload waiting out its backoff, and whether it gave up. The hooks live
+// here, not per createOverlay() call: the pipeline recreates the overlay with
+// no arguments.
+let overlayCrashes = []; // timestamps of recent renderer deaths
+let overlayReloadTimer = null;
+let overlayReloadNow = null; // runs the waiting reload at once
+let overlayGaveUp = false;
+let onRendererGoneHook = null;
+let onCrashLoopHook = null;
 let pendingOverlayStatus = null;
 // The wake event (#353) whose all-Spaces re-join could not run when it fired,
 // because a dictation was in progress or the card was on screen. The next show
@@ -244,9 +261,37 @@ function init() {
   });
 }
 
-/** @param {{onOverlayRendererGone?: () => void}} [opts] called when the overlay's renderer dies, before it reloads */
-function createOverlay({ onOverlayRendererGone } = {}) {
-  if (alive(overlayWindow)) return overlayWindow;
+function clearOverlayReload() {
+  if (overlayReloadTimer) clearTimeout(overlayReloadTimer);
+  overlayReloadTimer = null;
+  overlayReloadNow = null;
+}
+
+/**
+ * @param {{onOverlayRendererGone?: () => void, onOverlayCrashLoop?: () => void}} [opts]
+ *   `onOverlayRendererGone`: the overlay's renderer died, before it reloads.
+ *   `onOverlayCrashLoop`: it kept dying, and the overlay stopped reloading it.
+ *   Both are kept for every later overlay.
+ */
+function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
+  if (onOverlayRendererGone) onRendererGoneHook = onOverlayRendererGone;
+  if (onOverlayCrashLoop) onCrashLoopHook = onOverlayCrashLoop;
+  if (alive(overlayWindow)) {
+    // Someone wants the overlay now (a dictation, a retry): a reload waiting
+    // out its backoff runs at once, and an overlay that gave up gets a fresh
+    // window, with a fresh renderer and a fresh crash budget.
+    if (overlayReloadNow) {
+      overlayReloadNow();
+      return overlayWindow;
+    }
+    if (!overlayGaveUp) return overlayWindow;
+    logger.warn("overlay: replacing the window whose renderer kept crashing");
+    const dead = overlayWindow;
+    overlayWindow = null;
+    dead.destroy();
+  }
+  overlayGaveUp = false;
+  overlayCrashes = [];
   restoreOverlayPosition();
   const { x, y } = overlayPosition();
   overlayWindow = createAppWindow("overlay", {
@@ -293,16 +338,35 @@ function createOverlay({ onOverlayRendererGone } = {}) {
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlayWindow.loadFile(path.join(RENDERER, "overlay.html"));
-  overlayWindow.webContents.on("render-process-gone", () => {
+  const win = overlayWindow;
+  win.webContents.on("render-process-gone", () => {
+    if (win !== overlayWindow) return; // a replaced window's last gasp
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
     // can report the loss through sendToOverlay(), but the old renderer is
     // already dead, so hold that status until the replacement has loaded.
     overlayRendererReloading = true;
     pendingOverlayStatus = null;
-    const win = overlayWindow;
-    onOverlayRendererGone?.();
+    clearOverlayReload();
+    const now = Date.now();
+    overlayCrashes = overlayCrashes.filter((at) => now - at < OVERLAY_CRASH_WINDOW_MS);
+    overlayCrashes.push(now);
+    onRendererGoneHook?.();
     if (!alive(win)) return;
+    const crashes = overlayCrashes.length;
+    if (crashes > OVERLAY_MAX_RELOADS) {
+      // Give up. Nothing will load, so no error card is held for it.
+      overlayGaveUp = true;
+      overlayRendererReloading = false;
+      pendingOverlayStatus = null;
+      logger.error(`overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`);
+      try {
+        onCrashLoopHook?.();
+      } catch (err) {
+        logger.warn("overlay crash-loop hook failed:", err);
+      }
+      return;
+    }
     // Exactly one of these settles the reload; each lets go of the other. A
     // reload that fails must clear the flag too, or every later error card
     // would be held for a load that never comes.
@@ -319,11 +383,26 @@ function createOverlay({ onOverlayRendererGone } = {}) {
       overlayRendererReloading = false;
       pendingOverlayStatus = null;
     };
-    win.webContents.once("did-finish-load", loaded);
-    win.webContents.once("did-fail-load", failed);
-    win.webContents.reload();
+    const reload = () => {
+      clearOverlayReload();
+      if (!alive(win) || win !== overlayWindow) return;
+      win.webContents.once("did-finish-load", loaded);
+      win.webContents.once("did-fail-load", failed);
+      win.webContents.reload();
+    };
+    if (crashes === 1) {
+      reload();
+      return;
+    }
+    const delay = OVERLAY_RELOAD_BASE_MS * 2 ** (crashes - 1);
+    logger.warn(`overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; reloading in ${delay} ms`);
+    overlayReloadNow = reload;
+    overlayReloadTimer = setTimeout(reload, delay);
+    overlayReloadTimer.unref?.();
   });
   overlayWindow.on("closed", () => {
+    if (win !== overlayWindow) return; // replaced: the state is the new window's
+    clearOverlayReload();
     overlayRendererReloading = false;
     pendingOverlayStatus = null;
     overlayWakeRejoin = null;
@@ -340,6 +419,7 @@ function getOverlay() {
 // Windows (electron#5891): quit tries to close every window and the overlay
 // refuses. destroy() bypasses the closable check; call this from before-quit.
 function destroyOverlay() {
+  clearOverlayReload();
   if (overlayHideTimer) {
     clearTimeout(overlayHideTimer);
     overlayHideTimer = null;

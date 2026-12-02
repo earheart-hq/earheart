@@ -342,7 +342,20 @@ function main() {
     // Kept recordings (#343) past their limits, or whose History entry is
     // gone, are deleted now and hourly — whether or not keeping is still on.
     recordings.startPruning(settings.get, () => windows.sendToSettings("history:changed", { updated: true }));
-    windows.createOverlay({ onOverlayRendererGone: pipeline.onOverlayRendererGone });
+    windows.createOverlay({
+      onOverlayRendererGone: pipeline.onOverlayRendererGone,
+      // The renderer kept dying and the overlay stopped reloading it (audit
+      // L4): say so, with where the details are.
+      onOverlayCrashLoop: () => {
+        const logPath = logger.getLogPath();
+        notifier.show({
+          title: i18n.t("pipeline.overlayCrashLoop.title"),
+          body: logPath
+            ? i18n.t("pipeline.overlayCrashLoop.body", { path: logPath })
+            : i18n.t("pipeline.overlayCrashLoop.bodyNoLog"),
+        });
+      },
+    });
     // macOS: after sleep or unlock, re-join the hidden overlay to every Space so
     // the next dictation shows on the Space the user is on (#353). Deferred to
     // the next show while a dictation is in progress; no-op elsewhere.
@@ -353,7 +366,7 @@ function main() {
     });
     tray.init(app, pipeline);
     palette = require("./palette").createPalette({ windows, pipeline, history, settings,
-      actions: { notice: body => commandsNotifier.show({ title: "Commands unavailable", body }), lastTranscript: tray.lastTranscript, copyLast: tray.copyLast,
+      actions: { notice: body => commandsNotifier.show({ title: i18n.t("commands.unavailable.title"), body }), lastTranscript: tray.lastTranscript, copyLast: tray.copyLast,
         correctLast: openLastCorrection, checkUpdates: () => updates.check({ manual: true }), openLog: ipc.openLog } });
     palette.install(ipcMain);
     pipeline.setPaletteGuard(palette.dismissForDictation);

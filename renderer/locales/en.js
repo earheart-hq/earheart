@@ -138,6 +138,51 @@
     "pipeline.overlayFailed.body": "The recording window failed to load. Press the shortcut to try again.",
     "pipeline.stopLost.title": "Earheart: recording lost",
     "pipeline.stopLost.body": "The recording window stopped responding, so the take was discarded. Press the shortcut to try again.",
+
+    // ---- Main-process notices and hotkey messages (audit M8) ----
+    // main/dictation/*, main/pipeline.js, main/main.js, main/hotkeys.js,
+    // main/commands/index.js, main/util/hotkey-label.js. Hotkey slot names are
+    // whole phrases so a language can inflect them; {slot} is one of
+    // hotkey.slot.*.
+    "pipeline.cleanupFailed.title": "Earheart: cleanup failed, used raw transcript",
+    "pipeline.cleanupFailedTimes.title": "Earheart: cleanup failed {count} times, used raw transcript",
+    "pipeline.overlayGone": "Recording lost because the overlay stopped unexpectedly",
+    "pipeline.paletteClosed.title": "Commands closed",
+    "pipeline.paletteClosed.body": "Focus your destination and press the dictation shortcut again.",
+    "pipeline.overlayCrashLoop.title": "Earheart: the recording window keeps crashing",
+    "pipeline.overlayCrashLoop.body":
+      "Earheart stopped reloading it. Press the shortcut to try again. Details are in the log file:\n{path}",
+    "pipeline.overlayCrashLoop.bodyNoLog": "Earheart stopped reloading it. Press the shortcut to try again.",
+    "commands.unavailable.title": "Commands unavailable",
+    "commands.modelMissing":
+      "The local text model isn't downloaded yet. Download it in Settings → Cleanup, or set up a remote service in Settings → Commands.",
+    "hotkey.slot.record": "record",
+    "hotkey.slot.pause": "pause",
+    "hotkey.slot.discard": "discard",
+    "hotkey.slot.correct": "correction",
+    "hotkey.slot.palette": "palette",
+    "hotkey.slot.command": "voice command",
+    "hotkey.none": "No hotkey configured",
+    "hotkey.invalid": "Invalid hotkey \"{key}\": {detail}",
+    "hotkey.registerFailed": "Could not register \"{key}\" ({hint}).",
+    "hotkey.hint.inUse": "already in use by another app",
+    "hotkey.hint.wayland": "already in use, or your desktop blocks global shortcuts — see the Wayland note in Settings",
+    "hotkey.usedBy": "\"{key}\" is already used by the {slot} hotkey",
+    "hotkey.notChanged": "Not changed: the {slot} hotkey could not be registered",
+    "hotkey.slotFailed": "The {slot} hotkey could not be registered",
+    "hotkey.restoreFailed": "Could not restore \"{key}\" after rollback.",
+    "hotkey.restoreFailedDetail": "Could not restore \"{key}\" after rollback: {detail}.",
+    "hotkey.nowUnbound": "The {slot} hotkey is now unbound until you save again or restart.",
+    "hotkey.savedNowUnbound": "The saved {slot} hotkey is now unbound until you save again or restart.",
+    "hotkey.stillHeld": "Not changed: \"{key}\" is still the {slot} hotkey, because the new discard hotkey could not be set.",
+    "hotkey.discardMoved": "The discard hotkey is now unbound: \"{key}\" went to the {slot} hotkey.",
+    "hotkey.enterToStopSkipped": "Enter-to-stop is skipped while the voice command hotkey is Enter.",
+    "error.cleanupEmpty": "Cleanup returned no usable text",
+    "error.cleanupRunaway": "Cleanup reached its output token limit before finishing",
+    "error.cleanupTooLong": "Transcript too long to clean up in one pass (needs ~{needed} tokens of context, have {available})",
+    "error.cleanupInstructionsTooLong":
+      "Cleanup instructions and dictionary too long to clean up this transcript (needs ~{needed} tokens of context, have {available}; the instructions and dictionary use ~{instructions}). Remove dictionary words or shorten the custom prompt.",
+    // ---- end of main-process block ----
     "pipeline.lessThanMinute": "less than a minute",
     "pipeline.minutes": { one: "{count} minute", other: "{count} minutes" },
     "export.title": "Export recording",

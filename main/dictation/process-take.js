@@ -121,9 +121,10 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         notify({
           title:
             attempts > 1
-              ? `Earheart: cleanup failed ${attempts} times, used raw transcript`
-              : "Earheart: cleanup failed, used raw transcript",
-          body: err.message,
+              ? t("pipeline.cleanupFailedTimes.title", { count: attempts })
+              : t("pipeline.cleanupFailed.title"),
+          // The raw message is for the log above; the notice gets keyed text.
+          body: describeError(err),
         });
       }
       return { text: raw, cleaned: false };
@@ -338,9 +339,10 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         // No failed-take hold: a retry would run the take as a dictation and
         // type the instruction into the user's app. The command session keeps
         // the card and offers "Speak again" instead.
-        overlayStatus("error", { message: String(err.message).slice(0, 200) });
+        const message = describeError(err);
+        overlayStatus("error", { message });
         hideOverlaySoon(session, sid, 5000);
-        session.endCommand(sid, "error", String(err.message).slice(0, 200));
+        session.endCommand(sid, "error", message);
         return;
       }
       if (delivered) {

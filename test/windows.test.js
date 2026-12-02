@@ -297,6 +297,100 @@ test("overlay renderer loss: a failed reload doesn't swallow later error cards",
   assert.deepStrictEqual(sent, ["send", "pipeline:status", status]);
 });
 
+// Audit L4: a renderer that keeps dying used to be reloaded at once, every
+// time, forever. The first crash still reloads at once; a crash soon after
+// waits (1 s, 2 s, 4 s), and past that the overlay stops reloading and says so.
+function crashLoopRig(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const rig = loadWindows();
+  rig.gaveUp = 0;
+  rig.windows.createOverlay({ onOverlayRendererGone() {}, onOverlayCrashLoop: () => rig.gaveUp++ });
+  rig.crash = () => {
+    rig.webContentsHandlers["render-process-gone"]();
+  };
+  rig.reloads = () => countOf(rig.calls, "reload");
+  rig.loaded = () => rig.webContentsHandlers["did-finish-load"]?.();
+  return rig;
+}
+
+test("overlay crash loop: later crashes in the window back off before reloading", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1, "the first crash reloads at once");
+  rig.loaded();
+  for (const [n, delay] of [[2, 1000], [3, 2000], [4, 4000]]) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} doesn't reload at once`);
+    t.mock.timers.tick(delay - 1);
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} waits ${delay} ms`);
+    t.mock.timers.tick(1);
+    assert.strictEqual(rig.reloads(), n, `crash ${n} reloads after ${delay} ms`);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+test("overlay crash loop: past the limit it stops reloading, says so, and lets error cards through", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 4; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.reloads(), 4);
+  rig.crash();
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 4, "the fifth crash in a minute is not reloaded");
+  assert.strictEqual(rig.gaveUp, 1, "the crash-loop hook runs once");
+  const status = { status: "error", detail: { message: "a later failure" } };
+  rig.windows.sendToOverlay("pipeline:status", status);
+  assert.deepStrictEqual(
+    rig.calls.find(([name, channel]) => name === "send" && channel === "pipeline:status"),
+    ["send", "pipeline:status", status],
+    "no error card is held for a reload that won't come"
+  );
+});
+
+test("overlay crash loop: crashes spread beyond the window start the count again", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 6; i++) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), i + 1, `crash ${i + 1}, a minute after the last, reloads at once`);
+    rig.loaded();
+    t.mock.timers.tick(61_000);
+  }
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+test("overlay crash loop: a new dictation during the wait reloads now", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  rig.loaded();
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1);
+  rig.windows.createOverlay();
+  assert.strictEqual(rig.reloads(), 2, "the user asked for the overlay: no point waiting");
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 2, "the cancelled timer doesn't reload again");
+});
+
+test("overlay crash loop: after giving up, a new dictation gets a fresh overlay window", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 5; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.gaveUp, 1);
+  const before = countOf(rig.calls, "construct");
+  rig.windows.createOverlay();
+  assert.strictEqual(countOf(rig.calls, "construct"), before + 1, "the dead window is replaced");
+  assert.ok(names(rig.calls).includes("destroy"), "the dead window is destroyed");
+  // The fresh window gets a full budget, and the same hooks.
+  rig.crash();
+  assert.strictEqual(countOf(rig.calls, "reload"), 5, "its first crash reloads at once");
+});
+
 // --- The guarantees that predate the Spaces fix -----------------------------
 // These three pin behaviour the per-show re-assertion must leave alone: Linux
 // and Windows make no all-Spaces call on show (Windows keeping its topmost-band

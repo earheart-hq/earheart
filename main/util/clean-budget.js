@@ -109,9 +109,10 @@ function remoteCleanMaxTokens(transcript, outputRatio = 1) {
 }
 
 /**
- * The message for a turn that doesn't fit. It reaches the user verbatim (the
- * pipeline shows a cleanup-failed notification with the error text), so it says
- * what happened in whole words and carries the numbers that explain it. When
+ * The message for a turn that doesn't fit. It reaches the user (the body of the
+ * cleanup-failed notification, through error-text.js and cleanBudgetI18n
+ * below, in the UI language), so it says what happened in whole words and
+ * carries the numbers that explain it. When
  * the instructions (rules, style, dictionary) outgrow the allowance an ordinary
  * prompt gets, they are the part the user can change, so it names them (#297).
  * @param {number} needed
@@ -131,6 +132,35 @@ function cleanBudgetMessage(needed, available, instructionTokens = 0) {
     );
   }
   return `Transcript too long to clean up in one pass (needs ~${needed} tokens of context, have ${available})`;
+}
+
+// The locale key and numbers of a cleanBudgetMessage() text, or null. The
+// message crosses the engine worker's process boundary as plain text, so the
+// key is recovered from it here, next to the template; only the digits are
+// taken from it.
+const BUDGET_PATTERNS = [
+  {
+    re: /^Cleanup instructions and dictionary too long to clean up this transcript \(needs ~(\d+) tokens of context, have (\d+); the instructions and dictionary use ~(\d+)\)\. Remove dictionary words or shorten the custom prompt\.$/,
+    key: "error.cleanupInstructionsTooLong",
+    names: ["needed", "available", "instructions"],
+  },
+  {
+    re: /^Transcript too long to clean up in one pass \(needs ~(\d+) tokens of context, have (\d+)\)$/,
+    key: "error.cleanupTooLong",
+    names: ["needed", "available"],
+  },
+];
+
+/**
+ * @param {string} message
+ * @returns {{ key: string, params: Record<string, number> } | null}
+ */
+function cleanBudgetI18n(message) {
+  for (const { re, key, names } of BUDGET_PATTERNS) {
+    const m = typeof message === "string" ? re.exec(message) : null;
+    if (m) return { key, params: Object.fromEntries(names.map((name, i) => [name, Number(m[i + 1])])) };
+  }
+  return null;
 }
 
 // Reaches the user the same way — it is the body of the cleanup-failed
@@ -200,6 +230,7 @@ module.exports = {
   CLEAN_CONTEXT_MIN,
   CLEAN_CONTEXT_MAX,
   CLEAN_RUNAWAY_MESSAGE,
+  cleanBudgetI18n,
   CLEAN_PROMPT_TOKENS,
   MAX_OUTPUT_RATIO,
   cleanOutputTokens,

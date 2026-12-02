@@ -8,6 +8,8 @@
 const windows = require("../windows");
 const { createFailedTake } = require("../failed-take");
 const { whenOverlayReady } = require("./overlay-bridge");
+const logger = require("../util/logger");
+const { emit } = require("../util/emit");
 
 // `blocked()`: the Commands palette asked to be dismissed first.
 // `beforeRun()`: called as a retry starts (a History retranscription yields).
@@ -22,7 +24,7 @@ function createFailedTakeRetry({ session, blocked, beforeRun, runTake }) {
       // A card still offering Retry (an update prompt can pin it past the
       // expiry) must stop offering what's gone.
       if (!info) windows.sendToOverlay("pipeline:take-released");
-      for (const listener of listeners) listener(info);
+      emit(listeners, [info], logger, "failed-take");
     },
   });
 
@@ -79,7 +81,10 @@ function createFailedTakeRetry({ session, blocked, beforeRun, runTake }) {
     retry,
     discard,
     info: () => failedTake.info(),
-    onChange: (listener) => listeners.add(listener),
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   };
 }
 
