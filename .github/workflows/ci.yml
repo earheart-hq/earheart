@@ -195,6 +195,15 @@ jobs:
     runs-on: ubuntu-latest
     # uv sync plus pytest: typically 1-2 min.
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported floor (pyproject requires-python) and the newest
+        # release: the lock resolves some packages per Python version.
+        python: ["3.11", "3.14"]
+    env:
+      # uv picks the interpreter from this, so the steps stay the Makefile's.
+      UV_PYTHON: ${{ matrix.python }}
     defaults:
       run:
         working-directory: stt-server
@@ -208,6 +217,8 @@ jobs:
         run: uvx ruff@0.17.6 check
       - name: Ruff format check
         run: uvx ruff@0.17.6 format --check
+      - name: Interpreter
+        run: uv run --locked --extra cpu python -VV
       - name: Endpoint tests (no model downloads)
         # make test-stt (this job already runs inside stt-server/)
         run: uv run --locked --extra cpu --extra test python -m pytest

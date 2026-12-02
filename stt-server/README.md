@@ -23,6 +23,8 @@ No audio ever leaves your machine.
 
 ## Quick start
 
+Needs Python 3.11 or newer (CI tests 3.11 and 3.14).
+
 From a checkout of this repo (with [uv](https://docs.astral.sh/uv/), recommended):
 
 ```bash
