@@ -647,6 +647,10 @@ function writeFile(merged, unreadable = unreadableSecrets) {
   unencryptedSecrets = unencrypted;
 }
 
+function saveError(code, message, cause) {
+  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code });
+}
+
 // Merge `next` onto the defaults and write it atomically. Throws when the
 // write fails, and memory then still equals the file, so callers that must
 // not fail (startup, bookkeeping) guard it. Only after a successful write does
@@ -658,12 +662,19 @@ function writeFile(merged, unreadable = unreadableSecrets) {
 // `forgetKeys` names sections whose stored key must go even if it could not
 // be decrypted (by default an undecryptable key stays on disk until a new key
 // replaces it): the user removed it, or moved the section to another server.
+// A failure carries a code (main/error-text.js words it for a window); the
+// English message, which may quote the path or the OS error, is for the log.
 function save(next, { forgetKeys = [] } = {}) {
-  if (!appReady()) throw new Error("settings cannot be saved before the app is ready");
+  if (!appReady()) throw saveError("SETTINGS_NOT_READY", "settings cannot be saved before the app is ready");
   if (canInitWithoutStorage()) initWithoutStorage();
-  if (!initialized) throw new Error("settings cannot be saved before they are loaded (settings.init)");
+  if (!initialized) {
+    throw saveError("SETTINGS_NOT_READY", "settings cannot be saved before they are loaded (settings.init)");
+  }
   if (unpreservedFile) {
-    throw new Error("settings.json could not be read or moved aside, so it is not overwritten; check the file's permissions");
+    throw saveError(
+      "SETTINGS_FILE_BLOCKED",
+      "settings.json could not be read or moved aside, so it is not overwritten; check the file's permissions"
+    );
   }
   const previous = load();
   const merged = normalize(deepMerge(DEFAULTS, next));
@@ -677,7 +688,12 @@ function save(next, { forgetKeys = [] } = {}) {
   const unreadable = Object.fromEntries(
     Object.entries(unreadableSecrets).filter(([section]) => !forgetKeys.includes(section))
   );
-  writeFile(merged, unreadable);
+  try {
+    writeFile(merged, unreadable);
+  } catch (err) {
+    // The OS error (EACCES, ENOSPC, …) stays as the cause, its code intact.
+    throw saveError("SETTINGS_WRITE_FAILED", `settings could not be written: ${err?.message ?? err}`, err);
+  }
   // Only now does the in-memory copy change: a failed save must leave get()
   // agreeing with the file, not handing out values that were never persisted.
   cached = merged;

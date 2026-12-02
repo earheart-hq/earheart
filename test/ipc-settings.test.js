@@ -25,7 +25,7 @@ async function loadIpc(t, { remove = async () => {}, canCorrect = () => true, ca
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-ipc-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   const handlers = {};
-  const calls = { broadcasts: [], trayRefresh: 0, historyCleared: 0, deliveries: [], entriesDeleted: [], corrections: [] };
+  const calls = { warnings: [], broadcasts: [], trayRefresh: 0, historyCleared: 0, deliveries: [], entriesDeleted: [], corrections: [] };
   const stubs = {
     [resolveFrom("electron")]: {
       app: { getPath: () => userData, getVersion: () => "0.35.1", isReady: () => true },
@@ -78,7 +78,7 @@ async function loadIpc(t, { remove = async () => {}, canCorrect = () => true, ca
     [resolveFrom("./output/deliver")]: { deliver: async (text, cfg) => { calls.deliveries.push({ text, cfg }); return { method: "clipboard" }; } },
     [resolveFrom("./autostart")]: { apply() {}, isEnabled: () => false },
     [resolveFrom("./updates")]: {},
-    [resolveFrom("./util/logger")]: { info() {}, warn() {}, error() {} },
+    [resolveFrom("./util/logger")]: { info() {}, warn: (...args) => calls.warnings.push(args.join(" ")), error() {} },
   };
 
   const historyPath = resolveFrom("./history");
@@ -389,7 +389,10 @@ test("a stale Settings save that conflicts with a remembered alias fails and kee
   const baseline = require("../renderer/settings-sync").sharedBaseline(snapshot);
   assert.strictEqual((await handlers["correction:remember"]({}, { spelling: "Other", heard: "Earheart" })).ok, true);
   snapshot.cleanup.aliases = [{ term: "Earheart", heard: ["air heart"] }];
-  await assert.rejects(async () => handlers["settings:save"]({}, { settings: snapshot, baseline }), /Always replace was not saved/);
+  // A refusal worded for the user reaches the form as is, as a reply.
+  const reply = await handlers["settings:save"]({}, { settings: snapshot, baseline });
+  assert.strictEqual(reply.ok, false);
+  assert.match(reply.error, /^Always replace was not saved/);
   assert.deepStrictEqual(readFile().cleanup.aliases, [{ term: "Other", heard: ["Earheart"] }]);
 });
 
@@ -882,10 +885,9 @@ test("two windows giving different snippets one trigger: the second save fails a
   first.snapshot.snippets = [snip("snp_a", ["My Address"])];
   second.snapshot.snippets = [snip("snp_b", ["my  address"])];
   await handlers["settings:save"]({}, { settings: first.snapshot, baseline: first.baseline });
-  await assert.rejects(
-    async () => handlers["settings:save"]({}, { settings: second.snapshot, baseline: second.baseline }),
-    /already inserts/
-  );
+  const reply = await handlers["settings:save"]({}, { settings: second.snapshot, baseline: second.baseline });
+  assert.strictEqual(reply.ok, false);
+  assert.match(reply.error, /already inserts/);
   assert.deepStrictEqual(readFile().snippets, [snip("snp_a", ["My Address"])]);
 });
 
@@ -895,7 +897,9 @@ test("an invalid snippet list is refused before hotkeys or disk are touched", as
   const before = JSON.stringify(readFile());
   const { snapshot, baseline } = withBaseline(settings);
   snapshot.snippets = [snip("snp_a", ["x1"], "uses {{bogus}}")];
-  await assert.rejects(async () => handlers["settings:save"]({}, { settings: snapshot, baseline }), /Unknown tag/);
+  const reply = await handlers["settings:save"]({}, { settings: snapshot, baseline });
+  assert.strictEqual(reply.ok, false);
+  assert.match(reply.error, /Unknown tag/);
   assert.strictEqual(JSON.stringify(readFile()), before);
 });
 
@@ -989,3 +993,33 @@ test("a key status sent back by a form is not persisted", async (t) => {
   await handlers["settings:save"]({}, { settings: snapshot, baseline });
   assert.ok(!("apiKeySet" in readFile().stt));
 });
+
+// A failed write (permissions, a full disk) reaches the form as text written
+// for it, never the raw message, which quotes the settings file's path: that
+// goes to the log. Disk and memory keep the previous settings.
+for (const channel of ["settings:save", "wizard:complete"]) {
+  for (const code of ["EACCES", "ENOSPC"]) {
+    test(`${channel}: a ${code} write failure is answered with translated text, the raw message only logged`, async (t) => {
+      const { settings, handlers, calls, userData, readFile } = await loadIpc(t);
+      settings.save(settings.get());
+      const before = JSON.stringify(readFile());
+      const { snapshot, baseline } = withBaseline(settings);
+      const raw = `${code}: simulated failure, open '${path.join(userData, "settings.json.tmp")}'`;
+      const originalWrite = fs.writeFileSync;
+      fs.writeFileSync = () => {
+        throw Object.assign(new Error(raw), { code });
+      };
+      let reply;
+      try {
+        reply = await handlers[channel]({}, { settings: { ...snapshot, hotkey: "F9" }, baseline });
+      } finally {
+        fs.writeFileSync = originalWrite;
+      }
+      assert.deepStrictEqual(reply, { ok: false, error: catalogs.en["error.settingsWriteFailed"] });
+      assert.ok(!reply.error.includes(userData) && !reply.error.includes(code), reply.error);
+      assert.strictEqual(JSON.stringify(readFile()), before);
+      assert.notStrictEqual(settings.get().hotkey, "F9");
+      assert.ok(calls.warnings.some((line) => line.includes(raw)), JSON.stringify(calls.warnings));
+    });
+  }
+}

@@ -181,6 +181,11 @@
     "error.hfNotFound": "Depozitul modelului nu a fost găsit pe Hugging Face. Verifică numele proprietar/model.",
     "error.hfRateLimited": "Hugging Face limitează cererile în acest moment. Așteaptă câteva minute, apoi încearcă din nou.",
     "error.hfHttp": "Hugging Face a răspuns cu eroarea {status}. Încearcă din nou mai târziu.",
+
+    // Salvarea setărilor (main/settings.js save), după codul erorii în main/error-text.js.
+    "error.settingsNotReady": "Setările nu pot fi salvate încă, deoarece Earheart încă pornește. Așteaptă puțin, apoi încearcă din nou.",
+    "error.settingsFileBlocked": "Setările nu au fost salvate: fișierul de setări existent nu a putut fi citit sau mutat deoparte, așa că nu este suprascris. Verifică permisiunile fișierului, apoi repornește Earheart.",
+    "error.settingsWriteFailed": "Setările nu au putut fi scrise pe disc. Verifică dacă discul are spațiu liber și dacă dosarul setărilor poate fi scris, apoi încearcă din nou.",
     "overlay.pause": "Pauză",
     "overlay.resume": "Reia",
     "overlay.dismiss": "Închide",

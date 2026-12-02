@@ -356,3 +356,22 @@ test("every download and Hugging Face error code has its text in every catalog, 
   const odd = Object.assign(new Error("raw"), { code: "DOWNLOAD_HTTP", params: { status: "<b>" } });
   assert.equal(describeError(odd), catalogs.en["error.generic"]);
 });
+
+test("every settings save error code has its text in every catalog, the draft included, without placeholders", () => {
+  const { describeError } = require("../main/error-text");
+  const keys = {
+    SETTINGS_NOT_READY: "error.settingsNotReady",
+    SETTINGS_FILE_BLOCKED: "error.settingsFileBlocked",
+    SETTINGS_WRITE_FAILED: "error.settingsWriteFailed",
+  };
+  for (const [code, key] of Object.entries(keys)) {
+    for (const [tag, catalog] of Object.entries({ ...catalogs, ro: draftRo })) {
+      assert.ok(typeof catalog[key] === "string" && catalog[key], `${tag} is missing ${key}`);
+      assert.doesNotMatch(catalog[key], /\{\w+\}/, `${tag}:${key} takes no parameters`);
+    }
+    const raw = `${code}: open '/home/someone/.config/Earheart/settings.json'`;
+    const text = describeError(Object.assign(new Error(raw), { code }));
+    assert.equal(text, catalogs.en[key], code);
+    assert.ok(!text.includes("settings.json"), code);
+  }
+});

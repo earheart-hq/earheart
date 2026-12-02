@@ -645,6 +645,25 @@ test("wizard respects another microphone chosen over an unavailable saved one", 
   assert.strictEqual(result.saved.audio.deviceId, "other-id");
   assert.strictEqual(result.invokeCount, 1);
 });
+
+// wizard:complete answers a failed save with { ok: false, error } (main/ipc.js
+// wrap), worded for the user: the wizard shows it and stays usable, instead
+// of reading settings off the refusal and leaving "Saving…" up.
+test("wizard Finish shows a refused save and keeps the wizard's settings", async () => {
+  const status = { textContent: "", className: "" };
+  const context = {
+    $: (id) => (id === "finish-status" ? status : assert.fail(`unexpected element ${id}`)),
+    i18n: { t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t },
+    collect: () => ({ hotkey: "F9" }),
+    current: { hotkey: "F8" },
+    baseline: {},
+    earheart: { invoke: async () => ({ ok: false, error: "Settings couldn't be written." }) },
+  };
+  require("node:vm").runInNewContext(`${extractFunction(wizardJs, "finish")}; this.finish = finish;`, context);
+  await context.finish();
+  assert.deepStrictEqual({ ...status }, { textContent: "Could not save: Settings couldn't be written.", className: "status err" });
+  assert.deepStrictEqual(context.current, { hotkey: "F8" });
+});
 test("record-cues.js loads before settings.js, whose Play preview uses it (#341)", () => {
   // playCue only runs when Play is clicked, so a dropped tag passes the smoke
   // checks and throws (silently, inside the handler) later.
