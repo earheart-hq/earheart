@@ -343,7 +343,6 @@ interface IpcInvokeContract {
   "i18n:get": { reply: IpcLocaleState };
   "settings:get": { reply: IpcSettingsSnapshot };
   "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
-  "settings:close": IpcNone;
   "wizard:open": IpcNone;
   "wizard:complete": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } | IpcFailure };
@@ -456,7 +455,6 @@ interface IpcSendContract {
   "overlay:pointer": IpcNone;
   "hotkeys:capture": { payload: boolean };
   "settings:dirty": { payload: boolean };
-  "settings:close-cancelled": IpcNone;
   "correction:dirty": { payload: boolean };
 }
 

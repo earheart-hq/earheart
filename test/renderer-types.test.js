@@ -87,7 +87,7 @@ test("gen-page-ids maps each id to the tag that carries it", () => {
   const out = require("../scripts/gen-page-ids").render();
   // Spot checks on known controls, so a regex that matched the wrong
   // attribute (data-id, aria-describedby) would show.
-  assert.match(out, /^interface SettingsPageIds \{[\s\S]*?^ {2}"save": "button";$/m);
+  assert.match(out, /^interface SettingsPageIds \{[\s\S]*?^ {2}"open-wizard": "button";$/m);
   assert.match(out, /^interface CorrectionPageIds \{[\s\S]*?^ {2}"transcript": "textarea";$/m);
   assert.doesNotMatch(out, /"[^"]*": "(?![a-z][a-z0-9-]*")/);
 });

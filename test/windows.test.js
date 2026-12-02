@@ -1230,62 +1230,62 @@ test("History navigation requested during Settings load reaches its ready docume
   );
 });
 
-// M2 (epic #427): Settings closed with unsaved edits asks first. The question
-// is the page's own (Save / Discard / Cancel, renderer/settings.js), so main
-// only holds the close and asks the page; no native dialog opens.
-test("Settings with unsaved edits asks its page before closing, from the X or Close", () => {
+// M2 (epic #427), under live apply: Settings asks nothing on close. Its X
+// closes at once (the page sends a change still pending as it unloads); only
+// a quit or an update install, which can't count on that message landing
+// before the app goes, is held while the page sends it.
+test("Settings' X closes at once, with nothing asked, even with a change pending", () => {
   const { windows, calls } = loadWindows();
   const win = windows.openSettings();
   windows.setSettingsDirty({}, true);
-  assert.strictEqual(windows.requestSettingsClose(), true, "other renderers cannot mark Settings dirty");
+  assert.strictEqual(
+    windows.requestSettingsClose({ onClosed: () => {} }),
+    true,
+    "other renderers cannot mark Settings pending"
+  );
   windows.setSettingsDirty(win.webContents, true);
+  assert.strictEqual(windows.requestSettingsClose(), true, "a plain close is never held");
   const before = calls.length;
   win.close();
-  assert.strictEqual(win.isDestroyed(), false, "the close is held");
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.deepStrictEqual(
+    calls.slice(before).filter(([name, channel]) => name === "send" && channel === "settings:close-request"),
+    []
+  );
+  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");
+});
+
+test("a quit held for a pending change asks the page to send it, then closes Settings and goes on", () => {
+  const { windows, calls } = loadWindows();
+  let win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  const before = calls.length;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
   assert.deepStrictEqual(
     calls.slice(before).filter(([name]) => name === "send"),
     [["send", "settings:close-request", undefined]]
   );
-  assert.ok(
-    ["show", "focus"].every((name) => calls.slice(before).some(([call]) => call === name)),
-    "the question is brought forward"
-  );
-  windows.closeSettings(); // the footer's Close goes the same way
-  assert.strictEqual(win.isDestroyed(), false);
-  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");
-  // The page answered Discard (or saved): it reports clean, then closes.
+  assert.strictEqual(win.isDestroyed(), false, "held while the page sends its change");
+  windows.setSettingsDirty({}, false);
+  assert.strictEqual(win.isDestroyed(), false, "only the Settings page can release the hold");
+  // The page sent its change: nothing pending, so the window closes itself.
   windows.setSettingsDirty(win.webContents, false);
-  windows.closeSettings();
   assert.strictEqual(win.isDestroyed(), true);
-});
+  assert.strictEqual(quits, 1, "the quit goes on once Settings has closed");
 
-test("a quit held for Settings' question runs once the page closes the window, and not after Cancel", () => {
-  const { windows } = loadWindows();
-  let win = windows.openSettings();
-  windows.setSettingsDirty(win.webContents, true);
-  let quits = 0;
-  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
-  // Cancel (or a failed Save): the page says the window stays open.
-  windows.cancelSettingsClose({});
-  windows.cancelSettingsClose(win.webContents);
-  windows.setSettingsDirty(win.webContents, false);
-  windows.closeSettings();
-  assert.strictEqual(win.isDestroyed(), true);
-  assert.strictEqual(quits, 0, "a cancelled question drops the pending quit");
-
+  // Nothing pending: nothing held.
   win = windows.openSettings();
-  windows.setSettingsDirty(win.webContents, true);
-  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
-  windows.setSettingsDirty(win.webContents, false);
-  windows.closeSettings();
-  assert.strictEqual(quits, 1, "Save or Discard closes the window, then the quit goes on");
-  assert.strictEqual(windows.requestSettingsClose(), true, "no Settings window: nothing to ask");
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), true);
+  assert.strictEqual(windows.requestSettingsClose(), true);
+  win.close();
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), true, "no Settings window");
 });
 
-// A hung Settings page must not hold a quit (or an update install) forever.
-// The page acknowledges the question (it re-reports its edits) as it shows
-// it; a page that doesn't within SETTINGS_ANSWER_MS is closed, edits lost.
-test("a quit held for a Settings page that never takes the question goes on after the deadline", (t) => {
+// A hung Settings page must not hold a quit (or an update install) forever:
+// one that hasn't sent its change within SETTINGS_ANSWER_MS is closed, the
+// change lost and logged.
+test("a quit held for a Settings page that never sends its change goes on after the deadline", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { windows, warnings } = loadWindows();
   const win = windows.openSettings();
@@ -1299,40 +1299,24 @@ test("a quit held for a Settings page that never takes the question goes on afte
   assert.strictEqual(win.isDestroyed(), true, "the window goes, without the page");
   assert.strictEqual(quits, 1, "the quit goes on");
   assert.ok(
-    warnings.some((w) => /unsaved/i.test(w)),
-    "the lost edits are logged"
+    warnings.some((w) => /change is lost/i.test(w)),
+    "the lost change is logged"
   );
   assert.strictEqual(windows.requestSettingsClose(), true);
 });
 
-test("a page that took the question waits for the user's answer, however long", (t) => {
+test("a page still reporting a change pending doesn't stretch the deadline", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { windows } = loadWindows();
   const win = windows.openSettings();
   windows.setSettingsDirty(win.webContents, true);
   let quits = 0;
   assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
-  windows.setSettingsDirty(win.webContents, true); // the page: "asking"
-  t.mock.timers.tick(10 * windows.SETTINGS_ANSWER_MS);
-  assert.strictEqual(win.isDestroyed(), false);
-  assert.strictEqual(quits, 0);
-  windows.setSettingsDirty(win.webContents, false); // Discard
-  windows.closeSettings();
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS / 2);
+  windows.setSettingsDirty(win.webContents, true); // a save still in flight
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS / 2);
+  assert.strictEqual(win.isDestroyed(), true);
   assert.strictEqual(quits, 1);
-});
-
-test("Cancel before the deadline calls the quit off for good", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { windows } = loadWindows();
-  const win = windows.openSettings();
-  windows.setSettingsDirty(win.webContents, true);
-  let quits = 0;
-  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
-  t.mock.timers.tick(3000);
-  windows.cancelSettingsClose(win.webContents);
-  t.mock.timers.tick(2 * windows.SETTINGS_ANSWER_MS);
-  assert.strictEqual(win.isDestroyed(), false);
-  assert.strictEqual(quits, 0);
 });
 
 test("an unresponsive Settings page lets a held quit go on at once", (t) => {
@@ -1342,13 +1326,13 @@ test("an unresponsive Settings page lets a held quit go on at once", (t) => {
   windows.setSettingsDirty(win.webContents, true);
   let quits = 0;
   assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
-  windows.setSettingsDirty(win.webContents, true); // it took the question, then hung
+  windows.setSettingsDirty(win.webContents, true); // still saving, then hung
   win.handlers.unresponsive?.();
   assert.strictEqual(win.isDestroyed(), true);
   assert.strictEqual(quits, 1);
 });
 
-test("a crashed Settings page holds nothing, and one that dies mid-question releases the quit", () => {
+test("a crashed Settings page holds nothing, and one that dies while sending releases the quit", () => {
   const { windows, webContentsHandlers } = loadWindows();
   let win = windows.openSettings();
   windows.setSettingsDirty(win.webContents, true);

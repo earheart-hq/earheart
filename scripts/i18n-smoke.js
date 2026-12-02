@@ -168,12 +168,22 @@ async function checkI18n({ waitFor, check }) {
         // The compact index rail hides its labels, so each icon carries its
         // label as a tooltip, in the current language; full width has none.
         const rail = await read(win, `[...document.querySelectorAll(".tab")].map((t) => t.title)`);
+        const labels = await read(
+          win,
+          `[...document.querySelectorAll(".tab .tab-label")].map((l) => l.textContent.trim())`
+        );
         check(
           "the compact index rail's tooltips are its labels, in Romanian",
-          rail[2] === draftRo["settings.speechtotext"] &&
-            rail[4] === draftRo["settings.snippets"] &&
-            rail.every(Boolean),
+          rail.every(Boolean) && JSON.stringify(rail) === JSON.stringify(labels),
           JSON.stringify(rail)
+        );
+        // Each page name is translated: a page without a Romanian string
+        // shows its English name in the Romanian rail.
+        const english = ["Dictation", "Microphone & sound", "Models", "Words", "Activity", "System"];
+        check(
+          "the rail's page names are translated into Romanian",
+          labels.every((label, i) => label !== english[i]),
+          JSON.stringify(labels)
         );
         win.setContentSize(772, 780);
         await new Promise((resolve) => setTimeout(resolve, 150));

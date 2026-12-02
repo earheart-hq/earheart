@@ -146,7 +146,9 @@ test("the composited pairs measured above match what settings.css draws", () => 
     assert.notStrictEqual(at, -1, `settings.css must keep ${selector}`);
     return flat.slice(at, flat.indexOf("}", at));
   };
-  const capturing = rule("#hotkey.capturing, #pause-hotkey.capturing");
+  const capturing = rule(
+    "#hotkey.capturing, #pause-hotkey.capturing, #discard-hotkey.capturing, #correct-hotkey.capturing, #palette-hotkey.capturing, #commands-hotkey.capturing"
+  );
   assert.match(rule(".card"), /background: var\(--surface\)/);
   assert.match(capturing, /border-color: rgb\(var\(--accent-rgb\) \/ 0\.9\)/);
   assert.match(capturing, /background: rgb\(var\(--accent-rgb\) \/ 0\.07\)/);

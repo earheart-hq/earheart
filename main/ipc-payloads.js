@@ -55,7 +55,7 @@ const PAYLOADS = {
 
   // Settings and wizard → main. (hotkeys:capture, correction:dirty and
   // settings:dirty take anything but `true` as "off", so a malformed one can't
-  // strand the hotkeys or block a close; they have no entry.)
+  // strand the hotkeys or hold a quit; they have no entry.)
   "settings:save": commitRequest,
   "wizard:complete": commitRequest,
   "cleanup:prompt-offer": shape({ decision: isString }),

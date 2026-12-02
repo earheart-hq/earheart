@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.58.0 — 2026-12-02
+
+- Redesign Settings as six job pages with live apply and search (#428)
+
 ## v0.57.5 — 2026-11-30
 
 - Optimize audio chunking, alias matching, overlay rendering, and caching (#424)

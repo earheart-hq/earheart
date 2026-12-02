@@ -54,6 +54,8 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
         ),
       "Usage did not render its 14 days and saved settings"
     );
+    // App statistics (memory, loaded models) live on the Models page now.
+    await run(`import("./settings.js").then((m) => (m.activateTab("models", { anchor: "runtime-card" }), true))`);
     await waitFor(
       () => run(`document.getElementById("runtime-memory").textContent.match(/[\\d.,]+ [MG]iB/) !== null`),
       "the Usage shortcut did not bring a current memory sample into view",
@@ -80,6 +82,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     `)
     );
     const unload = await win.webContents.executeJavaScript(`earheart.invoke("usage:unload-models")`, true);
+    await run(`import("./settings.js").then((m) => (m.openSection("usage"), true))`);
     check("unloading with nothing loaded succeeds", unload && unload.ok === true);
     const shown = await run(`JSON.stringify({
       takes: document.getElementById("usage-takes").textContent,
@@ -89,7 +92,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       streak: document.getElementById("usage-streak").textContent,
       saved: document.getElementById("usage-saved").textContent,
       note: document.getElementById("usage-estimate-note").textContent,
-      label: [...document.querySelectorAll("#tab-usage dt")].map((dt) => dt.textContent),
+      label: [...document.querySelectorAll("#group-usage dt")].map((dt) => dt.textContent),
       firstDay: document.querySelector("#usage-days li .usage-day-words").textContent,
       barWidth: document.querySelector("#usage-days li .usage-day-fill").style.width,
       emptyHidden: document.getElementById("usage-empty").hidden,
@@ -254,7 +257,9 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       return true;
     })()`);
     const hint = await run(`!document.getElementById("usage-off-hint").hidden`);
-    await run(`document.getElementById("save").click(); true`);
+    await run(
+      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+    );
     await waitFor(
       () => run(`document.getElementById("usage-baseline").textContent === "60"`),
       "the new baseline did not reach the estimate"

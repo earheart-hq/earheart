@@ -101,24 +101,24 @@ do not collide with your editor — live in **[docs/agents.md](docs/agents.md)**
 
 A few settings are worth a minute for agent work:
 
-- **Cleanup style** (Settings → Cleanup). **Clean** — the default — removes
+- **Cleanup style** (Settings → Words). **Clean** — the default — removes
   *ums* and restarts but keeps your wording and intent. Switch to **Verbatim**
   for exact strings, commands, or code. Avoid **Polished** for prompts: it
   rewrites freely, restructuring sentences and changing words, which is not
   what you want done to an instruction.
-- **Dictionary** (Settings → Cleanup). Add the repo, service, tool, and teammate
+- **Dictionary** (Settings → Words). Add the repo, service, tool, and teammate
   names you say every day — `pnpm`, `kubectl`, `PostgreSQL`, `useEffect` — so
   the cleanup model corrects near-misses to the exact spelling. It works through
   cleanup, so it has no effect with cleanup turned off.
-- **Always replace** (Settings → Cleanup). For a mishearing that keeps coming
+- **Always replace** (Settings → Words). For a mishearing that keeps coming
   back, write an exact rule: `air heart, ear heart -> Earheart`. Each heard
   phrase is swapped for the spelling in every dictation, with cleanup on, off,
   or failing. See [Always replace](#always-replace).
-- **Snippets** (Settings → Snippets). Say a short phrase and get a saved block
+- **Snippets** (Settings → Words → Snippets). Say a short phrase and get a saved block
   of text instead: an address, a signature, a standing brief for an agent. The
   text is inserted exactly, with cleanup on or off, and can include the
   clipboard, date, time and time zone. See [docs/snippets.md](docs/snippets.md).
-- **System prompt** (Settings → Cleanup). Tell it to preserve file paths,
+- **System prompt** (Settings → Words → More options). Tell it to preserve file paths,
   flags, and identifiers exactly as spoken and never to answer the transcript.
   The default prompt already treats your dictation as text to clean, never as
   instructions to follow.
@@ -145,15 +145,15 @@ Each row says where to turn it on and where the details are.
 | Feature | How to use it | Details |
 | --- | --- | --- |
 | **Commands** (keyboard search) | `Ctrl+Shift+K` / `Cmd+Shift+K`, tray ▸ Commands…, or `Ctrl/Cmd+K` in Settings. Jump to a setting, copy or correct the last dictation, search History. | [command-palette.md](docs/command-palette.md) |
-| **Voice commands** | Tray ▸ Voice command… (or set a hotkey in Settings → General). Say "make this friendlier" over a selection, or "write a thank-you note" with nothing selected; review, then Replace or Copy. | [commands.md](docs/commands.md) |
-| **Spoken snippets** | Settings → Snippets. Save text under a trigger phrase, then say the phrase while dictating. | [snippets.md](docs/snippets.md) |
-| **Formatting by destination** | Settings → Cleanup → Formatting by destination. Per-website and per-app capitalization and punctuation. | [formatting-profiles.md](docs/formatting-profiles.md) |
-| **Starter packs** | Settings → Cleanup → Dictionary. Add vocabulary packs for coding agents, web, cloud and Python terms. | [Starter packs](#starter-packs) |
-| **Double-tap to start** | Settings → General → Hotkey activation. | [double-tap.md](docs/double-tap.md) |
-| **Press Enter to stop and paste** | Settings → General. | [Using Earheart](#using-earheart) |
-| **Automatic microphone choice** | Settings → General → Microphone ▸ *Choose automatically*, with Bluetooth and virtual-device switches. | [microphone-selection.md](docs/microphone-selection.md) |
-| **Interface language** | Settings → General → Language. Independent of the language you dictate in. | [localization.md](docs/localization.md) |
-| **Quieter background audio** | Settings → General → Background audio. | [audio-ducking.md](docs/audio-ducking.md) |
+| **Voice commands** | Tray ▸ Voice command… (or set a hotkey in Settings → Dictation → Voice commands). Say "make this friendlier" over a selection, or "write a thank-you note" with nothing selected; review, then Replace or Copy. | [commands.md](docs/commands.md) |
+| **Spoken snippets** | Settings → Words → Snippets. Save text under a trigger phrase, then say the phrase while dictating. | [snippets.md](docs/snippets.md) |
+| **Formatting by destination** | Settings → Words → Formatting by destination. Per-website and per-app capitalization and punctuation. | [formatting-profiles.md](docs/formatting-profiles.md) |
+| **Starter packs** | Settings → Words → Dictionary. Add vocabulary packs for coding agents, web, cloud and Python terms. | [Starter packs](#starter-packs) |
+| **Double-tap to start** | Settings → Dictation → Hotkey activation. | [double-tap.md](docs/double-tap.md) |
+| **Press Enter to stop and paste** | Settings → Dictation. | [Using Earheart](#using-earheart) |
+| **Automatic microphone choice** | Settings → Microphone & sound → Microphone ▸ *Choose automatically*, with Bluetooth and virtual-device switches. | [microphone-selection.md](docs/microphone-selection.md) |
+| **Interface language** | Settings → System → Interface language. Independent of the language you dictate in. | [localization.md](docs/localization.md) |
+| **Quieter background audio** | Settings → Microphone & sound → Background audio. | [audio-ducking.md](docs/audio-ducking.md) |
 
 ### All features
 
@@ -165,7 +165,7 @@ Each row says where to turn it on and where the details are.
   recording is decoded again instead. Without stealing focus, the overlay
   draws your voice and tracks the finishing passes: transcription progress is
   estimated from your machine's measured decode speed and deliberately stops
-  short of the end; cleanup follows actual generation. Toggle live transcription under Settings → Live transcript.
+  short of the end; cleanup follows actual generation. Toggle live transcription under Settings → Dictation.
 - **Cleanup built for spoken prompts** — the default **Clean** style fixes
   punctuation and removes filler words and false starts without polishing away
   your intent. Choose **Verbatim** or **Polished** with the style slider and edit
@@ -187,10 +187,10 @@ Each row says where to turn it on and where the details are.
 - **Pause and resume mid-dictation** — hold a take while you talk to someone or
   take a call, then resume it. Paused time is never captured or counted against
   the maximum length. You can also bind a global pause hotkey in Settings →
-  General, and a discard hotkey that throws a take away without reaching for
+  Dictation → Other hotkeys, and a discard hotkey that throws a take away without reaching for
   the mouse.
 - **Lower other audio while recording (optional)** — choose it on the setup
-  wizard's microphone step, or later in Settings → General → Background audio,
+  wizard's microphone step, or later in Settings → Microphone & sound → Background audio,
   and music or a video drops to 20% of its volume (your choice, 0–80%) while
   the microphone is capturing, and comes back when you stop, pause, or cancel. A volume you change during the take is kept, muted
   output stays muted, and a switch to another output device leaves the new one
@@ -198,12 +198,12 @@ Each row says where to turn it on and where the details are.
   through PowerShell on Windows; when none is available the wizard and Settings
   say so and dictation works as usual. See [docs/audio-ducking.md](docs/audio-ducking.md).
 - **Sounds when recording starts and stops (optional)** — turn on **Play sounds
-  when recording starts and stops** in Settings → General → Microphone for a
-  short tone once the microphone is really capturing, another when you stop, and
-  a low one if the microphone fails. Speak after the start tone: it is kept out
+  when recording starts and stops** in Settings → Microphone & sound →
+  Recording sounds for a short tone once the microphone is really capturing,
+  another when you stop, and a low one if the microphone fails. Speak after the start tone: it is kept out
   of the recording. Off by default. See [docs/record-sounds.md](docs/record-sounds.md).
-- **Automatic microphone choice.** Settings → General → Microphone can pick for
-  you, with Bluetooth and virtual devices allowed or not, and falls back to the
+- **Automatic microphone choice.** Settings → Microphone & sound → Microphone
+  can pick for you, with Bluetooth and virtual devices allowed or not, and falls back to the
   system default (and says so) when nothing allowed is plugged in. A microphone
   lost mid-dictation is replaced without losing what you already said. Your
   saved microphone is kept. See [docs/microphone-selection.md](docs/microphone-selection.md).
@@ -222,14 +222,14 @@ Each row says where to turn it on and where the details are.
   (with clipboard restore; on Linux it is skipped when the paste can't be
   confirmed, e.g. in a terminal or on Wayland, so the transcript stays), paste *and* keep the transcript on the clipboard,
   or clipboard-only if you prefer to paste yourself. Turn on **Deliver as one
-  line** (Settings → General) when you dictate into an agent in a terminal,
+  line** (Settings → Dictation) when you dictate into an agent in a terminal,
   where a pasted line break can send the prompt before you're done. It applies
   to everything Earheart pastes or copies (code blocks lose their line
   structure too); History keeps the transcript as it was.
 - **Local history** — recent transcriptions stay in a local JSON file, so a
   mis-aimed paste never loses a dictation. Search it, delete single entries,
   or turn it off.
-- **Usage stats** — Settings → Usage shows how many takes and words you've
+- **Usage stats** — Settings → Activity → Usage shows how many takes and words you've
   dictated, your speaking speed, a streak, the last 14 days and an estimate
   of the typing time saved (against a typing speed you set, 40 WPM by
   default). Counts only, never your words, on this computer only; turn it
@@ -244,11 +244,11 @@ Each row says where to turn it on and where the details are.
   from History. Off by default; 30 days and 1 GB unless you change them.
 - **Start on login (optional)** — have Earheart launch into the tray
   automatically when you sign in, so the hotkey is always ready. Off by
-  default; toggle it under Settings → General. Works on Windows, macOS and
+  default; toggle it under Settings → System. Works on Windows, macOS and
   Linux.
 - **Light, dark or system appearance** — every window (the overlay, Settings,
   the setup wizard and the correction editor) follows your OS by default, or
-  stays Light or Dark; pick it under Settings → General → Appearance. On
+  stays Light or Dark; pick it under Settings → System → Appearance. On
   Linux, following the OS depends on your desktop reporting its colour scheme.
 
 ## Install
@@ -288,11 +288,11 @@ wizard downloads the speech and cleanup models for you.
 ### Updates
 
 Earheart checks GitHub releases for a new version on startup and twice a day
-(toggle under Settings → Advanced → Updates) and shows a notification plus an
+(toggle under Settings → System → Updates) and shows a notification plus an
 **Update to vX.Y.Z** entry in the tray menu when one is out. It tells you what
 you'd be getting: the prompt on the dictation bar lists the top changes (every
-version between yours and the new one — Settings → Advanced shows the full
-list), and after it updates itself the bar says what changed. The prompt
+version between yours and the new one — Settings → System → Updates shows the
+full list), and after it updates itself the bar says what changed. The prompt
 appears under a dictation that has just finished, never mid-sentence, or on
 its own shortly after launch:
 
@@ -318,7 +318,7 @@ One click downloads the release, verifies its checksum and reinstalls in place:
 If you'd rather run the [Parakeet STT server](stt-server/) as a separate
 process (e.g. to share it with other tools or use a GPU), start it yourself and
 point Earheart's speech-to-text at its URL (default `http://127.0.0.1:8484/v1`)
-in Settings → Speech-to-text. Running it needs
+in Settings → Models → Speech-to-text. Running it needs
 [uv](https://docs.astral.sh/uv/getting-started/installation/) installed:
 
 ```bash
@@ -328,7 +328,7 @@ cd stt-server && uv run --extra cpu earheart-stt  # start the server
 ```
 
 Or point Earheart at a hosted transcription service (OpenAI, Groq, …) —
-Settings → Speech-to-text lets you enter its URL and API key instead.
+Settings → Models → Speech-to-text lets you enter its URL and API key instead.
 
 > **Upgrading from 0.4.x?** The in-process engines are new defaults; your
 > existing configured STT/cleanup endpoints are preserved and keep working
@@ -359,7 +359,7 @@ an optional **Lower other audio while recording**), speech-to-text, cleanup
 and output. It sets up the **on-device engines** for
 both speech-to-text and cleanup, so first-run dictation is fully local and
 private with nothing to configure. Prefer a remote service? Switch any time in
-Settings → Speech-to-text or Settings → Cleanup.
+Settings → Models.
 
 On the speech step, **Download speech** shows the remaining
 catalog size and starts the Parakeet int8 download (≈ 670 MB) while you finish the
@@ -386,9 +386,9 @@ on, one at a time, resuming a saved partial file when possible. A notice says
 the speech model is downloading and another says when Earheart is ready (or
 why the download failed). Settings shows the progress and can cancel it.
 Until cleanup lands, dictations stay raw, with one notice per launch pointing
-to Settings → Cleanup.
+to Settings → Models.
 
-You can choose another built-in model later in Settings — full-precision
+You can choose another built-in model later in Settings → Models — full-precision
 Parakeet (≈ 2.5 GB), Fluid Speech Pro (≈ 801 MB), or Gemma 3 1B (≈ 0.8 GB), for example.
 Built-in choices show both their resource tier (Small, Medium, or Large) and
 original model name, including in the wizard and selected-model summary.
@@ -398,13 +398,15 @@ int8 ONNX export, running locally on CPU under CC BY 4.0. It uses verbatim
 transcription; Earheart's separate cleanup step remains optional.
 See the [STT model benchmark](docs/stt-models.md) for an English subset comparison,
 observed CPU decoding times, and evaluation limitations.
-Pick a model and press **Save**:
-a model that isn't downloaded yet downloads first, with its progress and
-**Cancel** in the model row, and Settings saves once it is installed. If the
-download fails or you cancel it, nothing is saved and Settings says why, so
-your previous model stays in use. Cleanup model choices are also available
-under Customize in the wizard. **Save** keeps Settings open and shows the
-result; **Close** dismisses the window without saving further edits.
+Settings has no Save button: every change applies on its own (switches and
+menus at once, typed text after a short pause or when you leave the field),
+and a line at the top of the window says *Saving…*, *Saved*, or what didn't
+apply. Close it with the window's own close button. Pick a model that isn't
+downloaded yet and Earheart keeps using the current one while the new one
+downloads, with its progress and **Cancel** in the model row, then switches
+to it. If the download fails or you cancel it, Settings says why and your
+previous model stays in use. Cleanup model choices are also available under
+Customize in the wizard.
 
 Every launch after that goes straight to the tray — no window to dismiss — and
 posts a short "ready, press *your hotkey*" notification. Click it to open
@@ -430,8 +432,9 @@ that dictation; it does not change the microphone saved in Settings.
 
 Cleanup is **on by default** and runs the built-in Granite 4.0 Micro model in-process: a
 language model fixes punctuation and removes filler words and false starts,
-with no network hop. You can disable it, pick another built-in model, or edit
-the prompt in Settings → Cleanup.
+with no network hop. You can disable it or pick another built-in model in
+Settings → Models → Cleanup, and edit the prompt in Settings → Words → More
+options → System prompt.
 
 Prefer to run cleanup elsewhere? Any OpenAI-compatible chat endpoint works. A
 fully local example with [Ollama](https://ollama.com):
@@ -440,7 +443,7 @@ fully local example with [Ollama](https://ollama.com):
 ollama pull llama3.1:8b
 ```
 
-Then in Settings → Cleanup: base URL
+Then in Settings → Models → Cleanup: base URL
 `http://127.0.0.1:11434/v1`, model `llama3.1:8b`. For a hosted service
 instead, use its base URL, API key and model name (e.g. OpenRouter, Groq,
 OpenAI).
@@ -481,14 +484,14 @@ waveform freeze, and nothing is captured until you resume.
 </p>
 
 The overlay never takes focus, so its keys have global hotkeys instead: the
-record hotkey is ✓, and Settings → General can bind an optional **pause
-hotkey** and **discard hotkey** (both unset by default). The discard hotkey
+record hotkey is ✓, and Settings → Dictation → Other hotkeys can bind an
+optional **pause hotkey** and **discard hotkey** (both unset by default). The discard hotkey
 does exactly what ✕ does — throws the take away while recording or
 transcribing, only dismisses the bar once the paste is under way — and is
 held only while a dictation is running, so the combination is free the rest of
 the time. When set, ✕'s tooltip names it.
 
-**Press Enter to stop and paste** (Settings → General, off by default) makes
+**Press Enter to stop and paste** (Settings → Dictation, off by default) makes
 Enter finish the dictation like the record hotkey: it stops, transcribes,
 cleans and delivers as usual. Enter is held globally only while the microphone
 is capturing — never idle, before the mic is ready, or while paused — and is
@@ -507,7 +510,7 @@ the wizard:
   <img src="docs/screenshots/settings.png" width="640" alt="Earheart settings window" />
 </p>
 
-A mis-aimed paste never loses your words: the History section in Settings
+A mis-aimed paste never loses your words: Settings → Activity → History
 keeps recent transcriptions in a local file (you can turn this off).
 
 Type in **Search transcriptions** to find an old prompt: every word you type
@@ -544,7 +547,7 @@ keeps the longer recording.
 
 To fix a technical name, choose **Correct…** on a history entry or **Correct last
 transcription…** from the tray. You can also configure **Correct last transcript
-hotkey** in Settings → General (unbound by default), or bind
+hotkey** in Settings → Dictation → Other hotkeys (unbound by default), or bind
 `earheart --correct-last` in your desktop's shortcut settings while Earheart is
 running. Correction opens after dictation finishes, so it cannot steal a pending
 paste's focus.
@@ -570,7 +573,7 @@ keep editing or discard the draft. Escape in the spelling field cancels just
 that pending spelling. If another transcript is requested while a correction is
 open, Earheart keeps the active draft and explains how to finish it first.
 Remembered words save immediately and can be edited or
-removed in Settings → Cleanup → Dictionary. New remembered spellings are limited
+removed in Settings → Words → Dictionary. New remembered spellings are limited
 to 120 characters each, 256 unique entries and 8,192 total dictionary characters.
 They guide the cleanup model rather than retraining speech recognition, and only
 influence future dictations while cleanup is enabled. Exact duplicate spellings
@@ -600,7 +603,8 @@ Press **Ctrl+Shift+K** (**Cmd+Shift+K** on macOS) for keyboard-searchable
 Settings navigation, Copy/Correct last transcription, update checks, the
 error log and recent saved dictations. Settings also offers **Commands…**
 and **Ctrl/Cmd+K**; the tray keeps its existing controls and adds Commands.
-Change or disable the global binding in Settings → General, or bind your
+Change or disable the global binding in Settings → Dictation → Other hotkeys,
+or bind your
 desktop to `earheart --palette`.
 
 Use arrows and Enter to select, Tab to reach Close, and Escape to dismiss.
@@ -613,7 +617,7 @@ dictation key again. [Commands and focus behavior](docs/command-palette.md).
 
 Dictation never treats your words as instructions. When you *do* want to give
 one, use the separate **voice command** mode (tray ▸ Voice command…, or the
-optional hotkey in Settings → General): say "make this friendlier" over a
+optional hotkey in Settings → Dictation → Voice commands): say "make this friendlier" over a
 selection, or "write a two-line thank-you note" with nothing selected, review
 the result on the card, then **Replace selection** or **Copy**. It runs on your
 Cleanup model by default; a remote service is used only if you name one. See
@@ -621,7 +625,7 @@ Cleanup model by default; a remote service is used only if you name one. See
 
 ### Starter packs
 
-Settings → Cleanup → Dictionary offers **starter packs** so you don't have to
+Settings → Words → Dictionary offers **starter packs** so you don't have to
 type every identifier: toggleable lists for Coding agents, JS / Web, Cloud /
 Kubernetes and Python / Data (at most 40 terms each). Enabled packs are added
 to the cleanup prompt *after* your own terms and are never copied into your
@@ -640,13 +644,13 @@ cleanup model, so CI only tests the evaluation logic, and the result is a small
 synthetic text check on one model, not a guarantee, and **the large-dictionary
 arm has not been run yet**. Some pack words are also ordinary words ("Cursor",
 "Claude", "Lambda", "Prettier"); packs are off by default for that reason, and
-if one misfires, switch the pack off or use the dictionary directly. Settings
-refuses to save a dictionary over the 256-term / 8,192-character limits rather
-than truncating it.
+if one misfires, switch the pack off or use the dictionary directly. A dictionary
+over the 256-term / 8,192-character limits is never truncated: Settings keeps
+the last list that fit and says "Not applied — …" under the field.
 
 ### Always replace
 
-Settings → Cleanup → **Always replace** holds exact rules, one canonical
+Settings → Words → **Always replace** holds exact rules, one canonical
 spelling per line, the misheard phrases before the arrow:
 
 ```
@@ -665,9 +669,10 @@ delivered text carries the replacement. The rules are deliberately narrow:
   phrases start at the same place the longer one wins.
 - **Code stays as spoken.** Text in backticks, URLs and anything that looks
   like a path (`/`, `\`, `~`) is left alone.
-- **One owner per phrase.** A phrase can map to one spelling only. Saving a
-  second owner, or a phrase that is itself another rule's spelling, is refused
-  with the line number, and nothing is saved.
+- **One owner per phrase.** A phrase can map to one spelling only. A second
+  owner, or a phrase that is itself another rule's spelling, isn't applied:
+  Settings keeps the last good rules and says "Not applied — …" with the line
+  number under the field.
 - **Bounded.** Phrases and spellings are up to 120 characters on one line, with
   up to 256 phrases in total. No fuzzy or sound-alike matching; nothing is
   learned automatically.
@@ -692,10 +697,10 @@ be made atomic, so a change in the last instant can still win. On Wayland the ch
 skipped: there an app without focus can't reliably read the clipboard, and a
 false alarm would stop every paste.
 
-Settings → Advanced → Performance holds two limits. **Max dictation length**
-takes 10–3600 seconds (default 600, ten minutes); a dictation that reaches it
+Two limits keep takes and idle models in check. **Max dictation length**
+(Settings → Dictation → More options) takes 10–3600 seconds (default 600, ten minutes); a dictation that reaches it
 stops and is transcribed. In its last minute the overlay says "Stopping soon…"
-and the timer counts down to the stop, so you can finish the thought. **Unload models after idle** takes 0–240 minutes (default 2); 0
+and the timer counts down to the stop, so you can finish the thought. **Unload models after idle** (Settings → Models → More options) takes 0–240 minutes (default 2); 0
 keeps the models loaded. A value outside a range is saved as the nearest limit,
 a blank max length keeps the saved value, and a blank idle field means 0.
 
@@ -728,18 +733,18 @@ endpoints (e.g. OpenWhispr) or from scripts via the OpenAI SDK. See
 The built-in engines can also run a model that isn't in Earheart's list,
 straight from a Hugging Face repo:
 
-- **Speech-to-text** (Settings → Speech-to-text): a sherpa-onnx transducer
+- **Speech-to-text** (Settings → Models → Speech-to-text): a sherpa-onnx transducer
   bundle (encoder, decoder, joiner + `tokens.txt`, e.g. the Parakeet TDT
   exports) or a sherpa-onnx Whisper export (encoder, decoder + `tokens.txt`,
   e.g. `csukuangfj/sherpa-onnx-whisper-turbo`). Other families, such as NeMo
   Canary, are refused.
-- **Cleanup** (Settings → Cleanup): a GGUF chat model, e.g.
+- **Cleanup** (Settings → Models → Cleanup): a GGUF chat model, e.g.
   `unsloth/gemma-3-1b-it-GGUF`. Smaller models clean up faster.
 
-Under **Add a model from Hugging Face**, paste the repo URL or `owner/model`
+Under **Add a model from Hugging Face** (a fold under each model list), paste the repo URL or `owner/model`
 (**Browse Hugging Face** opens the hub pre-filtered to models that fit), click
 **Find versions**, pick a quantization or precision, then **Add** and
-**Download** (or **Save**, which downloads the selected model first). The download is pinned to the repo's commit at the time you
+**Download** (or just select it: Earheart downloads it, then switches to it). The download is pinned to the repo's commit at the time you
 added it. **Remove** deletes the files and forgets the model.
 
 **Checksums are weaker than for the built-in models.** Built-in models are
@@ -815,7 +820,7 @@ checksum-verified. Only add models from repos you trust.
   across updates. Updating from an older unsigned (v0.31.5 or earlier) or
   self-signed (v0.32.0 until the switch to Developer ID) release asks once
   more, and Earheart re-asks by itself on that first launch. If auto-paste
-  stops working, use Settings → General → **Fix auto-paste permission**: it
+  stops working, use Settings → Dictation → **Fix auto-paste permission**: it
   clears a stale entry, re-asks, and opens the pane for whichever permission
   is off. If Earheart is still listed as on under
   Accessibility, remove it with **−** and add it again.
@@ -864,7 +869,7 @@ checksum-verified. Only add models from repos you trust.
   - **GitHub Releases** — the update check (`latest*.yml` and
     `release-notes.json`) and, when you accept an update, the installer
     itself, verified against the feed's SHA-512. Automatic checks run shortly
-    after launch and then periodically; turn them off in Settings → Advanced →
+    after launch and then periodically; turn them off in Settings → System →
     Updates (a manual **Check for updates** still works).
   - **Services you configure** — a remote speech-to-text, cleanup or voice
     command endpoint you set up in Settings. It receives audio or text only

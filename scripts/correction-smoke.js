@@ -19,7 +19,7 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
       ),
     "Settings did not initialize"
   );
-  await formRun(`document.querySelector('[data-tab="history"]').click()`);
+  await formRun(`import("./settings.js").then((m) => (m.activateTab("activity", { anchor: "group-history" }), true))`);
   await waitFor(
     () =>
       formRun(`Array.from(document.querySelectorAll('#history-list button')).some(b => b.textContent === 'Correct…')`),
@@ -30,6 +30,11 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   );
   await formRun(
     `Array.from(document.querySelectorAll('#history-list button')).find(b => b.textContent === 'Correct…').click()`
+  );
+  // The dictionary is edited on the Words page; keep its caret there while
+  // the correction window remembers a word.
+  await formRun(
+    'import("./settings.js").then((m) => { m.activateTab("words"); document.getElementById("cleanup-dictionary").focus(); document.getElementById("cleanup-dictionary").setSelectionRange(5, 5); return true; })'
   );
   // The real history action has already created it; a repeated open must keep it.
   const win = windows.openCorrection(history.list()[0]);
@@ -219,7 +224,9 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   });
   await waitFor(() => win.isDestroyed(), "copy shortcut did not close editor");
   check("copy shortcut writes the entire corrected prompt", (await clipboard.readText()) === corrected);
-  await formRun('document.getElementById("save").click()');
+  await formRun(
+    'import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })'
+  );
   await savedThenClose(form, "Settings save never reported Saved");
   check(
     "Settings save retains both remembered words and unsaved edits",

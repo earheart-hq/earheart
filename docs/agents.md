@@ -29,7 +29,8 @@ at a hosted endpoint.
 ## Optional tuning for any agent
 
 Dictation works as soon as the wizard is done. If a term keeps coming out
-wrong or a prompt gets reworded, these three fields in Settings → Cleanup help:
+wrong or a prompt gets reworded, these three fields in Settings → Words help (the System prompt is under
+More options):
 
 1. **Cleanup style → Clean.** The default, and the right one for prompts: it
    drops the *ums* and false starts but keeps your wording. **Verbatim** when
@@ -65,7 +66,7 @@ wrong or a prompt gets reworded, these three fields in Settings → Cleanup help
 **Watch the line breaks.** Depending on the terminal, a newline inside pasted
 text can be read as "submit", so a three-paragraph prompt gets sent as its
 first sentence while the rest lands in the next turn. Enable **Deliver as one
-line** in Settings → General to join line breaks in everything Earheart pastes
+line** in Settings → Dictation to join line breaks in everything Earheart pastes
 or copies, including code blocks. Stored History keeps the original formatting.
 The setting is off by default and works even when cleanup is off or fails.
 
@@ -128,7 +129,7 @@ works for a mouse button or a foot pedal on any platform.
 **Pick a hotkey the editor isn't using.** A global hotkey wins over the focused
 app's binding, so the default `Ctrl/Cmd+Shift+Space` shadows VS Code's
 parameter hints (and Cursor's and Windsurf's, which inherit it) for as long as
-Earheart runs. If you use that, change the hotkey in Settings → General to
+Earheart runs. If you use that, change the hotkey in Settings → Dictation to
 something editors leave alone — `Ctrl/Cmd+Alt+Space` or a function key work
 well.
 
@@ -147,11 +148,11 @@ The one thing to remember is the same everywhere — you press Enter.
 
 | Symptom | Fix |
 | --- | --- |
-| Nothing pastes | Check Settings → General isn't set to clipboard-only; on Linux install `xdotool`/`wtype`; on macOS grant Accessibility (Settings → General → **Fix auto-paste permission**, which also clears a grant left stale by updating from an unsigned release) and Automation (Privacy & Security → Automation → Earheart → System Events); the overlay and `earheart.log` name which one blocked the paste. |
+| Nothing pastes | Check Settings → Dictation isn't set to clipboard-only; on Linux install `xdotool`/`wtype`; on macOS grant Accessibility (Settings → Dictation → **Fix auto-paste permission**, which also clears a grant left stale by updating from an unsigned release) and Automation (Privacy & Security → Automation → Earheart → System Events); the overlay and `earheart.log` name which one blocked the paste. |
 | Prompt submitted itself halfway | Line breaks in a terminal — see the line-break note above. |
 | Identifiers come out wrong | Add them to the dictionary; switch the style to **Verbatim** for a take that is mostly code. |
 | Hotkey does nothing | Another app grabbed the combo, or Wayland's shortcuts portal refused it or is missing (GNOME: approve the shortcuts prompt) — use `earheart --toggle` from a system shortcut. |
-| Paste went to the wrong window | The transcript is still in Settings → History; nothing is lost. |
+| Paste went to the wrong window | The transcript is still in Settings → Activity → History; nothing is lost. |
 
 ## What Earheart doesn't do yet
 

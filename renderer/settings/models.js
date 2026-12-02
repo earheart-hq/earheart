@@ -2,7 +2,7 @@
 
 import { $ } from "../forms/dom.js";
 import { current, defaults, modelStatus, setModelStatus } from "./state.js";
-import { clearStaleSaved, clearedKeys, collect, formDirty, markClean, reportDirty } from "../settings.js";
+import { clearedKeys, collect, formChanged, formSent, markClean } from "../settings.js";
 import { renderSetupBanner } from "./system.js";
 
 /* ---------- built-in engines + model management ---------- */
@@ -265,12 +265,12 @@ async function removeCustomModel(modelId) {
     // Main falls back to the default when the removed model was the saved
     // one. Adopt that, or refreshModels would keep pointing the select at the
     // removed id, which reads back as "" and gets saved as an empty model.
-    // Main saved that fallback itself, so a form without edits stays so.
-    const wasClean = !formDirty();
+    // Main saved that fallback itself, so a form with nothing pending stays so.
+    const wasSent = formSent();
     if (res.kind && res.model) current[res.kind].builtin.model = res.model;
     announceModelStatus(res.kind || info?.kind, modelId, i18n.t("models.removed"));
     await refreshModels();
-    if (wasClean) markClean();
+    if (wasSent) markClean();
   } else {
     showModelError(modelId, res.error || i18n.t("models.removeFailed"));
   }
@@ -308,8 +308,7 @@ export async function refreshModels(preferred = {}) {
   renderManage("cleanup");
   // A model added, downloaded or removed can move a select after the click
   // that started it was already checked.
-  clearStaleSaved();
-  reportDirty();
+  formChanged();
   return true;
 }
 

@@ -39,13 +39,12 @@ const ROLES = {
     INVOKE: ["i18n:get", "palette:query", "palette:execute", "palette:close"],
   },
   settings: {
-    SEND: ["hotkeys:capture", "settings:dirty", "settings:close-cancelled"],
+    SEND: ["hotkeys:capture", "settings:dirty"],
     INVOKE: [
       "palette:open",
       "i18n:get",
       "settings:get",
       "settings:save",
-      "settings:close",
       "ducking:status",
       "mics:classes",
       "wizard:open",

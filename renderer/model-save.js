@@ -1,5 +1,6 @@
 // Which built-in models a settings object would use but are not downloaded,
-// speech first. Settings' Save downloads these before it persists anything.
+// speech first. Settings holds these at the saved model while they download
+// (downloadThenSwitch in settings.js), then switches.
 const ModelSave = (() => {
   // The window's i18n client; under node (unit tests) an English translator.
   const saveI18n = () => (typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator());

@@ -81,7 +81,7 @@ function usageLoadError(hadFigures) {
   // renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
   /** @type {ById<SettingsPageIds>} */
   const el = (id) => /** @type {any} */ (document.getElementById(id));
-  if (!el("tab-usage")) return;
+  if (!el("usage-card")) return;
 
   function renderDays(days) {
     const list = el("usage-days");

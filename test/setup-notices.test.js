@@ -91,7 +91,7 @@ test("the not-downloaded notice names the model by its label and the way to fix 
   assert.match(note.title, /speech model not downloaded/);
   assert.ok(note.body.includes(`“${missing.label}”`));
   assert.ok(!note.body.includes(missing.modelId), "the internal id is not the name shown");
-  assert.match(note.body, /Settings → Speech-to-text/);
+  assert.match(note.body, /Settings → Models/);
   assert.match(note.body, /Click to open Settings/);
 });
 
@@ -99,7 +99,7 @@ test("an unknown model gets a choose-a-model notice, not a download one", () => 
   const note = sttNotReadyNotice({ ok: false, reason: "unknown", modelId: "gone" });
 
   assert.doesNotMatch(note.body, /Download/);
-  assert.match(note.body, /Choose one in Settings → Speech-to-text/);
+  assert.match(note.body, /Choose one in Settings → Models/);
 });
 
 test("the hotkey failure notice carries the registration error and the way to fix it", () => {

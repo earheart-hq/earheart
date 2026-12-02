@@ -1,5 +1,6 @@
 /* Settings share the Mist surfaces, Maia shapes, and teal actions in
-   tokens.css. The sticky index and cards organize one continuous page.
+   tokens.css. A rail switches six job pages; each page is grouped
+   inset lists of label-left / control-right rows.
    Coral signals a hotkey field that is capturing a key press.
 
    The wizard layers on top of this file, so the shared primitives (tokens,
@@ -52,7 +53,7 @@ header {
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 16px 24px 13px;
+  padding: 14px 24px 12px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--seam);
 }
@@ -74,35 +75,81 @@ header p {
   margin-top: 1px;
 }
 
-/* ---------- deck: index rail + scrolling page ---------- */
+/* Changes apply as they are made; this one line reports the last one. It
+   takes the slack between the title and Commands…, so a long reason wraps
+   here instead of pushing the button off the edge. */
+header > div {
+  flex: 0 20 auto; /* shrinks well ahead of the save line */
+  min-width: 0;
+}
+
+/* The tagline gives way to the save line rather than the other way round. */
+header > div > p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+header .save-line {
+  flex: 0 0 auto; /* the tagline gives way, not the message */
+  max-width: 340px;
+  min-width: 0;
+  margin: 0 0 0 auto;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- deck: rail + one page at a time ---------- */
 
 .deck {
   flex: 1;
   display: flex;
-  min-height: 0; /* let the two columns scroll instead of growing the body */
+  min-height: 0; /* let the rail and the page scroll instead of growing the body */
 }
 
-/* The section index. It sits outside the scroll area, so it is "sticky" by
-   construction; the entry currently in view takes the wash. */
+/* The rail: search on top, then one entry per page. Only the entry list
+   scrolls, so the search field stays put on a short window. */
+.rail {
+  display: flex;
+  flex-direction: column;
+  width: 200px;
+  flex-shrink: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--seam);
+}
+
+.rail-search {
+  position: relative;
+  padding: 14px 12px 10px;
+}
+
+.rail-search-icon {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px; /* the 14/10 padding puts the field's middle 2px low */
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+#settings-search {
+  padding: 7px 10px 7px 30px;
+  font-size: 13px;
+}
+
 nav#tabs {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* 180px, not the pre-icon 168px: the widest entry ("Speech-to-text") plus
-     its 16px glyph and 9px gap needs 145px of content in the widest common
-     UI font (DejaVu Sans), which 168px cleared by a single pixel. The
-     window widens to match (main/windows.js) so the content column is
-     unmoved. */
-  width: 180px;
-  flex-shrink: 0;
-  /* 15px top puts the first 13px entry's BASELINE on the 16px section
-     heading's beside it (box tops alone would sit 3px apart across the two
-     sizes); 12px left + .tab's 12px = 24px, flush with the header and
-     content column inset. */
-  padding: 15px 10px 18px 12px;
-  background: var(--sidebar);
+  flex: 1;
+  min-height: 0;
+  padding: 2px 10px 18px 12px;
   overflow-y: auto;
-  border-right: 1px solid var(--seam);
   scrollbar-width: thin;
   scrollbar-color: var(--field-edge) transparent;
 }
@@ -112,7 +159,7 @@ nav#tabs {
   align-items: center;
   gap: 9px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 8px 10px;
   background: none;
   border: none;
   border-radius: var(--radius-control);
@@ -124,52 +171,43 @@ nav#tabs {
   cursor: pointer;
   transition:
     color 0.12s ease,
-    background 0.12s ease;
+    background 0.12s ease,
+    opacity 0.12s ease;
 }
 
-/* Wayfinding glyph: each section keeps a fixed hue (below) independent of
-   the tab's active/hover state, so the icon reads as a constant landmark
-   while only the label brightens on "you are here" — color plus shape,
-   not color standing in for the state cue. One consistent icon set doubles
-   as the section heading's icon below — same shape, same hue, same section,
-   everywhere it appears. */
+/* Wayfinding glyph: each page keeps a fixed hue independent of the entry's
+   active/hover state, so the icon reads as a constant landmark while only
+   the label brightens on "you are here". The page heading repeats the same
+   glyph in the same hue. */
 .tab-icon {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
 }
 
-[data-tab="general"] .tab-icon,
-#legend-general .legend-icon {
-  color: var(--section-general);
+[data-tab="dictation"] .tab-icon,
+#legend-dictation .legend-icon {
+  color: var(--section-dictation);
 }
-[data-tab="live"] .tab-icon,
-#legend-live .legend-icon {
-  color: var(--section-live);
+[data-tab="sound"] .tab-icon,
+#legend-sound .legend-icon {
+  color: var(--section-sound);
 }
-[data-tab="stt"] .tab-icon,
-#legend-stt .legend-icon {
-  color: var(--section-stt);
+[data-tab="models"] .tab-icon,
+#legend-models .legend-icon {
+  color: var(--section-models);
 }
-[data-tab="cleanup"] .tab-icon,
-#legend-cleanup .legend-icon {
-  color: var(--section-cleanup);
+[data-tab="words"] .tab-icon,
+#legend-words .legend-icon {
+  color: var(--section-words);
 }
-[data-tab="snippets"] .tab-icon,
-#legend-snippets .legend-icon {
-  color: var(--section-snippets);
+[data-tab="activity"] .tab-icon,
+#legend-activity .legend-icon {
+  color: var(--section-activity);
 }
-[data-tab="history"] .tab-icon,
-#legend-history .legend-icon {
-  color: var(--section-history);
-}
-[data-tab="usage"] .tab-icon,
-#legend-usage .legend-icon {
-  color: var(--section-usage);
-}
-[data-tab="advanced"] .tab-icon,
-#legend-advanced .legend-icon {
-  color: var(--section-advanced);
+[data-tab="system"] .tab-icon,
+#legend-system .legend-icon {
+  color: var(--section-system);
 }
 
 .tab:hover {
@@ -188,7 +226,25 @@ nav#tabs {
   outline-offset: -2px;
 }
 
-/* ---------- scroll area + sections ---------- */
+/* While searching, each entry counts the matching settings on its page and
+   an entry with none steps back. */
+.tab-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.tab-count:empty {
+  display: none;
+}
+
+.tab.no-match {
+  opacity: 0.45;
+}
+
+/* ---------- the page ---------- */
 
 main {
   /* Keep absolutely positioned accessibility labels inside this scroller;
@@ -197,31 +253,31 @@ main {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 20px 24px 32px;
+  padding: 22px 28px 40px;
   scrollbar-width: thin;
   scrollbar-color: var(--field-edge) transparent;
-  /* Index clicks glide the page; the browser handles the easing. Collapsed
-     under prefers-reduced-motion below. */
-  scroll-behavior: smooth;
 }
 
-/* All sections are visible at once — the page is one column; the .active
-   class only tracks which section the index points at. */
+/* One page shows at a time (settings.js toggles [hidden]); while searching,
+   every page with a match shows, one after another. */
 .panel {
   display: block;
-  max-width: 620px;
-  margin: 0 0 30px;
-  /* Anchored scrolls land with the heading clear of the edge. */
+  max-width: 640px;
+  /* Anchored jumps (a deep link to a group) land clear of the edge. */
   scroll-margin-top: 12px;
 }
 
-.panel:last-child {
-  margin-bottom: 0;
+/* While searching, the pages with matches follow one another. */
+body.searching .panel:not([hidden]) {
+  margin-bottom: 34px;
 }
 
-/* Section heading: quiet sentence case running into a hairline. Window-title
-   rank (16px/650) — the card titles and field labels below it step down
-   13/600 → 13/550, so the three nesting levels actually read as three. */
+.page-head {
+  margin-bottom: 20px;
+}
+
+/* Page title: window-title rank (16px/650), led by the page's hued glyph.
+   Group titles step down to 13/600 and row labels to 13/550. */
 .legend {
   display: flex;
   align-items: center;
@@ -231,7 +287,6 @@ main {
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--text);
-  margin-bottom: 10px;
 }
 
 .legend-icon {
@@ -240,22 +295,73 @@ main {
   flex-shrink: 0;
 }
 
-.legend::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--seam);
-}
-
-/* Index activation moves focus here (tabindex=-1); show a ring only for
-   keyboard-driven activation. */
+/* Navigation moves focus here (tabindex=-1); show a ring only for
+   keyboard-driven navigation. */
 .legend:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
   border-radius: 2px;
 }
 
-/* ---------- cards: quiet group panels ---------- */
+.page-summary {
+  margin-top: 4px;
+  padding-left: 28px; /* under the title, past its glyph */
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ---------- groups: a title over an inset list ---------- */
+
+.group {
+  margin-bottom: 32px;
+  scroll-margin-top: 12px;
+}
+
+.group:last-child {
+  margin-bottom: 0;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+/* A group title outranks the rows it heads: the heading face a step up
+   from the 13px row labels, still under the 16px page title. */
+.group-title {
+  font-family: var(--font-heading);
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  margin: 0 0 9px 2px;
+}
+
+.group-head .group-title {
+  margin-bottom: 0;
+}
+
+.group-desc {
+  margin: -2px 0 10px 2px;
+  max-width: 62ch;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.group-foot {
+  margin: 8px 2px 0;
+}
+
+.group-foot:empty {
+  display: none;
+}
+
+/* ---------- cards ---------- */
 
 .card {
   background: var(--surface);
@@ -277,8 +383,40 @@ main {
   margin-bottom: 13px;
 }
 
-/* Fields stack within a card, separated by whitespace only (the card already
-   frames the group). */
+/* The inset list: rows divided by seams, edge to edge. Each row carries its
+   own top seam and sits 1px up, so the first visible row's seam tucks under
+   the card's clipped top whichever rows are hidden. */
+.card.list {
+  padding: 0;
+  overflow: hidden;
+}
+
+.card.list .field,
+.card.list .toggle,
+.card.list .fold {
+  max-width: none;
+  margin: -1px 0 0;
+  padding: 13px 16px;
+  border-top: 1px solid var(--seam);
+}
+
+/* Fields nested inside a row (the custom sampling grid, the endpoint's
+   model/language pair) are part of that row, not rows of their own. */
+.card.list .field .field,
+.card.list .fold .field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Rows folded under a row (Recording limits) keep their own spacing. */
+.card.list .fold > .field + .field,
+.card.list .fold > .field + p.field {
+  margin-top: 12px;
+}
+
+/* Fields stack outside lists (the snippet editor, the wizard), separated by
+   whitespace only. */
 .field {
   margin-bottom: 16px;
 }
@@ -287,21 +425,89 @@ main {
   margin-bottom: 0;
 }
 
-/* A paragraph (Voice commands' intro, Usage's estimate note) or the Tools
-   list followed by a field inside a card keeps the same gap from that field
-   that fields keep from each other. */
-.card > .hint + .field,
-.card > .hint + .toggle,
-#tools-list + .field {
-  margin-top: 16px;
-}
-
 .field > label:first-child,
-.field > .field-label:first-child {
+.field > .field-label:first-child,
+.field.grid-2 > div > label:first-child {
   display: block;
   font-weight: 550;
   font-size: 13px;
   margin-bottom: 7px;
+}
+
+/* Label left, control right: the row grammar for a single value. The label
+   and its hint take the slack; the control keeps its own width; a status
+   line runs under both. */
+.field.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+}
+
+.field.inline > .setting-text {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.field.inline > .control {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.field.inline > .status {
+  grid-column: 1 / -1;
+}
+
+.setting-text > label,
+.setting-text > .field-label {
+  display: block;
+  font-weight: 550;
+  font-size: 13px;
+}
+
+.setting-text > .hint {
+  margin-top: 3px;
+}
+
+.field.inline select.control,
+.field.inline .row.control {
+  width: 240px;
+}
+
+.field.inline .row.control > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field.inline input.control.narrow,
+.field.inline .row.control > input.narrow {
+  flex: none;
+  width: 92px;
+}
+
+/* A short value with its button (Sound volume + Play) keeps its own width. */
+.field.inline .row.control:has(> input.narrow) {
+  width: auto;
+}
+
+.field.inline button.control {
+  white-space: nowrap;
+}
+
+.field.inline > .status:empty {
+  display: none;
+}
+
+/* A field's own error, next to the text that caused it. */
+.field > .status.err:not([hidden]) {
+  margin-top: 6px;
+}
+
+.notice {
+  font-size: 12.5px;
+  color: var(--text-mid);
+  line-height: 1.5;
 }
 
 .lead {
@@ -309,6 +515,101 @@ main {
   margin-bottom: 16px;
   line-height: 1.55;
   max-width: 62ch;
+}
+
+/* ---------- folds: More options and inline extras ---------- */
+
+details.more {
+  margin-top: 4px;
+}
+
+details.more > summary,
+details.fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: var(--radius-control);
+  transition: color 0.12s ease;
+}
+
+details.more > summary {
+  padding: 6px 2px;
+  margin-bottom: 10px;
+}
+
+details.more > summary::-webkit-details-marker,
+details.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The chevron: two hairline edges of a square, turned to point right when
+   closed and down when open. */
+details.more > summary::before,
+details.fold > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateX(-1px) rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+details[open].more > summary::before,
+details[open].fold > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+details.more > summary:hover,
+details.fold > summary:hover {
+  color: var(--text);
+}
+
+details.more > summary:focus-visible,
+details.fold > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+details[open].fold > summary {
+  margin-bottom: 12px;
+}
+
+/* ---------- search ---------- */
+
+/* A row, group or page with no match steps out while a search is active. */
+.search-miss {
+  /* biome-ignore lint/complexity/noImportantStyles: a search miss must beat every row and group display rule */
+  display: none !important;
+}
+
+/* While searching, folds that hold a match are forced open (settings.js);
+   their summary would only repeat what is already showing. */
+body.searching details.more > summary {
+  display: none;
+}
+
+.search-result {
+  margin: 0 0 16px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.search-result:empty {
+  display: none;
+}
+
+.search-empty {
+  max-width: 640px;
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
 }
 
 /* ---------- inputs ---------- */
@@ -369,9 +670,13 @@ select {
   cursor: pointer;
 }
 
-/* Hotkey accelerators are machine notation: mono. */
+/* Hotkey accelerators are machine notation: mono — every hotkey field. */
 #hotkey,
-#pause-hotkey {
+#pause-hotkey,
+#discard-hotkey,
+#correct-hotkey,
+#palette-hotkey,
+#commands-hotkey {
   cursor: pointer;
   font-family: var(--mono);
   font-size: 13px;
@@ -381,7 +686,11 @@ select {
 /* Their placeholders are prose ("click, then press…"), not machine values —
    they read in the body face, not the accelerator mono. */
 #hotkey::placeholder,
-#pause-hotkey::placeholder {
+#pause-hotkey::placeholder,
+#discard-hotkey::placeholder,
+#correct-hotkey::placeholder,
+#palette-hotkey::placeholder,
+#commands-hotkey::placeholder {
   font-family: var(--font-sans);
   letter-spacing: normal;
 }
@@ -389,7 +698,11 @@ select {
 /* Click-to-capture fields; once populated they look like a static value, so
    give them a hover that reads as changeable. */
 #hotkey:not(.capturing):hover,
-#pause-hotkey:not(.capturing):hover {
+#pause-hotkey:not(.capturing):hover,
+#discard-hotkey:not(.capturing):hover,
+#correct-hotkey:not(.capturing):hover,
+#palette-hotkey:not(.capturing):hover,
+#commands-hotkey:not(.capturing):hover {
   border-color: var(--text-dim);
   background: rgb(var(--fg-rgb) / 0.06);
 }
@@ -397,7 +710,11 @@ select {
 /* Armed and capturing: the one coral moment on this window — the field is
    literally capturing your key press, so it wears the capture grammar. */
 #hotkey.capturing,
-#pause-hotkey.capturing {
+#pause-hotkey.capturing,
+#discard-hotkey.capturing,
+#correct-hotkey.capturing,
+#palette-hotkey.capturing,
+#commands-hotkey.capturing {
   /* 0.9: the edge must hold 3:1 against both its own coral fill and the
      ring outside it, in either palette (0.55 measured ≈2.2:1). */
   border-color: rgb(var(--accent-rgb) / 0.9);
@@ -425,7 +742,7 @@ select {
 
 /* Stacked action rows (e.g. Fetch models / Test connection) get a small gap so
    each button+status sits on its own line without touching. */
-#stt-external-fields .row + .row {
+.field.actions .row + .row {
   margin-top: 8px;
 }
 
@@ -438,9 +755,7 @@ select {
 /* The custom sampling and Performance fields are .field inside a .grid-2
    whose own gap should be the only spacing; grid margins aren't absorbed by
    gap, so the non-last field would push its row taller than its neighbour. */
-#cleanup-custom-fields > .field,
-#tab-advanced .grid-2 > .field,
-#recordings-card .grid-2 > .field {
+#cleanup-custom-fields > .field {
   margin-bottom: 0;
 }
 
@@ -651,7 +966,7 @@ select {
 
 .toggle-text .t {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .toggle-text .d {
@@ -980,7 +1295,6 @@ ul.notes li::before {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  max-width: 620px;
   margin: 0 0 20px;
   background: rgb(var(--fg-rgb) / 0.05);
   border: 1px solid var(--edge);
@@ -1045,7 +1359,7 @@ ul.notes li::before {
 
 /* ---------- disabled cleanup blocks ---------- */
 
-#cleanup-fields.disabled {
+.cleanup-dependent.disabled {
   opacity: 0.42;
   pointer-events: none;
 }
@@ -1121,27 +1435,30 @@ input[type="range"]:focus-visible {
 /* ---------- snippets (#334) ---------- */
 
 .snippet-search {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
+.snippet-foot {
+  font-size: 12px;
+}
+
+/* Saved snippets are rows of the list card, under its search field. */
 #snippet-list {
   list-style: none;
-  margin: 6px 0 10px;
 }
 
 #snippet-list li {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--wash-faint);
-  border: 1px solid var(--seam);
-  border-radius: var(--radius-row);
-  padding: 9px 12px;
-  margin-bottom: 8px;
+  margin: -1px 0 0;
+  padding: 11px 16px;
+  border-top: 1px solid var(--seam);
 }
 
+/* The snippet open in the editor below. */
 #snippet-list li.editing {
-  border-color: var(--section-snippets);
+  background: var(--wash);
 }
 
 #snippet-list .snippet-body {
@@ -1181,35 +1498,22 @@ input[type="range"]:focus-visible {
 
 /* ---------- history ---------- */
 
-.history-head {
-  margin-bottom: 10px;
-}
-
 /* Same measure as the cards it filters; with the list's 6px top margin, the
    same 10px gap the head row keeps above it. */
 .history-search {
-  max-width: 620px;
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
 #history-list {
   list-style: none;
-  margin-top: 6px;
-  max-width: 620px;
 }
 
-/* Each transcription: a quiet card with the words on top and the timestamp
-   row below. */
+/* Each transcription is a row of the list card, under its search field:
+   the words on top and the timestamp row below. */
 #history-list li {
-  background: var(--wash-faint);
-  border: 1px solid var(--seam);
-  border-radius: var(--radius-row);
-  padding: 11px 13px;
-  margin-bottom: 8px;
-}
-
-#history-list li:last-child {
-  margin-bottom: 0;
+  margin: -1px 0 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--seam);
 }
 
 /* Long dictations preview at 3 lines; the card's Show more button lifts the
@@ -1302,7 +1606,6 @@ input[type="range"]:focus-visible {
 
 /* Sits under the cards, so it shares their measure. */
 .history-pager {
-  max-width: 620px;
   margin-top: 10px;
 }
 
@@ -1381,18 +1684,6 @@ footer {
 }
 
 /* App statistics: one line per figure, where a model sits on the right. */
-.runtime-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.runtime-head .card-title {
-  margin-bottom: 0;
-}
-
 button.runtime-unload {
   padding: 4px 10px;
   font-size: 12px;
@@ -1440,6 +1731,7 @@ button.runtime-unload {
 }
 
 .runtime-where {
+  font-family: var(--font-sans); /* a note about the value, not a value */
   color: var(--text-dim);
   font-size: 12px;
   font-weight: 400;
@@ -1462,10 +1754,6 @@ button.runtime-unload {
   }
 }
 
-.usage-baseline {
-  max-width: 220px;
-}
-
 /* Last 14 days: the orange chart series with a count beside each bar. */
 .usage-days {
   list-style: none;
@@ -1484,8 +1772,21 @@ button.runtime-unload {
 
 .usage-day-date,
 .usage-day-words {
-  font-family: var(--mono);
   color: var(--text-dim);
+}
+
+/* Counts are machine values: mono, like the stats above. */
+.usage-day-words,
+.usage-stat dd,
+.runtime-row dd {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Until a day has counts, "No dictations counted yet" says it once; fourteen
+   empty bars would only repeat it. */
+#group-usage:has(#usage-empty:not([hidden])) .usage-days-field {
+  display: none;
 }
 
 .usage-day-words {
@@ -1508,7 +1809,6 @@ button.runtime-unload {
 }
 
 .usage-foot {
-  max-width: 620px;
   margin-top: 10px;
 }
 
@@ -1550,11 +1850,10 @@ button.runtime-unload {
    so each button keeps its name, and settings.js gives each icon its label
    as a hover tooltip while this layout is active. */
 @media (max-width: 599px) {
-  /* The fixed header and footer share a short window with the scrolling
-     page: below 600px the header drops its tagline (an introduction, not a
-     control) and both bars tighten, so the page keeps most of the height.
-     Scoped to the settings window (the bars beside .deck): the wizard shares
-     this stylesheet, and its subtitle and height budget are different. */
+  /* The fixed header shares a short window with the page: below 600px it
+     drops its tagline (an introduction, not a control) and tightens, so the
+     page keeps most of the height. Scoped to the settings window (the
+     header beside .deck): the wizard shares this stylesheet. */
   header:has(+ .deck) {
     gap: 10px;
     padding: 10px 16px;
@@ -1569,24 +1868,88 @@ button.runtime-unload {
     display: none;
   }
 
-  /* Without the tagline's width the title no longer holds Commands… at the
-     far edge; the title block takes the slack instead. */
-  header:has(+ .deck) > div {
-    flex: 1;
+  .rail {
+    width: 56px;
   }
 
-  .deck + footer {
-    padding: 9px 16px;
+  /* The search field folds to its glyph and opens over the page when it
+     takes focus or holds a query. */
+  .rail-search {
+    padding: 12px 8px 8px;
+    z-index: 2;
+  }
+
+  .rail-search-icon {
+    left: 21px;
+    margin-top: -4px;
+    z-index: 1; /* stays on the field when it opens over the page */
+  }
+
+  #settings-search {
+    width: 40px;
+    padding: 7px 0 7px 30px;
+    cursor: pointer;
+  }
+
+  #settings-search::placeholder {
+    color: transparent;
+  }
+
+  #settings-search:focus,
+  #settings-search:not(:placeholder-shown) {
+    position: relative;
+    width: 260px;
+    padding-right: 10px;
+    cursor: text;
+  }
+
+  #settings-search:focus::placeholder {
+    color: var(--text-dim);
   }
 
   nav#tabs {
-    width: 56px;
-    padding: 15px 8px 18px;
+    padding: 2px 8px 18px;
     align-items: center;
     /* A short window scrolls the rail; a scrollbar inside 56px would eat
        the buttons' width, and the active entry is kept in view anyway. */
     overflow-x: hidden;
     scrollbar-width: none;
+  }
+
+  /* Counts ride on each icon as a small corner figure. */
+  .tab-count {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    margin: 0;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--text);
+  }
+
+  /* The open field lies over the top of the page: results start below it. */
+  body.searching main {
+    padding-top: 52px;
+  }
+
+  main {
+    padding: 18px 16px 32px;
+  }
+
+  /* Rows stack: label and hint, then the control at full width. */
+  .field.inline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field.inline > .control {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 9px;
+  }
+
+  .field.inline select.control,
+  .field.inline .row.control {
+    width: 100%;
   }
 
   .tab {

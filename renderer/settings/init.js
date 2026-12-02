@@ -28,7 +28,6 @@ import {
   renderCommandCapabilities,
   renderHotkeyStatus,
   renderPromptOffer,
-  saveButton,
   settingsChangesReady,
 } from "../settings.js";
 import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
@@ -39,31 +38,31 @@ import { navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateSta
 
 // A failed load (a handler that threw, or the IPC guard's { ok: false, error }
 // refusal) must not leave an interactive-looking form that does nothing:
-// the panel goes inert, Save is disabled, and the footer says why with a
-// Retry. Close keeps working: an unloaded form has no edits.
+// the pages go inert, nothing applies (formReady stays false), and the
+// header status line says why with a Retry. Closing the window keeps
+// working: an unloaded form has nothing to send.
 function showLoadFailure(err) {
   console.error("Settings failed to load:", err);
   setFormReady(false);
   document.querySelector("main").inert = true;
-  saveButton.disabled = true;
   const status = $("save-status");
   status.textContent = i18n.t("rt.settingsLoadFailed", { message: err?.message || String(err) });
-  status.className = "status err";
-  if (!document.querySelector("footer .load-retry")) {
+  status.className = "status save-line err";
+  if (!document.querySelector("header .load-retry")) {
     const retry = document.createElement("button");
-    retry.className = "load-retry";
+    retry.type = "button";
+    retry.className = "ghost load-retry";
     retry.textContent = i18n.t("rt.retry");
     // Loads again in place: a page reload counts as navigating away, which
     // the window guard refuses (main/window-guard.js).
     retry.addEventListener("click", () => {
       retry.remove();
       document.querySelector("main").inert = false;
-      saveButton.disabled = false;
       status.textContent = "";
-      status.className = "status";
+      status.className = "status save-line";
       bootSettings();
     });
-    $("close").before(retry);
+    status.after(retry);
   }
 }
 

@@ -8,7 +8,7 @@
 // globals; this file declares them. Wherever the defining file exports the
 // name, its type comes from the implementation (`typeof import(...)`) rather
 // than being spelled out twice. Only the names a window assigns onto `root`
-// (i18n, confirmDialog, choiceDialog, the catalogs) are written by hand.
+// (i18n, confirmDialog, the catalogs) are written by hand.
 //
 // One program covers every page, so a script that uses a global its own page
 // does not load still type-checks; test/ipc-contract.test.js and the smoke
@@ -41,13 +41,6 @@ declare var EarheartHotkeyNames: typeof import("../hotkey-names.js");
 
 /** confirm-dialog.js: resolves true only when the user picks the confirm button. */
 declare var confirmDialog: (message: string, options?: { confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
-
-/** confirm-dialog.js: the same dialog with more than two answers; resolves
- * the picked choice's value, or null for Escape and a click outside. */
-declare var choiceDialog: <V = string>(
-  message: string,
-  options?: { detail?: string; choices?: { label: string; value: V; className?: string }[] }
-) => Promise<V | null>;
 
 /* ---------- top-level declarations of the shared classic scripts ---------- */
 

@@ -345,8 +345,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await shot("settings-saved-setup", handoff);
     await form('document.getElementById("cleanup-prompt").value = "unsaved draft"');
     // M1 (epic #427): edits held only in `current` — a captured hotkey and a
-    // snippet added but not saved — survive the hand-off too, on screen and
-    // in what Save would store.
+    // snippet added but not yet applied — survive the hand-off too, on screen
+    // and in what is applied next.
     await form(`(() => {
       const field = document.getElementById("pause-hotkey");
       field.click();
@@ -374,23 +374,24 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       )
     );
     const held = JSON.parse(
-      await form(`import("./settings.js").then(({ collect, formDirty }) => JSON.stringify({
+      await form(`import("./settings.js").then(({ collect }) => JSON.stringify({
       pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value,
       snippet: collect().snippets.some((r) => r.content === "Kept through the hand-off"),
       listed: [...document.querySelectorAll("#snippet-list li")].some((li) => li.textContent.includes("handoff trigger")),
-      dirty: formDirty(),
     }))`)
     );
+    // The edits carried over are then applied (live apply): the hotkey
+    // reaches disk once the hand-off has settled.
+    await waitFor(() => /F7$/.test(settings.get().pauseHotkey || ""), "the carried-over hotkey was never applied");
     const before = JSON.parse(heldBefore);
     check(
-      "the hand-off keeps an unsaved hotkey on screen and in what Save stores, and an unsaved snippet",
+      "the hand-off keeps an unapplied hotkey on screen and applies it, and keeps an unapplied snippet",
       /F7$/.test(held.pause) &&
         held.pause === before.pause &&
         held.shown === before.shown &&
         held.snippet &&
         held.listed &&
-        held.dirty &&
-        settings.get().pauseHotkey !== held.pause,
+        settings.get().pauseHotkey === held.pause,
       JSON.stringify({ before, held })
     );
     active.get(cleanupKey).finish();
@@ -631,11 +632,11 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await edit(`document.getElementById("cleanup-prompt").value = "Concurrent Settings prompt #373";
       document.getElementById("idle-unload").value = "9";
       document.getElementById("record-sounds").checked = true;
-      document.getElementById("save").click(); undefined`);
+      import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); undefined`);
     await waitFor(
       () =>
         edit(
-          'document.getElementById("save-status").className === "status ok" && !document.getElementById("save").disabled'
+          'import("./settings.js").then((m) => document.getElementById("save-status").classList.contains("ok") && !m.saveInFlight())'
         ),
       "concurrent Settings Save did not succeed"
     );

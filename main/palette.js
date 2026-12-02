@@ -2,15 +2,19 @@ const { guardIpc } = require("./ipc-guard");
 const { t } = require("./i18n");
 
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
+// Settings destinations, named as the Settings rail and its groups name them.
 // Labels are catalog keys, formatted per query in the current UI language.
 const NAVIGATION = [
-  { section: "general", labelKey: "settings.general" },
+  { section: "general", labelKey: "palette.nav.general" },
   { section: "live", labelKey: "palette.nav.live" },
-  { section: "stt", labelKey: "settings.speechtotext" },
-  { section: "cleanup", labelKey: "settings.cleanup" },
-  { section: "history", labelKey: "settings.history" },
-  { section: "usage", labelKey: "settings.usage" },
-  { section: "advanced", labelKey: "settings.advanced" },
+  { section: "sound", labelKey: "palette.nav.sound" },
+  { section: "stt", labelKey: "palette.nav.stt" },
+  { section: "cleanup", labelKey: "palette.nav.cleanup" },
+  { section: "words", labelKey: "palette.nav.words" },
+  { section: "snippets", labelKey: "palette.nav.snippets" },
+  { section: "history", labelKey: "palette.nav.history" },
+  { section: "usage", labelKey: "palette.nav.usage" },
+  { section: "advanced", labelKey: "palette.nav.advanced" },
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");

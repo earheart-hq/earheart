@@ -63,7 +63,7 @@ function sttDownloadFailedNotice(label, error) {
 
 /**
  * The notice for a new default cleanup prompt (settings.cleanupPromptOffer).
- * Its click opens Settings → Cleanup, where the offer is answered.
+ * Its click opens Settings → Words → System prompt, where the offer is answered.
  */
 function promptOfferNotice(offer) {
   return {

@@ -1,6 +1,6 @@
-// A smoke check's own cleanup: close Settings, dropping any edits the check
-// left unsaved. A close with unsaved edits asks first (epic #427 M2); the
-// checks of that question drive it themselves in settings-smoke.js.
+// A smoke check's own cleanup: close Settings without holding on anything it
+// reports pending. Changes apply live, so a close asks nothing; a change
+// still waiting on its pause is sent as the page unloads.
 const { BrowserWindow } = require("electron");
 const windows = require("../main/windows");
 

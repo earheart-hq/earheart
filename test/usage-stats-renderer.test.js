@@ -41,9 +41,9 @@ function fakeElement(id = "") {
 // The section's elements as settings.html ships them: the initial text and
 // `hidden` come from the markup, so the "before any load" state is real.
 function sectionFromHtml() {
-  const start = HTML.indexOf('<section id="tab-usage"');
+  const start = HTML.lastIndexOf("<section", HTML.indexOf('id="group-usage"'));
   const section = HTML.slice(start, HTML.indexOf("</section>", start));
-  const nodes = { "tab-usage": fakeElement("tab-usage") };
+  const nodes = {};
   for (const m of section.matchAll(/<(\w+)([^>]*)\bid="([a-z0-9-]+)"([^>]*)>([^<]*)/g)) {
     const node = fakeElement(m[3]);
     node.hidden = /\shidden(\s|$|>)/.test(` ${m[2]} ${m[4]}`);

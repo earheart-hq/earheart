@@ -11,6 +11,7 @@ import {
   modelStatus,
   nextNavigation,
   platform,
+  promptOffer,
   savedSetup,
   setBaseline,
   setCurrent,
@@ -19,18 +20,19 @@ import {
   settingsNavigation,
 } from "./state.js";
 import {
-  activateTab,
   adoptKeys,
   cleanSettings,
   collect,
+  flushSaves,
+  formChanged,
   markClean,
+  openSection,
   populate,
   renderKeyStorage,
   renderMicPolicy,
   renderPromptOffer,
   renderStyleLabel,
   renderUrlWarnings,
-  reportDirty,
   showHotkeys,
   syncCleanupEnabled,
   syncStyleMode,
@@ -49,7 +51,9 @@ import { renderSnippets, snippetsList } from "./automation.js";
 
 /* ---------- setup wizard ---------- */
 
-$("open-wizard").addEventListener("click", () => {
+// A change still on its way goes first: the wizard starts from what is saved.
+$("open-wizard").addEventListener("click", async () => {
+  await flushSaves();
   earheart.invoke("wizard:open");
 });
 
@@ -180,7 +184,7 @@ export async function navigateSettings(destination) {
       // The form keeps what it had; Save still merges with disk in main.
       const status = $("save-status");
       status.textContent = i18n.t("rt.setupReloadFailed", { message: err.message });
-      status.className = "status err";
+      status.className = "status save-line err";
       return;
     }
     setSavedSetup(data.settings);
@@ -220,11 +224,17 @@ export async function navigateSettings(destination) {
     syncStyleMode();
     syncEngine("stt");
     syncEngine("cleanup");
-    reportDirty();
     $("wizard-banner").hidden = false;
+    // Edits made here before the wizard finished are applied on top of it.
+    formChanged();
   }
   renderSetupBanner();
-  if (!["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(destination.section)) return;
+  if (
+    !["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(
+      destination.section
+    )
+  )
+    return;
   if (destination.section === "usage") {
     // History can change the scroll target above Usage; wait for it to settle.
     let history;
@@ -234,7 +244,12 @@ export async function navigateSettings(destination) {
       if (navigationVersion !== settingsNavigation) return;
     } while (history !== historyRender);
   }
-  activateTab(destination.section, { focusSection: true });
+  // A pending new default prompt is what a Cleanup notification points at.
+  const promptAnchor = destination.section === "cleanup" && promptOffer && !destination.model ? "group-prompt" : null;
+  openSection(destination.section, {
+    focusSection: true,
+    ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}),
+  });
   if (destination.section === "history" && typeof destination.query === "string") {
     setHistoryQuery(destination.query.slice(0, 200));
     $("history-search").value = historyQuery;

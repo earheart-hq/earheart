@@ -416,7 +416,7 @@ function notifyAvailable(version) {
         headline ||
         (state.method === "install"
           ? t(trayOrMenuBar({ tray: "updates.available.installBody", menuBar: "updates.available.installBodyMac" }))
-          : "Download it from the releases page (see Settings → Advanced)."),
+          : "Download it from the releases page (see Settings → System)."),
     });
   } catch (err) {
     logger.warn(`update notification failed: ${err.message}`);
@@ -754,7 +754,7 @@ async function installNow() {
     logger.warn(`update install confirmation failed: ${err.message}`);
   }
   if (!confirmed) {
-    logger.info("update install postponed: not confirmed (an uncopied correction or unsaved Settings edits)");
+    logger.info("update install postponed: not confirmed (an uncopied correction or a Settings change still applying)");
     return;
   }
   // Set before the await so a second click can't start a second install.

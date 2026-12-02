@@ -67,11 +67,9 @@ async function shootDialogs(suffix = "") {
 }
 
 async function shootUsage(settings, suffix = "") {
-  await settings.webContents.executeJavaScript(`
-    document.getElementById("usage-days").closest(".card")
-      .scrollIntoView({ block: "start", behavior: "instant" });
-    true;
-  `);
+  await settings.webContents.executeJavaScript(
+    `import("./settings.js").then((m) => (m.activateTab("activity", { anchor: "group-usage" }), true))`
+  );
   await shot(settings, `settings-usage${suffix}`);
 }
 
@@ -200,30 +198,33 @@ async function main() {
   await shot(wizard, "wizard");
   windows.closeWizard();
 
-  // Settings window, General section (the default view).
+  // Settings window, Dictation page (the default view).
   const settings = windows.openSettings();
   await waitForLoad(settings.webContents);
   await sleep(1200);
   await shot(settings, "settings");
-  // The Background audio card with "Lower other audio while recording" turned on
-  // (docs/audio-ducking.md), and the record sounds in the Microphone card too
+  // The Background audio group with "Lower other audio while recording" turned on
+  // (docs/audio-ducking.md), and the record sounds above it too
   // (docs/record-sounds.md). The page only reads the toggles; the status line
   // comes from a fixed answer, as main/ducking/ would give on Linux.
-  await settings.webContents.executeJavaScript(`(() => {
+  await settings.webContents.executeJavaScript(`(async () => {
+    const { activateTab } = await import("./settings.js");
+    activateTab("sound");
     document.getElementById("duck-other-audio").checked = true;
     document.getElementById("record-sounds").checked = true;
     document.getElementById("duck-status").textContent = "Uses pactl to change the output volume.";
-    document.getElementById("duck-level").closest(".card").scrollIntoView({ block: "center" });
+    document.getElementById("background-audio-card").scrollIntoView({ block: "center" });
   })()`);
   await sleep(300);
   await shot(settings, "settings-audio-ducking");
   // The record sounds controls (docs/record-sounds.md): the toggle on, the
   // volume and its Play button. Ducking back at its default (off), so the
-  // shot shows only what this feature adds; framed from the Microphone card.
+  // shot shows only what this feature adds; framed from the top of the
+  // Microphone & sound page.
   await settings.webContents.executeJavaScript(`(() => {
     document.getElementById("duck-other-audio").checked = false;
     document.getElementById("record-sounds").checked = true;
-    document.getElementById("mic-device").closest(".card").scrollIntoView({ block: "start" });
+    document.querySelector("main").scrollTop = 0;
   })()`);
   await sleep(300);
   await shot(settings, "settings-record-sounds");

@@ -1,6 +1,6 @@
 ---
 name: Earheart
-description: The quiet transcription bar — live words as the interface, one coral voice.
+description: The quiet transcription bar. The live words are the interface, and coral speaks only for the voice.
 colors:
   bar-ink: "#090b0c"
   surface: "#161b1d"
@@ -21,24 +21,23 @@ colors:
   hover-wash: "rgba(255, 255, 255, 0.08)"
   wash-faint: "rgba(255, 255, 255, 0.04)"
   track: "rgba(255, 255, 255, 0.12)"
+  tray: "rgba(0, 0, 0, 0.25)"
+  scrim: "rgba(0, 0, 0, 0.5)"
+  step-dot: "rgba(255, 255, 255, 0.35)"
   field: "#111719"
   field-edge: "#718287"
-  tray: "rgba(0, 0, 0, 0.25)"
-  step-dot: "rgba(255, 255, 255, 0.35)"
   delivered-green: "#34d399"
   failed-red: "#f87171"
   idle-gray: "#71717a"
-  section-general: "#79a7e2"
-  section-live: "#9cae65"
-  section-stt: "#48b7c2"
-  section-cleanup: "#b49ce1"
-  section-snippets: "#e0916a"
-  section-history: "#d389ba"
-  section-usage: "#75b683"
-  section-advanced: "#c49f4d"
+  section-dictation: "#79a7e2"
+  section-sound: "#9cae65"
+  section-models: "#48b7c2"
+  section-words: "#b49ce1"
+  section-activity: "#d389ba"
+  section-system: "#c49f4d"
   state-private: "#16bbbc"
   state-external: "#ea9941"
-  # The light palette (#348): same roles, prefers-color-scheme: light.
+  # The light palette: the same roles under prefers-color-scheme: light.
   bar-ink-light: "#ffffff"
   surface-light: "#ffffff"
   sidebar-light: "#f9fbfb"
@@ -58,84 +57,93 @@ colors:
   hover-wash-light: "rgba(0, 0, 0, 0.06)"
   wash-faint-light: "rgba(0, 0, 0, 0.04)"
   track-light: "rgba(0, 0, 0, 0.1)"
+  tray-light: "rgba(0, 0, 0, 0.05)"
+  scrim-light: "rgba(0, 0, 0, 0.3)"
+  step-dot-light: "rgba(0, 0, 0, 0.45)"
   field-light: "#f9fbfb"
   field-edge-light: "#758187"
-  tray-light: "rgba(0, 0, 0, 0.05)"
-  step-dot-light: "rgba(0, 0, 0, 0.45)"
   delivered-green-light: "#047857"
   failed-red-light: "#b91c1c"
   idle-gray-light: "#71717a"
-  section-general-light: "#3e6596"
-  section-live-light: "#5d6b2b"
-  section-stt-light: "#14707a"
-  section-cleanup-light: "#6a578f"
-  section-snippets-light: "#9a4a25"
-  section-history-light: "#854e73"
-  section-usage-light: "#3e6e48"
-  section-advanced-light: "#7b5f1b"
+  section-dictation-light: "#3e6596"
+  section-sound-light: "#5d6b2b"
+  section-models-light: "#14707a"
+  section-words-light: "#6a578f"
+  section-activity-light: "#854e73"
+  section-system-light: "#7b5f1b"
   state-private-light: "#006869"
   state-external-light: "#994500"
 typography:
-  body:
-    fontFamily: "Space Grotesk, system-ui, sans-serif"
+  transcript:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "15px"
     fontWeight: 500
     lineHeight: 1.5
   window-title:
-    fontFamily: "Outfit, Space Grotesk, system-ui, sans-serif"
+    fontFamily: "Outfit, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "16px"
     fontWeight: 650
     letterSpacing: "-0.01em"
+  group-title:
+    fontFamily: "Outfit, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "14.5px"
+    fontWeight: 650
+    letterSpacing: "-0.005em"
   settings-body:
-    fontFamily: "Space Grotesk, system-ui, sans-serif"
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.45
-  title:
-    fontFamily: "Outfit, Space Grotesk, system-ui, sans-serif"
+  card-title:
+    fontFamily: "Outfit, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "13px"
     fontWeight: 600
   label:
-    fontFamily: "Space Grotesk, system-ui, sans-serif"
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 550
+  status-word:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "12.5px"
     fontWeight: 550
+  summary:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "12.5px"
+    fontWeight: 400
+    lineHeight: 1.5
   hint:
-    fontFamily: "Space Grotesk, system-ui, sans-serif"
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.55
   caption:
-    fontFamily: "Space Grotesk, system-ui, sans-serif"
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "11.5px"
     fontWeight: 400
   mono-value:
-    fontFamily: "ui-monospace, 'Cascadia Code', monospace"
+    fontFamily: "ui-monospace, Cascadia Code, monospace"
     fontSize: "13px"
     fontWeight: 400
     letterSpacing: "0.02em"
   timer:
-    fontFamily: "ui-monospace, 'Cascadia Code', monospace"
+    fontFamily: "ui-monospace, Cascadia Code, monospace"
     fontSize: "12px"
     fontWeight: 400
     letterSpacing: "0.03em"
-  history-meta:
-    fontFamily: "ui-monospace, 'Cascadia Code', monospace"
+  mono-meta:
+    fontFamily: "ui-monospace, Cascadia Code, monospace"
     fontSize: "11px"
     fontWeight: 400
     letterSpacing: "0.02em"
 rounded:
   hairline: "2px"
-  download-bar: "2px"
   chip: "4px"
-  input: "6px"
   control: "6px"
   icon: "9px"
   row: "10px"
-  capsule: "11px"
-  panel: "0.81rem"
-  pill: "1.17rem"
+  switch: "11px"
   card: "0.81rem"
-  mini-bar: "1.17rem"
+  pill: "1.17rem"
   full: "999px"
   key: "50%"
 spacing:
@@ -144,7 +152,11 @@ spacing:
   gap: "8px"
   row-gap: "10px"
   inset: "12px"
+  row-inset-y: "13px"
   text-inset: "16px"
+  page-head: "20px"
+  page-x: "28px"
+  group: "32px"
 components:
   key-ghost:
     backgroundColor: "transparent"
@@ -181,21 +193,54 @@ components:
     padding: "0 11px"
   update-panel:
     backgroundColor: "{colors.surface}"
-    rounded: "{rounded.panel}"
+    rounded: "{rounded.card}"
     padding: "10px 12px"
-  card:
-    backgroundColor: "{colors.bar-ink}"
+  rail:
+    backgroundColor: "{colors.sidebar}"
+    width: "200px"
+  rail-compact:
+    backgroundColor: "{colors.sidebar}"
+    width: "56px"
+  rail-entry:
+    backgroundColor: "transparent"
+    textColor: "{colors.text-dim}"
+    rounded: "{rounded.control}"
+    padding: "8px 10px"
+  rail-entry-hover:
+    backgroundColor: "{colors.wash-faint}"
+    textColor: "{colors.text-primary}"
+  rail-entry-active:
+    backgroundColor: "{colors.menu-active}"
+    textColor: "{colors.text-primary}"
+  rail-search:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.text-primary}"
+    rounded: "{rounded.control}"
+    padding: "7px 10px 7px 30px"
+  page-title:
+    textColor: "{colors.text-primary}"
+    typography: "{typography.window-title}"
+  group-title:
+    textColor: "{colors.text-primary}"
+    typography: "{typography.group-title}"
+  list-card:
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.text-primary}"
     rounded: "{rounded.card}"
+    padding: "0"
+  list-row:
+    backgroundColor: "transparent"
+    textColor: "{colors.text-primary}"
+    padding: "13px 16px"
   settings-card:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.text-primary}"
-    rounded: "{rounded.panel}"
+    rounded: "{rounded.card}"
     padding: "16px 18px"
   input:
     backgroundColor: "{colors.field}"
     textColor: "{colors.text-primary}"
-    rounded: "{rounded.input}"
+    rounded: "{rounded.control}"
     padding: "9px 12px"
   button-standard:
     backgroundColor: "{colors.hover-wash}"
@@ -216,14 +261,27 @@ components:
     textColor: "{colors.text-dim}"
     rounded: "{rounded.control}"
     padding: "8px 14px"
-  tab:
-    backgroundColor: "transparent"
-    textColor: "{colors.text-dim}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
-  tab-active:
-    backgroundColor: "{colors.menu-active}"
+  button-ghost-hover:
+    backgroundColor: "{colors.wash-faint}"
     textColor: "{colors.text-primary}"
+  segmented:
+    backgroundColor: "{colors.field}"
+    rounded: "{rounded.control}"
+    padding: "3px"
+  segmented-chosen:
+    backgroundColor: "rgba(255, 255, 255, 0.14)"
+    textColor: "{colors.text-primary}"
+  state-badge-private:
+    textColor: "{colors.state-private}"
+    rounded: "{rounded.full}"
+    padding: "5px 12px 5px 10px"
+  state-badge-external:
+    textColor: "{colors.state-external}"
+    rounded: "{rounded.full}"
+    padding: "5px 12px 5px 10px"
+  save-line:
+    textColor: "{colors.text-dim}"
+    typography: "{typography.hint}"
 ---
 
 # Design System: Earheart
@@ -232,591 +290,534 @@ components:
 
 **Creative North Star: "The Quiet Transcription Bar"**
 
-Earheart is a clean minimal dictation bar played straight — the category canon
-of Wispr Flow and superwhisper, held to craft-bar standard. The live words ARE
-the interface: a solid near-black strip pinned low on the screen,
-hairline-edged, with the transcript growing upward above a single control row.
-Every control is a glyph the whole world already reads (pause, check, X);
-nothing on the bar needs a manual, a legend, or a label.
+Earheart is a clean, minimal dictation bar, played straight in the manner of
+Wispr Flow and superwhisper and held to a craft standard. The live words are
+the interface. A solid near-black strip with a hairline edge sits low on the
+screen, and the transcript grows upward above a single row of controls. Every
+key on the bar is a glyph people already know (pause, check, X), so nothing on
+it needs a label, a legend or a manual.
 
-The Electron renderers use Maia component shapes, Mist surfaces, teal actions,
-and orange usage bars from the shadcn preset. Space Grotesk sets body text,
-Outfit sets headings, and Lucide supplies the settings navigation and dictation
-controls. The fonts load offline from `renderer/fonts/`.
-[Shadcn preset b2xar39I1o](https://ui.shadcn.com/create?preset=b2xar39I1o)
+The framed windows (Settings, the setup wizard, Commands, Voice command and
+Correct transcript) extend the same materials: solid Bar Ink, Mist surfaces
+with hairline edges, teal for the primary action and checked state, the system
+UI face for text, Outfit for headings, and monoline Lucide glyphs. The base is
+shadcn preset b2xar39I1o (Maia shapes, Mist surfaces, teal). Outfit loads
+offline from `renderer/fonts/`. Settings is a desktop settings pane done
+precisely: six job pages, one shown at a time, chosen from a hue-glyph rail
+with a search field at the top. Each page leads with the controls people come
+to change and folds the rest away. Changes apply as they are made.
 
-Coral continues to show voice activity through the capture dot, waveform,
-and dictation progress. Settings uses distinct hues for the navigation
-glyphs and the engine privacy badges. Green and red mark success and error.
-The main process paints windows with `INK_COLORS` in `main/windows.js`
-before the stylesheet loads. Both values match `--ink` in `renderer/tokens.css`.
+Coral is the voice. It marks the capture dot, the waveform and the dictation
+progress, and nothing else, apart from one sanctioned moment in the framed
+windows. Settings adds two local colour families: six wayfinding hues that
+name a page, and two consequence hues that say where an engine sends your
+data. Green and red stay miniature. The hardware metaphor (tape, lamps,
+labels under keys, eject) is retired and does not return.
+
+**Key Characteristics:**
+- Solid near-black surfaces; nothing translucent under text.
+- One coral accent, reserved for the voice being heard or captured.
+- Familiar glyphs in circular ghost keys, plus one teal Done key.
+- Teal for the primary action and the checked state, with the focus colour for rings.
+- Hairline edges, seams and soft washes instead of shadows.
+- The transcript is the largest type in the system; chrome stays quiet around it.
+- Settings: six pages, inset lists divided by seams, live apply and no Save button.
 
 ## Colors
 
-### Appearance: two palettes, one grammar
-Earheart ships light and dark palettes based on Mist.
-Settings → General → Appearance picks System (the default), Light
-or Dark; main sets `nativeTheme.themeSource` from it, and every page resolves
-`prefers-color-scheme` from that — on its first paint and live afterwards,
-with no reload. Rules:
-- **Both palettes, one file.** `renderer/tokens.css` holds the dark `:root`
-  and a `@media (prefers-color-scheme: light)` `:root` that sets every token
-  the dark one does for colors. Type and radii are shared. The theme contract
-  test checks that page sheets use color tokens.
-- **Washes are the foreground at an alpha.** `rgb(var(--fg-rgb) / a)` is white
-  in dark and black in light at the same strength; coral and red washes use
-  `--accent-rgb` / `--err-rgb` the same way.
-- **Teal.** `--primary` with `--primary-text` styles the main action and
-  checked controls. `--focus` styles focus outlines.
-- **Orange.** `--chart` colors Usage bars, with a darker orange in light mode.
-- **Every pair is measured.** Text ≥4.5:1 and UI components ≥3:1 in both
-  palettes, computed from the tokens by `scripts/theme-contrast.js` and
-  enforced by the contract test. Each pair is measured on the pixels the CSS
-  actually composites: a chosen option, a selected segment, a hovered pill, a
-  badge on its own wash, and the capture edge over its own coral fill.
+The palette is near-black Mist neutrals with one teal action colour, one coral
+voice, and small local hue families that each have one job.
 
-### Recording accent
-- **Coral Voice** (`coral-voice`): the dictation color from the icon's waveform-heart. On the overlay it appears only where the user's voice
-  is live or being processed: the capture dot (filled) and warming/paused ring
-  (hollow), the canvas waveform, the dictation progress fill, and the timer's
-  last-minute countdown before the cap stops a live take. The canvas reads
-  `--accent` from the stylesheet (no copy in `overlay.js`), so it follows the
-  palette. Light: #d42a3c, deep enough to hold 4.5:1 as countdown text. Off the
-  overlay it appears only under The
-  Capture Exception below.
+### Appearance: two palettes, one grammar
+Earheart ships a dark and a light palette. The Appearance setting on the
+System page offers System (the default), Light or Dark. Main sets
+`nativeTheme.themeSource` from it, and every page resolves
+`prefers-color-scheme` on first paint and again live, with no reload.
+- **Both palettes, one file.** `renderer/tokens.css` holds the dark `:root`
+  and a `@media (prefers-color-scheme: light)` `:root` that sets every colour
+  token the dark one sets. Type and radii are shared by both.
+- **Washes are the foreground at an alpha.** `rgb(var(--fg-rgb) / a)` is white
+  in dark and black in light at the same strength. Coral and red washes use
+  `--accent-rgb` and `--err-rgb` the same way.
+- **Every pair is measured.** Text holds at least 4.5:1 and UI components at
+  least 3:1 in both palettes. `scripts/theme-contrast.js` computes this from
+  the tokens on the pixels the CSS actually composites, and the contract test
+  enforces it.
+
+### Primary
+- **Mist Teal** (`primary`, hover `primary-hover`, foreground `primary-text`):
+  the overlay's Done key, the overlay's primary pills, a checked switch or
+  checkbox, the wizard's Next / Get started, and the rare primary button in
+  Settings ("Add snippet"). **Focus Teal** (`focus`) draws every focus outline
+  and the inputs' focus edge and ring.
+- **Coral Voice** (`coral-voice`, declared only as `--accent`): the dictation
+  colour, taken from the waveform-heart in the app icon. On the overlay it
+  marks the filled capture dot, the hollow warming and paused rings, the canvas
+  waveform, the dictation progress fill, and the timer's last-minute countdown.
+  The canvas reads `--accent` from the stylesheet, so it follows the palette.
+  Outside the overlay it appears only under The Capture Exception.
+
+### Secondary
+- **Chart Orange** (`chart`): the Usage group's per-day bars on the Activity
+  page, and nothing else.
+
+### Tertiary
+Two small, local hue families, both confined to the settings window.
+- **Wayfinding hues**, one per page, each worn by that page's rail glyph and
+  page-title glyph: **Dictation Blue** (`section-dictation`, mic),
+  **Sound Lime** (`section-sound`, speaker), **Models Cyan**
+  (`section-models`, chip), **Words Violet** (`section-words`, sparkle),
+  **Activity Magenta** (`section-activity`, clock), **System Gold**
+  (`section-system`, sliders). They share one OKLCH lightness and chroma
+  (about L 0.72, C 0.10 in dark and L 0.50, C 0.09 in light), so no page
+  outranks another. They are measured on Bar Ink and Surface in both palettes.
+- **Consequence hues**: **Private Teal** (`state-private`) means the engine
+  runs on this device and nothing leaves it. **External Amber**
+  (`state-external`) means the engine sends audio (speech-to-text) or the
+  transcript (Cleanup) to the configured endpoint. Each holds at least 4.5:1
+  as text on its own 12% wash over a card.
 
 ### Neutral
-- **Bar Ink** (`bar-ink`) is the background of the overlay and framed windows.
-- **Surface** (`surface`) fills raised cards. **Sidebar** (`sidebar`) fills the
-  settings index. **Active menu** (`menu-active`) marks the current item.
-- **Primary Text** (`text-primary`) colors settled transcript text, the active
-  timer, headings, labels, and download fills.
-- **Status Text** (`text-status`): the overlay's one-word status next to its
-  dot.
-- **Dim Text** (`text-dim`): secondary text, hints, the streaming raw tail,
-  idle key glyphs, quiet pills, index entries at rest, placeholders. Chosen to
-  hold ≥4.5:1 on Bar Ink.
-- **Faint Text** (`text-faint`): decorative markers and disabled key glyphs only.
-- **Hairline Edge** (`hairline-edge`): card and panel borders.
-- **Seam** (`seam`, white 0.08): dividers between regions — header/footer
-  borders, the index rail's edge, the legend's trailing hairline, history-card
-  borders, the overlay's transcript/controls divider.
-- **Hover Wash** (`hover-wash`, white 0.08): ghost-key and quiet-pill hover
-  fill, standard pill-button fill, and the held (paused)
-  pause key.
-- **Faint Wash** (`wash-faint`, white 0.04) fills quiet hovers and inset items.
-- **Track** (`track`): empty progress/download track fills.
-- **Field** (`field`, #111719): input fill — a deliberate step below the ink
-  so fields read as wells.
-- **Field Edge** (`field-edge`, #718287): the input boundary, chosen to clear
-  the 3:1 UI-component contrast bar on the ink (WCAG 1.4.11).
-- **Tray** (`tray`, black 0.25): the darker inset model-management trays
-  inside cards.
+- **Bar Ink** (`bar-ink`, `--ink`): the overlay and every framed window. Main
+  paints it before load through `INK_COLORS` in `main/windows.js`, which must
+  match `--ink`.
+- **Surface** (`surface`): list cards, the snippet editor card, the confirm
+  dialog and the overlay's update panel. **Sidebar** (`sidebar`): the settings
+  rail. **Active Menu** (`menu-active`): the current rail entry and the
+  selected Commands result.
+- **Primary Text** (`text-primary`): settled transcript, titles, labels,
+  values, white download fills, the slider knob, and chosen radio cores.
+- **Status Text** (`text-status`): the overlay's one-word status.
+- **Dim Text** (`text-dim`): hints, page summaries, rail labels at rest, the
+  save line, placeholders, rail counts, the streaming raw tail and idle key
+  glyphs. It holds at least 4.5:1 on Bar Ink.
+- **Faint Text** (`text-faint`): disabled key glyphs and decorative markers only.
+- **Hairline Edge** (`hairline-edge`): card, panel, dialog and segmented-track
+  borders. **Seam** (`seam`): dividers between regions, such as the header's
+  bottom edge, the rail's right edge, the seams between list rows, and the
+  overlay's transcript/control divider.
+- **Hover Wash** (`hover-wash`, `--wash`): standard button fill, ghost-key
+  hover, the held pause key and the snippet row being edited. **Faint Wash**
+  (`wash-faint`): quiet hovers on rail entries, option rows and ghost buttons.
+- **Field** (`field`): input wells, a step below the ink. **Field Edge**
+  (`field-edge`): input boundaries, switch tracks, radio rings and the slider
+  track, chosen to clear 3:1.
+- **Track** (`track`): empty progress tracks. **Tray** (`tray`): the inset
+  model tray inside a row. **Scrim** (`scrim`): behind the confirm dialog.
+  **Step Dot** (`step-dot`): wizard steps not yet reached, and the overlay grip.
 
 ### Status hues
-- **Delivered Green** (`delivered-green`): the overlay's "done / pasted"
-  status dot; success status text on settings (`.status.ok`).
-- **Failed Red** (`failed-red`): the overlay's "error" status dot; fault
-  status text on settings (`.status.err`); and the Destructive Hover
-  Exception.
-- **Idle Gray** (`idle-gray`): the idle / nothing-heard status dot.
-
-### Wayfinding hues (settings window only)
-Eight hues, one per settings section, worn by the index glyph and its matching
-legend glyph and nothing else. Derived in OKLCH at one lightness and chroma
-(L≈0.72, C≈0.10) so no section outranks another. The light set keeps the hues
-at L≈0.50, C≈0.09 (cyan at its in-gamut ≈0.08). The contrast checks cover
-the section colors on Bar Ink and Surface in both palettes.
-They name a place, never a state.
-- **Section General** (`section-general`, #79a7e2): blue — mic glyph.
-- **Section Live transcript** (`section-live`, #9cae65): lime — waveform glyph.
-- **Section Speech-to-text** (`section-stt`, #48b7c2): cyan — captions glyph.
-- **Section Cleanup** (`section-cleanup`, #b49ce1): violet — sparkle glyph.
-- **Section Snippets** (`section-snippets`, #e0916a): coral — text-lines glyph.
-- **Section History** (`section-history`, #d389ba): magenta — clock glyph.
-- **Section Usage** (`section-usage`, #75b683): sage — bar-chart glyph.
-- **Section Advanced** (`section-advanced`, #c49f4d): gold — sliders glyph.
-
-### Consequence hues (settings window only)
-Two hues on the Speech-to-text and Cleanup engine badges, naming what the
-chosen engine does with the user's audio and words. Neither reuses Delivered
-Green or Failed Red: this is a consequence, not a success or a fault, and
-choosing an external engine is a legitimate choice rather than an error. Both
-hold ≥5.5:1 as text on their own 12% wash over a card in dark; the light pair
-(#006869 / #994500, the same hues at lower OKLCH lightness) holds ≥4.83:1
-there.
-- **Private Teal** (`state-private`, #16bbbc): the engine runs on this device
-  — nothing leaves it.
-- **External Amber** (`state-external`, #ea9941): the engine sends audio (STT)
-  or the transcript (Cleanup) to the configured endpoint.
+- **Delivered Green** (`delivered-green`, `--ok`): the overlay's done dot and
+  `.status.ok` text, including the header's "Saved".
+- **Failed Red** (`failed-red`, `--err`): the overlay's error dot,
+  `.status.err` text (the save line's failures and each "Not applied — …"
+  note), and the Destructive Hover Exception.
+- **Idle Gray** (`idle-gray`, `--idle`): the idle or nothing-heard dot.
 
 ### Named Rules
-**The One Voice Rule.** Coral is spent only on the dictation itself — the
-capture dot, the waveform, the dictation progress fill. When the app talks
-about itself, its download bars use Primary Text and the primary action is teal.
+**The One Voice Rule.** Coral is spent only on the dictation itself: the capture dot, the waveform, the dictation progress fill and the last-minute countdown. When the app talks about itself, its download bars fill with Primary Text and its primary action is teal.
 
-**The Capture Exception.** On the settings window coral appears exactly once:
-a hotkey field mid-capture (`.capturing` — coral border at 0.9 alpha, so the
-edge holds 3:1 against its own wash and its ring in both palettes; coral wash
-at 0.07; 0-blur coral ring at 0.16), because the field is literally capturing the
-user's key press. The wizard's mini-bar demo is the only other sanctioned
-non-overlay coral: it is a depiction of the real bar, not a new use. No third
-use exists.
+**The Capture Exception.** In the framed windows coral appears in exactly two places. The first is a hotkey field mid-capture (`.capturing`: coral border at 0.9 alpha so the edge holds 3:1 against its own wash and ring in both palettes, a coral wash at 0.07 and a 0-blur coral ring at 0.16), because the field is literally capturing a key press. The second is the wizard's mini-bar demo, which depicts the real bar. No third use exists.
 
-**The Tiny Dot Rule.** Green and red stay miniature: 8px status dots on the
-overlay, single lines of 13px status text on settings/wizard (`.status.ok` /
-`.status.err`) — never fills, washes, or large surfaces. One deliberate
-carve-out: the Destructive Hover Exception. Destructive controls (the
-overlay's discard key, `button.danger` pills) are gray at rest and take
-Failed Red text plus a red wash (rgba(248, 113, 113, 0.12), pills add a
-rgba(248, 113, 113, 0.4) border) on hover only — red names the consequence at
-the moment of intent, never at rest.
+**The Tiny Dot Rule.** Green and red stay miniature: 8px status dots on the overlay, and single lines of 12–13px status text in the framed windows (the header save line, a row's `.status`, a "Not applied — …" note). They are never fills, washes or large surfaces. The one carve-out is the Destructive Hover Exception: destructive controls (the overlay's discard key and `button.danger`) are gray at rest and take Failed Red text and a red wash only on hover, so red names the consequence at the moment of intent.
 
-**The Wayfinding Hue Rule.** The section hues live on the settings
-window's index and legend glyphs and nowhere else. Each is constant for its
-section — unmoved by hover, active, or the scroll spy — so the color reads as
-a landmark rather than a state cue; "you are here" uses Active Menu + Primary
-Text on the label. Equal OKLCH lightness and chroma keeps them peers: a new
-section takes a new hue at the same weight, never a brighter one. Labels,
-cards, edges and controls stay neutral — the hue rides the glyph alone.
+**The Wayfinding Hue Rule.** The six page hues live on the settings rail glyphs and the matching page-title glyphs, and nowhere else. Each hue stays fixed for its page through hover, active and search. "You are here" is shown by Active Menu and Primary Text on the label, never by the hue. Labels, cards, edges and controls stay neutral; the hue rides the glyph alone. A new page takes a new hue at the same OKLCH lightness and chroma, never a brighter one.
 
-**The Consequence Color Rule.** Color may name a consequence at the moment
-the user chooses one. The engine state badge is the single sanctioned case,
-and it wears Private Teal or External Amber end to end (glyph, text, 12%
-wash, 38% edge, all mixed from the one variable) because reading the color is
-reading the answer. It is never spent on the choice controls themselves — the
-segmented control, radios and switches use shared control colors — and
-the color never travels alone: the glyph and the sentence say the same thing.
-A second consequence color is a new rule, not a precedent to copy.
+**The Consequence Color Rule.** Colour may name a consequence at the moment the user chooses it. The engine state badge is the only sanctioned case. It wears Private Teal or External Amber end to end (glyph, text, a 12% wash and a 38% edge, all mixed from one variable), because reading the colour is reading the answer. The choice controls themselves (the segmented control, radios and switches) keep the shared control colours, and the colour never travels alone: the glyph and the sentence say the same thing.
 
 ## Typography
 
-**Body font** is Space Grotesk. **Heading font** is Outfit.
-**Mono Font:** ui-monospace (with "Cascadia Code", monospace) — machine
-values only
+**Body Font:** the system UI face (`system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`)
+**Heading Font:** Outfit (variable, shipped offline), with the system UI face as fallback
+**Mono Font:** ui-monospace (with "Cascadia Code", monospace), for machine values only
 
-**Character:** invisible craftsmanship. Both faces use small,
-confident sizes; weight and gray-steps carry the hierarchy, not size jumps.
-The transcript is the largest type in the system because the words are the
-interface; window chrome never exceeds 16px.
+**Character:** invisible craftsmanship. The platform face reads as native on
+every OS, and Outfit gives titles a soft geometric edge. Sizes stay small and
+close together; weight and the gray steps carry the hierarchy. The transcript
+is the largest type in the system, and window chrome never goes above 16px.
 
 ### Hierarchy
-- **Body** (500, 15px, 1.5): the live transcript — settled cleaned text in
-  Primary Text; the still-streaming raw tail in Dim Text, brightening as it
-  settles. The largest type anywhere.
-- **Window Title** (650, 16px, -0.01em): the settings header h1, wizard
-  step h2, and settings section headings (`.legend`) — the framed windows'
-  largest chrome text; on the settings page it is what makes a section
-  outrank the card titles inside it.
-- **Settings Body** (400, 14px, 1.45): the settings/wizard base text — leads,
-  option copy, history text at 13px within it. Running copy holds a ~62ch
-  measure.
-- **Title** (600, 13px): the update prompt's headline and settings card
-  titles — quiet sentence case.
-- **Label** (550, 12.5px overlay / 13px settings field labels): the overlay's
-  one-word status; settings field labels. Pill labels are 12–13px
-  (600 primary / 500 quiet).
-- **Hint** (400, 12px, 1.55): settings hints, descriptions, toggle
-  descriptions, muted text, in Dim Text.
-- **Caption** (400, 11.5px): the overlay's detail line and update note, both
-  wrapping at any point rather than truncating. The detail line sits centred
-  in the 32px waveform strip on 16px lines, so it shows up to two lines; a
-  longer one ends in an ellipsis on its second line and carries its full
-  text as a tooltip.
-  The update note wraps freely under the update title.
-- **Mono values** (400, 13px mono, 0.02em): hotkey accelerators, textareas
-  (prompt, dictionary). The version readout is mono with tabular-nums.
-- **Timer** (400, 12px mono, tabular-nums, 0.03em): captured-audio time; Dim
-  Text at rest, Primary Text while recording. In the last minute before the
-  max dictation length it counts down (`−0:42`) in Coral Voice
-  and the status reads "Stopping soon…".
-- **History meta** (400, 11px mono, tabular-nums, 0.02em): timestamp rows
-  under history entries.
+- **Transcript** (500, 15px, 1.5): the live words. Settled cleaned text is in
+  Primary Text, and the still-streaming raw tail is in Dim Text.
+- **Window Title** (Outfit 650, 16px, -0.01em): window h1s, wizard step h2s,
+  and each settings page title.
+- **Group Title** (Outfit 650, 14.5px, -0.005em): settings group headings, a
+  step above the 13px row labels and still below the page title.
+- **Settings Body** (400, 14px, 1.45): base text in Settings and the wizard.
+  Running copy keeps a 62ch measure.
+- **Card Title** (Outfit 600, 13px): the snippet editor card and the overlay
+  update headline.
+- **Label** (550, 13px): settings row labels, field labels and fold summaries.
+  Button labels are 13px/500, and the primary button uses 600.
+- **Status Word** (550, 12.5px): the overlay's one-word status.
+- **Summary** (400, 12.5px, 1.5): the one-line page summary under a page
+  title, in Dim Text.
+- **Hint** (400, 12px, 1.55): row hints, group descriptions, the header
+  tagline and save line, and the search result count, all in Dim Text.
+- **Caption** (400, 11.5px): the overlay's detail line and update note.
+- **Mono Value** (400, 13px mono, 0.02em): hotkey accelerators, the prompt and
+  dictionary textareas, and the version numeral (tabular figures).
+- **Timer** (400, 12px mono, tabular figures, 0.03em): captured-audio time,
+  which counts down (`−0:42`) in Coral Voice during the last minute.
+- **Mono Meta** (400, 11px mono, tabular figures, 0.02em): history
+  timestamps and retranscription heads, and rail match counts (10px on the
+  compact rail). Usage counts are mono too, at 12px per day and 15px/600 for
+  the six figures.
 
 ### Named Rules
-**The Pending Text Rule.** Streaming, not-yet-settled words render in Dim Text
-and brighten to Primary Text when cleanup settles them — the universal
-"pending" signal, done with color alone, no italics or spinners.
+**The Pending Text Rule.** Streaming, not-yet-settled words render in Dim Text and brighten to Primary Text when cleanup settles them. The "pending" signal is done with colour alone: no italics, no spinners.
 
-**The Machine Values Rule.** Monospace is for machine notation only:
-accelerators, timestamps, the version numeral, dictionary and prompt
-textareas, `code` and `kbd`. Prose is never mono — the hotkey fields' prose
-placeholders ("Click, then press…") explicitly render in the body face even
-though the field itself is mono.
+**The Machine Values Rule.** Monospace is for machine notation only: accelerators, timestamps, counts, the version numeral, the dictionary and prompt textareas, `code` and `kbd`. Prose is never mono. The hotkey fields' placeholders ("Click, then press…") render in the body face even though the field itself is mono.
 
 ## Layout
 
-Three surfaces, one world:
+**The overlay bar.** One slim card pinned to the bottom of a transparent
+window with a 12px margin. From top to bottom it holds the grip, an optional
+update panel, the transcript (which grows upward freely, with no clip, scroll
+or mask), and the 44px control row. The row reads, left to right: status dot
+and word, waveform (which fills the remaining width), timer, pause, Done, and
+discard, with an extra 10px gap separating discard from Done. The transcript's
+16px side padding lines its text up with the control row. Mid-flow overlays
+are absolutely positioned, so they never change the card height. When the
+transcript grows, the card eases its own height over 0.18s.
 
-**The overlay bar.** One slim bar pinned to the bottom edge of a transparent
-window, 12px margin all around. The card is a column: grip, optional update
-panel, transcript (grows freely upward — no clip, no scroll, no mask), then
-the 44px control row. The control row reads left to right: status dot + word,
-waveform (flexes to fill), timer, pause, Done, discard — with a 10px extra gap
-isolating discard from Done. The transcript's 16px side padding aligns its
-text column with the control row's left edge. Overlays that appear mid-flow
-(the progress bar over the wave area) are absolutely positioned so they never
-change the card height; when the transcript actually grows, the card eases its
-own height (0.18s). On narrow widths the update panel's actions wrap to a
-second line, with the two "no" pills grouped so they wrap together.
+**The settings window** (772×780 by default, 560×480 minimum, framed, solid
+Bar Ink) has three parts:
 
-**The settings window** (772×780 default, 560×480 minimum, framed, solid Bar
-Ink). One continuous page read top to bottom — every control visible, no
-hidden-tab shuffle. Header (icon + 16px title + tagline, seam below), then a
-deck: a 180px sticky index rail on the left (outside the scroll area, seam on
-its right) beside one scrolling column of sections capped at 620px
-(`.panel { max-width: 620px }`), then a fixed footer commit row (seam above,
-right-aligned: status, a plain Close button, then the teal Save pill). Save
-never closes the window — it says "Saved" and stays — so a window never
-vanishes on its own. The index is a scroll spy with roving tabindex: the
-entry currently in view takes the wash; clicking glides the page
-(`scroll-behavior: smooth`) and moves focus to the section legend. Below 600px
-the index narrows to a 56px icon rail (labels visually hidden, kept as each
-button's name and tooltip). The header drops its tagline and the header and footer
-tighten there too, so a short window keeps its height for the page.
-The scrolling `main` is a positioned container so visually hidden labels stay
-inside its scroll range and cannot create an outer document scrollbar.
+- **Header.** A 34px icon, the 16px title, a 12px tagline, the save line and a
+  ghost "Commands…" button, with a seam below. There is no footer.
+- **Rail.** 200px wide, Sidebar fill, seam on its right. A "Search settings"
+  field sits at the top and stays put; below it, only the list of entries
+  scrolls.
+- **Page.** A scrolling `main` with padding `22px 28px 40px`, holding a
+  column capped at 640px.
 
-**The setup wizard** (620×680, 560×560 minimum). Layers on `settings.css`:
-same header and materials. Steps (max-width 640px) center vertically in the
-fixed frame via auto margins that collapse when a tall step scrolls. The
-footer is the wizard's nav row: Skip on the left, step dots centered,
-Back/Next on the right — Next/Get started uses the teal primary fill. Below
-600px the welcome demo stacks vertically.
+**One page at a time.** Settings has six job pages: Dictation, Microphone &
+sound, Models, Words, Activity and System. Exactly one shows at a time; the
+rail switches them. The rail is one tab stop with a roving tabindex, the arrow
+keys move through it and switch pages as they go, and choosing an entry moves
+focus to the page title. A page opens with its page head: an 18px hue glyph,
+the 16px title 10px after it, and a one-line 12.5px summary indented 28px to
+sit under the title text, with 20px below. Groups follow, 32px apart. A
+group is a 14.5px title with an optional 12px description, then an inset list
+card, then an optional foot line; a page's lead group (the essentials) may go
+untitled. A page leads with the controls people come
+to change. Its rarer controls wait in a closed "More options" fold at the end,
+and individual rows can carry their own inline fold.
+
+**Rows.** Every row is either inline or stacked. An inline row puts the label
+and its Dim hint on the left and the control on the right, in a
+`1fr auto` grid with a 20px gap. Selects and field+button controls are 240px
+wide, and short numbers are 92px. A status line can run under both columns.
+Wide controls (option lists, textareas, the model tray, the history list)
+stack under their label with a 7px gap. Rows pad `13px 16px` and are divided
+by seams.
+
+**Search.** Typing in the rail's field filters every page in place. Rows,
+groups and pages without a match step out. Every page that holds a match
+shows, one after another and 34px apart, under its own page head. Folds that
+hold a match open, and the "More options" summaries hide. Each rail entry
+shows its match count in mono, and an entry with none drops to 0.45 opacity.
+A 12px count line sits above the results, and a centred 13px Dim line stands
+in when nothing matches.
+
+**Compact width (below 600px).**
+- The rail narrows to a 56px icon rail of 40×36px entries with 18px glyphs.
+  The labels are visually hidden but stay as each button's name and tooltip.
+  Counts ride on each icon as a 10px corner figure in Primary Text.
+- The search field folds to its glyph and opens to 260px over the page when
+  it takes focus or holds a query. While searching, the page leaves 52px clear
+  at its top.
+- The header drops its tagline and tightens to a 28px icon, `10px 16px`
+  padding and a 10px gap. The page pads `18px 16px 32px`.
+- Inline rows stack: label and hint first, then the control at full width
+  9px below.
+
+**The setup wizard** (620×680, 560×560 minimum) layers on `settings.css` and
+shares the header and materials. Steps (max 640px) centre vertically. Its
+footer is a navigation row: Skip on the left, step dots in the centre, and
+Back / Next on the right, with Next in teal. Below
+600px the welcome demo stacks.
+
+**Commands** (620×600, 420×360 minimum) is a singleton window that opens only
+while dictation is idle. A labelled combobox owns an active descendant in a
+listbox. Results sit under 12px Dim group labels (Navigation, Actions,
+History). The selected row takes Active Menu with a focus-coloured edge.
+**Voice command** and **Correct transcript** are plain form windows on Bar
+Ink, with Field wells, Field Edge buttons and a teal primary.
 
 ## Elevation & Depth
 
 Flat by necessity and by conviction. The overlay window is transparent and
-focusable:false, so surfaces carry **no drop shadows** — soft shadows band and
-halo on transparent windows — and the framed windows keep the same flatness by
-conviction. Depth is conveyed by hairline edges, white washes (0.04–0.14 alpha
-fills), and one step of solid layering: the Field token marks inputs,
-Tray marks inset model trays, and Surface fills cards. Every surface under
-text is opaque or sits on the solid ink.
+cannot take focus, and soft shadows band and halo on transparent windows, so
+the bar casts nothing; the framed windows keep the same flatness by choice.
+Depth comes from hairline edges, seams, foreground washes (0.04 to 0.14), and
+a single step of solid layering: Field marks wells, Tray marks the inset model
+tray, Surface fills cards, and Sidebar sets the rail apart. The confirm dialog
+floats on a Scrim backdrop, not on a shadow.
+
+### Shadow Vocabulary
+- **Capture bloom** (`box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.45)`): the
+  recording dot, so it reads as lit. The wizard's mini-dot uses
+  `0 0 5px rgb(var(--accent-rgb) / 0.5)`.
+- **Focus ring** (`box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent)`):
+  a focused input, paired with a Focus border.
+- **Capture ring** (`box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16)`): a
+  hotkey field mid-capture.
+- **Chosen-segment ring** (`box-shadow: inset 0 0 0 1px var(--text)`): the
+  chosen segment of the segmented control.
+- **Keycap lip** (`box-shadow: 0 1px 0 rgb(var(--fg-rgb) / 0.16)`): the
+  wizard demo's `kbd` keycaps, a 0-blur bottom edge under their 1px border.
 
 ### Named Rules
-**The No Surface Shadow Rule.** No blurred or offset `box-shadow` on any
-surface, card, key, or pill — ever. Two device classes are explicitly *not*
-elevation and are sanctioned: (1) the recording dot's coral bloom
-(`box-shadow: 0 0 6px rgba(251, 77, 92, 0.45)`; its wizard-demo miniature
-uses `0 0 5px rgba(251, 77, 92, 0.5)`) — a light-emission cue on a tiny dot;
-and (2) 0-blur box-shadow spreads used as rings — the input focus ring
-(`0 0 0 3px` at 25% of the focus color) and the hotkey capture ring
-(`0 0 0 3px rgba(251, 77, 92, 0.16)`). Zero-blur spreads are
-outline-equivalents that hug the border; they cast nothing. True drop shadows
-remain banned everywhere.
+**The No Surface Shadow Rule.** No blurred drop shadow on any surface, card, key, pill or dialog, ever. The shadow vocabulary above is the complete list of sanctioned `box-shadow` uses, and none of them is elevation: the coral bloom is light coming from a tiny dot, and the rest are 0-blur rings or a 1px lip that hug their own border and cast nothing.
 
-**The Solid Ground Rule.** Text never sits on translucency over the desktop.
-The bar is solid Bar Ink; framed windows are painted Bar Ink before load;
-in-window washes are safe because the solid ink is beneath them.
+**The Solid Ground Rule.** Text never sits on translucency over the desktop. The bar is solid Bar Ink, framed windows are painted Bar Ink before load, and in-window washes are safe because solid ink sits beneath them.
 
 ## Shapes
 
-The Maia scale starts at `0.45rem`. Cards use `0.81rem` and rows inside a
-card `10px`. **Every text-bearing control in the windows** (single- and
-multiline fields, selects, buttons, segmented controls, index entries) uses
-`6px` (`--radius-control`): a pill's curve either crowds text that runs to the
-control's edge or forces a padding wide enough to look adrift, while a few
-pixels let text sit at an ordinary 12–14px inset. Rounder shapes stay only
-where no text reaches a curved end: switch tracks, icon-led status chips, the
-overlay's capsule bar and its pills (`--radius-button`), and the wizard's
-mini bar that previews it. Progress tracks and the overlay grip use 2px.
-All overlay keys are 32px circles whose clickable area extends to
-~42px via an invisible `::before` halo (inset -5px) — the hit area grows, the
-painted key does not. Borders are 1px hairlines only (the demo `kbd` keycaps'
-2px bottom edge is the lone weighted edge); no decorative borders, no square
-corners anywhere.
+The radius scale starts from Maia's `0.45rem`. Cards, panels and the confirm
+dialog use `0.81rem`. Rows and insets inside a card (option rows, the model
+tray, the prompt diff and the snippet preview) use `10px`, one step under the
+card so the nesting reads. Every text-bearing control in the windows uses
+`6px` (`--radius-control`): fields, selects, textareas, buttons, rail entries,
+the search field, fold summaries and the segmented track, whose segments are
+concentric at 3px. A pill's curve would either crowd text that runs to the
+edge or force a padding wide enough to look adrift. Rounder shapes are kept
+for places no text reaches a curved end: switch tracks (11px), icon-led status
+chips such as the state badge (999px), the overlay's capsule pills and the
+wizard's mini bar (`1.17rem`, `--radius-button`), and the 32px circular keys. Progress tracks and
+the grip use 2px; checkboxes and `code` chips use 4px. Borders are 1px
+hairlines. The fold chevron is drawn from two 1.5px hairline edges of a 6px
+square, not a glyph.
 
 ## Components
 
 ### Keys (overlay circular icon buttons)
-- **Character:** quiet glyphs everyone already reads; state changes are color
-  and fill, never position.
-- **Shape:** 32px circle, ~42px invisible hit halo (`::before`, inset -5px).
-- **Ghost (pause, discard):** transparent with Dim Text glyph; hover fills
-  Hover Wash and brightens the glyph to Primary Text; active presses to
-  `scale(0.92)`.
-- **Done (`#stop`)** uses the teal primary fill and its paired foreground.
-  It stays in its slot with a faint glyph outside a live take.
-- **Discard (`#cancel`):** a plain X, gray until you mean it; hover applies
-  the Destructive Hover Exception (Failed Red glyph + red wash). Carries a
-  10px extra left margin — the clear gap between its hit halo and Done's —
-  so it isn't hit by reflex next to Done. Its label follows
-  the action it would perform: "Discard" while cancelling still means nothing
-  is typed, "Dismiss" from delivery onward — during the paste and in the
-  terminal states — where the take can no longer be discarded. When a discard
-  hotkey is set, the "Discard" tooltip names it ("Discard — nothing is typed
-  (Ctrl+Alt+D)"); the hotkey runs the same handler as the click.
-- **Pause:** latching (`aria-pressed`); while paused it holds the Hover Wash
-  fill and swaps to the play glyph.
-- **Focus:** `outline: 2px solid` Focus, 2px offset — the universal
-  focus treatment across all three surfaces.
+- **Character:** quiet glyphs people already know; state changes through
+  colour and fill, never position.
+- **Shape:** a 32px circle, with an invisible `::before` halo (inset -5px)
+  that extends the hit area to about 42px.
+- **Ghost (pause, discard):** transparent with a Dim glyph. On hover it takes
+  Hover Wash and Primary Text, and it presses to `scale(0.92)`.
+- **Done:** a teal fill with its paired foreground. Outside a take it stays in
+  its slot with a faint glyph.
+- **Discard:** a plain X, gray until hovered, when it takes the Destructive
+  Hover Exception. It sits 10px further from Done, and its label follows the
+  action: "Discard" before delivery and "Dismiss" after.
+- **Pause:** latching (`aria-pressed`); while paused it holds Hover Wash and
+  swaps to the play glyph.
+- **Focus:** a 2px Focus outline at a 2px offset, the focus treatment used on
+  every surface.
 - **Named rule — The Keys Keep Their Slots Rule.** Keys disable and fade but
-  never leave the row; the row never reflows and no key ever jumps under the
-  cursor.
+  never leave the row; the row never reflows.
 
-### Pills — overlay (update-prompt and failed-take text actions)
-The failed-take row (a failed transcription's recording, kept for a retry)
-sits above the control row like the raw-reason line: a Dim Text 12px note
-("Recording kept for 10 min") pushed left, then a primary **Retry
-transcription** and a quiet **Discard**.
-- **Shape:** fully rounded, 26px tall, 0 11px padding, 12px text.
-- **Primary:** teal with its paired foreground and hover fill.
-- **Quiet:** transparent with a Dim Text label (weight 500); hover wash +
-  brighten, same as ghost keys.
+### Pills (overlay)
+- 26px tall with `0 11px` padding, 12px text, and the `1.17rem` capsule
+  radius. The primary pill is teal; the quiet pill is transparent with a Dim
+  500 label and a wash on hover. Used by the update panel and the failed-take
+  row (Retry transcription / Discard).
 
-### Buttons — settings/wizard (three tiers + danger)
-- **Shape:** 6px radius, 8px 14px padding, 13px/500 text; active
-  presses to `scale(0.97)`; disabled holds opacity 0.6 — except ghost pills,
-  which hold full opacity with a Seam edge instead, because their labels are
-  almost always in-flight ("Checking…", "Restarting…") and 0.6 over Dim Text
-  would drop them below AA.
-- **Primary (Save / Get started)** uses the teal fill, weight 600, and
-  9px 20px padding.
-- **Standard:** Hover Wash fill (white 0.08), brightening to white 0.14 on
-  hover.
-- **Ghost:** transparent, 1px rgba(255, 255, 255, 0.14) edge, Dim Text label;
-  hover takes Faint Wash + bright text.
-- **Danger:** a ghost/standard pill that is gray at rest; hover applies the
-  Destructive Hover Exception (red text, rgba(248, 113, 113, 0.12) wash,
-  rgba(248, 113, 113, 0.4) border).
+### Buttons (framed windows)
+- **Shape:** 6px radius, `8px 14px` padding, 13px/500. Pressing scales to
+  0.97. Disabled buttons drop to 0.6 opacity, except ghost buttons, which keep
+  full opacity and take a Seam edge, because their labels are usually
+  in-flight text ("Checking…") that must stay readable.
+- **Standard:** a Hover Wash fill that brightens to a 0.14 wash on hover.
+- **Ghost:** transparent, with a 1px foreground edge at 0.14 and a Dim
+  label. On hover it takes Faint Wash and Primary Text. Used for the header's
+  "Commands…" and row actions such as Reset.
+- **Primary:** teal, weight 600, `9px 20px` padding. Settings has no Save
+  button, so teal appears there only on a primary action inside a group (Add
+  snippet). In the wizard it marks Next / Get started.
+- **Danger:** gray at rest. On hover it takes Failed Red text, a red wash at
+  0.12 and a red edge at 0.4.
+- Commands, Voice command and Correct transcript use a plainer form-window
+  button: a Field fill with a Field Edge border and a 6px radius, with the
+  same teal primary.
 
-### Sticky index (settings navigation)
-- 180px rail outside the scroll area; entries are 6px-radius buttons pairing a
-  16px section glyph in its own Wayfinding hue with a 13px/500 Dim Text label,
-  9px apart. The glyph's hue never changes; the label washes faintly on hover
-  and the active entry takes Active Menu + Primary Text — no markers, no dots.
-  Scroll spy tracks the section currently in view; roving tabindex; clicks
-  glide the page and focus the section legend.
-  Narrows to a 56px icon-only rail below 600px; labels stay as names and tooltips.
+### Settings rail (navigation)
+- A 200px Sidebar column with a seam on its right. The search field sits on
+  top: a Field well with a 14px magnifier glyph inset at the left, 13px text,
+  and `7px 10px 7px 30px` padding.
+- Each entry is a 6px-radius button: a 16px glyph in its page's wayfinding
+  hue, then a 13px/500 Dim label, 9px apart, padded `8px 10px`, with 2px
+  between entries. On hover the label brightens over Faint Wash. The active
+  entry takes Active Menu and Primary Text, with no markers and no dots.
+- While searching, each entry right-aligns an 11px mono count, and an entry
+  with no matches fades to 0.45.
+- Below 600px the rail becomes a 56px column of 40×36px icon buttons. The
+  counts become corner figures, and the search field opens over the page.
 
-### Section headings
-- **Legend:** an 18px glyph in the section's Wayfinding hue (the same shape as
-  its index entry) leading 16px/650 sentence case (the Window Title token),
-  10px apart, running into a 1px seam hairline (`::after` flex line);
-  `scroll-margin-top: 12px` so anchored scrolls land clear of the edge;
-  focusable (tabindex -1) with a keyboard-only ring.
+### Page head
+- The page title (`.legend`, an h2 with tabindex -1) is the page's glyph at
+  18px in its hue, then the 16px/650 Outfit title. When the keyboard moves
+  focus here it shows a 2px Focus ring at a 3px offset.
+- Under it sits a one-line 12.5px Dim summary, indented 28px.
 
-### Cards / Containers
-- **Settings cards** use Surface, a 1px Hairline Edge, 0.81rem radius,
-  16px 18px padding, and 13px/600 Outfit titles. Whitespace separates fields.
-- **Banner:** the overlay's update-panel grammar on the settings page — white
-  0.05 wash, hairline edge, 0.81rem (card) radius, 11px 14px padding, message left /
-  ghost pill right.
-- **History cards:** Faint Wash + seam border, 10px radius, 11px 13px padding;
-  13px pre-wrapped text above an 11px mono meta row (timestamp left, small
-  copy pill right).
-- **Model trays:** a darker inset inside a card — Tray fill (black 0.25),
-  1px rgba(255, 255, 255, 0.07) edge, 10px (row) radius, 12px 14px padding; holds
-  the model note, its download bar, and its buttons.
-- **Wizard summary, value, and download cards** use Surface, a hairline edge,
-  and a 0.81rem radius. The summary is a description list with mono accelerator
-  values. Value lists use neutral “–” markers in Dim Text.
+### Groups and inset lists
+- **Group title:** 14.5px/650 Outfit in Primary Text, 9px above its card. A
+  group head can put a small action on the right of the title.
+- **Inset list card:** Surface fill, 1px Hairline Edge, `0.81rem` radius, no
+  padding, and clipped. Rows run edge to edge with `13px 16px` padding, each
+  carrying a 1px top Seam that tucks under the card's top edge, so the first
+  visible row never shows a seam whichever rows are hidden.
+- **Row:** label (13px/550) and hint (12px Dim, 3px below) on the left, the
+  control on the right. Its status line (`.status`) runs underneath. Below
+  600px the control drops under the label at full width.
+- **Standalone card:** Surface, hairline, `0.81rem`, `16px 18px` padding with
+  a 13px/600 card title. Used today only by the snippet editor.
+
+### Folds
+- **More options** (`details.more`) closes a page. **Inline folds**
+  (`details.fold`) hang off a single row (custom model import, recording
+  limits). Both use a 13px/550 Dim summary led by a hairline chevron: a 6px
+  square drawn from two 1.5px `currentColor` edges, pointing right when closed
+  and turning down when open over 0.15s. The summary brightens to Primary Text
+  on hover and shows a 2px Focus ring for the keyboard.
+
+### Save line and live apply
+- Changes apply as they are made, and there is no Save button and no footer.
+  A single 12px line in the header (max 340px, ellipsized, with the full text
+  as a tooltip and announced politely) reports the last change: "Saving…",
+  then "Saved" in Delivered Green, which clears after four seconds, or the
+  failure in Failed Red. A partial apply reads "Saved, except …".
+- An invalid list (Dictionary, Always replace) keeps its last good value. A
+  Failed Red "Not applied — …" note appears under that field (`role="alert"`)
+  until the text parses.
+- A newly chosen built-in model that isn't downloaded yet starts downloading
+  ("Downloading … — switches when it's done") and switches when it's ready. If
+  the download fails, the line says so and the previous model stays in use.
 
 ### Inputs / Fields
-- **Style.** Field fill and a 1px Field Edge boundary provide at least 3:1
-  contrast against the card. Single-line fields have 9px 11px padding and
-  13px text. Placeholders and the select caret use Dim Text.
-- **Focus.** The edge uses the focus color with a 3px spread at 25% opacity.
-- **Textareas** (prompt, dictionary): mono 13px, vertical resize.
-- **Hotkey capture fields:** readonly, mono, click-to-capture; hover hints
-  changeability (Dim Text border + white 0.06 fill); while capturing they wear
-  The Capture Exception's coral border/wash/ring.
+- **Style:** a Field fill with a 1px Field Edge, 6px radius, `9px 12px`
+  padding and 13px text. Placeholders and the self-drawn select caret are Dim.
+- **Focus:** the border turns Focus, with the 3px focus ring at 25%.
+- **Textareas** (prompt, dictionary): 13px mono, line height 1.55, vertical
+  resize.
+- **Hotkey fields:** read-only, mono, click to capture. On hover they hint
+  that they can be changed (a Dim border and a foreground wash at 0.06). While
+  capturing they wear The Capture Exception's coral border, wash and ring.
 
 ### Segmented control (engine choice)
-- A Field-filled track (6px radius, 3px padding, hairline edge) holding
-  concentric 3px-radius segments; real radios stretched invisibly over each label so the whole
-  segment is the target. Chosen segment takes a white 0.14 wash + Primary
-  Text and a 1px inset Primary Text ring; keyboard focus surfaces as an outer
+- A Field track with a 6px radius, 3px padding and a Hairline Edge, holding
+  segments with a concentric 3px radius. Real radios are stretched invisibly
+  over each segment. The chosen segment takes a foreground wash at 0.14,
+  Primary Text and a 1px inset Primary Text ring. Keyboard focus shows as a
   ring on the label.
 
-### Engine state badge (settings)
-- A 999px pill under the engine segmented control naming what that choice does
-  with the user's data: a 14px glyph plus one 12px sentence, in Private Teal
-  or External Amber end to end (text, glyph, 12% wash, 38% edge). The two
-  states are separate elements swapped by `hidden` inside one
-  `aria-live="polite"` slot, so the consequence is announced and not only
-  seen. Never green/red, and never applied to the control above it — see The
-  Consequence Color Rule.
-
-### Icons (settings)
-- Monoline SVG uses `stroke="currentColor"` and 14–18px boxes. The index
-  and section headings share the same Lucide glyphs. The engine state badge
-  and output destinations also use icons. SVGs are `aria-hidden` and adjacent
-  text supplies the accessible name.
+### Engine state badge
+- A 999px chip under the engine choice: a 14px glyph and one 12px sentence in
+  Private Teal or External Amber, used end to end. The two states swap inside
+  one `aria-live="polite"` slot. It is never green or red, and the colour
+  never touches the control above it.
 
 ### Option rows (radios)
-- 10px-radius rows, transparent border at rest, Faint Wash on hover; the
-  chosen row takes a white 0.07 wash + brightened rgba(255, 255, 255, 0.22)
-  edge. The 16px radios use a Field Edge ring with an inset Primary Text core.
-  Where the rows read alike as prose (the output destinations), each carries a
-  distinct 16px pictogram between radio and label — Dim Text at rest,
-  brightening to Primary Text on the chosen row; never a second accent color.
+- 10px-radius rows with a transparent border, which take Faint Wash on hover.
+  The chosen row takes a foreground wash at 0.07 and an edge at 0.22. The 16px
+  radio is a Field Edge ring with a Primary Text core. On "Where the text
+  goes", each option carries a distinct 16px pictogram that is Dim at rest and
+  turns Primary Text on the chosen row.
 
-### Switches & checkboxes
-- **Switch** uses a 40×22px track with Field Edge and a Dim Text knob at
-  rest. When checked, the track and knob use the primary color pair.
-- **Checkbox (`.choice`)** uses a 16px box with a 4px radius and Field Edge.
-  A checked box uses the primary color pair.
-- **Slider:** a 4px Field Edge track (≥3:1 on Bar Ink, 2px radius) under a
-  16px solid white knob; keyboard-only focus ring. The live readout label is
-  the bright element (14px Primary Text).
+### Switches, checkboxes, slider
+- **Switch:** a 40×22px track with a Field Edge border and a Dim knob. When
+  checked, the track and knob use the teal primary pair.
+- **Checkbox (`.choice`):** a 16px box with a 4px radius and a Field Edge
+  border, filled teal when checked.
+- **Slider:** a 4px Field Edge track under a 16px Primary Text knob. The live
+  readout above it is the bright 14px element.
 
-### Status dot + word (overlay)
-- An 8px dot beside one 12.5px word; the dot's fill and motion carry the state
-  contract, the word names it. Working states pulse the dot in Dim Text gray;
-  done / error / idle are steady Delivered Green / Failed Red / Idle Gray.
-- **Named rule — The Filled Dot Contract.** The filled pulsing coral dot +
-  moving waveform + running timer together mean "audio is captured right
-  now." Mic warm-up is a pulsing hollow coral ring; paused is a steady hollow
-  coral ring. Never show the filled dot before samples actually flow. Under
-  `prefers-reduced-motion` the pulse can't carry the warming/paused
-  distinction, so the warming ring dims to 55% opacity instead — dimmer =
-  "not capturing yet", full = paused.
+### Icons
+- Monoline Lucide SVG at 14–18px with `stroke="currentColor"` and a 1.8
+  stroke (1.6 for option pictograms). The rail and page titles share each
+  page's glyph. Icons are `aria-hidden`, and adjacent text supplies the name.
+  An icon appears only where it aids recognition or names a consequence.
 
-### Optional cleanup notice (overlay)
-- A neutral 12px Dim Text line above the control row says when a delivered
-  transcript is raw because cleanup is downloading. It keeps the delivery
-  preview/paste guidance and incomplete status in their existing slots;
-  no additional accent, status dot, or action is needed.
+### Lists inside cards (Activity, Words)
+- History entries and saved snippets are list rows (padding `12px 16px` and
+  `11px 16px`) divided by seams. Each history entry clamps to three lines of
+  13px text, with an 11px mono meta row (timestamp left, small 12px buttons
+  right). A retranscription sits under its original, set apart by a seam.
+  The snippet row being edited takes Hover Wash.
+- **Model tray:** an inset inside a row, with a Tray fill, a 1px foreground
+  edge at 0.07, a 10px radius and `12px 14px` padding. It holds the model
+  note, its download bar and its buttons.
+- **Usage:** six figures in a three-column grid (two columns below 600px).
+  Each figure is a 12px Dim label over a 15px/600 mono value. Below it, 14
+  days of 6px Track bars fill in Chart Orange, with a mono count beside each.
 
-### Status text (settings/wizard)
-- 13px Dim Text lines beside or under their action; `.ok` in Delivered Green,
-  `.err` in Failed Red; long unbroken errors wrap (`overflow-wrap: anywhere`).
+### Status dot and word (overlay)
+- An 8px dot beside one 12.5px word. Working states pulse the dot in Dim;
+  done, error and idle are steady green, red and gray.
+- **Named rule — The Filled Dot Contract.** The filled, pulsing coral dot, the
+  moving waveform and the running timer together mean "audio is being captured
+  right now". Mic warm-up is a pulsing hollow coral ring, and paused is a
+  steady hollow ring. Never show the filled dot before samples actually flow.
+  When reduced motion stops the pulse, the warming ring dims to 55% instead.
 
 ### Waveform (signature component)
-- A live canvas amplitude trace in Coral Voice — the proof of hearing. Columns
-  are 2.5px wide, one per 80ms of audio (~31px/s), newest at the right edge,
-  gliding left at sub-pixel float coordinates. The backing store tracks the
-  CSS box × devicePixelRatio so bars stay crisp at any width.
-- Outside capture it dims to a ghost of the take (opacity 0.25); when the
-  detail line needs the space it steps back to 0.07.
-- Drawn in `--accent`, read from the stylesheet at load and again when the
-  colour scheme changes (a frozen take repaints at once).
+- A live canvas trace in Coral Voice. Columns are 2.5px wide, one for every
+  80ms of audio, with the newest at the right, gliding left at sub-pixel
+  positions. The canvas follows devicePixelRatio so the bars stay crisp. After
+  capture the trace dims to 0.25 opacity, and to 0.07 when the detail line
+  needs the space.
 
 ### Progress fills
-- Overlay: 3px hairline tracks (Track fill, 2px radius); dictation progress
-  fills Coral Voice, the update download fills white. Settings/wizard
-  download and update bars (`.dl-bar`): 6px tracks (Track fill, 2px radius)
-  with solid white fills — always white, never coral (One Voice Rule). The
-  Usage section's per-day bars (`.usage-day-track`) are the same 6px track and
-  an orange fill, with the number in text beside it. Download and dictation
-  progress fills ease `width 0.15s linear`.
-- The overlay's dictation progress overlays the bottom of the wave area
-  absolutely, so appearing never changes card height.
+- Overlay tracks are 3px Track with a 2px radius. Dictation progress fills in
+  Coral Voice; the update download fills white.
+- Settings and wizard download bars are 6px Track with Primary Text fills,
+  never coral.
+- All fills ease `width 0.15s linear`.
 
-### Update panel (overlay)
-- An in-card note with Surface fill, a 0.81rem radius, a hairline edge,
-  and 10px 12px padding. In solo mode the note is the whole card.
-- **What's-new list:** up to three Caption-weight bullets under the note,
-  3px apart, markers in Text Faint so the words carry the line; a fourth,
-  markerless Dim Text line counts what didn't fit and points at Settings.
-  Shown while the update is still a decision (and on the what's-new card after
-  an update lands); it steps aside once the download starts, when the progress
-  line is the only news left. Settings mirrors it in full, one quiet 600/12px
-  version heading per release.
+### Update panel (overlay) and banners (settings)
+- The update panel is a Surface note inside the card (`0.81rem` radius,
+  hairline edge, `10px 12px` padding). It lists up to three caption-size
+  what's-new bullets with Faint markers, plus a Dim line counting the rest.
+- The settings banner and the new-prompt offer use the same grammar on a
+  foreground wash at 0.05, with `11px 14px` padding: the message on the left
+  and a ghost button on the right.
 
-### Wizard step dots
-- The footer centers 7px step dots. The current step has a teal fill and a
-  2px outline with a 1px offset so its shape distinguishes it from the
-  remaining steps. A screen-reader label announces the current step.
-
-### Wizard demo (welcome step)
-- Three Mist demo cards with 11px captions: `kbd` keycaps (wash fill,
-  6px radius, 2px bottom edge, 11px mono); the **mini quiet bar** — an
-  1.17rem-radius miniature of the real bar (ink fill, 0.14 hairline) with pulsing
-  6px coral dot (5px bloom), animated coral wave bars on a deliberately
-  non-monotonic 7-bar delay cycle, 10px mono timer, and a 16px teal
-  Done circle — the sanctioned demonstration coral; and a typing line behind
-  a plain 1px white caret. All demo animations go still under reduced motion.
-
-### Grip (overlay)
-- The sheet-grabber convention: 36×4px, 2px radius, filled `--dot` (≥3:1,
-  the non-text contrast floor, since it is the only drag cue), brightening to
-  Dim Text on card hover. The whole card drags; the grip just says so.
+### Wizard
+- The footer centres 7px step dots. The current dot is teal with a 2px
+  outline at a 1px offset.
+- The welcome demo has `kbd` keycaps (a wash fill, 6px radius, the keycap lip
+  and 11px mono) and a mini quiet bar at `1.17rem` with a 6px pulsing coral
+  dot, animated coral wave bars, a 10px mono timer and a teal Done circle.
+  Every demo animation goes still under reduced motion.
 
 ### Motion
-- Overlay card entrance: opacity + `translateY(8px) scale(0.98)` → identity,
-  0.2s ease; height changes ease 0.18s.
-- State changes everywhere: 0.12s ease (keys, pills, tabs, inputs, options);
-  switches 0.16s; active presses 0.08s (`scale(0.92)` keys, `scale(0.97)`
-  pills).
-- Progress fills: `width 0.15s linear` (the incumbent shipped mechanism).
-- Dot pulses: opacity 1 → 0.45 — 2s recording (and the wizard's mini-dot),
-  1.2s working, 1s warming; the demo wave cycles 1s, the demo typing 4s.
-- Settings index clicks glide via `scroll-behavior: smooth`.
-- `prefers-reduced-motion`: on the overlay, pulses stop and transitions
-  collapse to ~instant (the warming ring substitutes a 55%-opacity dim for
-  its pulse, per the Filled Dot Contract); the waveform still updates (it is
-  state, not decoration) but stops gliding. On settings/wizard, all
-  transitions and animations collapse to 0.01ms, infinite demo animations
-  are forced to a single iteration (they go still, not fast), and the scroll glide becomes a
-  jump.
+- Overlay card entrance: opacity plus `translateY(8px) scale(0.98)` settling
+  to identity over 0.2s ease. Height changes ease over 0.18s.
+- State changes: 0.12s ease for keys, buttons, rail entries, inputs and
+  options; 0.16s for switches; 0.15s for the fold chevron. Presses take 0.08s.
+- Dot pulses fade opacity from 1 to 0.45: 2s while recording, 1.2s while
+  working, 1s while warming.
+- Under `prefers-reduced-motion`, the framed windows collapse transitions to
+  0.01ms and run infinite animations once. On the overlay, the pulses stop and
+  the waveform keeps updating without gliding.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep every surface under text solid; every window is opaque Bar Ink
-  (#090b0c dark, #ffffff light) — the overlay by its own paint, framed windows
-  via `INK_COLORS` in `main/windows.js`, kept in sync with `--ink`.
-- **Do** reserve Coral Voice (#fb4d5c) for the dictation itself — capture dot,
-  waveform, dictation progress — plus only the two Capture Exception moments
-  (a hotkey field mid-capture; the wizard's mini-bar demo). Declare it only as
-  `--accent` in `tokens.css`; the waveform reads it from there.
-- **Do** use teal for primary actions and checked switches and checkboxes.
-  Orange is reserved for Usage bars.
-- **Do** keep keys in their slots across all states — disable and fade, never
-  remove or reflow.
-- **Do** honor the Filled Dot Contract: filled pulsing coral dot only while
-  samples flow; pulsing hollow ring for warm-up (a 55%-dim ring when reduced
-  motion stills the pulse); steady hollow ring for paused.
-- **Do** extend hit areas invisibly (`::before` halos to ~42px; radios and
-  segments stretched over their whole row) instead of enlarging painted
-  controls.
-- **Do** keep the settings icon language monoline and `currentColor`, and add
-  a glyph only where it aids recognition or names a consequence — an icon on
-  every card is decoration, and decoration is not this world.
-- **Do** set machine values in mono (accelerators, timestamps, version,
-  dictionary/prompt textareas) and keep prose — including the hotkey fields'
-  placeholders — in the body face.
+- **Do** keep every surface under text solid: every window is opaque Bar Ink (#090b0c dark, #ffffff light), and `INK_COLORS` in `main/windows.js` stays in sync with `--ink`.
+- **Do** reserve Coral Voice for the dictation itself (capture dot, waveform, dictation progress, countdown) and the two Capture Exception moments, and declare it only as `--accent` in `tokens.css`.
+- **Do** use teal for the primary action and the checked state, Focus Teal for rings, and Chart Orange only for the Usage bars.
+- **Do** show Settings as six job pages, one at a time, chosen from the rail. Each page opens with its page head, leads with the controls people come to change, and folds the rest into "More options".
+- **Do** build settings groups as a 14.5px group title over an inset list card whose rows are divided by seams, with the label and hint on the left and the control on the right, stacking below 600px.
+- **Do** apply changes as they are made and report them on the one header save line. Keep an invalid list's last good value and say "Not applied — …" under the field.
+- **Do** keep search filtering rows in place across every page, with match counts on the rail.
+- **Do** keep each wayfinding hue on its rail glyph and page-title glyph across all states.
+- **Do** keep keys in their slots across all states: disable and fade, never remove or reflow.
+- **Do** honour the Filled Dot Contract.
+- **Do** extend hit areas invisibly (`::before` halos, radios stretched over their row) instead of enlarging painted controls.
+- **Do** set machine values in mono and keep prose, including the hotkey placeholders, in the body face.
 
 ### Don't:
-- **Don't** put blurred or offset drop shadows on any surface, key, or pill;
-  the sanctioned exceptions are the recording dot's coral bloom (and its
-  wizard-demo miniature) and 0-blur focus/capture rings, which are
-  outline-equivalents, not elevation.
-- **Don't** use green or red beyond miniature status signals (8px overlay
-  dots, one-line settings status text) — except the Destructive Hover
-  Exception on the discard key and `button.danger` pills, red on hover only.
-- **Don't** reintroduce the hardware metaphor: no tape reels, lamps, legends,
-  labels-under-keys, or eject glyphs; the retired Tape Transport and On-Air
-  Lamp systems are historical notes only and may not resurface on any
-  surface.
-- **Don't** spend coral outside the voice and the two Capture Exception
-  moments; a third non-overlay coral use is a defect, not a precedent.
-- **Do** keep each wayfinding hue on its index and legend glyphs across states.
-- **Don't** add a third settings hue family, or bring either family to the
-  overlay or the wizard so their meanings remain local to Settings.
-- **Don't** write a colour literal outside `renderer/tokens.css`, or add a
-  token to one palette only; a colour that ignores the appearance is a defect
-  in the other palette. Don't animate the switch between palettes.
-- **Don't** make chrome text larger than the transcript (15px) on the bar, or
-  larger than the 16px window title on framed windows; the words stay the
-  biggest thing in the system.
-- **Don't** hide sections behind tabs on the settings page; the page is one
-  scrolling column and the index is a map, not a shuffle.
-
-
-## Commands window
-
-Commands is a singleton framed window using the shared ink, field, edge,
-text and dim-text tokens in both themes. It opens only while dictation is
-idle, so its focused search cannot replace an active take's delivery target.
-A labelled combobox owns an active descendant in a listbox; visible Navigation,
-Actions and History labels group the results. Up/Down and Home/End move the
-selection, Enter accepts once, Tab cycles search and Close, and Escape closes.
-The selected row uses the active menu fill with a focus-colored edge. Keyboard
-selection skips disabled rows.
-Search counts, empty states and errors share a persistent polite live region.
-Transcript previews, query text and errors are text nodes. History results
-navigate to the existing card and retain its confirmed destructive controls.
+- **Don't** put a blurred drop shadow on any surface, key, pill or dialog. The only sanctioned `box-shadow` uses are the ones in the Shadow Vocabulary.
+- **Don't** use green or red beyond miniature status signals, except the Destructive Hover Exception, which is red on hover only.
+- **Don't** spend coral outside the voice and the two Capture Exception moments. A third coral use in a framed window is a defect, not a precedent.
+- **Don't** add a third settings hue family, or bring the wayfinding or consequence hues to the overlay, the wizard or the other windows.
+- **Don't** add a Save button or a commit footer to Settings.
+- **Don't** write a colour literal outside `renderer/tokens.css`, add a token to one palette only, or animate the switch between palettes.
+- **Don't** make chrome text larger than the transcript (15px) on the bar, or larger than the 16px window title in framed windows.
+- **Don't** reintroduce the hardware metaphor: no tape reels, lamps, labels under keys or eject glyphs.

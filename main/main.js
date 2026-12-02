@@ -406,8 +406,8 @@ function main() {
             confirmInstall: () => {
               if (!windows.confirmCorrectionClose()) return false;
               windows.closeCorrection();
-              // Unsaved Settings edits: the page asks Save / Discard / Cancel,
-              // and the install starts again once it has closed the window.
+              // A Settings change still to apply goes first: the page sends it,
+              // the window closes, and the install starts again.
               return windows.requestSettingsClose({ onClosed: () => updates.installNow() });
             },
           });
@@ -563,9 +563,8 @@ function main() {
       event.preventDefault();
       return;
     }
-    // Unsaved Settings edits: hold the quit (before the overlay goes) while
-    // the page asks Save / Discard / Cancel; it quits again once the page
-    // has saved or discarded and closed the window.
+    // A Settings change still to apply: hold the quit (before the overlay
+    // goes) while the page sends it; it quits again once the window closed.
     if (!windows.requestSettingsClose({ onClosed: () => app.quit() })) {
       event.preventDefault();
       return;

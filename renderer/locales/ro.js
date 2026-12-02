@@ -64,10 +64,10 @@
     "notice.ready.openMenuBar": "Fă clic pe pictograma Earheart din bara de meniu pentru a începe.",
     "notice.sttUnknown.title": "Earheart: niciun model de recunoaștere vocală disponibil",
     "notice.sttUnknown.body":
-      "Modelul de recunoaștere vocală selectat nu este disponibil. Alege unul în Setări → Voce în text. Fă clic pentru a deschide Setările.",
+      "Modelul de recunoaștere vocală selectat nu este disponibil. Alege unul în Setări → Modele. Fă clic pentru a deschide Setările.",
     "notice.sttMissing.title": "Earheart: modelul de recunoaștere vocală nu este descărcat",
     "notice.sttMissing.body":
-      "Descarcă „{model}” în Setări → Voce în text înainte de a dicta. Fă clic pentru a deschide Setările.",
+      "Descarcă „{model}” în Setări → Modele înainte de a dicta. Fă clic pentru a deschide Setările.",
     "notice.sttDownloading.title": "Earheart: se descarcă modelul de recunoaștere vocală",
     "notice.sttDownloading.body":
       "„{model}” nu era pe disc, așa că se descarcă acum. Poți dicta după ce se termină. Fă clic pentru a vedea progresul în Setări.",
@@ -77,7 +77,7 @@
     "notice.promptOffer.custom":
       "Promptul implicit este acum optimizat pentru dictarea de cod. Al tău a fost editat, deci nu a fost schimbat. Fă clic pentru a compara.",
     "notice.promptOffer.default":
-      "Promptul implicit este acum optimizat pentru dictarea de cod. Fă clic pentru a-l activa în Setări → Curățare.",
+      "Promptul implicit este acum optimizat pentru dictarea de cod. Fă clic pentru a-l activa în Setări → Cuvinte.",
     "notice.hotkey.title": "Earheart: comanda rapidă nu funcționează",
     "notice.hotkey.clickToOpen": "Fă clic pentru a deschide Setările.",
     "notice.settingsReset.title": "Earheart: setările nu au putut fi citite",
@@ -98,7 +98,7 @@
     "correction.transcriptLabel": "Transcriere",
     "pipeline.cleanupMissing.title": "Earheart: modelul de curățare nu este descărcat",
     "pipeline.cleanupMissing.body":
-      "{model} nu este descărcat — transcrierile brute funcționează. Fă clic pentru a-l descărca în Setări → Curățare.",
+      "{model} nu este descărcat — transcrierile brute funcționează. Fă clic pentru a-l descărca în Setări → Modele.",
     "pipeline.cleanupReady.title": "Earheart: curățarea este pregătită",
     "pipeline.cleanupReady.body": "Următoarea ta dictare poate fi curățată automat.",
     "pipeline.interrupted.title": "Earheart: transcriere întreruptă",
@@ -111,9 +111,9 @@
     "deliver.clipboardChanged.hintMac":
       "O altă aplicație a schimbat clipboardul înainte ca Earheart să poată lipi, așa că nu s-a lipit nimic și acea copie a rămas neatinsă. Copiază transcrierea din pictograma din bara de meniu (Copiază ultima transcriere).",
     "updates.available.installBody":
-      "Actualizează din mesajul de pe ecran, din meniul din bara de sistem sau din Setări → Avansat.",
+      "Actualizează din mesajul de pe ecran, din meniul din bara de sistem sau din Setări → Sistem.",
     "updates.available.installBodyMac":
-      "Actualizează din mesajul de pe ecran, din pictograma din bara de meniu sau din Setări → Avansat.",
+      "Actualizează din mesajul de pe ecran, din pictograma din bara de meniu sau din Setări → Sistem.",
     "pipeline.clipboardChanged.title": "Earheart: nu s-a lipit, clipboardul s-a schimbat",
     "pipeline.pasteFailed.title": "Earheart: lipirea automată a eșuat, textul a fost copiat în clipboard",
     "pipeline.failedKept.title": "Earheart: transcrierea a eșuat, înregistrarea a fost păstrată",
@@ -143,7 +143,7 @@
     "pipeline.overlayCrashLoop.bodyNoLog": "Earheart a încetat să o reîncarce. Apasă scurtătura pentru a reîncerca.",
     "commands.unavailable.title": "Comenzi indisponibile",
     "commands.modelMissing":
-      "Modelul local de text nu este descărcat încă. Descarcă-l din Setări → Curățare sau configurează un serviciu la distanță în Setări → Comenzi.",
+      "Modelul local de text nu este descărcat încă. Descarcă-l din Setări → Modele sau configurează un serviciu la distanță în Setări → Dictare → Comenzi vocale.",
     "hotkey.slot.record": "scurtătura de înregistrare",
     "hotkey.slot.pause": "scurtătura de pauză",
     "hotkey.slot.discard": "scurtătura de renunțare",
@@ -450,8 +450,6 @@
     "settings.performance": "Performanță",
     "settings.maxDictationLengthS": "Lungimea maximă a dictării (s)",
     "settings.unloadModelsAfterIdleMin": "Descarcă modelele după inactivitate (min)",
-    "settings.maxDictationLength": "Lungimea maximă a dictării",
-    "settings.unloadModelsAfterIdle": "Descarcă modelele după inactivitate",
     "settings.setupWizard": "Asistent de configurare",
     "settings.openWizard": "Rulează din nou asistentul de configurare…",
     "settings.walksThroughHotkeyMicrophoneSpeechtotext":
@@ -470,6 +468,27 @@
     "settings.close": "Închide",
     "settings.save": "Salvează",
     "settings.tabsAriaLabel": "Secțiunile setărilor",
+    "settings.page.dictation": "Dictare",
+    "settings.page.sound": "Microfon și sunet",
+    "settings.page.models": "Modele",
+    "settings.page.words": "Cuvinte",
+    "settings.page.activity": "Activitate",
+    "settings.page.system": "Sistem",
+    "settings.page.dictationSummary": "Cum pornești o dictare și unde ajung cuvintele.",
+    "settings.page.soundSummary": "Ce microfon ascultă și ce auzi cât timp ascultă.",
+    "settings.page.modelsSummary": "Ce transformă vorbirea în text și o curăță, și unde rulează fiecare.",
+    "settings.page.wordsSummary": "Cum sunt formulate transcrierile: stil, ortografie, fragmente și formatare.",
+    "settings.page.activitySummary": "Dictările tale anterioare și cât dictezi. Păstrate doar pe acest computer.",
+    "settings.page.systemSummary": "Pornire, aspect, limbă, actualizări și ajutor.",
+    "settings.searchPlaceholder": "Caută în setări",
+    "settings.moreOptions": "Mai multe opțiuni",
+    "settings.otherHotkeys": "Alte comenzi rapide",
+    "settings.voiceCommands": "Comenzi vocale",
+    "settings.recordingSounds": "Sunete de înregistrare",
+    "settings.recordingLimits": "Limite pentru înregistrări",
+    "settings.help": "Ajutor",
+    "settings.essentials": "Esențiale",
+    "settings.limits": "Limite",
     "settings.hotkeyPlaceholder": "Fă clic, apoi apasă o combinație de taste",
     "settings.pauseHotkeyPlaceholder": "Nesetată — fă clic, apoi apasă o combinație de taste",
     "settings.discardHotkeyPlaceholder": "Nesetată — fă clic, apoi apasă o combinație de taste",
@@ -486,9 +505,9 @@
     "settings.removeSavedKey": "Elimină cheia salvată",
     "settings.keepSavedKey": "Păstrează cheia salvată",
     "settings.savedKeyPlaceholder": "Salvată — scrie o cheie nouă pentru a o înlocui",
-    "settings.keyRemovedOnSave": "Cheia salvată va fi eliminată când salvezi.",
+    "settings.keyRemovedOnSave": "Se elimină cheia salvată…",
     "settings.keyRemovedForNewServer":
-      "Cheia salvată aparține serverului anterior, așa că salvarea acestei adrese o elimină. Introdu cheia API pentru noul server.",
+      "Cheia salvată aparține serverului anterior, așa că această adresă o elimină când se aplică. Introdu cheia API pentru noul server.",
     "settings.keyRemovedServerChanged":
       "Cheia salvată a fost eliminată pentru că adresa serverului s-a schimbat. Introdu cheia API pentru noul server.",
     "settings.keyNotEncrypted":
@@ -557,10 +576,10 @@
     "rt.cancel": "Anulează",
     "rt.removeFromList": "Elimină din listă",
     "rt.removing": "Se elimină…",
-    "rt.downloadingLabelBeforeSaving": "Se descarcă {label} înainte de salvare…",
     "rt.saving": "Se salvează…",
     "rt.notSavedMessage": "Nesalvat — {message}",
     "rt.couldNotSaveMessage": "Nu s-a putut salva: {message}",
+    "rt.notAppliedMessage": "Neaplicat — {message}",
     "rt.testing": "Se testează…",
     "rt.fetching": "Se obțin…",
     "rt.lookingUpVersions": "Se caută versiunile…",
@@ -573,11 +592,6 @@
     "rt.hotkeySlotCorrect": "scurtătura de corectură",
     "rt.hotkeySlotPalette": "scurtătura Comenzi",
     "rt.hotkeySlotCommands": "scurtătura pentru comenzi vocale",
-    "rt.unsavedCloseMessage": "Salvezi modificările înainte să închizi Setările?",
-    "rt.unsavedCloseDetail":
-      "Unele modificări de aici nu sunt încă salvate. Renunță păstrează setările așa cum au fost salvate ultima dată.",
-    "rt.unsavedSave": "Salvează",
-    "rt.unsavedDiscard": "Renunță",
     "rt.settingsLoadFailed": "Setările nu au putut fi încărcate: {message}",
     "rt.setupLoadFailed": "Configurarea nu a putut fi încărcată: {message}",
     "rt.setupReloadFailed": "Setările salvate de configurare nu au putut fi afișate: {message}",
@@ -647,16 +661,16 @@
     "settings.doubleTapWindow": "Interval dublă apăsare (ms)",
     "settings.doubleTapWindowHint":
       "Pauza maximă dintre cele două apăsări, 250–1000. Mărește-o dacă dublele apăsări nu sunt recunoscute.",
-    "settings.pauseHotkeyHint": "Opțional. Pune pe pauză și reia înregistrarea fără s-o încheie.",
-    "settings.discardHotkeyHint": "Opțional. Renunță la dictarea în curs.",
-    "settings.correctHotkeyHint": "Opțional. Deschide ultima transcriere ca să corectezi o scriere și s-o reții.",
+    "settings.pauseHotkeyHint": "Pune pe pauză și reia înregistrarea fără s-o încheie.",
+    "settings.discardHotkeyHint": "Renunță la dictarea în curs.",
+    "settings.correctHotkeyHint": "Deschide ultima transcriere ca să corectezi o scriere și s-o reții.",
     "settings.paletteHotkey": "Comandă rapidă pentru Comenzi",
-    "settings.paletteHotkeyHint": "Deschide navigarea, acțiunile și dictările salvate. Lasă gol pentru a o dezactiva.",
+    "settings.paletteHotkeyHint": "Deschide navigarea, acțiunile și dictările salvate.",
     "settings.micMode": "Cum se alege",
     "settings.micModeManual": "Folosește microfonul de mai jos",
     "settings.micModeAuto": "Alege automat",
     "settings.micModeHint":
-      "Folosește microfonul implicit al sistemului dacă este permis mai jos, altfel primul microfon permis.",
+      "Automat folosește microfonul implicit al sistemului dacă este permis mai jos, altfel primul microfon permis.",
     "settings.micBluetooth": "Permite microfoane Bluetooth",
     "settings.micVirtual": "Permite microfoane virtuale",
     "settings.enterToStop": "Apasă Enter pentru a opri și a lipi",
@@ -671,7 +685,7 @@
       "Folosit când alegerea de mai sus este acest microfon. Implicitul sistemului urmează setarea sistemului de operare.",
     "settings.duckChecking": "Se verifică controlul volumului pe acest sistem…",
     "settings.accessibilityFix": "Repară permisiunea de lipire automată…",
-    "settings.voiceCommands": "Comenzi vocale",
+    "settings.accessibilityAndAutomation": "Accesibilitate și Automatizare",
     "settings.voiceCommandsHint":
       "Scrie sau rescrie cu vocea: selectează text ca să-l rescrii sau nimic ca să scrii ceva nou. Verifici rezultatul înainte să fie folosit.",
     "settings.commandsHotkey": "Comandă rapidă pentru comanda vocală",
@@ -693,6 +707,7 @@
     "settings.sttHfHint":
       "Un URL Hugging Face sau proprietar/model al unui transducer sherpa-onnx ori al unui export Whisper, de exemplu",
     "settings.sttHfHintEnd": ". Descărcările sunt verificate când Hugging Face publică o sumă de control.",
+    "settings.hfModel": "Model Hugging Face",
     "settings.appCalls": "Aplicația apelează",
     "settings.sttLanguage": "Limbă",
     "settings.heardWords": "Cuvinte auzite → scriere",
@@ -720,13 +735,15 @@
       "), care are prioritate față de cea implicită. Site-urile sunt detectate în Safari și în browserele Chromium; se citește doar numele site-ului.",
     "settings.formatOtherOs":
       "Regulile sunt detectate doar pe macOS; pe acest calculator se aplică mereu cea implicită.",
+    "settings.wordsCleanupOff":
+      "Curățarea este oprită, așa că stilul, dicționarul și formatarea sunt în pauză. Înlocuirile permanente și fragmentele se aplică în continuare.",
+    "settings.wordsCleanupOn": "Activează curățarea",
     "settings.promptOfferKeep": "Păstrează-l pe al meu",
     "settings.savedSnippets": "Fragmente salvate",
     "settings.snippetsHint":
       "Spune o expresie declanșatoare ca să inserezi textul salvat exact cum e scris. Potrivirea ignoră majusculele și cere cuvinte întregi; câștigă declanșatorul mai lung.",
     "settings.snippetSearch": "Caută fragmente",
     "settings.snippetNew": "Fragment nou",
-    "settings.snippetsSaveHint": "Modificările se păstrează cu Salvează, mai jos.",
     "settings.snippetTriggers": "Când spun",
     "settings.onePhrasePerLine": "(o expresie pe rând)",
     "settings.snippetTriggersPlaceholder": "adresa mea\nadresa de acasă",
@@ -740,9 +757,9 @@
     "settings.usageEstimateStart": "Estimare: tastarea acestor cuvinte cu",
     "settings.usageEstimateEnd": "cuvinte/min, minus timpul în care le-ai rostit. Nemăsurat.",
     "settings.maxSecondsHint":
-      "— la limită, dictarea se oprește și se transcrie; nu se pierde nimic. 10–3600 de secunde.",
+      "La limită, dictarea se oprește și se transcrie; nu se pierde nimic. 10–3600 de secunde.",
     "settings.idleUnloadHint":
-      "— eliberează circa 1,5 GB după atâtea minute de inactivitate; următoarea dictare le reîncarcă în câteva secunde. 0 le păstrează încărcate.",
+      "Eliberează circa 1,5 GB după atâtea minute de inactivitate; următoarea dictare le reîncarcă în câteva secunde. 0 le păstrează încărcate.",
     "settings.updateHint":
       "Actualizările se descarcă din versiunea publicată pe GitHub și sunt verificate înainte de instalare.",
     "settings.aboutTagline":
@@ -750,7 +767,7 @@
 
     // Settings runtime text (renderer/settings.js, settings/system.js, settings/automation.js)
     "rt.commandsLocalHint":
-      "Rulează pe acest computer cu modelul de curățare, deci nimic nu pleacă de pe el. Descarcă modelul în Curățare.",
+      "Rulează pe acest computer cu modelul de curățare, deci nimic nu pleacă de pe el. Descarcă modelul în Modele.",
     "rt.commandsCaptureUnavailable": "Citirea selecției nu este disponibilă: {reason}.",
     "rt.commandsCaptureUnsupported": "Citirea selecției nu este disponibilă pe acest sistem.",
     "rt.commandsApplyUnavailable": "Înlocuirea selecției nu este disponibilă.",
@@ -800,16 +817,22 @@
     "rt.limitRecordingsMb": "Limita înregistrărilor setată la {value} MB (permis {min}–{max})",
     "rt.limitTypingWpm": "Viteza de tastare setată la {value} cuvinte/min (permis {min}–{max})",
     "rt.downloadingEllipsis": "Se descarcă…",
-    "rt.modelStillUnavailable": "{label}: descărcat, dar încă indisponibil",
-    "rt.modelDownloadCancelled": "{label}: descărcare anulată",
-    "rt.modelDownloadError": "{label}: {error}",
-    "rt.modelDownloadFailed": "{label}: descărcarea a eșuat",
-    "rt.notSavedSnippetOpen": "Nesalvat — adaugă sau anulează mai întâi fragmentul pe care îl editezi.",
     "rt.saved": "Salvat",
+    "rt.savedExcept": "Salvat, cu excepția: {fields}",
+    "rt.listTwo": "{first} și {second}",
+    "rt.switchDownloading": "Se descarcă {labels} — trece la el când e gata.",
+    "rt.switchHeld": "Salvat — {labels} intră în uz după ce se descarcă.",
+    "rt.switchCancelled": "{label}: descărcare anulată. Se folosește în continuare modelul anterior.",
+    "rt.switchFailed": "{label}: descărcarea a eșuat. Se folosește în continuare modelul anterior.",
+    "rt.switchFailedError": "{label}: {error}. Se folosește în continuare modelul anterior.",
+    "rt.searchResult": {
+      one: "{count} setare se potrivește cu „{query}”",
+      few: "{count} setări se potrivesc cu „{query}”",
+      other: "{count} de setări se potrivesc cu „{query}”",
+    },
+    "rt.searchEmpty":
+      "Nicio setare nu se potrivește cu „{query}”. Încearcă alt cuvânt, de exemplu comandă rapidă, model sau lipire.",
     "rt.savedAdjusted": "Salvat — {adjustments}",
-    "rt.savedEditedWhileSaving": "Salvat. Modificările făcute în timpul salvării nu sunt încă salvate.",
-    "rt.savedAdjustedEditedWhileSaving":
-      "Salvat — {adjustments}. Modificările făcute în timpul salvării nu sunt încă salvate.",
     "rt.logOpenedFolder": "S-a deschis dosarul — nicio aplicație nu e setată pentru fișiere .log",
     "rt.logNothingYet": "Nimic în jurnal încă — s-a deschis dosarul jurnalelor",
     "rt.logOpenFailedAt": "Nu s-a putut deschide — îl găsești la {path}",
@@ -817,15 +840,15 @@
     "rt.setupSavedTitle": "Configurarea a fost salvată.",
     "rt.setupDoneTitle": "Totul e gata.",
     "rt.setupSavedDownloadSpeech":
-      "Configurarea ta este salvată. Descarcă modelul de voce în Setări → Voce în text înainte de a dicta.",
+      "Configurarea ta este salvată. Descarcă modelul de voce în Setări → Modele înainte de a dicta.",
     "rt.setupSavedPressHotkey":
       "Configurarea ta este salvată — fă clic în orice câmp de text și apasă {hotkey} pentru a dicta.",
     "rt.setupCleanupDownloading":
       "Se descarcă modelul de curățare — {message}. Dictările folosesc transcrieri brute până e gata.",
     "rt.setupCleanupFailed":
-      "Descărcarea modelului de curățare a eșuat ({error}). Dictările folosesc transcrieri brute; reîncearcă din Setări → Curățare.",
+      "Descărcarea modelului de curățare a eșuat ({error}). Dictările folosesc transcrieri brute; reîncearcă din Setări → Modele.",
     "rt.setupCleanupMissing":
-      "Modelul de curățare nu este descărcat. Dictările folosesc transcrieri brute; descarcă-l din Setări → Curățare.",
+      "Modelul de curățare nu este descărcat. Dictările folosesc transcrieri brute; descarcă-l din Setări → Modele.",
     "rt.historyEntryNotInResults": "Această transcriere nu mai apare în rezultatele potrivite din Istoric.",
     "rt.retryUpdate": "Reîncearcă actualizarea",
     "rt.updateFailed": "Actualizarea a eșuat",
@@ -1046,9 +1069,9 @@
     "wizard.finishCleanupRetry":
       "Curățarea opțională nu s-a descărcat complet; Finalizează o reia în fundal, iar până e gata dictarea folosește transcrieri brute.",
     "wizard.finishCleanupMissing":
-      "Curățarea opțională nu e descărcată; dictările folosesc transcrieri brute. Descarc-o sau reîncearcă în Setări → Curățare.",
+      "Curățarea opțională nu e descărcată; dictările folosesc transcrieri brute. Descarc-o sau reîncearcă în Setări → Modele.",
     "wizard.finishLater":
-      "Dictarea nu va funcționa până nu descarci modelul de transcriere în Setări → Voce în text. Curățarea e opțională; fără ea primești transcrieri brute.",
+      "Dictarea nu va funcționa până nu descarci modelul de transcriere în Setări → Modele. Curățarea e opțională; fără ea primești transcrieri brute.",
     "wizard.finishSpeechFailed":
       "Reîncearcă descărcarea modelului vocal ca să poți dicta sau alege „Descarcă mai târziu” și ia-l din Setări.",
     "wizard.finishSpeechDownloading":
@@ -1073,9 +1096,9 @@
     "correction.close": "Închide",
     "correction.selectedHint": "Selectat: „{text}”. Apasă Tab pentru a-i corecta scrierea.",
     "correction.aliasNote":
-      "„{heard}” va deveni „{replacement}” în dictările viitoare. Gestionează înlocuirile în Setări → Curățare → Înlocuiește întotdeauna.",
+      "„{heard}” va deveni „{replacement}” în dictările viitoare. Gestionează înlocuirile în Setări → Cuvinte → Înlocuiește întotdeauna.",
     "correction.rememberedNote":
-      "Scrierile reținute ghidează curățarea viitoare. Gestionează-le în Setări → Dicționar.",
+      "Scrierile reținute ghidează curățarea viitoare. Gestionează-le în Setări → Cuvinte → Dicționar.",
     "correction.savedCleanupOff":
       "Curățarea este oprită. Scrierea este salvată, dar va ghida dictările viitoare doar când curățarea este pornită.",
     "correction.replacedRemembered": "S-a înlocuit și s-a reținut „{replacement}”.",
@@ -1162,7 +1185,16 @@
     "palette.hint":
       "↑ ↓ pentru selectare · Enter pentru deschidere · Esc pentru închidere. Ca să dictezi, după închidere fă clic acolo unde vrei să scrii.",
     "palette.executeFailed": "{message} Închide Comenzile și redeschide-le ca să încerci din nou.",
-    "palette.nav.live": "Previzualizare live",
+    "palette.nav.general": "Dictare",
+    "palette.nav.live": "Dictare: Transcriere live",
+    "palette.nav.sound": "Microfon și sunet",
+    "palette.nav.stt": "Modele: Voce în text",
+    "palette.nav.cleanup": "Modele: Curățare",
+    "palette.nav.words": "Cuvinte",
+    "palette.nav.snippets": "Cuvinte: Fragmente",
+    "palette.nav.history": "Activitate: Istoric",
+    "palette.nav.usage": "Activitate: Utilizare",
+    "palette.nav.advanced": "Sistem",
     "palette.group.navigation": "Navigare",
     "palette.group.actions": "Acțiuni",
     "palette.group.history": "Istoric",

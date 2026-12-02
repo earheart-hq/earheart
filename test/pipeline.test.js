@@ -1920,7 +1920,7 @@ test("pipeline: missing optional cleanup bypasses phases and calls, retaining ra
   assert.deepStrictEqual(rig.log.delivered, ["raw words", "raw words"]);
   assert.equal(rig.log.history[0].cleaned, false);
   assert.equal(rig.log.notifications.length, 1);
-  assert.match(rig.log.notifications[0].body, /Settings → Cleanup/);
+  assert.match(rig.log.notifications[0].body, /Settings → Models/);
   rig.log.notifications[0].click();
   assert.equal(rig.log.settingsOpened, 1);
 });

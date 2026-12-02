@@ -52,15 +52,14 @@ let correctionWindow = null;
 let paletteWindow = null;
 let correctionText = "";
 let correctionDirty = false;
-// Settings holds edits it hasn't saved (the page reports it, settings:dirty),
-// and what to run once the page has answered a held close by closing (a quit
-// waiting on it). See requestSettingsClose().
+// Settings has a change still to apply (the page reports it, settings:dirty),
+// and what to run once a held close has let the page send it and closed the
+// window (a quit or an install waiting on it). See requestSettingsClose().
 let settingsDirty = false;
 let afterSettingsClose = null;
-// A held close the page hasn't acknowledged yet: the timer that gives up on
-// it (SETTINGS_ANSWER_MS), and whether the page took the question.
+// A held close the page hasn't finished yet: the timer that gives up on it
+// (SETTINGS_ANSWER_MS).
 let settingsAnswerTimer = null;
-let settingsQuestionTaken = false;
 let commandWindow = null; // the voice command card (#344)
 let overlayCustomPosition = null; // set when the user drags the card
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
@@ -706,7 +705,18 @@ function restorePaletteCaller(win) {
  *   where to land: a Settings section, and for history a search and an entry
  */
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
-  const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section)
+  const destination = [
+    "general",
+    "live",
+    "sound",
+    "stt",
+    "cleanup",
+    "words",
+    "snippets",
+    "history",
+    "usage",
+    "advanced",
+  ].includes(section)
     ? section
     : undefined;
   const historyDestination =
@@ -753,7 +763,7 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
   win.on("close", (event) => {
     if (!requestSettingsClose()) event.preventDefault();
   });
-  // A page that reloads or dies holds no edits any more.
+  // A page that reloads or dies has no change pending any more.
   for (const gone of ["did-navigate", "render-process-gone"]) {
     win.webContents.on(gone, () => {
       if (settingsWindow !== win) return;
@@ -762,7 +772,7 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
       if (gone === "render-process-gone" && afterSettingsClose) giveUpOnSettings("its page crashed");
     });
   }
-  // A hung page can't answer the question either, even one that took it.
+  // A hung page can't send what it has pending either.
   win.on("unresponsive", () => {
     if (settingsWindow === win && afterSettingsClose) giveUpOnSettings("its page stopped responding");
   });
@@ -778,30 +788,22 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
   return settingsWindow;
 }
 
-// The Settings page reports whether its form holds unsaved edits.
-// While a close is held, the page re-reporting its edits is its
-// acknowledgement: it is showing the question, and the user gets all the time
-// they need to answer it.
+// The Settings page reports whether a change of its is still to apply. While
+// a close is held, the page reporting nothing pending is its answer: what it
+// had is saved, so the window closes and the waiting quit or install goes on.
 function setSettingsDirty(sender, dirty) {
   if (!isSettingsSender(sender)) return;
   settingsDirty = dirty === true;
-  if (settingsDirty && settingsAnswerTimer) {
-    settingsQuestionTaken = true;
+  if (!settingsDirty && afterSettingsClose && alive(settingsWindow)) {
     clearSettingsAnswerTimer();
+    settingsWindow.close();
   }
 }
 
-// The page's question ended with the window staying open (Cancel, or a Save
-// that failed): a quit waiting on the close is called off.
-function cancelSettingsClose(sender) {
-  if (!isSettingsSender(sender)) return;
-  afterSettingsClose = null;
-  clearSettingsAnswerTimer();
-}
-
-// How long a held quit or update install waits for the Settings page to take
-// its question. A live page acknowledges at once; one that doesn't is hung (or
-// its renderer is wedged), and a quit must not wait on it forever.
+// How long a held quit or update install waits for the Settings page to send
+// what it has pending. A live page does at once (a save takes a moment); one
+// that doesn't is hung (or its renderer is wedged), and a quit must not wait
+// on it forever.
 const SETTINGS_ANSWER_MS = 10000;
 
 function clearSettingsAnswerTimer() {
@@ -809,46 +811,41 @@ function clearSettingsAnswerTimer() {
   settingsAnswerTimer = null;
 }
 
-// Close Settings without its page and let the waiting quit go on. The unsaved
-// edits are lost; that is logged. destroy() skips the "close" handler that
-// would ask again; "closed" runs the waiting `onClosed`.
+// Close Settings without its page and let the waiting quit go on. The change
+// it had pending is lost; that is logged. destroy() skips the "close" handler;
+// "closed" runs the waiting `onClosed`.
 function giveUpOnSettings(why) {
   clearSettingsAnswerTimer();
   if (!alive(settingsWindow)) return;
-  logger.warn(`Settings didn't answer the unsaved-edits question (${why}); closing it, unsaved edits lost`);
+  logger.warn(`Settings didn't send its pending change (${why}); closing it, the change is lost`);
   settingsDirty = false;
   settingsWindow.destroy();
 }
 
-// True when Settings may close now: not open, or nothing unsaved. Otherwise
-// the page is asked (settings:close-request: Save / Discard / Cancel, in-page,
-// since a native dialog in Settings breaks its <select> popups — see
-// renderer/confirm-dialog.js) and this returns false. The page closes the
-// window itself once the edits are saved or discarded; `onClosed` runs after that
-// close (a quit or an update install waiting on it).
+// True when Settings may close now. A plain close (the window's X) always
+// may: the page sends a change still waiting as it unloads (beforeunload in
+// renderer/settings.js). A quit or an update install (`onClosed`) can't rely
+// on that message landing before the app goes, so while the page has a change
+// pending it is asked to send it first (settings:close-request) and this
+// returns false; once the page reports nothing pending the window closes and
+// `onClosed` runs.
 //
 // A quit or install doesn't wait on a page that can't answer: a crashed one
-// holds nothing, and one that dies, stops responding, or hasn't taken the
-// question within SETTINGS_ANSWER_MS is closed without it (giveUpOnSettings).
+// holds nothing, and one that dies, stops responding, or hasn't finished
+// within SETTINGS_ANSWER_MS is closed without it (giveUpOnSettings).
 /** @param {{onClosed?: () => void}} [opts] */
 function requestSettingsClose({ onClosed } = {}) {
-  if (!alive(settingsWindow) || !settingsDirty) return true;
+  if (!alive(settingsWindow) || !settingsDirty || typeof onClosed !== "function") return true;
   if (settingsWindow.webContents.isCrashed?.()) {
     settingsDirty = false;
     return true;
   }
-  afterSettingsClose = typeof onClosed === "function" ? onClosed : null;
+  afterSettingsClose = onClosed;
   clearSettingsAnswerTimer();
-  settingsQuestionTaken = false;
-  if (afterSettingsClose) {
-    settingsAnswerTimer = setTimeout(() => {
-      settingsAnswerTimer = null;
-      if (!settingsQuestionTaken && afterSettingsClose) giveUpOnSettings("no answer in time");
-    }, SETTINGS_ANSWER_MS);
-  }
-  // A quit from the tray or an install from the overlay can find Settings
-  // minimized or behind other windows: show the question.
-  bringForward(settingsWindow);
+  settingsAnswerTimer = setTimeout(() => {
+    settingsAnswerTimer = null;
+    if (afterSettingsClose) giveUpOnSettings("no answer in time");
+  }, SETTINGS_ANSWER_MS);
   settingsWindow.webContents.send("settings:close-request");
   return false;
 }
@@ -1080,7 +1077,6 @@ module.exports = {
   setCorrectionDirty,
   confirmCorrectionClose,
   setSettingsDirty,
-  cancelSettingsClose,
   requestSettingsClose,
   SETTINGS_ANSWER_MS,
   closeCorrection,

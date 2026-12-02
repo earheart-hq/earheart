@@ -2,12 +2,12 @@
 
 Open **Commands…** in the tray or Settings, press **Ctrl+K** in Settings
 (**Cmd+K** on macOS), or use the default global shortcut **Ctrl+Shift+K**
-(**Cmd+Shift+K** on macOS). Settings → General → Commands hotkey lets you
+(**Cmd+Shift+K** on macOS). Settings → Dictation → Other hotkeys → Commands hotkey lets you
 capture another binding; Clear disables the global binding. If registration
-fails, its field says why and the previous binding remains saved. Tray,
+fails, its field says why and the previous binding stays in use. Tray,
 Settings and `earheart --palette` still work, including desktop bindings on
 Wayland. A binding cannot take a dictation, pause, discard or correction key;
-clear and save an old binding before transferring its key to Commands.
+clear the old binding before giving its key to Commands.
 
 ![Commands, dark appearance](screenshots/palette-dark.png)
 
