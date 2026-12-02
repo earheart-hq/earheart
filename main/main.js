@@ -325,9 +325,10 @@ function main() {
         // Only a change to the update preferences re-arms the update timers: the
         // updater's own bookkeeping saves must not restart its schedule.
         if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
-        // New limits apply at once (#343), and History redraws so a
-        // recording they removed (even one playing) leaves the page.
-        if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current).length) {
+        // New limits apply (#343), and History redraws so a recording they
+        // removed (even one playing) leaves the page. A lowered limit waits a
+        // little before it deletes anything (recordings.js LIMIT_SETTLE_MS).
+        if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current, previous).length) {
           windows.sendToSettings("history:changed", { updated: true });
         }
         ducking.refresh();
