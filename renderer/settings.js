@@ -1387,8 +1387,11 @@ function scheduleFormCheck() {
 // edits: ask here, in-page (see confirm-dialog.js for why not natively).
 // Save closes only when everything saved; otherwise the window stays open,
 // showing why, and main is told so a quit waiting on it is called off.
+// Re-reporting the edits first tells main the page is alive and asking: a
+// quit only waits on a page that does (main/windows.js SETTINGS_ANSWER_MS).
 let closeQuestionOpen = false;
 earheart.on("settings:close-request", async () => {
+  earheart.send("settings:dirty", true);
   if (closeQuestionOpen) return;
   closeQuestionOpen = true;
   try {
