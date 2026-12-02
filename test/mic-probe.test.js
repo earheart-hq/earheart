@@ -51,7 +51,7 @@ test("Get-PnpDevice: Bluetooth nodes only, a single object included, virtual nev
 test("each platform has a command; others have none", () => {
   assert.strictEqual(commandFor("linux").cmd, "pactl");
   assert.strictEqual(commandFor("darwin").cmd, "system_profiler");
-  assert.strictEqual(commandFor("win32").cmd, "powershell.exe");
+  assert.match(commandFor("win32").cmd, /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i, "by absolute path");
   assert.strictEqual(commandFor("freebsd"), null);
 });
 

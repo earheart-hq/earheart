@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
+const { OSASCRIPT } = require("../util/system-tools");
 
 // Deep link to System Settings ▸ Privacy & Security ▸ Accessibility. The URL is
 // unchanged across the old System Preferences and the new System Settings, so it
@@ -54,7 +55,7 @@ function openAccessibilitySettings() {
 async function automationStatus({ run = execFileAsync, platform = process.platform } = {}) {
   if (platform !== "darwin") return "granted";
   try {
-    await run("osascript", ["-e", PROBE_SCRIPT], { timeout: OSASCRIPT_TIMEOUT_MS });
+    await run(OSASCRIPT, ["-e", PROBE_SCRIPT], { timeout: OSASCRIPT_TIMEOUT_MS });
     return "granted";
   } catch (err) {
     logger.warn("automation probe failed:", err.cause ?? err);

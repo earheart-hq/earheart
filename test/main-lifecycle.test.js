@@ -275,7 +275,7 @@ async function loadMain(
       getCleanupReadiness: () => cleanupReadiness,
       stop: () => events.push("engines.stop"),
     },
-    "./autostart": { apply: () => events.push("autostart.apply"), wasOpenedAtLogin: () => openedAtLogin },
+    "./autostart": { apply: () => events.push("autostart.apply"), reconcile: () => events.push("autostart.reconcile"), wasOpenedAtLogin: () => openedAtLogin },
     "./mic-probe": { init: () => events.push("micProbe.init") },
     "./ducking": {
       init: () => events.push("ducking.init"),
