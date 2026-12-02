@@ -729,6 +729,7 @@ async function checkHeldEditsHandoff({ form, settings, windows, installed, activ
         pause: collect().pauseHotkey,
         model: document.getElementById("stt-builtin-model").value,
         aliasError: !document.getElementById("cleanup-aliases-error").hidden,
+        wpm: document.getElementById("typing-wpm").value,
       }))`)
     );
   let model = null;
@@ -760,6 +761,18 @@ async function checkHeldEditsHandoff({ form, settings, windows, installed, activ
         (sent) => sent && active.has(`stt:${model}`)
       )
     );
+    // And a number still being typed (focused, not applied yet): "7" on the
+    // way to "70" words per minute.
+    const wpmFocused = await form(`(async () => {
+      const { activateTab } = await import("./settings.js");
+      const field = document.getElementById("typing-wpm");
+      activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+      for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+      field.focus();
+      field.value = "7";
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      return document.activeElement === field;
+    })()`);
     const heldState = await formState();
     const disk = settings.get();
     const heldOnDisk =
@@ -789,10 +802,13 @@ async function checkHeldEditsHandoff({ form, settings, windows, installed, activ
         /F6$/.test(after.pause) &&
         after.model === model &&
         after.aliasError &&
+        wpmFocused &&
+        after.wpm === "7" &&
+        diskAfter.usage.typingWpm === before.usage.typingWpm &&
         JSON.stringify(diskAfter.cleanup.aliases) === JSON.stringify(before.cleanup.aliases) &&
         diskAfter.pauseHotkey === before.pauseHotkey &&
         diskAfter.stt.builtin.model === before.stt.builtin.model,
-      JSON.stringify({ settled, model, heldOnDisk, handedOff, heldState, after })
+      JSON.stringify({ settled, model, heldOnDisk, handedOff, wpmFocused, heldState, after })
     );
   } finally {
     ipcMain.removeHandler("settings:save");
@@ -808,6 +824,10 @@ async function checkHeldEditsHandoff({ form, settings, windows, installed, activ
       set("cleanup-aliases", ${JSON.stringify(require("../renderer/aliases").formatAliases(before.cleanup.aliases))});
       set("cleanup-dictionary", ${JSON.stringify((before.cleanup.dictionary || []).join("\n"))});
       set("stt-builtin-model", ${JSON.stringify(before.stt.builtin.model)});
+      const wpm = document.getElementById("typing-wpm");
+      wpm.value = ${JSON.stringify(String(before.usage.typingWpm))};
+      wpm.dispatchEvent(new Event("change", { bubbles: true }));
+      wpm.blur();
       return true;
     })()`);
     await form(`import("./settings/state.js").then(({ current }) => {
@@ -819,6 +839,41 @@ async function checkHeldEditsHandoff({ form, settings, windows, installed, activ
     installed.delete(`stt:${model}`);
     settings.save({ ...settings.get(), hotkey: before.hotkey });
   }
+
+  // A number still being typed, with nothing else pending: the broadcast
+  // finds the form matching what was sent (the field is withheld), but it
+  // isn't clean, so the hand-off keeps the typing.
+  const typed = await form(`(async () => {
+    const { activateTab } = await import("./settings.js");
+    const field = document.getElementById("typing-wpm");
+    activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+    for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+    field.focus();
+    field.value = "8";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    return document.activeElement === field;
+  })()`);
+  await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+  settings.save({ ...settings.get(), hotkey: "F4" });
+  windows.openSettings({ fromWizard: true });
+  const handedOff = await poll(() =>
+    form(`document.getElementById("wizard-saved-message").textContent.includes("F4")`)
+  );
+  const shown = await form(`document.getElementById("typing-wpm").value`);
+  check(
+    "the wizard hand-off keeps a number still being typed",
+    typed && Boolean(handedOff) && shown === "8" && settings.get().usage.typingWpm === before.usage.typingWpm,
+    JSON.stringify({ typed, handedOff, shown, saved: settings.get().usage.typingWpm })
+  );
+  await form(`(() => {
+    const wpm = document.getElementById("typing-wpm");
+    wpm.value = ${JSON.stringify(String(before.usage.typingWpm))};
+    wpm.dispatchEvent(new Event("change", { bubbles: true }));
+    wpm.blur();
+    return true;
+  })()`);
+  await poll(() => form(`import("./settings.js").then((m) => m.formSent() && !m.saveInFlight())`));
+  settings.save({ ...settings.get(), hotkey: before.hotkey });
 }
 
 module.exports = { checkWizard };

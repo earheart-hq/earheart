@@ -3806,6 +3806,73 @@ app.whenReady().then(async () => {
         }
       }
 
+      // An edit held back from a save in flight, then ended (the field left)
+      // before that save's answer, is sent next: the answer must not count
+      // it as sent. For a number field and a key field.
+      {
+        const seeded = settings.get();
+        settings.save({
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1" },
+          recordings: { ...seeded.recordings, maxAgeDays: 30 },
+        });
+        const { saveWin, run } = await openSaveWindow();
+        const results = {};
+        try {
+          for (const [id, value, stored] of [
+            ["recordings-days", "45", () => settings.get().recordings.maxAgeDays === 45],
+            ["stt-key", "sk-ended-meanwhile", () => settings.get().stt.apiKey === "sk-ended-meanwhile"],
+          ]) {
+            const hold = holdFirstSave();
+            try {
+              await run(`(async () => {
+                const { activateTab } = await import("./settings.js");
+                const field = document.getElementById(${JSON.stringify(id)});
+                activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+                for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+                  fold.open = true;
+                }
+                field.focus();
+                field.value = ${JSON.stringify(value)};
+                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                (await import("./settings.js")).applyAgain();
+                return true;
+              })()`);
+              await waitFor(() => Promise.resolve(hold.calls() >= 1), `the ${id} save never went out`, 1500).catch(
+                () => false
+              );
+              await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+              hold.release();
+              results[id] = await waitFor(
+                () => Promise.resolve(stored()),
+                `the ${id} edit ended during a save was never sent`,
+                2000
+              ).catch(() => false);
+              await waitFor(
+                () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+                "the save never settled",
+                1000
+              ).catch(() => false);
+            } finally {
+              hold.release();
+              hold.restore();
+            }
+          }
+          check(
+            "an edit ended while a save that held it back is in flight is sent next",
+            results["recordings-days"] === true && results["stt-key"] === true,
+            JSON.stringify(results)
+          );
+        } finally {
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
+
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
       {

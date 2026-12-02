@@ -1036,7 +1036,7 @@ async function answerPromptOffer(decision) {
   // prompt (the answer isn't a change to apply again), and `current` takes the
   // decision, which the next save spreads back.
   const field = $("cleanup-prompt");
-  const wasSent = formSignature() === lastSent;
+  const wasSent = formSent();
   field.value = result.systemPrompt;
   formBaseline.set(field, { value: field.value, checked: undefined });
   current.cleanup = {
@@ -1044,7 +1044,7 @@ async function answerPromptOffer(decision) {
     systemPrompt: result.systemPrompt,
     promptOfferDecided: result.promptOfferDecided,
   };
-  if (wasSent) markClean();
+  if (wasSent) keepSent();
   setPromptOffer(null);
   renderPromptOffer();
 }
@@ -1212,10 +1212,7 @@ function applySettingsChange({ previous, current: saved }) {
   // hotkey that failed, a model still downloading, a refusal) doesn't match
   // disk: it stays unclean, so the wizard hand-off still carries those
   // edits, and only the merged values above count as sent.
-  if (matchedSave) {
-    if (lastSaveHeld) lastSent = formSignature();
-    else markClean();
-  }
+  if (matchedSave) keepSent();
   // This window's own save, echoed back: nothing changed under the user.
   // Checked once, by the first change after the save.
   const echo = ownSaveEcho !== null && echoKey(saved) === ownSaveEcho;
@@ -1568,6 +1565,16 @@ export function markClean() {
   cleanSettings = collect();
   setFormBaseline(formSnapshot());
   reportPending();
+}
+
+// The form matched what was last sent and main saved a change under it (a
+// broadcast, a removed model's fallback, the prompt offer): it now matches
+// disk, unless the last save held part of it back or a field still holds an
+// edit not sent yet. Then only the merged values count as sent, and the form
+// stays unclean, so the wizard hand-off still carries those edits.
+export function keepSent() {
+  if (lastSaveHeld || editWithheld()) lastSent = formSignature();
+  else markClean();
 }
 
 // The timer that clears a passing message ("Saved"); errors stay until the
@@ -1960,6 +1967,10 @@ async function saveSettings() {
     // Captures made while waiting are kept over main's answer and applied by
     // the next save.
     const capturedMeanwhile = unsavedEdits(sentSettings, current);
+    // A field whose edit this save held back and that ended while waiting
+    // (left, Enter): its value is an edit to send next, though the control
+    // itself didn't change.
+    const editEndedMeanwhile = [...heldAtSend].some((el) => !editing.has(el));
     lastSent = sentSignature;
     lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
     const returned = formSnapshot();
@@ -2024,14 +2035,13 @@ async function saveSettings() {
     renderHotkeyStatus(hotkeyStatus);
     // Nothing edited while waiting: the fields main rewrote (the clamped
     // limits, the emptied key fields) are part of the form now, not edits.
-    if (!capturedMeanwhile.length && [...returned.keys()].every(unchanged)) {
+    if (!capturedMeanwhile.length && !editEndedMeanwhile && [...returned.keys()].every(unchanged)) {
       // All of it stored as sent: the form matches disk. Otherwise (a
       // failed hotkey, a held list or model) the attempt stays on screen as
       // an edit the wizard hand-off carries over.
-      if (!held.length && !downloads.length && failures.every((slot) => !slot.core)) markClean();
+      if (!lastSaveHeld && !editWithheld()) markClean();
       else {
         lastSent = formSignature();
-        lastSaveHeld = true;
       }
     }
     // Whole sentences per case: a translated "Saved" is never spliced into
