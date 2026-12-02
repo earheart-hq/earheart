@@ -123,11 +123,27 @@ function compareVersions(a, b) {
  * published between check and download 404s cleanly instead of silently
  * mixing versions. With `overridden` (EARHEART_UPDATE_FEED test feeds) the
  * asset is served next to the yml, so resolve relative to the feed base.
+ *
+ * The path and version come from the feed, so they may only name something
+ * under that base (#427 audit 05 N1): "." and ".." segments survive
+ * encodeURIComponent and the URL parser would resolve them, and an empty
+ * segment means an absolute or scheme-relative path. Anything that doesn't
+ * resolve inside the base throws.
  */
 function assetUrl(feedBase, version, filePath, { overridden = false } = {}) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
-  if (overridden) return `${feedBase.replace(/\/$/, "")}/${encoded}`;
-  return `https://github.com/${REPO_SLUG}/releases/download/v${version}/${encoded}`;
+  const segments = String(filePath).split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..") || !String(version)) {
+    throw new Error(`Update feed names an asset outside the release download: ${filePath}`);
+  }
+  const encoded = segments.map(encodeURIComponent).join("/");
+  const base = overridden
+    ? `${feedBase.replace(/\/$/, "")}/`
+    : `https://github.com/${REPO_SLUG}/releases/download/v${encodeURIComponent(version)}/`;
+  const url = new URL(encoded, base).href;
+  if (!url.startsWith(new URL(base).href)) {
+    throw new Error(`Update feed names an asset outside the release download: ${filePath}`);
+  }
+  return url;
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);

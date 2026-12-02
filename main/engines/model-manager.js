@@ -6,9 +6,13 @@
 // the app (system proxy, OS trust store), Node's fetch in tests.
 //
 // Each file is streamed to `<name>.part`, with resume metadata in
-// `<name>.part.json`, then validated against its configured size and optional
-// SHA-256 checksum before being renamed into place — so a half-finished
-// download never looks complete. A model counts as installed once every file
+// `<name>.part.json`, then validated against its configured size (or, for a
+// custom file without one, the size the server announced) and optional
+// SHA-256 checksum or git blob id before being renamed into place — so a
+// half-finished download never looks complete. A transfer that receives no
+// bytes for a while fails as stalled, a download that cannot fit is refused
+// up front, and a disk that fills mid-stream is reported in plain words (see
+// util/download-guard.js). A model counts as installed once every file
 // is present and a `.complete` marker has been written; see isInstalled() for
 // how the marker's sizes and definition identity are checked.
 
@@ -21,6 +25,7 @@ const { pipeline } = require("node:stream/promises");
 
 const { totalBytes, assertPathSegment } = require("./registry");
 const { httpFetch } = require("../util/http-fetch");
+const guard = require("../util/download-guard");
 
 const MARKER = ".complete";
 
@@ -172,6 +177,16 @@ async function hashFile(filename, signal) {
   return hash.digest("hex");
 }
 
+// A file's git blob id, sha1("blob <size>\0" + bytes): what the Hugging Face
+// tree API reports as `oid` for a file kept in git rather than LFS (small
+// files such as tokens.txt), which have no published sha256.
+async function gitBlobSha1Of(filename, signal) {
+  const { size } = await fsp.stat(filename);
+  const hash = crypto.createHash("sha1").update(`blob ${size}\0`);
+  await updateHashFromFile(filename, hash, signal);
+  return hash.digest("hex");
+}
+
 async function verifyFile(filename, file, signal) {
   let stat;
   try {
@@ -181,6 +196,7 @@ async function verifyFile(filename, file, signal) {
   }
   if (file.bytes && stat.size !== file.bytes) return false;
   if (file.sha256 && (await hashFile(filename, signal)) !== file.sha256) return false;
+  if (file.gitBlobSha1 && (await gitBlobSha1Of(filename, signal)) !== file.gitBlobSha1) return false;
   return true;
 }
 
@@ -335,16 +351,38 @@ async function openResumableFetch(paths, file, partial, signal) {
   }
 }
 
+// The whole file's size as this response announces it: the Content-Range
+// total of a resumed body, or the Content-Length of a full one. A
+// Content-Length counts encoded bytes, so it says nothing once fetch has
+// decoded a compressed body.
+function announcedTotal(res, offset) {
+  if (offset) return parseContentRange(res.headers.get("content-range"))?.total || null;
+  const encoding = (res.headers.get("content-encoding") || "identity").toLowerCase();
+  if (encoding !== "identity") return null;
+  return Number(res.headers.get("content-length")) || null;
+}
+
 // Stream the response into the .part file (appending at a non-zero offset),
 // then check the whole file's size and checksum. `hash` already holds the
 // partial's prefix; a full response starts it over. Bad bytes are discarded.
-async function streamAndVerify(paths, file, { res, offset, hash, onSize, signal }) {
+// A custom file without a configured size is held to the size the server
+// announces; one whose size nobody states could never be verified, so it is
+// refused rather than streamed without a cap.
+async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk, signal, statfs }) {
   if (!res.body) throw httpError(file, res);
   // A full response replaces, rather than extends, any previously hashed prefix.
   if (!offset && hash) hash = crypto.createHash("sha256");
-  const range = offset ? parseContentRange(res.headers.get("content-range")) : null;
-  const contentLength = Number(res.headers.get("content-length")) || 0;
-  const responseTotal = range?.total || contentLength || null;
+  const responseTotal = announcedTotal(res, offset);
+  const expected = file.bytes || responseTotal;
+  try {
+    if (!expected) {
+      throw new Error(`Download failed for ${file.name}: the server did not say how large the file is`);
+    }
+    if (!file.bytes) await guard.ensureFreeSpace(path.dirname(paths.part), expected - offset, { statfs });
+  } catch (err) {
+    await res.body.cancel().catch(() => {});
+    throw err;
+  }
   await fsp.writeFile(paths.meta, JSON.stringify(responseMetadata(res, file, responseTotal)));
 
   let streamed = 0;
@@ -353,11 +391,12 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, signal 
       Readable.fromWeb(res.body),
       makeMeter(
         (n) => {
+          onChunk();
           streamed += n;
           onSize(offset + streamed);
         },
         hash,
-        file.bytes ? file.bytes - offset : null
+        expected - offset
       ),
       fs.createWriteStream(paths.part, { flags: offset ? "a" : "w" }),
       { signal }
@@ -369,19 +408,22 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, signal 
   }
 
   const actualSize = (await fsp.stat(paths.part)).size;
-  if (file.bytes && actualSize !== file.bytes) {
+  if (actualSize !== expected) {
     await discardPartial(paths);
     throw new Error(`Size mismatch for ${file.name}`);
   }
   signal?.throwIfAborted();
-  if (hash && hash.digest("hex") !== file.sha256) {
+  if (
+    (hash && hash.digest("hex") !== file.sha256) ||
+    (file.gitBlobSha1 && (await gitBlobSha1Of(paths.part, signal)) !== file.gitBlobSha1)
+  ) {
     await discardPartial(paths);
     throw new Error(`Checksum mismatch for ${file.name}`);
   }
   signal?.throwIfAborted();
 }
 
-async function downloadFile(baseDir, model, file, { partial, onSize, signal }) {
+async function downloadFile(baseDir, model, file, { partial, onSize, signal, idleTimeoutMs, statfs }) {
   const dir = modelDir(baseDir, model);
   await fsp.mkdir(dir, { recursive: true });
   const dest = filePath(baseDir, model, file);
@@ -394,26 +436,63 @@ async function downloadFile(baseDir, model, file, { partial, onSize, signal }) {
   const hash = file.sha256 ? crypto.createHash("sha256") : null;
   if (hash && partial) await updateHashFromFile(paths.part, hash, signal);
 
-  const { res, offset } = await openResumableFetch(paths, file, partial, signal);
-  await streamAndVerify(paths, file, { res, offset, hash, onSize, signal });
+  // Armed from the request on (a host that never answers stalls too) and
+  // re-armed by every chunk; hashing a partial beforehand is not timed.
+  const watchdog = guard.idleWatchdog(idleTimeoutMs, signal);
+  try {
+    const { res, offset } = await openResumableFetch(paths, file, partial, watchdog.signal);
+    await streamAndVerify(paths, file, {
+      res, offset, hash, onSize, onChunk: watchdog.touch, signal: watchdog.signal, statfs,
+    });
+  } catch (err) {
+    if (watchdog.stalled) throw guard.stalledError(idleTimeoutMs);
+    throw err;
+  } finally {
+    watchdog.stop();
+  }
   await installPart(paths, dest);
 }
 
 /**
  * Download every file of a model, reporting aggregate progress.
  *
- * Failed or cancelled transfers leave valid partial state for the next retry;
- * incompatible state is discarded and downloaded afresh. Progress credits all
- * reusable on-disk bytes in its first event and never moves backward. Files are
- * installed only after their exact size and configured checksum are verified.
+ * Failed, stalled or cancelled transfers leave valid partial state for the
+ * next retry; incompatible state is discarded and downloaded afresh. Progress
+ * credits all reusable on-disk bytes in its first event and never moves
+ * backward. Files are installed only after their exact size and configured
+ * checksum are verified. A download whose remaining bytes won't fit on the
+ * disk is refused before any request.
  *
  * @param {string} baseDir
- * @param {{ files: { name: string, url?: string, bytes?: number, sha256?: string }[] }} model - a registry entry
+ * @param {{ files: { name: string, url?: string, bytes?: number, sha256?: string, gitBlobSha1?: string }[] }} model - a registry entry
  * @param {object} [opts]
  * @param {(p: {received:number,total:number,fraction:number,file:string}) => void} [opts.onProgress]
  * @param {AbortSignal} [opts.signal]
+ * @param {number} [opts.idleTimeoutMs] - fail a transfer that receives nothing for this long
+ * @param {(dir: string) => Promise<{ bavail: number|bigint, bsize: number|bigint }>} [opts.statfs] - free-space probe, for tests
  */
-async function download(baseDir, model, { onProgress, signal } = {}) {
+async function download(baseDir, model, opts = {}) {
+  try {
+    return await downloadModel(baseDir, model, opts);
+  } catch (err) {
+    throw guard.asDiskFull(err);
+  }
+}
+
+/** @param {string} baseDir @param {any} model @param {any} opts */
+async function downloadModel(
+  baseDir,
+  model,
+  { onProgress, signal, idleTimeoutMs = guard.DOWNLOAD_IDLE_MS, statfs }
+) {
+  // Every file lands in one flat directory: two with the same name (from
+  // different folders of a repo) would overwrite each other.
+  const names = new Set();
+  for (const file of model.files) {
+    if (names.has(file.name)) throw new Error(`Two files of this model have the same name: ${file.name}`);
+    names.add(file.name);
+  }
+
   // Catalog sizes are exact; custom files may omit size metadata. Clamp below
   // 100% until every file has been verified and the completion marker written.
   const total = totalBytes(model) || 1;
@@ -449,12 +528,20 @@ async function download(baseDir, model, { onProgress, signal } = {}) {
   }
   if (received) report(model.files.find((_, i) => !reusable[i].complete)?.name || null);
 
+  // Only the bytes still to fetch need room; a size-less custom file is
+  // checked once its response announces a size.
+  const dir = modelDir(baseDir, model);
+  await fsp.mkdir(dir, { recursive: true });
+  await guard.ensureFreeSpace(dir, totalBytes(model) - received, { statfs });
+
   for (let i = 0; i < model.files.length; i++) {
     const file = model.files[i];
     const state = reusable[i];
     if (state.complete) continue;
     await downloadFile(baseDir, model, file, {
       signal,
+      idleTimeoutMs,
+      statfs,
       partial: state.partial,
       onSize: (size) => {
         if (size <= state.credit) return;

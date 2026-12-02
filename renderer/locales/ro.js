@@ -166,6 +166,11 @@
     "error.serviceRedirect": "{service} a redirecționat către altă adresă — pune adresa finală în Setări",
     "error.serviceAuth": "Eroare {service} {status} — verifică cheia API în Setări",
     "error.serviceStatus": "Eroare {service} {status}",
+
+    // Download guards (main/util/download-guard.js): model and update downloads.
+    "error.downloadStalled": "Descărcarea nu a mai primit date timp de {seconds} s. Verifică conexiunea, apoi încearcă din nou.",
+    "error.diskSpace": "Spațiu liber insuficient pe disc: descărcarea mai are nevoie de aproximativ {needed}, iar liber este doar {available}. Eliberează spațiu, apoi încearcă din nou.",
+    "error.diskFull": "Discul s-a umplut în timpul descărcării. Eliberează spațiu, apoi încearcă din nou.",
     "overlay.pause": "Pauză",
     "overlay.resume": "Reia",
     "overlay.dismiss": "Închide",

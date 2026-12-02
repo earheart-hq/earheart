@@ -162,6 +162,55 @@ test("assetUrl resolves against the feed base when overridden", () => {
   );
 });
 
+// #427 audit 05 N1: the asset path comes from the feed. Dot segments survive
+// encodeURIComponent and the URL parser resolves them, so a feed path like
+// "../../../other/repo/…" would point the download somewhere else on the host.
+test("assetUrl refuses a feed path or version that leaves the release download base", () => {
+  for (const bad of [
+    "../../../other/repo/releases/download/v1/x.exe",
+    "../x.exe",
+    "./x.exe",
+    "a/../../x.exe",
+    "/etc/passwd",
+    "//evil.example/x.exe",
+    "https://evil.example/x.exe",
+    "file:///etc/passwd",
+    "",
+    "a//b.exe",
+  ]) {
+    assert.throws(() => assetUrl(DEFAULT_FEED_BASE, "0.13.0", bad), /Update feed/, `path ${bad}`);
+    assert.throws(
+      () => assetUrl("http://127.0.0.1:8099/dist/", "0.13.0", bad, { overridden: true }),
+      /Update feed/,
+      `overridden path ${bad}`
+    );
+  }
+  for (const version of ["0.13.0/../../../other", "..", "0.13.0/x", "0.13.0?x", "0.13.0#x", ""]) {
+    const url = (() => {
+      try {
+        return assetUrl(DEFAULT_FEED_BASE, version, "x.exe");
+      } catch (err) {
+        assert.match(err.message, /Update feed/);
+        return null;
+      }
+    })();
+    if (url) {
+      assert.ok(
+        url.startsWith("https://github.com/earheart-hq/earheart/releases/download/v"),
+        `${version} -> ${url}`
+      );
+      assert.ok(url.endsWith("/x.exe") && new URL(url).pathname.split("/").length === 7, `${version} -> ${url}`);
+    }
+  }
+});
+
+test("assetUrl still accepts a release asset in a subfolder of the base", () => {
+  assert.strictEqual(
+    assetUrl("file:///tmp/dist", "0.99.0", "nested/Earheart.AppImage", { overridden: true }),
+    "file:///tmp/dist/nested/Earheart.AppImage"
+  );
+});
+
 // EARHEART_UPDATE_FEED is a development aid: a packaged build always reads the
 // release feed, and a dev build takes only https, loopback http or file URLs.
 test("resolveFeedBase ignores the override in packaged builds", () => {

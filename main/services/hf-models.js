@@ -13,7 +13,8 @@
 //
 // Built-in models are pinned to an immutable commit + sha256 (see
 // engines/registry.js). Custom Hugging Face files use the published LFS
-// sha256 when available; we still pin the resolved commit so the download is
+// sha256 when available (and, for small files kept in git rather than LFS,
+// their git blob id); we still pin the resolved commit so the download is
 // reproducible, and we surface gated/private/404 errors clearly.
 
 const HF_HOSTS = new Set(["huggingface.co", "hf.co"]);
@@ -99,7 +100,21 @@ function parseRepoInput(input) {
   return { owner, repo, ref };
 }
 
-async function hfJson(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+async function hfJson(fetchImpl, url, signal, timeoutMs) {
+  return (await hfPage(fetchImpl, url, signal, timeoutMs)).body;
+}
+
+// The URL of a `Link: <…>; rel="next"` header, or null.
+function nextLink(header) {
+  for (const part of String(header || "").split(",")) {
+    const m = part.match(/^\s*<([^>]*)>\s*;(.*)$/);
+    if (m && /(^|;)\s*rel="?next"?\s*(;|$)/i.test(m[2])) return m[1];
+  }
+  return null;
+}
+
+// One JSON response: its body and the next page's URL from the Link header.
+async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
   const requestSignal = signal
@@ -131,7 +146,8 @@ async function hfJson(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
     if (res.status === 404) throw new Error("Model repository not found on Hugging Face");
     if (!res.ok) throw new Error(`Hugging Face returned HTTP ${res.status}`);
     try {
-      return await res.json();
+      const body = await res.json();
+      return { body, next: nextLink(res.headers?.get?.("link")) };
     } catch {
       throw failure("Unexpected response from Hugging Face");
     }
@@ -166,23 +182,78 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
   if (typeof commit !== "string" || !/^[\da-f]{40}$/i.test(commit)) {
     throw new Error("Hugging Face did not report the repository's commit; try again later");
   }
-  const tree = await hfJson(
+  const tree = await treePages(
     fetchImpl,
     `${base}/tree/${encodeURIComponent(commit)}?recursive=true`,
     signal,
     timeoutMs
   );
-  const files = (Array.isArray(tree) ? tree : [])
+  const files = tree
     .filter((e) => e && e.type === "file")
     .map((e) => ({
       path: e.path,
       name: e.path.split("/").pop(),
       bytes: e.size || (e.lfs && e.lfs.size) || 0,
-      ...(typeof e.lfs?.oid === "string" && /^[\da-f]{64}$/i.test(e.lfs.oid)
-        ? { sha256: e.lfs.oid.toLowerCase() }
-        : {}),
+      ...checksumsOf(e),
     }));
   return { commit, files };
+}
+
+// What a tree entry lets us verify. An LFS file has its content's sha256. A
+// file kept in git has none, but its `oid` is the git blob id,
+// sha1("blob <size>\0" + bytes), of exactly what /resolve/ serves. An LFS
+// entry's `oid` hashes the pointer file instead, so it is never used.
+function checksumsOf(e) {
+  if (e.lfs) {
+    return typeof e.lfs.oid === "string" && /^[\da-f]{64}$/i.test(e.lfs.oid)
+      ? { sha256: e.lfs.oid.toLowerCase() }
+      : {};
+  }
+  return typeof e.oid === "string" && /^[\da-f]{40}$/i.test(e.oid)
+    ? { gitBlobSha1: e.oid.toLowerCase() }
+    : {};
+}
+
+// The Hub pages a tree listing (1000 entries a page by default) and links the
+// next page with `Link: <…>; rel="next"` (a cursor URL). Follow it to the end,
+// so a large repo's later shards and quants are not silently missing — but only
+// along the same endpoint: a link to another host, scheme or path, a repeated
+// page, or a listing past MAX_TREE_PAGES fails rather than returning part of it.
+const MAX_TREE_PAGES = 50;
+
+async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
+  const first = new URL(firstUrl);
+  const entries = [];
+  const seen = new Set();
+  let url = firstUrl;
+  while (url) {
+    if (seen.size >= MAX_TREE_PAGES) {
+      throw new Error("This repository's file listing is too large to read");
+    }
+    seen.add(url);
+    const { body, next } = await hfPage(fetchImpl, url, signal, timeoutMs);
+    if (Array.isArray(body)) entries.push(...body);
+    url = null;
+    if (next) {
+      let target;
+      try {
+        target = new URL(next, first);
+      } catch {
+        target = null;
+      }
+      if (
+        !target ||
+        target.protocol !== "https:" ||
+        target.host !== first.host ||
+        target.pathname !== first.pathname ||
+        seen.has(target.href)
+      ) {
+        throw new Error("Hugging Face returned an unexpected file listing; try again later");
+      }
+      url = target.href;
+    }
+  }
+  return entries;
 }
 
 function resolveUrl(owner, repo, commit, filePath) {
@@ -193,14 +264,41 @@ function resolveUrl(owner, repo, commit, filePath) {
 }
 
 // A repo-tree file as a variant lists it: downloadable from the pinned commit,
-// with its LFS checksum when Hugging Face published one.
+// with its LFS checksum or git blob id when Hugging Face published one.
 function toFile({ owner, repo, commit }) {
   return (f) => ({
     name: f.name,
     bytes: f.bytes || undefined,
-    ...(f.sha256 ? { sha256: f.sha256 } : {}),
+    ...checksumFields(f),
     url: resolveUrl(owner, repo, commit, f.path),
   });
+}
+
+function checksumFields(f) {
+  if (f.sha256) return { sha256: f.sha256 };
+  return f.gitBlobSha1 ? { gitBlobSha1: f.gitBlobSha1 } : {};
+}
+
+// The first file name a variant uses twice, or null. The download manager
+// writes a model's files into one flat directory, so two files with the same
+// name from different folders of a repo would overwrite each other (#427
+// audit 05 N4). Keeping the repo's folders on disk would need every saved
+// model's file names, load paths and install markers re-keyed, so a colliding
+// variant is refused instead; it needs an unusual repo layout to happen.
+function duplicateName(files) {
+  const seen = new Set();
+  for (const f of files) {
+    if (seen.has(f.name)) return f.name;
+    seen.add(f.name);
+  }
+  return null;
+}
+
+function collisionMessage(name) {
+  return (
+    `Two files of this version have the same name in different folders (${name}); ` +
+    "Earheart keeps a model's files in one folder, so it can't download it"
+  );
 }
 
 /** The recommended (default-selected) variant for a sorted variants list. */
@@ -211,7 +309,13 @@ function recommendedVariant(variants) {
 // The shape both discoverers return. Sorts best-first by `priority` (lower is
 // better), then smallest download, so variants[0] is the recommended default
 // and anything the ranking doesn't know falls back to the smallest download.
-function rankedResult({ owner, repo, commit }, variants, priority) {
+// A variant whose files collide on name is left out; when that leaves none,
+// the collision is the error.
+function rankedResult({ owner, repo, commit }, allVariants, priority) {
+  const variants = allVariants.filter((v) => !duplicateName(v.files));
+  if (variants.length === 0 && allVariants.length) {
+    throw new Error(collisionMessage(duplicateName(allVariants[0].files)));
+  }
   variants.sort(
     (a, b) => priority(a.label) - priority(b.label) || a.totalBytes - b.totalBytes
   );
@@ -296,8 +400,9 @@ function humanGb(totalBytes) {
 function customNote(repoFull, variant) {
   const gb = humanGb(variant.totalBytes);
   const files = variant.files || [];
-  const checksumNote = files.some((f) => f.sha256)
-    ? files.every((f) => f.sha256) ? " · checksum-verified" : " · partially checksum-verified"
+  const checked = (f) => f.sha256 || f.gitBlobSha1;
+  const checksumNote = files.some(checked)
+    ? files.every(checked) ? " · checksum-verified" : " · partially checksum-verified"
     : " · not checksum-verified";
   return (
     `Runs on this computer · Hugging Face · ${repoFull} · ${variant.label}` +
@@ -311,6 +416,8 @@ function customNote(repoFull, variant) {
 // variant label is (a quant, a precision); `runtime` is the kind's loader
 // config, last in the entry.
 function buildModel(repoFull, variant, { kind, sourceKey, runtime }) {
+  const duplicate = duplicateName(variant.files);
+  if (duplicate) throw new Error(collisionMessage(duplicate));
   const repoName = repoFull.split("/")[1] || repoFull;
   return {
     id: `custom-${slug(repoFull)}-${slug(variant.label)}`,
@@ -323,7 +430,7 @@ function buildModel(repoFull, variant, { kind, sourceKey, runtime }) {
       name: f.name,
       url: f.url,
       bytes: f.bytes,
-      ...(f.sha256 ? { sha256: f.sha256 } : {}),
+      ...checksumFields(f),
     })),
     ...runtime,
   };
