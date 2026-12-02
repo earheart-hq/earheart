@@ -3,7 +3,7 @@
 // where the OS offers secure storage (see main/secret-store.js). Keys are
 // grouped by concern so modules can take just the slice they need.
 
-const { app, safeStorage } = require("electron");
+const { app, safeStorage } = loadElectron();
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { writeFileAtomic } = require("./util/atomic-write");
@@ -15,6 +15,22 @@ const { DEFAULT_STYLE, styleById } = require("./cleanup-styles");
 const { DEFAULT_FORMATTING_STYLE } = require("./formatting-profiles");
 const schema = require("./settings-schema");
 const { unwrapPrompt } = schema;
+
+// Electron's app and safeStorage, read once at load like a plain require so
+// a test's electron stub only has to be in place while this file loads.
+// Without an `electron` module at all (a unit test or plain Node tool that
+// only wants DEFAULTS or deepMerge) both are undefined, as they already are
+// under plain Node with the electron package installed (it exports the
+// binary's path); any other load error still throws.
+/** @returns {Partial<typeof import("electron")>} */
+function loadElectron() {
+  try {
+    return require("electron");
+  } catch (err) {
+    if (err?.code !== "MODULE_NOT_FOUND" || !/'electron'/.test(err.message)) throw err;
+    return {};
+  }
+}
 
 // The invariant core of the cleanup instructions, inlined into the model's user
 // turn (not used as a chat system prompt) — see main/engines/engine-worker.js
@@ -312,7 +328,10 @@ let cached = null;
 let filePath = null;
 
 function settingsPath() {
-  if (!filePath) filePath = path.join(app.getPath("userData"), "settings.json");
+  if (!filePath) {
+    if (typeof app?.getPath !== "function") throw new Error("settings.json needs Electron's app for its userData path");
+    filePath = path.join(app.getPath("userData"), "settings.json");
+  }
   return filePath;
 }
 

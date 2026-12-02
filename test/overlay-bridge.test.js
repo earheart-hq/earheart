@@ -92,3 +92,28 @@ test("whenOverlayReady: a renderer dying mid-load leaves no listener behind for 
   win.webContents.emit("did-finish-load"); // the crash reload
   assert.ok(calls.length <= 1, `settled at most once: ${JSON.stringify(calls)}`);
 });
+
+// hideOverlaySoon: a pending hide is UI housekeeping, so it must not hold the
+// process open by itself. Under Electron the app keeps running and the hide
+// still fires; under plain Node (the unit suite) a ref'd 20 s hide kept
+// test/pipeline.test.js alive ~20 s past its last test, which Node 22's
+// per-file --test-timeout counts against the file.
+test("hideOverlaySoon's timer does not keep the process alive, and still hides", async (t) => {
+  const hidden = [];
+  const windows = { hideOverlay: () => hidden.push("hide") };
+  const { hideOverlaySoon } = withStubs({ [WINDOWS]: windows }, [BRIDGE], () => require(BRIDGE));
+  const handles = [];
+  const realSetTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (...args) => {
+    const handle = realSetTimeout(...args);
+    handles.push(handle);
+    return handle;
+  });
+  hideOverlaySoon({ isCurrent: () => true, phase: () => "idle" }, 1, 5);
+  t.mock.restoreAll();
+  assert.strictEqual(handles.length, 1);
+  assert.strictEqual(handles[0].hasRef(), false);
+  // Keep the loop alive for this test while the unref'd hide comes due.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepStrictEqual(hidden, ["hide"]);
+});

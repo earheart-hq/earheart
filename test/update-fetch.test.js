@@ -94,9 +94,13 @@ test("update metadata fetch reads a body stall net.fetch reports as AbortError a
     ok: true,
     text: () =>
       new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () =>
-          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
-        );
+        // Stands in for the open socket a real body read holds: the deadline
+        // timer is unref'd, so on Node 22 nothing else keeps the loop alive.
+        const socket = setTimeout(() => {}, 60_000);
+        init.signal.addEventListener("abort", () => {
+          clearTimeout(socket);
+          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+        });
       }),
   });
   await assert.rejects(

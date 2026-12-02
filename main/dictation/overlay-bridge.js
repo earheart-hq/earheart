@@ -66,10 +66,13 @@ function whenOverlayReady(win, onReady, onFail) {
 }
 
 // Hide the card after `ms`, unless a new session started in the meantime.
+// Unref'd: a pending hide is no reason to keep the process alive (the app
+// does that anyway; under plain Node it held each test file open for up to
+// 20 s after its last test).
 function hideOverlaySoon(session, sid, ms) {
   setTimeout(() => {
     if (session.isCurrent(sid) && session.phase() === "idle") windows.hideOverlay();
-  }, ms);
+  }, ms).unref();
 }
 
 // The record:start payload for take `sid`, from the settings as it starts.
