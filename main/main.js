@@ -2,7 +2,7 @@
 // between the hotkey, tray, windows and the dictation pipeline.
 
 const path = require("node:path");
-const { app, dialog, session, Notification, powerMonitor, ipcMain } = require("electron");
+const { app, dialog, session, Menu, Notification, powerMonitor, ipcMain } = require("electron");
 const settings = require("./settings");
 const history = require("./history");
 const recordings = require("./recordings");
@@ -28,7 +28,7 @@ const deliver = require("./output/deliver");
 const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
 const { createNotifier, announceStartup, announcePromptOffer, startupDownloads, runStartupDownloads } = require("./setup-notices");
-const { installPermissionHandler, disableSpellchecker } = require("./window-guard");
+const { installPermissionHandler, disableSpellchecker, appMenuTemplate } = require("./window-guard");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
 let palette = null;
@@ -260,6 +260,9 @@ function main() {
     // the app's own pages and nothing else (main/window-guard.js).
     installPermissionHandler(session.defaultSession);
     disableSpellchecker(session.defaultSession);
+    // No Reload or DevTools in a release (window-guard.js appMenuTemplate);
+    // development keeps Electron's default menu.
+    if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)));
 
     // The palette before the first window, so nothing paints in the wrong one.
     appearance.init();
@@ -538,10 +541,18 @@ function main() {
     palette?.close();
     windows.destroyOverlay();
     // Put lowered output back before exiting (bounded, best effort; a marker
-    // covers the rest on the next launch), then quit again.
-    if (ducking.holding()) {
+    // covers the rest on the next launch), and the user's clipboard if a
+    // paste's restore is still due (or the transcript stays on it; on X11
+    // without a clipboard manager the clipboard goes with the process). Then
+    // quit again: both report nothing pending on the second pass.
+    const waits = [];
+    if (ducking.holding()) waits.push(ducking.shutdown(2000));
+    if (deliver.restorePending()) {
+      waits.push(Promise.race([deliver.settlePendingRestore(), new Promise((resolve) => setTimeout(resolve, 1000))]));
+    }
+    if (waits.length) {
       event.preventDefault();
-      ducking.shutdown(2000).finally(() => app.quit());
+      Promise.allSettled(waits).finally(() => app.quit());
     }
   });
 

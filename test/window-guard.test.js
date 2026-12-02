@@ -13,7 +13,29 @@ const {
   shouldGrantPermission,
   installPermissionHandler,
   disableSpellchecker,
+  appMenuTemplate,
 } = require("../main/window-guard");
+
+// Every role a menu template uses, nested submenus included.
+function menuRoles(items) {
+  return items.flatMap((item) => [item.role, ...menuRoles(item.submenu || [])]).filter(Boolean);
+}
+
+test("the packaged app menu keeps editing and window keys, and drops reload and DevTools", () => {
+  // Reload would drop a correction draft or a half-done wizard with no
+  // confirm; DevTools would hand the bridge to whoever is at the keyboard.
+  for (const platform of ["darwin", "win32", "linux"]) {
+    const roles = menuRoles(appMenuTemplate(platform));
+    assert.ok(roles.includes("editMenu"), `${platform}: copy and paste keep their shortcuts`);
+    assert.ok(roles.includes("windowMenu"), platform);
+    // Close Window (Cmd+W) on macOS, Quit elsewhere.
+    assert.ok(roles.includes("fileMenu"), platform);
+    for (const banned of ["viewMenu", "reload", "forceReload", "toggleDevTools"]) {
+      assert.ok(!roles.includes(banned), `${platform}: no ${banned}`);
+    }
+  }
+  assert.ok(menuRoles(appMenuTemplate("darwin")).includes("appMenu"), "macOS keeps Hide and Quit");
+});
 
 test("disableSpellchecker turns the session's spellchecker off and clears its languages", () => {
   // Probed on Linux, Electron 45: the session downloads en-US Hunspell
@@ -76,9 +98,35 @@ test("permissions: only microphone and clipboard-write, and only for app pages",
   assert.strictEqual(shouldGrantPermission("notifications", page("settings.html")), false);
 });
 
+// A session that records the three handlers installPermissionHandler sets.
+function fakeSession() {
+  const handlers = {};
+  return {
+    handlers,
+    setPermissionRequestHandler: (h) => (handlers.request = h),
+    setPermissionCheckHandler: (h) => (handlers.check = h),
+    setDevicePermissionHandler: (h) => (handlers.device = h),
+  };
+}
+
+test("permissions: the microphone is audio-only, and only for the pages that record", () => {
+  // Overlay records; Settings and the wizard run the microphone picker/test.
+  for (const name of ["overlay.html", "settings.html", "wizard.html"]) {
+    assert.ok(shouldGrantPermission("media", page(name), ["audio"]), name);
+  }
+  // The correction, palette and command cards never open a stream.
+  for (const name of ["correction.html", "palette.html", "command.html"]) {
+    assert.strictEqual(shouldGrantPermission("media", page(name), ["audio"]), false, name);
+  }
+  // A camera, alone or alongside the microphone, is never granted.
+  assert.strictEqual(shouldGrantPermission("media", page("overlay.html"), ["video"]), false);
+  assert.strictEqual(shouldGrantPermission("media", page("settings.html"), ["audio", "video"]), false);
+});
+
 test("the installed handler judges the requesting URL, falling back to the page URL", () => {
-  let handler;
-  installPermissionHandler({ setPermissionRequestHandler: (h) => (handler = h) });
+  const session = fakeSession();
+  installPermissionHandler(session);
+  const handler = session.handlers.request;
   const ask = (permission, details, pageUrl) => {
     let granted;
     handler({ getURL: () => pageUrl }, permission, (v) => (granted = v), details);
@@ -88,6 +136,27 @@ test("the installed handler judges the requesting URL, falling back to the page 
   assert.strictEqual(ask("media", { requestingUrl: "https://evil/" }, page("overlay.html")), false);
   assert.strictEqual(ask("media", {}, page("settings.html")), true);
   assert.strictEqual(ask("media", undefined, "https://evil/"), false);
+  assert.strictEqual(ask("media", { requestingUrl: page("overlay.html"), mediaTypes: ["audio"] }), true);
+  assert.strictEqual(ask("media", { requestingUrl: page("overlay.html"), mediaTypes: ["video"] }), false);
+  assert.strictEqual(ask("media", { requestingUrl: page("palette.html"), mediaTypes: ["audio"] }), false);
+});
+
+test("permission checks follow the same policy, and device pickers are refused", () => {
+  // Without a check handler Electron answers every check (permissions.query,
+  // device labels) with true, for any page.
+  const session = fakeSession();
+  installPermissionHandler(session);
+  const check = (permission, details, pageUrl) =>
+    session.handlers.check(pageUrl === null ? null : { getURL: () => pageUrl }, permission, "file:///", details);
+  assert.strictEqual(check("media", { requestingUrl: page("overlay.html"), mediaType: "audio" }), true);
+  assert.strictEqual(check("media", { mediaType: "audio" }, page("settings.html")), true);
+  assert.strictEqual(check("media", { requestingUrl: page("overlay.html"), mediaType: "video" }), false);
+  assert.strictEqual(check("media", { requestingUrl: page("command.html"), mediaType: "audio" }), false);
+  assert.strictEqual(check("media", { requestingUrl: "https://evil/", mediaType: "audio" }), false);
+  assert.strictEqual(check("media", {}, null), false);
+  assert.strictEqual(check("geolocation", { requestingUrl: page("overlay.html") }), false);
+  assert.strictEqual(check("clipboard-sanitized-write", { requestingUrl: page("settings.html") }), true);
+  assert.strictEqual(session.handlers.device({ deviceType: "usb", origin: "file://" }), false);
 });
 
 function fakeWebContents() {

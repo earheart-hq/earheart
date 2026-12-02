@@ -75,6 +75,28 @@ test("parseRepoInput rejects non-Hugging-Face and malformed input", () => {
   assert.throws(() => parseRepoInput(""), /Paste a Hugging Face/);
 });
 
+test("parseRepoInput rejects dot segments, which the URL parser would resolve away", () => {
+  for (const input of ["../..", "owner/..", "./repo", "https://huggingface.co/owner/%2E%2E"]) {
+    assert.throws(() => parseRepoInput(input), /Not a Hugging Face URL or owner\/model|model repo/, input);
+  }
+});
+
+// A listing pinned to a branch would let the bytes change between listing and
+// download, or between a partial download and its resume.
+test("discovery refuses a repo whose commit is not a full commit hash", async () => {
+  for (const info of [{}, { sha: "" }, { sha: "main" }, { sha: "c".repeat(39) }, { sha: 42 }]) {
+    const fetchImpl = stubFetch([
+      ["/tree/", { body: [{ type: "file", path: "m-Q4_K_M.gguf", size: 1 }] }],
+      ["/api/models/", { body: info }],
+    ]);
+    await assert.rejects(
+      listGgufQuants({ owner: "u", repo: "r", ref: "main" }, fetchImpl),
+      /commit/,
+      JSON.stringify(info)
+    );
+  }
+});
+
 test("quantOf reads the quantization token from a filename", () => {
   assert.strictEqual(quantOf("gemma-3-1b-it-Q4_K_M.gguf"), "Q4_K_M");
   assert.strictEqual(quantOf("model.IQ4_XS.gguf"), "IQ4_XS");
@@ -91,13 +113,13 @@ test("listGgufQuants groups quants, pins the commit, and recommends Q4", async (
       { type: "file", path: "gemma-3-1b-it-imatrix.gguf", size: 9000 },
       { type: "file", path: "README.md", size: 10 },
     ] }],
-    ["/api/models/", { body: { sha: "deadbeefcommit", gated: false } }],
+    ["/api/models/", { body: { sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", gated: false } }],
   ]);
 
   const out = await listGgufQuants({ owner: "u", repo: "r" }, fetchImpl);
 
   assert.strictEqual(out.repo, "u/r");
-  assert.strictEqual(out.commit, "deadbeefcommit");
+  assert.strictEqual(out.commit, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
   assert.strictEqual(out.recommended, "Q4_K_M");
   assert.deepStrictEqual(out.variants.map((v) => v.label), ["Q4_K_M", "Q8_0", "Q2_K"]);
   // README is excluded; each quant is one file with a commit-pinned resolve URL.
@@ -107,7 +129,7 @@ test("listGgufQuants groups quants, pins the commit, and recommends Q4", async (
   assert.strictEqual(q4.files[0].sha256, "a".repeat(64));
   assert.strictEqual(
     q4.files[0].url,
-    "https://huggingface.co/u/r/resolve/deadbeefcommit/gemma-3-1b-it-Q4_K_M.gguf"
+    "https://huggingface.co/u/r/resolve/deadbeefdeadbeefdeadbeefdeadbeefdeadbeef/gemma-3-1b-it-Q4_K_M.gguf"
   );
 });
 
@@ -117,7 +139,7 @@ test("listGgufQuants collapses sharded quants into one entry", async () => {
       { type: "file", path: "model-Q4_K_M-00002-of-00002.gguf", size: 50, lfs: { oid: "not-a-sha1" } },
       { type: "file", path: "model-Q4_K_M-00001-of-00002.gguf", size: 50, lfs: { oid: "c".repeat(40) } },
     ] }],
-    ["/api/models/", { body: { sha: "c1" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listGgufQuants({ owner: "u", repo: "r" }, fetchImpl);
@@ -133,7 +155,7 @@ test("listGgufQuants collapses sharded quants into one entry", async () => {
 });
 
 test("listGgufQuants rejects gated repos and repos with no GGUF", async () => {
-  const gated = stubFetch([["/api/models/", { body: { sha: "c", gated: "manual" } }]]);
+  const gated = stubFetch([["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc", gated: "manual" } }]]);
   await assert.rejects(listGgufQuants({ owner: "u", repo: "r" }, gated), /gated/);
 
   const projectorOnly = stubFetch([
@@ -141,7 +163,7 @@ test("listGgufQuants rejects gated repos and repos with no GGUF", async () => {
       { type: "file", path: "mmproj-only.gguf", size: 1000 },
       { type: "file", path: "model-imatrix.gguf", size: 1000 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(
     listGgufQuants({ owner: "u", repo: "r" }, projectorOnly),
@@ -150,7 +172,7 @@ test("listGgufQuants rejects gated repos and repos with no GGUF", async () => {
 
   const noGguf = stubFetch([
     ["/tree/", { body: [{ type: "file", path: "README.md", size: 1 }] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(listGgufQuants({ owner: "u", repo: "r" }, noGguf), /No language-model GGUF files/);
 });
@@ -238,7 +260,7 @@ test("discovery breaks a rank tie with the smaller download, for both kinds", as
         { type: "file", path: "big.gguf", size: 900 },
         { type: "file", path: "small.gguf", size: 100 },
       ] }],
-      ["/api/models/", { body: { sha: "c" } }],
+      ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
     ])
   );
   assert.deepStrictEqual(gguf.variants.map((v) => v.label), ["small", "big"]);
@@ -257,7 +279,7 @@ test("discovery breaks a rank tie with the smaller download, for both kinds", as
         { type: "file", path: "joiner.bnb4.onnx", size: 1 },
         { type: "file", path: "tokens.txt", size: 1 },
       ] }],
-      ["/api/models/", { body: { sha: "c" } }],
+      ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
     ])
   );
   assert.deepStrictEqual(stt.variants.map((v) => v.label), ["bnb4", "q4"]);
@@ -272,7 +294,7 @@ test("listSttVariants says when the roles never share a precision", async () => 
       { type: "file", path: "joiner.int8.onnx", size: 1 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(
     listSttVariants({ owner: "u", repo: "parakeet" }, fetchImpl),
@@ -349,14 +371,14 @@ test("listSttVariants finds an int8 transducer bundle and pins the commit", asyn
       { type: "file", path: "tokens.txt", size: 1 },
       { type: "file", path: "test_wavs/0.wav", size: 100 },
     ] }],
-    ["/api/models/", { body: { sha: "sttcommit" } }],
+    ["/api/models/", { body: { sha: "0123456789abcdef0123456789abcdef01234567" } }],
   ]);
 
   const out = await listSttVariants(
     { owner: "csukuangfj", repo: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8" },
     fetchImpl
   );
-  assert.strictEqual(out.commit, "sttcommit");
+  assert.strictEqual(out.commit, "0123456789abcdef0123456789abcdef01234567");
   assert.strictEqual(out.recommended, "int8");
   assert.strictEqual(out.variants.length, 1);
   const v = out.variants[0];
@@ -368,7 +390,7 @@ test("listSttVariants finds an int8 transducer bundle and pins the commit", asyn
   ]);
   assert.strictEqual(
     v.files[0].url,
-    "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/sttcommit/encoder.int8.onnx"
+    "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/0123456789abcdef0123456789abcdef01234567/encoder.int8.onnx"
   );
   // The NeMo repo name selects the nemo transducer flavor.
   assert.deepStrictEqual(v.sherpa, {
@@ -390,7 +412,7 @@ test("listSttVariants includes external-data sidecars with the fp32 variant only
       { type: "file", path: "joiner.onnx", size: 6 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "u", repo: "parakeet-mixed" }, fetchImpl);
@@ -419,7 +441,7 @@ test("listSttVariants uses the generic transducer type for non-NeMo repos", asyn
       { type: "file", path: "joiner-epoch-99-avg-1.onnx", size: 6 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "u", repo: "zipformer-en" }, fetchImpl);
@@ -438,7 +460,7 @@ test("listSttVariants finds nested onnx/ weights and labels their quantizations"
       { type: "file", path: "onnx/joiner_model.onnx", size: 6 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "onnx-community", repo: "zipformer-ONNX" }, fetchImpl);
@@ -451,7 +473,7 @@ test("listSttVariants finds nested onnx/ weights and labels their quantizations"
   ]);
   assert.strictEqual(
     out.variants[0].files[0].url,
-    "https://huggingface.co/onnx-community/zipformer-ONNX/resolve/c/onnx/encoder_model_fp16.onnx"
+    "https://huggingface.co/onnx-community/zipformer-ONNX/resolve/cccccccccccccccccccccccccccccccccccccccc/onnx/encoder_model_fp16.onnx"
   );
 });
 
@@ -466,7 +488,7 @@ test("listSttVariants reads the precision from a per-precision directory", async
       { type: "file", path: "joiner.onnx", size: 10 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "u", repo: "zipformer-en" }, fetchImpl);
@@ -487,7 +509,7 @@ test("listSttVariants says what it found when a repo has ONNX but no transducer"
       { type: "file", path: "onnx/model_quantized.onnx", size: 92_361_116 },
       { type: "file", path: "voices/af_bella.bin", size: 522_240 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(
     listSttVariants({ owner: "onnx-community", repo: "Kokoro-82M-v1.0-ONNX" }, kokoro),
@@ -504,7 +526,7 @@ test("listSttVariants says what it found when a repo has ONNX but no transducer"
 test("listSttVariants rejects repos that are not transducer bundles", async () => {
   const noOnnx = stubFetch([
     ["/tree/", { body: [{ type: "file", path: "model.gguf", size: 1 }] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(listSttVariants({ owner: "u", repo: "r" }, noOnnx), /No \.onnx files/);
 
@@ -514,7 +536,7 @@ test("listSttVariants rejects repos that are not transducer bundles", async () =
       { type: "file", path: "decoder.onnx", size: 1 },
       { type: "file", path: "joiner.onnx", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(listSttVariants({ owner: "u", repo: "r" }, noTokens), /tokens\.txt/);
 
@@ -523,7 +545,7 @@ test("listSttVariants rejects repos that are not transducer bundles", async () =
       { type: "file", path: "encoder.onnx", size: 1 },
       { type: "file", path: "tokens.txt", size: 1 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
   await assert.rejects(listSttVariants({ owner: "u", repo: "r" }, incomplete), /no decoder/);
 });
@@ -542,7 +564,7 @@ test("listSttVariants finds a Whisper export and omits the joiner", async () => 
       { type: "file", path: "tiny.en-tokens.txt", size: 835_554 },
       { type: "file", path: "test_wavs/0.wav", size: 212_044 },
     ] }],
-    ["/api/models/", { body: { sha: "whispercommit" } }],
+    ["/api/models/", { body: { sha: "fedcba9876543210fedcba9876543210fedcba98" } }],
   ]);
 
   const out = await listSttVariants(
@@ -577,7 +599,7 @@ test("listSttVariants pairs a prefixed tokens file with its own bundle", async (
       { type: "file", path: "small.en-decoder.int8.onnx", size: 262 },
       { type: "file", path: "small.en-tokens.txt", size: 9 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "u", repo: "sherpa-onnx-whisper-pair" }, fetchImpl);
@@ -598,7 +620,7 @@ test("listSttVariants keeps Whisper external-data weights with the fp32 variant"
       { type: "file", path: "turbo-decoder.int8.onnx", size: 361_080_764 },
       { type: "file", path: "turbo-tokens.txt", size: 816_730 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   const out = await listSttVariants({ owner: "csukuangfj", repo: "sherpa-onnx-whisper-turbo" }, fetchImpl);
@@ -623,7 +645,7 @@ test("listSttVariants points optimum ONNX exports at a sherpa conversion", async
       { type: "file", path: "onnx/decoder_model_merged.onnx", size: 477_928_888 },
       { type: "file", path: "tokenizer.json", size: 2_480_617 },
     ] }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 
   await assert.rejects(
@@ -643,7 +665,7 @@ test("listSttVariants points optimum ONNX exports at a sherpa conversion", async
 function seq2seqTree(names = ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"]) {
   return stubFetch([
     ["/tree/", { body: names.map((p) => ({ type: "file", path: p, size: 1 })) }],
-    ["/api/models/", { body: { sha: "c" } }],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
   ]);
 }
 
@@ -750,7 +772,7 @@ test("buildSttModel preserves discovered checksums on the saved model entry", as
       { type: "file", path: "joiner.int8.onnx", size: 6 },
       { type: "file", path: "tokens.txt", size: 1, lfs: { oid: "not-an-oid" } },
     ] }],
-    ["/api/models/", { body: { sha: "sttcommit" } }],
+    ["/api/models/", { body: { sha: "0123456789abcdef0123456789abcdef01234567" } }],
   ]);
   const discovered = await listSttVariants(
     { owner: "csukuangfj", repo: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8" },
