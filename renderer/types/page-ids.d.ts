@@ -10,6 +10,7 @@ type ById<Ids> = <K extends string>(
 /** renderer/settings.html */
 interface SettingsPageIds {
   "save-status": "p";
+  "save-retry": "button";
   "commands-status": "p";
   "commands": "button";
   "commands-shortcut": "span";

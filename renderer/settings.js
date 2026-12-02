@@ -1450,10 +1450,12 @@ export function markClean() {
 // The timer that clears a passing message ("Saved"); errors stay until the
 // next save settles them.
 let saveStatusTimer;
-/** @param {string} text @param {"" | "ok" | "err"} [kind] */
-function setSaveStatus(text, kind = "") {
+/** @param {string} text @param {"" | "ok" | "err"} [kind] @param {{ retry?: boolean }} [options] */
+function setSaveStatus(text, kind = "", { retry = false } = {}) {
   const line = $("save-status");
   clearTimeout(saveStatusTimer);
+  // Retry is offered only beside the refusal it retries.
+  $("save-retry").hidden = !retry;
   line.textContent = text;
   // One line in the header; a longer reason is still there in full on hover
   // and to a screen reader.
@@ -1514,6 +1516,10 @@ export function applyAgain() {
   lastSent = null;
   requestSave();
 }
+
+// A refused save isn't retried until the form changes; the header's Retry
+// sends it again as it is.
+$("save-retry").addEventListener("click", applyAgain);
 
 // Whether a save is in flight or queued behind one.
 export const saveInFlight = () => saving || saveQueued;
@@ -1744,7 +1750,7 @@ async function saveSettings() {
   try {
     downloads = await missingModels(next);
   } catch (err) {
-    setSaveStatus(i18n.t("rt.notSavedMessage", { message: err.message }), "err");
+    setSaveStatus(i18n.t("rt.notSavedMessage", { message: err.message }), "err", { retry: true });
     lastSent = sentSignature;
     return;
   }
@@ -1864,7 +1870,7 @@ async function saveSettings() {
     // A rejected save: nothing changed on disk. Keep what was sent as the
     // last attempt, so it isn't retried until the form changes again.
     lastSent = sentSignature;
-    setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: err.message }), "err");
+    setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: err.message }), "err", { retry: true });
     return;
   } finally {
     pendingSaveSnapshot = null;

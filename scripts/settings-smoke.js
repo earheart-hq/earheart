@@ -3176,6 +3176,92 @@ app.whenReady().then(async () => {
         }
       }
 
+      // A refused save (main answers { ok: false, error }: nothing written)
+      // keeps the sent values in the form and says it couldn't save. It is
+      // not retried on its own, but a later change sends the refused value
+      // with the new one, and the header's Retry sends it again as it is.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        const realSave = invokeHandlers.get("settings:save");
+        const requests = [];
+        let refuse = 1;
+        ipcMain.removeHandler("settings:save");
+        registerHandler("settings:save", (event, request) => {
+          requests.push(request);
+          if (refuse > 0) {
+            refuse--;
+            return { ok: false, error: "Couldn't write the settings file (smoke)" };
+          }
+          return realSave(event, request);
+        });
+        const header = () =>
+          run(`JSON.stringify({
+            text: document.getElementById("save-status").textContent,
+            err: document.getElementById("save-status").classList.contains("err"),
+            retry: !document.getElementById("save-retry").hidden,
+            maxSeconds: Number(document.getElementById("max-seconds").value),
+            idle: Number(document.getElementById("idle-unload").value),
+          })`).then(JSON.parse);
+        const change = (id) =>
+          run(`(() => {
+            const field = document.getElementById(${JSON.stringify(id)});
+            const value = Number(field.value);
+            field.value = String(value === Number(field.max) ? value - 1 : value + 1);
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            return Number(field.value);
+          })()`);
+        try {
+          const savedBefore = savedJson().audio.maxRecordingSeconds;
+          const refusedValue = await change("max-seconds");
+          const refused = await waitFor(
+            () => header().then((h) => h.err && h),
+            "a refused save never said it couldn't save"
+          );
+          check(
+            "a refused save keeps the sent value in the form, says it couldn't save, and offers Retry",
+            refused.text === "Could not save: Couldn't write the settings file (smoke)" &&
+              refused.retry &&
+              refused.maxSeconds === refusedValue &&
+              requests.length === 1 &&
+              savedJson().audio.maxRecordingSeconds === savedBefore,
+            JSON.stringify({ refused, requests: requests.length })
+          );
+          // A later change: the next request carries the refused value too.
+          const idleValue = await change("idle-unload");
+          await waitFor(() => Promise.resolve(requests.length >= 2), "a change after a refused save sent nothing");
+          await waitForSaved(saveWin, "the change after a refused save was not saved");
+          const second = requests[1].settings;
+          check(
+            "a change after a refused save re-sends the refused value with it",
+            second.audio.maxRecordingSeconds === refusedValue &&
+              second.engines.idleUnloadMinutes === idleValue &&
+              savedJson().audio.maxRecordingSeconds === refusedValue &&
+              savedJson().engines.idleUnloadMinutes === idleValue &&
+              (await header()).retry === false,
+            JSON.stringify({ sent: { max: second.audio.maxRecordingSeconds, idle: second.engines.idleUnloadMinutes } })
+          );
+          // Refused again: Retry sends the same form once more, unchanged.
+          refuse = 1;
+          const retriedValue = await change("max-seconds");
+          await waitFor(() => header().then((h) => h.err && h.retry), "the second refusal never offered Retry");
+          const before = requests.length;
+          await run(`document.getElementById("save-retry").click(); true`);
+          await waitFor(() => Promise.resolve(requests.length > before), "Retry sent nothing");
+          await waitForSaved(saveWin, "Retry did not save");
+          check(
+            "Retry after a refused save sends the form again and saves it",
+            requests[before].settings.audio.maxRecordingSeconds === retriedValue &&
+              savedJson().audio.maxRecordingSeconds === retriedValue &&
+              (await header()).retry === false,
+            JSON.stringify({ sent: requests[before].settings.audio.maxRecordingSeconds, retriedValue })
+          );
+        } finally {
+          ipcMain.removeHandler("settings:save");
+          registerHandler("settings:save", realSave);
+          await clickClose(saveWin);
+        }
+      }
+
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
       {

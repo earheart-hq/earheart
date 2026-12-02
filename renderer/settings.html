@@ -21,6 +21,8 @@
       <!-- Changes apply as they are made; this line says what happened to the
            last one (Saving…, Saved, or why it wasn't). -->
       <p id="save-status" class="status save-line" role="status" aria-live="polite"></p>
+      <!-- Shown after a refused save: sends the form again as it is. -->
+      <button type="button" id="save-retry" class="ghost" hidden data-i18n="rt.retry">Retry</button>
       <p id="commands-status" class="status" role="status"></p>
       <button type="button" id="commands" class="ghost"><span data-i18n="tray.commands">Commands…</span> <span id="commands-shortcut"></span></button>
     </header>
