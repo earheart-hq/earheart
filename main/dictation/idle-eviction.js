@@ -29,7 +29,7 @@ function createIdleEviction({ isIdle }) {
   // retry below; the setting still gates whether we arm at all.
   function arm(delayMs) {
     cancel();
-    const minutes = settings.get().engines?.idleUnloadMinutes ?? 0;
+    const minutes = settings.peek().engines?.idleUnloadMinutes ?? 0;
     if (!minutes || minutes <= 0) return; // 0 = keep models resident
     retrying = delayMs !== undefined;
     timer = setTimeout(() => {

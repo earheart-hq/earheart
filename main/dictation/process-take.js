@@ -132,7 +132,8 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   }
 
   async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dictation", formatting: retryFormatting } = {}) {
-    const cfg = settings.get();
+    // Read-only for the whole take: a frozen snapshot, not a copy (settings.peek).
+    const cfg = settings.peek();
     // Snapshot the committed chunk decodes BEFORE cancelling the live preview
     // (cancel resets them): they are the final transcript's prefix, so the
     // final pass only decodes the audio tail. A retry has no live preview of its
@@ -147,13 +148,6 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
     const controller = new AbortController();
     session.abortController = controller;
     const { signal } = controller;
-    // A view over the captured ArrayBuffer, not a copy. A retry hands back the
-    // held take's Buffer, which Buffer.from would copy whole — nothing writes
-    // to it, so it is used as it is.
-    const wav = Buffer.isBuffer(wavArrayBuffer) ? wavArrayBuffer : Buffer.from(wavArrayBuffer);
-    // The snippet tags' values (#334) are fixed here, as the take stops: the
-    // clipboard is the user's own until delivery replaces it.
-    const snippetValues = await snippetContext(cfg.snippets);
     // Once deliver() returns, the words are on the clipboard or pasted; a later
     // failure (the done card) must not tell the user they were lost.
     let delivered = false;
@@ -161,25 +155,38 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
     // cleanup fails, History when delivery does); before it, only the audio.
     let transcribed = false;
     const stale = () => !session.isCurrent(sid) || signal.aborted;
-    // The take's frozen formatting: a retry reuses the failed take's own.
-    const formatting = retry ? retryFormatting || DEFAULT_FORMATTING : await takes.formattingFor(sid);
-    const cleanupCfg = withFormatting(cfg.cleanup, formatting);
-
-    const builtinCleanup = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
-    if (builtinCleanup) {
-      // Free the cleanup worker NOW: an in-flight live-preview clean would
-      // otherwise keep generating and the final clean would queue behind it.
-      engines.cancelClean();
-      // Prefill-ahead: the committed text is a known prefix of the final
-      // transcript, so its prompt prefix can be evaluated on the cleanup worker
-      // WHILE the tail decodes on the STT worker. The final clean then only
-      // prefills the tail's words before generating. Best effort.
-      if (assembly && !assembly.broken && assembly.committedRaw) {
-        cleanup.primeLogged(cleanupCfg, sid, assembly.committedRaw);
-      }
-    }
+    // Set first thing in the try: everything after the dispatch above runs
+    // inside it, so a throw anywhere still reaches the catch and the finally
+    // (the session back to idle). The catch copes with neither being set yet.
+    let wav = null;
+    let formatting = DEFAULT_FORMATTING;
 
     try {
+      // A view over the captured ArrayBuffer, not a copy. A retry hands back the
+      // held take's Buffer, which Buffer.from would copy whole — nothing writes
+      // to it, so it is used as it is.
+      wav = Buffer.isBuffer(wavArrayBuffer) ? wavArrayBuffer : Buffer.from(wavArrayBuffer);
+      // The snippet tags' values (#334) are fixed here, as the take stops: the
+      // clipboard is the user's own until delivery replaces it.
+      const snippetValues = await snippetContext(cfg.snippets);
+      // The take's frozen formatting: a retry reuses the failed take's own.
+      formatting = retry ? retryFormatting || DEFAULT_FORMATTING : await takes.formattingFor(sid);
+      const cleanupCfg = withFormatting(cfg.cleanup, formatting);
+
+      const builtinCleanup = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
+      if (builtinCleanup) {
+        // Free the cleanup worker NOW: an in-flight live-preview clean would
+        // otherwise keep generating and the final clean would queue behind it.
+        engines.cancelClean();
+        // Prefill-ahead: the committed text is a known prefix of the final
+        // transcript, so its prompt prefix can be evaluated on the cleanup worker
+        // WHILE the tail decodes on the STT worker. The final clean then only
+        // prefills the tail's words before generating. Best effort.
+        if (assembly && !assembly.broken && assembly.committedRaw) {
+          cleanup.primeLogged(cleanupCfg, sid, assembly.committedRaw);
+        }
+      }
+
       overlayStatus("transcribing");
       const { text: raw, partial } = await transcribeWithEstimate(
         wav,
@@ -356,9 +363,11 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       // Only one take is held. When one already is (the service is still down
       // and the user tried again), keep the longer: a quick "testing?" must not
       // replace the five minutes it was testing for.
-      const held = transcribed ? null : hold.failedTake.info();
+      // No audio (it failed before the take's buffer existed): nothing to hold.
+      const holdable = !transcribed && !!wav;
+      const held = holdable ? hold.failedTake.info() : null;
       const earlier = !!held && held.bytes > wav.length;
-      const kept = transcribed ? null : earlier ? held : hold.failedTake.keep(wav);
+      const kept = !holdable ? null : earlier ? held : hold.failedTake.keep(wav);
       if (kept && !earlier) hold.setFormatting(formatting);
       overlayStatus("error", {
         message: describeError(err),

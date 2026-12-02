@@ -10,6 +10,7 @@ const { createPersistedRtfEstimator } = require("../util/rtf");
 const { wavDurationSec, wavSliceFromFrame } = require("../util/wav");
 const { transcribeChunked, transcribeRemote } = require("../chunked-decode");
 const { withRetry } = require("../util/retry");
+const { cancelledError } = require("../util/cancelled");
 const { sendProgress, retryNotice } = require("./overlay-bridge");
 
 // The final STT decode exposes no progress, so the transcribing bar runs on an
@@ -181,7 +182,7 @@ async function transcribeLive(wav, sttCfg, signal) {
     // here would only compete with the recording's next chunk.
     recover: false,
   });
-  if (result.stale) throw new Error("aborted");
+  if (result.stale) throw cancelledError("aborted");
   if (result.partial) {
     const err = new Error("live chunk decode incomplete");
     if (result.text) err.partialText = result.text;

@@ -29,7 +29,7 @@ function init() {
     backends: candidates(process.platform, run, { timeoutMs: timeout }),
     store: createFileStore(path.join(app.getPath("userData"), MARKER_FILE)),
     getConfig: () => {
-      const audio = settings.get().audio || {};
+      const audio = settings.peek().audio || {};
       return { enabled: audio.duckOtherAudio, levelPercent: audio.duckLevelPercent };
     },
     logger,

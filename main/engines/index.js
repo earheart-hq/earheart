@@ -13,6 +13,7 @@ const { cleanContextFor, cleanTranscriptBudget } = require("../util/clean-budget
 const { cleanupTurnPrefix } = require("../util/cleanup-turn");
 const { checkCleanupOutput } = require("../util/cleanup-output");
 const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, transformError } = require("../util/transform-turn");
+const { cancelledError } = require("../util/cancelled");
 const { unsupportedSttFamily } = require("../services/hf-models");
 
 // STT and cleanup each get their own worker process so they run in parallel and
@@ -210,7 +211,7 @@ async function ensureStt(modelId) {
  * @param {{ onDecodeMs?: (ms: number) => void }} [opts]
  */
 async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
-  if (signal?.aborted) throw new Error("aborted");
+  if (signal?.aborted) throw cancelledError("aborted");
   await ensureStt(cfg.builtin.model);
   const bytes = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   // Copy out an exact-length ArrayBuffer for the worker. Electron's
@@ -358,7 +359,7 @@ function cancelClean() {
  * @param {{ onProgress?: (fraction: number) => void, maxRecordingSeconds?: number }} [opts]
  */
 async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds } = {}) {
-  if (signal?.aborted) throw new Error("aborted");
+  if (signal?.aborted) throw cancelledError("aborted");
   const model = cleanupModel(cfg.builtin.model, { maxRecordingSeconds });
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
   const operationId = ++cleanupOperationId;
@@ -374,7 +375,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
   if (signal?.aborted) abort();
   try {
     const cleaned = await pending;
-    if (signal?.aborted) throw new Error("aborted");
+    if (signal?.aborted) throw cancelledError("aborted");
     if (typeof cleaned !== "string" || cleaned.trim().length === 0) {
       throw new Error("Cleanup returned no usable text");
     }
@@ -397,7 +398,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
  * @param {{ cleanupModelId?: string, maxRecordingSeconds?: number }} [opts]
  */
 async function transform({ instruction, selection = "" }, cfg, signal, { cleanupModelId, maxRecordingSeconds } = {}) {
-  if (signal?.aborted) throw new Error("aborted");
+  if (signal?.aborted) throw cancelledError("aborted");
   const model = cleanupModel(cleanupModelId, { maxRecordingSeconds });
   const operationId = ++cleanupOperationId;
   const abort = () => {
@@ -414,7 +415,7 @@ async function transform({ instruction, selection = "" }, cfg, signal, { cleanup
   if (signal?.aborted) abort();
   try {
     const text = await pending;
-    if (signal?.aborted) throw new Error("aborted");
+    if (signal?.aborted) throw cancelledError("aborted");
     if (typeof text !== "string" || text.trim().length === 0) throw transformError("TRANSFORM_EMPTY");
     return text;
   } finally {

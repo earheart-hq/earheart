@@ -17,6 +17,7 @@ const path = require("node:path");
 const { createAudioStore } = require("./audio-store");
 const history = require("./history");
 const logger = require("./util/logger");
+const { cancelledError } = require("./util/cancelled");
 
 let store = null;
 
@@ -178,12 +179,12 @@ function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now 
       const retry = { seq, at: new Date(now()).toISOString() };
       try {
         // A dictation that started during the read cancelled this already.
-        if (controller.signal.aborted) throw new Error("cancelled");
+        if (controller.signal.aborted) throw cancelledError("cancelled");
         const { text: raw, partial } = await transcribe(audio.wav, controller.signal);
-        if (controller.signal.aborted) throw new Error("cancelled");
+        if (controller.signal.aborted) throw cancelledError("cancelled");
         Object.assign(retry, { raw, text: raw, cleaned: false });
         if (raw) Object.assign(retry, await clean(raw, controller.signal));
-        if (controller.signal.aborted) throw new Error("cancelled");
+        if (controller.signal.aborted) throw cancelledError("cancelled");
         retry.status = "done";
         if (partial) retry.incomplete = true;
       } catch (err) {
