@@ -409,9 +409,7 @@ function customNote(repoFull, variant) {
       ? " · checksum-verified"
       : " · partially checksum-verified"
     : " · not checksum-verified";
-  return (
-    `Runs on this computer · Hugging Face · ${repoFull} · ${variant.label}` + (gb ? ` · ~${gb} GB` : "") + checksumNote
-  );
+  return `Runs on this computer · Hugging Face · ${repoFull} · ${variant.label}${gb ? ` · ~${gb} GB` : ""}${checksumNote}`;
 }
 
 // Build a registry-shaped model entry from a chosen variant, so the download

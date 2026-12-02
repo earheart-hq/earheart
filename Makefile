@@ -31,7 +31,7 @@ typecheck: ## Type-check the JS with tsc (tsconfig.json for main/, tsconfig.rend
 	npm run typecheck
 
 .PHONY: lint
-lint: ## Lint with Biome (formatter off for now)
+lint: ## Lint and format-check with Biome (biome check)
 	npm run lint
 
 .PHONY: coverage
