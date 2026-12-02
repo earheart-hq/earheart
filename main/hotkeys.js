@@ -359,7 +359,7 @@ function setDiscard(key, onTrigger) {
  * @param {{record?: string, pause?: string, discard?: string, correct?: string, palette?: string,
  *   command?: string, onRecord: () => void, onPause: () => void, onDiscard: () => void,
  *   onCorrect?: () => void, onPalette?: () => void}} next
- * @returns {{record: object, pause: object, discard: object, correct?: object, palette?: object}}
+ * @returns {{record: HotkeyResult, pause: HotkeyResult, discard: HotkeyResult, correct?: HotkeyResult, palette?: HotkeyResult}}
  */
 function applyAll(next) {
   // A save lands on live shortcuts, so every registration is really checked

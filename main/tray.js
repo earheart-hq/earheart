@@ -119,7 +119,7 @@ function buildMenu(app) {
     { type: "separator" },
     ...OUTPUT_MODES.map(({ labelKey, mode }) => ({
       label: t(labelKey),
-      type: "radio",
+      type: /** @type {const} */ ("radio"),
       checked: shownMode === mode,
       click: () => setOutputMode(mode),
     })),
@@ -177,6 +177,7 @@ function setOutputMode(mode) {
 // Update entries appear only while there is something to act on; the menu is
 // rebuilt on every updates state change (main.js wires updates.init's
 // onStateChange to refresh), so the label tracks download progress.
+/** @returns {Electron.MenuItemConstructorOptions[]} */
 function updateItems() {
   const u = updates.getState();
   if (u.status === "available" && u.method === "install") {

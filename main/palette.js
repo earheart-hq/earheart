@@ -59,6 +59,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     const query = checkedQuery(value);
     const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
     const navigation = t("palette.group.navigation"), actionsGroup = t("palette.group.actions");
+    /** @type {{ id: string, label: string, group: string, keywords?: string, disabled?: boolean, entryId?: unknown }[]} */
     const commands = NAVIGATION.map(({ section, labelKey }) => ({ id: `nav-${section}`, label: t(labelKey), group: navigation, keywords: `${section} settings preferences` }));
     commands.push(
       { id: "copy", label: t("tray.copyLast"), group: actionsGroup, disabled: !actions.lastTranscript() },

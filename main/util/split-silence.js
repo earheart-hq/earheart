@@ -267,7 +267,7 @@ function utteranceGroups(samples, pauses, { minUtterance, max, keep }) {
  * off from its nearest neighbour (see utteranceGroups). Every piece's decoded
  * length — once squeezePauses shortens its inner pauses to `keepPauseSec` —
  * never exceeds `maxSec` (see fitCap).
- * @param {Float32Array} samples mono, in [-1, 1]
+ * @param {Float32Array | Int16Array} samples mono, in [-1, 1] (or raw PCM16, with `quietRms` scaled to match)
  * @param {number} sampleRate
  * @param {{maxSec: number, minPauseSec?: number, quietRms?: number, minSoundSec?: number, minUtteranceSec?: number, keepPauseSec?: number, lookbackSec?: number, windowSec?: number, hopSec?: number}} opts
  * @returns {number[]}
@@ -316,7 +316,7 @@ function splitPoints(
  * the cap's guarantee, checked on the real squeeze rather than trusted to
  * utteranceGroups' estimate, and it holds for any range: chunked-decode.js
  * runs it again after a broken live-preview snapshot adds its own cuts.
- * @param {Float32Array} samples
+ * @param {Float32Array | Int16Array} samples as splitPoints takes them
  * @param {number} sampleRate
  * @param {number} from
  * @param {number} to

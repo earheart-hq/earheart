@@ -72,7 +72,12 @@ function residualTail(live, committed) {
   return liveWords.slice(committedWords.length).join(" ");
 }
 
-function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettings, isCurrent, onError, onCleanupError, canCleanup = () => true }) {
+/**
+ * One send of a live-preview chunk from the overlay (see handleAudio).
+ * @typedef {{ seq?: number, final?: boolean, fromSample?: number, hasSpeech?: boolean, wav?: ArrayBuffer }} PartialAudio
+ */
+
+function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettings, isCurrent, onError, onCleanupError, canCleanup = /** @type {(cleanup: object) => boolean} */ (() => true) }) {
   const reportError = onError || (() => {});
   // Count rather than a flag: a committed-chunk decode may legitimately overlap
   // an in-progress one (finals skip drop-if-busy — see handleAudio), and two
@@ -172,6 +177,10 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // the last send of that chunk (commit it). A growing in-progress chunk arrives
   // as repeated non-final sends with the same seq. `fromSample` is the absolute
   // sample offset the chunk starts at — final assembly's contiguity check.
+  /**
+   * @param {number} sid
+   * @param {PartialAudio} [chunk]
+   */
   async function handleAudio(sid, { seq, final, fromSample, hasSpeech, wav: wavArrayBuffer } = {}) {
     if (!isCurrent(sid)) return;
     const cfg = getSettings();

@@ -247,6 +247,8 @@ function emit() {
  * Count one delivered take. `cfg` is the `usage` settings section; with
  * `enabled: false` nothing is counted (earlier counts stay). A take id seen
  * among the last few is ignored. Never throws; returns whether it counted.
+ * @param {{ takeId?: unknown, words?: number, speechMs?: number, now?: Date }} take
+ * @param {{ enabled?: boolean }} [cfg]
  */
 function record({ takeId, words, speechMs, now = new Date() } = {}, cfg) {
   try {

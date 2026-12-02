@@ -123,8 +123,9 @@ npm run test:coverage          # unit tests plus a coverage table for main/ and 
 ```
 
 The code stays plain JavaScript: `tsconfig.json` sets `checkJs`, so JSDoc
-annotations are what `tsc` checks. It covers part of `main/` and `preload.js`
-for now (non-strict); widen its `include` as more directories come clean.
+annotations are what `tsc` checks. It covers all of `main/` and `preload.js`
+(non-strict), plus the shared renderer modules main requires;
+`main/renderer-globals.d.ts` names the window globals those test for.
 `tsconfig.renderer.json` checks all of `renderer/` against the DOM library,
 with the shared declarations in `renderer/types/`: the preload bridge's
 channels per window (`bridge.d.ts`, held equal to `preload.js` by a test), the
