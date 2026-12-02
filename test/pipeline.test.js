@@ -1546,6 +1546,68 @@ test("pipeline: a take whose setup throws still returns to idle and shows the er
   }
 });
 
+// The same failure while the take is still recording: nothing awaits the
+// take's formatting yet (with built-in cleanup on, only priming's
+// fire-and-forget chain does). The rejection must be logged, not left
+// unhandled, while the take itself still sees it and fails visibly.
+for (const cleanup of [false, true]) test(`pipeline: a take whose formatting rejects mid-recording leaves no unhandled rejection (cleanup ${cleanup ? "on" : "off"})`, async () => {
+  let lookups = 0;
+  const detector = {
+    supported: true,
+    detect: async () => (lookups++ === 0 ? { get app() { throw new Error("unreadable destination"); } } : { app: null }),
+  };
+  const rig = dictationRig({ detector, cleanup, transcribe: async () => "never decoded" });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    rig.pipeline.toggle();
+    // Let the rejection settle with nobody but the priming chain listening.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepStrictEqual(unhandled, [], "the priming chain left its rejection unhandled");
+    assert.ok(
+      rig.log.logs.some(([, ...rest]) => rest.join(" ").includes("unreadable destination")),
+      "the formatting failure is logged"
+    );
+    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+    const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
+    assert.strictEqual(outcome, "idle");
+    assert.ok(rig.log.statuses.includes("error"), "the take still sees the rejection and fails visibly");
+    assert.deepStrictEqual(rig.log.delivered, []);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+// processTake runs fire-and-forget from the overlay's audio:captured (and from
+// a retry). A throw before its own try (here the settings read) rejects it with
+// nobody listening: it must be logged, never an unhandled rejection.
+test("pipeline: a take that throws before its own error handling is logged, not an unhandled rejection", async () => {
+  const rig = dictationRig({ transcribe: async () => "never decoded" });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    rig.pipeline.toggle();
+    const { stt } = rig.cfg;
+    Object.defineProperty(rig.cfg, "stt", { configurable: true, get() { throw new Error("settings unreadable"); } });
+    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    Object.defineProperty(rig.cfg, "stt", { configurable: true, writable: true, value: stt });
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(
+      rig.log.logs.some(([level, ...rest]) => level === "error" && rest.some((a) => a?.message === "settings unreadable")),
+      "the failure is logged"
+    );
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    rig.pipeline.cancel();
+  }
+});
+
 test("pipeline: an empty or stale audio:captured payload is ignored, not thrown", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   rig.pipeline.toggle();
