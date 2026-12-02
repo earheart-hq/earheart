@@ -1,6 +1,7 @@
 // The dictation pipeline: record -> transcribe -> clean up -> deliver.
 //
-// State machine:
+// State machine: dictation/state.js holds every state and the one table of
+// moves between them. The rest of the app sees the coarse phase:
 //   idle ──hotkey──▶ recording ──hotkey──▶ processing ──▶ idle
 //                        │                     │
 //                        └──cancel──▶ idle ◀───┘ (error/cancel)
@@ -44,8 +45,15 @@ const {
 } = require("./formatting-profiles");
 const { usesClipboard } = require("../renderer/snippets");
 const { expandTranscript } = require("./text-expansions");
+const { createStateMachine, phaseOf } = require("./dictation/state");
 
-let state = "idle"; // idle | recording | processing
+// Where the dictation is (see dictation/state.js for every state and the one
+// table of moves between them). Moves go through `dictation.dispatch`; one the
+// table doesn't allow is logged and ignored.
+const dictation = createStateMachine({ logger, onTransition: (prev, next) => onTransition(prev, next) });
+function phase() {
+  return dictation.phase();
+}
 // Shows the "model not downloaded" notice; its click opens Settings.
 const setupNotifier = createNotifier({
   Notification,
@@ -99,7 +107,7 @@ function beginTakeContext(sid, formattingCfg) {
     .then((ctx) => {
       take.targetApp = ctx?.app?.id ?? null;
       take.frozen = freezeFormatting(resolveFormatting(rules, ctx));
-      if (take.frozen.source !== "default" && session === sid && state === "recording") {
+      if (take.frozen.source !== "default" && session === sid && phase() === "recording") {
         // The destination and style only (never text or the full URL).
         try {
           windows.sendToOverlay("record:destination", {
@@ -218,7 +226,7 @@ function reconcileCompletedCleanup() {
     announcedCleanup.add(id);
     cleanupNotifier.show({ title: t("pipeline.cleanupReady.title"), body: t("pipeline.cleanupReady.body") });
   }
-  if (state !== "idle") return;
+  if (phase() !== "idle") return;
   completedCleanup.delete(id);
   if (primedCleanup.has(id)) return;
   primedCleanup.add(id);
@@ -273,7 +281,7 @@ const livePreview = createLivePreview({
   canCleanup: (cfg) => cleanupAvailability(cfg).ok,
   sendToOverlay: windows.sendToOverlay,
   getSettings: settings.get,
-  isCurrent: (sid) => sid === session && state === "recording",
+  isCurrent: (sid) => sid === session && phase() === "recording",
   // Partials are best-effort and must never disturb the dictation, but silently
   // swallowing their errors hid real breakage (STT model still loading or not
   // downloaded) — so surface them here for diagnosis without interrupting.
@@ -314,7 +322,7 @@ function armIdleUnload(delayMs) {
     idleUnloadTimer = null;
     idleUnloadRetrying = false;
     // Only unload if still idle — a dictation in flight will re-arm on finish.
-    if (state !== "idle") return;
+    if (phase() !== "idle") return;
     // unloadIdle() skips a worker that has a request in flight. That request is
     // a Settings "test transcribe/cleanup", which never enters this state
     // machine and so never re-arms the window — without this retry the model
@@ -323,19 +331,23 @@ function armIdleUnload(delayMs) {
   }, delayMs ?? minutes * 60 * 1000);
 }
 
-function setState(next) {
-  state = next;
-  // Capture ends with the recording state, whichever way it leaves.
-  if (next !== "recording") {
-    setCapturing(false);
-    clearStopWatchdog();
-  }
+// Every applied transition lands here. The watchdog follows the fine-grained
+// state; everything else follows the public phase, and only when it changes:
+// a self-transition (a cancel while idle, a second stop) and a move within a
+// phase (starting → recording, processing → delivering) notify nobody.
+function onTransition(prev, next) {
+  if (prev === "stopping" && next !== "stopping") clearStopWatchdog();
+  const before = phaseOf(prev);
+  const after = phaseOf(next);
+  if (before === after) return;
+  // Capture ends with the recording phase, whichever way it leaves.
+  if (after !== "recording") setCapturing(false);
   // Models should stay resident while a dictation is active; only count idle
   // time once we're back to idle. Re-arming on each return to idle resets the
   // window after every dictation.
-  if (next === "idle") { armIdleUnload(); reconcileCompletedCleanup(); }
+  if (after === "idle") { armIdleUnload(); reconcileCompletedCleanup(); }
   else cancelIdleUnload();
-  for (const listener of stateListeners) listener(state);
+  for (const listener of stateListeners) listener(after);
 }
 
 // Whether the overlay's microphone is capturing right now: from its first
@@ -365,8 +377,9 @@ function onStateChange(listener) {
   stateListeners.add(listener);
 }
 
+// The public phase: "idle", "recording" or "processing".
 function getState() {
-  return state;
+  return phase();
 }
 
 // The last transcript delivery held back because another app took over the
@@ -646,7 +659,7 @@ async function cleanWithFallback(raw, cleanupCfg, signal, stale) {
 // Cancellation while stopping a recording is expected and stays quiet.
 function primeCleanupLogged(cfg, sid, prefix) {
   engines.primeCleanup(cfg, prefix, cleanupLimits()).catch((err) => {
-    if (session !== sid || state === "idle" || err?.name === "AbortError" ||
+    if (session !== sid || phase() === "idle" || err?.name === "AbortError" ||
         err?.message === "cleanup cancelled") return;
     logger.warn("cleanup warm-up failed:", { model: cfg.builtin?.model }, err);
   });
@@ -682,14 +695,14 @@ function whenOverlayReady(win, onReady, onFail) {
 function hideOverlaySoon(sid, ms) {
   setTimeout(() => {
     // Only hide if no new session started in the meantime.
-    if (session === sid && state === "idle") windows.hideOverlay();
+    if (session === sid && phase() === "idle") windows.hideOverlay();
   }, ms);
 }
 
 function toggle() {
-  if (state === "idle") {
+  if (phase() === "idle") {
     startRecording();
-  } else if (state === "recording") {
+  } else if (phase() === "recording") {
     stopRecording();
   }
   // While processing, the hotkey is ignored; cancel is available on the
@@ -701,7 +714,7 @@ function toggle() {
 // and additionally no-ops while the mic is still warming, so a stray press
 // anywhere else does nothing.
 function pauseToggle() {
-  if (state === "recording") windows.sendToOverlay("record:pause-toggle");
+  if (phase() === "recording") windows.sendToOverlay("record:pause-toggle");
 }
 
 // Discard hotkey / `earheart --discard`: press the overlay's ✕ key. The
@@ -712,7 +725,7 @@ function pauseToggle() {
 // (The discard hotkey itself is only registered while a dictation is live, so
 // idle this is `earheart --discard` — a held take doesn't grab a global key.)
 function discard() {
-  if (state !== "idle") windows.sendToOverlay("record:discard");
+  if (phase() !== "idle") windows.sendToOverlay("record:discard");
   else discardFailedTake();
 }
 
@@ -724,10 +737,10 @@ function discard() {
 // The take stays held (and offered in the tray) until the run really starts:
 // waiting for a reloading overlay, or being superseded by a new dictation
 // meanwhile, must not cost the recording.
-let retryPending = null; // session id of a retry waiting for the overlay
 let dismissPalette = () => false;
 function setPaletteGuard(guard) { dismissPalette = guard; }
-function isPaletteIdle() { return state === "idle" && retryPending !== session; }
+// Truly idle: not even a retry waiting on the overlay.
+function isPaletteIdle() { return dictation.state === "idle"; }
 function paletteBlocksDictation() {
   if (!dismissPalette()) return false;
   commandsNotifier.show({ title: "Commands closed", body: "Focus your destination and press the dictation shortcut again." });
@@ -735,27 +748,30 @@ function paletteBlocksDictation() {
 }
 function retryFailedTake() {
   if (paletteBlocksDictation()) return false;
-  if (state !== "idle" || !failedTake.info() || retryPending === session) return false;
+  // One retry at a time: "retrying" can't take another `retry`.
+  if (!failedTake.info() || !dictation.can("retry")) return false;
   retranscriber.cancel();
   const sid = ++session;
-  retryPending = sid;
+  dictation.dispatch("retry");
+  // Only this attempt, still waiting: a retry that was superseded, cancelled
+  // or whose load already failed is over.
+  const waiting = () => session === sid && dictation.state === "retrying";
   const win = windows.createOverlay();
   const begin = () => {
-    // This attempt's own reservation, not just "nothing else started": a
-    // retry whose load already failed is over.
-    if (retryPending !== sid) return;
-    retryPending = null;
-    if (session !== sid || state !== "idle") return;
+    if (!waiting()) return;
     const formatting = heldFormatting; // before take() releases it
     const wav = failedTake.take();
-    if (!wav) return;
+    if (!wav) {
+      dictation.dispatch("release"); // discarded or expired meanwhile
+      return;
+    }
     windows.showOverlay();
     processTake(sid, wav, { retry: true, formatting });
   };
   // A load that fails never finishes: don't let it block every later retry.
   // The take stays held for one.
   whenOverlayReady(win, begin, () => {
-    if (retryPending === sid) retryPending = null;
+    if (waiting()) dictation.dispatch("overlayFailed");
   });
   return true;
 }
@@ -763,7 +779,7 @@ function retryFailedTake() {
 // Release the held failed take (overlay Discard, tray, `earheart --discard`).
 function discardFailedTake() {
   const had = failedTake.discard();
-  if (had && state === "idle") windows.hideOverlay();
+  if (had && phase() === "idle") windows.hideOverlay();
   return had;
 }
 
@@ -780,8 +796,9 @@ function onFailedTakeChange(listener) {
 // session id, or false when nothing started.
 function startRecording(command = null) {
   // Selection capture is asynchronous: a dictation may have started since
-  // the command checked availability. Never replace a live take here.
-  if (state !== "idle") return false;
+  // the command checked availability. Never replace a live take here (a retry
+  // still waiting on the overlay is superseded, as it always was).
+  if (!dictation.can("start")) return false;
   if (paletteBlocksDictation()) return false;
   const cfg = settings.get();
   // A built-in model that isn't on disk can't transcribe this dictation: say
@@ -804,7 +821,7 @@ function startRecording(command = null) {
   const sid = ++session;
   sessionPurpose = command ? "command" : "dictation";
   commandHandlers = command;
-  setState("recording");
+  dictation.dispatch("start");
   const take = beginTakeContext(sid, cfg.formatting);
   const liveOn = cfg.stt.engine === "builtin" && cfg.stt.livePreview?.enabled;
   // Warm the built-in models as recording begins, so their load time is hidden
@@ -827,14 +844,16 @@ function startRecording(command = null) {
     // Waits for the destination (bounded), not for the recording: the prompt
     // prefix includes the take's formatting block.
     const prime = (formatting) => {
-      if (session === sid && state === "recording") primeCleanupLogged(withFormatting(cfg.cleanup, formatting), sid);
+      if (session === sid && phase() === "recording") primeCleanupLogged(withFormatting(cfg.cleanup, formatting), sid);
     };
     if (take.frozen) prime(take.frozen);
     else take.promise.then(prime);
   }
   const win = windows.createOverlay();
+  const starting = () => session === sid && dictation.state === "starting";
   const begin = () => {
-    if (session !== sid) return; // cancelled before the overlay was ready
+    if (!starting()) return; // cancelled before the overlay was ready
+    dictation.dispatch("overlayReady");
     windows.showOverlay();
     windows.sendToOverlay("record:start", {
       sid,
@@ -869,12 +888,12 @@ function startRecording(command = null) {
   // load that fails would leave the take "recording" with no overlay to stop
   // it, so it ends here instead.
   whenOverlayReady(win, begin, () => {
-    if (session !== sid || state !== "recording") return;
+    if (!starting()) return;
     logger.error("overlay failed to load; the recording did not start");
     endCommand(sid, "error", "The recording window failed to load");
     session++;
     livePreview.cancel();
-    setState("idle");
+    dictation.dispatch("overlayFailed");
     notify({ title: t("pipeline.overlayFailed.title"), body: t("pipeline.overlayFailed.body") });
   });
   return sid;
@@ -885,7 +904,7 @@ function startRecording(command = null) {
 // session id changes on every new take and on cancel, so the guard resets.
 let enterStopSid = 0;
 function stopFromEnter() {
-  if (state !== "recording" || enterStopSid === session) return false;
+  if (phase() !== "recording" || enterStopSid === session) return false;
   enterStopSid = session;
   stopRecording();
   return true;
@@ -905,16 +924,26 @@ function clearStopWatchdog() {
 }
 
 function stopRecording() {
+  // Stopped before the overlay could even start: nothing was recorded, and a
+  // record:stop sent into the loading page would be lost (the recording would
+  // then start after the user stopped it). There is nothing to keep.
+  if (dictation.state === "starting") {
+    cancel();
+    return;
+  }
   // The overlay answers with `audio:captured` — or `record:cancelled` when
   // the mic never went live (nothing captured, nothing to transcribe), or
-  // `record:error`. Any of them leaves "recording", which disarms the
+  // `record:error`. Any of them leaves "stopping", which disarms the
   // watchdog; a second press keeps the first press's deadline.
   windows.sendToOverlay("record:stop");
-  if (state !== "recording" || stopWatchdog) return;
+  const first = dictation.state === "recording";
+  if (!dictation.can("stop")) return;
+  dictation.dispatch("stop");
+  if (!first) return;
   const sid = session;
   stopWatchdog = setTimeout(() => {
     stopWatchdog = null;
-    if (session !== sid || state !== "recording") return;
+    if (session !== sid || dictation.state !== "stopping") return;
     logger.error(`overlay never answered record:stop within ${STOP_WATCHDOG_MS} ms; abandoning the take`);
     const message = t("pipeline.stopLost.body");
     endCommand(sid, "error", message);
@@ -922,7 +951,7 @@ function stopRecording() {
     livePreview.cancel();
     // Let go of the mic, should the renderer come back.
     windows.sendToOverlay("record:cancel");
-    setState("idle");
+    dictation.dispatch("stopTimeout");
     overlayStatus("error", { message });
     hideOverlaySoon(session, 5000);
     // A hung overlay may never paint its card.
@@ -941,11 +970,11 @@ function endCommand(sid, reason, message) {
 }
 
 function onOverlayRendererGone() {
-  if (state !== "recording") return;
+  if (!dictation.can("rendererGone")) return;
   endCommand(session, "error", "Recording lost because the overlay stopped unexpectedly");
   session++; // invalidate any capture event from the dead renderer
   livePreview.cancel();
-  setState("idle");
+  dictation.dispatch("rendererGone");
   overlayStatus("error", { message: "Recording lost because the overlay stopped unexpectedly" });
 }
 
@@ -953,15 +982,15 @@ function cancel() {
   endCommand(session, "cancelled");
   session++; // invalidate in-flight session events
   livePreview.cancel();
-  if (state === "recording") {
+  if (phase() === "recording") {
     windows.sendToOverlay("record:cancel");
-  } else if (state === "processing" && abortController) {
+  } else if (phase() === "processing" && abortController) {
     abortController.abort();
     // The abort only mutes the reply; the cleanup worker would keep generating
     // for nothing (and delay the next dictation's clean). Stop it too.
     engines.cancelClean();
   }
-  setState("idle");
+  dictation.dispatch("cancel");
   windows.hideOverlay();
 }
 
@@ -977,7 +1006,7 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
   // contend with the real transcribe/clean on the engine workers.
   livePreview.cancel();
 
-  setState("processing");
+  dictation.dispatch(retry ? "process" : "captured");
   const controller = new AbortController();
   abortController = controller;
   const { signal } = controller;
@@ -1111,6 +1140,7 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
       }
     }
 
+    dictation.dispatch("deliver");
     overlayStatus("delivering");
     // One line for a terminal agent, if the user asked (#68). History above
     // already holds the transcript as it was.
@@ -1215,7 +1245,7 @@ async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dict
     if (abortController === controller) {
       abortController = null;
     }
-    if (session === sid) setState("idle");
+    if (session === sid) dictation.dispatch("finish");
   }
 }
 
@@ -1279,10 +1309,10 @@ const retranscriber = recordings.createRetranscriber({
   transcribe: (wav, signal) => transcribeKept(wav, settings.get().stt, signal),
   clean: (raw, signal) => cleanKept(raw, settings.get(), signal),
   setRetry: (id, retry) => history.setRetry(id, retry),
-  canStart: () => state === "idle",
+  canStart: () => phase() === "idle",
   // The engines just ran: restart their idle window from now.
   onSettled: () => {
-    if (state === "idle") armIdleUnload();
+    if (phase() === "idle") armIdleUnload();
   },
 });
 
@@ -1303,7 +1333,7 @@ function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
   const ipcMain = guardIpc(electron.ipcMain);
   ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
-    if (sid !== session || state !== "recording") return;
+    if (sid !== session || !dictation.can("captured")) return;
     processTake(sid, wav, { purpose: sessionPurpose });
   });
 
@@ -1320,13 +1350,13 @@ function init({ isDownloading = () => false } = {}) {
   ipcMain.on("record:capture", (event, { sid, live } = {}) => {
     // A malformed edge is dropped, not read as "stopped": un-ducking mid-take
     // on a bad message would be as wrong as ducking on one.
-    if (sid !== session || state !== "recording" || typeof live !== "boolean") return;
+    if (sid !== session || phase() !== "recording" || typeof live !== "boolean") return;
     setCapturing(live);
   });
 
   // A press on the overlay while a take is live (recording or finishing).
   ipcMain.on("overlay:pointer", () => {
-    if (state === "idle" || !takeContext || takeContext.sid !== session) return;
+    if (phase() === "idle" || !takeContext || takeContext.sid !== session) return;
     takeContext.overlayPressed = true;
   });
 
@@ -1334,7 +1364,7 @@ function init({ isDownloading = () => false } = {}) {
     if (sid !== session) return;
     endCommand(sid, "cancelled");
     livePreview.cancel();
-    if (state === "recording") setState("idle");
+    if (dictation.can("overlayCancelled")) dictation.dispatch("overlayCancelled");
     windows.hideOverlay();
   });
 
@@ -1342,7 +1372,7 @@ function init({ isDownloading = () => false } = {}) {
     if (sid !== session) return;
     endCommand(sid, "error", typeof message === "string" ? message.slice(0, 200) : undefined);
     livePreview.cancel();
-    if (state === "recording") setState("idle");
+    if (dictation.can("overlayError")) dictation.dispatch("overlayError");
     overlayStatus("error", { message });
     hideOverlaySoon(sid, 5000);
   });
@@ -1367,7 +1397,7 @@ function init({ isDownloading = () => false } = {}) {
 // switching to 0 (never unload) cancels either kind of pending timer.
 function onSettingsChanged() {
   reconcileCompletedCleanup();
-  if (state !== "idle") return;
+  if (phase() !== "idle") return;
   armIdleUnload(idleUnloadRetrying ? IDLE_UNLOAD_RETRY_MS : undefined);
 }
 

@@ -1915,6 +1915,23 @@ test("pipeline: a failed overlay load ends the take instead of stranding it in r
   rig.pipeline.cancel();
 });
 
+// A stop pressed while the overlay is still loading used to be sent into the
+// loading page and lost, so recording began after the user had stopped it.
+// Nothing has been recorded yet, so the take is simply called off.
+test("pipeline: a stop before the overlay has loaded calls the take off", () => {
+  const rig = dictationRig({ transcribe: async () => "unused" });
+  let finishLoad;
+  rig.overlayLoading((fn) => { finishLoad = fn; });
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  rig.pipeline.toggle(); // stop, before the overlay is ready
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  rig.overlayLoading(null);
+  finishLoad();
+  assert.ok(!rig.log.overlaySent.includes("record:start"), "the recording never starts afterwards");
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+});
+
 test("pipeline: a failed overlay load ends a command take with an error", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   const ends = [];
