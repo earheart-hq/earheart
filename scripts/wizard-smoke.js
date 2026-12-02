@@ -296,8 +296,10 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     const retryForm = externalSettings = windows.openSettings();
     const retryJs = (code) => retryForm.webContents.executeJavaScript(code, true);
     await waitFor(() => retryJs('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "handoff banner did not initialize");
+    // The raw transfer error is for the log; windows show the generic text (error-text.js).
+    const failedText = JSON.stringify(require("../main/i18n").t("error.generic"));
     check("a background cleanup failure before Settings loads still shows in the banner and row",
-      await waitFor(() => retryJs('document.getElementById("wizard-cleanup-progress").textContent.includes("Cleanup download failed (offline fixture)") && [...document.querySelectorAll("#cleanup-model-manage button")].some((b) => b.textContent === "Retry download") && document.querySelector("#cleanup-model-manage .status").textContent === "offline fixture"'), "the failed retry was lost in the handoff"));
+      await waitFor(() => retryJs(`document.getElementById("wizard-cleanup-progress").textContent.includes("Cleanup download failed (" + ${failedText} + ")") && [...document.querySelectorAll("#cleanup-model-manage button")].some((b) => b.textContent === "Retry download") && document.querySelector("#cleanup-model-manage .status").textContent === ${failedText}`), "the failed retry was lost in the handoff"));
     discardAndCloseSettings();
     await waitFor(() => retryForm.isDestroyed(), "Settings did not close");
     installed.clear();

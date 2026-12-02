@@ -8,9 +8,13 @@
  *   style?: string, formattingStyle?: string, maxOutputTokens?: number }} ServiceConfig
  */
 
+// A base URL the user typed that can't be used: worded for them, and coded so
+// a Settings Test or model lookup shows it as is (main/ipc.js).
+const invalid = (message) => Object.assign(new Error(message), { code: "INVALID_SERVICE_URL" });
+
 function serviceUrl(baseUrl, route) {
   const base = typeof baseUrl === "string" ? baseUrl.trim() : "";
-  if (!base) throw new Error("Base URL is required");
+  if (!base) throw invalid("Base URL is required");
 
   let parsed;
   try {
@@ -18,10 +22,10 @@ function serviceUrl(baseUrl, route) {
   } catch {
     // Echo what the user typed so a typo is visible, but not a query or
     // fragment: some providers take the API key there.
-    throw new Error(`Invalid base URL: ${base.replace(/[?#][\s\S]*$/, "")}`);
+    throw invalid(`Invalid base URL: ${base.replace(/[?#][\s\S]*$/, "")}`);
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`Base URL must use http or https, got ${parsed.protocol}`);
+    throw invalid(`Base URL must use http or https, got ${parsed.protocol}`);
   }
   // The route goes on the path, before any query the base carries (Azure-style
   // ?api-version=…); a fragment never reaches the server, so it is dropped.

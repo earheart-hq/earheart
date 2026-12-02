@@ -177,13 +177,17 @@ async function ensureStt(modelId) {
       ? unsupportedSttFamily([model.id, model.label, model.source && model.source.repo].join(" "))
       : null;
   if (family) {
-    throw new Error(
-      `"${model.label || modelId}" is a ${family} model, which Earheart can't run. ` +
-        "Remove it in Settings → Speech-to-text and add a Parakeet or Whisper model instead."
+    // Coded: written for the user, so a Settings Test shows it (main/ipc.js).
+    throw Object.assign(
+      new Error(
+        `"${model.label || modelId}" is a ${family} model, which Earheart can't run. ` +
+          "Remove it in Settings → Speech-to-text and add a Parakeet or Whisper model instead."
+      ),
+      { code: "MODEL_UNAVAILABLE" }
     );
   }
   if (!manager.isInstalled(modelsDir(), model)) {
-    throw new Error(`STT model "${modelId}" is not downloaded yet`);
+    throw Object.assign(new Error(`STT model "${modelId}" is not downloaded yet`), { code: "MODEL_UNAVAILABLE" });
   }
   if (loadedStt !== modelId) {
     await sharedLoad(sttLoad, modelId, async () => {
@@ -289,7 +293,7 @@ function runningEmulated() {
 function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   const model = resolve("cleanup", modelId);
   if (!manager.isInstalled(modelsDir(), model)) {
-    throw new Error(`Cleanup model "${modelId}" is not downloaded yet`);
+    throw Object.assign(new Error(`Cleanup model "${modelId}" is not downloaded yet`), { code: "MODEL_UNAVAILABLE" });
   }
   return {
     modelId,

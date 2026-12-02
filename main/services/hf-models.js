@@ -20,6 +20,11 @@
 const HF_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
+// A refusal written for the user (a bad paste, a repo Earheart can't use).
+// Coded so Settings shows it as is; any other error there gets the generic
+// text, its message going to the log (main/ipc.js).
+const refused = (message) => Object.assign(new Error(message), { code: "HF_REFUSED" });
+
 // Where "Browse Hugging Face" sends the user: the model hub narrowed to repos
 // the discoverers below can turn into a working model, trending first.
 //
@@ -45,7 +50,7 @@ const HF_SEARCH = {
 /** The Hugging Face search page for models Earheart can run as `kind`. */
 function searchUrl(kind) {
   const url = Object.hasOwn(HF_SEARCH, kind) ? HF_SEARCH[kind] : null;
-  if (!url) throw new Error(`Unknown model kind: ${kind}`);
+  if (!url) throw refused(`Unknown model kind: ${kind}`);
   return url;
 }
 
@@ -58,14 +63,14 @@ function searchUrl(kind) {
  */
 function parseRepoInput(input) {
   let raw = (input || "").trim();
-  if (!raw) throw new Error("Paste a Hugging Face URL or owner/model");
+  if (!raw) throw refused("Paste a Hugging Face URL or owner/model");
   // Bare "owner/model" — exactly two path segments, no host, no scheme.
   if (/^[\w.-]+\/[\w.-]+$/.test(raw)) {
     const [owner, repo] = raw.split("/");
     // "." and ".." would be resolved away inside the API and download URLs
     // built from them, pointing those at some other path on the host.
     if (/^\.+$/.test(owner) || /^\.+$/.test(repo)) {
-      throw new Error(`Not a Hugging Face URL or owner/model: ${raw}`);
+      throw refused(`Not a Hugging Face URL or owner/model: ${raw}`);
     }
     return { owner, repo, ref: undefined };
   }
@@ -75,18 +80,18 @@ function parseRepoInput(input) {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`Not a Hugging Face URL or owner/model: ${input.trim()}`);
+    throw refused(`Not a Hugging Face URL or owner/model: ${input.trim()}`);
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("URL must start with https://");
+    throw refused("URL must start with https://");
   }
   if (!HF_HOSTS.has(url.hostname.replace(/^www\./, ""))) {
-    throw new Error("Only huggingface.co URLs (or a bare owner/model) are supported");
+    throw refused("Only huggingface.co URLs (or a bare owner/model) are supported");
   }
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "models") parts.shift(); // /models/<owner>/<repo>
   if (parts.length < 2) {
-    throw new Error("URL must point to a model repo, e.g. huggingface.co/owner/model");
+    throw refused("URL must point to a model repo, e.g. huggingface.co/owner/model");
   }
   const [owner, repo] = parts;
   let ref;
@@ -94,7 +99,7 @@ function parseRepoInput(input) {
     try {
       ref = decodeURIComponent(parts[3]);
     } catch {
-      throw new Error(`Not a Hugging Face URL or owner/model: ${input.trim()}`);
+      throw refused(`Not a Hugging Face URL or owner/model: ${input.trim()}`);
     }
   }
   return { owner, repo, ref };
@@ -122,10 +127,12 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
     : timeout.signal;
   // Our own timer fired (not the caller's signal): report the timeout instead
   // of the error the abort surfaced as.
-  const failure = (message) =>
-    new Error(
-      timeout.signal.aborted && !signal?.aborted ? "Hugging Face request timed out" : message
-    );
+  // `authored: false` marks a message that quotes a foreign error: it stays
+  // uncoded, so a window gets the generic text and the log the message.
+  const failure = (message, { authored = true } = {}) => {
+    if (timeout.signal.aborted && !signal?.aborted) return refused("Hugging Face request timed out");
+    return authored ? refused(message) : new Error(message);
+  };
   // Two catches on purpose: one try around both phases would re-translate the
   // gated / not-found / HTTP status errors thrown between them.
   try {
@@ -136,15 +143,15 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
         headers: { Accept: "application/json" },
       });
     } catch (err) {
-      throw failure(`Could not reach Hugging Face: ${err.message}`);
+      throw failure(`Could not reach Hugging Face: ${err.message}`, { authored: false });
     }
     if (res.status === 401 || res.status === 403) {
-      throw new Error(
+      throw refused(
         "This repository is gated or private — Earheart can only download public models"
       );
     }
-    if (res.status === 404) throw new Error("Model repository not found on Hugging Face");
-    if (!res.ok) throw new Error(`Hugging Face returned HTTP ${res.status}`);
+    if (res.status === 404) throw refused("Model repository not found on Hugging Face");
+    if (!res.ok) throw refused(`Hugging Face returned HTTP ${res.status}`);
     try {
       const body = await res.json();
       return { body, next: nextLink(res.headers?.get?.("link")) };
@@ -173,14 +180,14 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
     timeoutMs
   );
   if (info.gated) {
-    throw new Error("This repository is gated — Earheart can only download public models");
+    throw refused("This repository is gated — Earheart can only download public models");
   }
   // The commit everything below is pinned to. Never fall back to the ref or a
   // branch name: a branch can move between listing and download, or between a
   // partial download and its resume, and a non-LFS file has no hash to catch it.
   const commit = info.sha;
   if (typeof commit !== "string" || !/^[\da-f]{40}$/i.test(commit)) {
-    throw new Error("Hugging Face did not report the repository's commit; try again later");
+    throw refused("Hugging Face did not report the repository's commit; try again later");
   }
   const tree = await treePages(
     fetchImpl,
@@ -228,7 +235,7 @@ async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
   let url = firstUrl;
   while (url) {
     if (seen.size >= MAX_TREE_PAGES) {
-      throw new Error("This repository's file listing is too large to read");
+      throw refused("This repository's file listing is too large to read");
     }
     seen.add(url);
     const { body, next } = await hfPage(fetchImpl, url, signal, timeoutMs);
@@ -248,7 +255,7 @@ async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
         target.pathname !== first.pathname ||
         seen.has(target.href)
       ) {
-        throw new Error("Hugging Face returned an unexpected file listing; try again later");
+        throw refused("Hugging Face returned an unexpected file listing; try again later");
       }
       url = target.href;
     }
@@ -316,7 +323,7 @@ function recommendedVariant(variants) {
 function rankedResult({ owner, repo, commit }, allVariants, priority) {
   const variants = allVariants.filter((v) => !duplicateName(v.files));
   if (variants.length === 0 && allVariants.length) {
-    throw new Error(collisionMessage(duplicateName(allVariants[0].files)));
+    throw refused(collisionMessage(duplicateName(allVariants[0].files)));
   }
   variants.sort(
     (a, b) => priority(a.label) - priority(b.label) || a.totalBytes - b.totalBytes
@@ -365,7 +372,7 @@ async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
       !/(?:^|[-_.])(?:mmproj|projector|imatrix)(?:[-_.]|$)/i.test(f.name)
   );
   if (ggufs.length === 0) {
-    throw new Error("No language-model GGUF files found in this repository");
+    throw refused("No language-model GGUF files found in this repository");
   }
 
   // Group by quantization. Sharded quants ("...-00001-of-00003.gguf") collapse
@@ -419,7 +426,7 @@ function customNote(repoFull, variant) {
 // config, last in the entry.
 function buildModel(repoFull, variant, { kind, sourceKey, runtime }) {
   const duplicate = duplicateName(variant.files);
-  if (duplicate) throw new Error(collisionMessage(duplicate));
+  if (duplicate) throw refused(collisionMessage(duplicate));
   const repoName = repoFull.split("/")[1] || repoFull;
   return {
     id: `custom-${slug(repoFull)}-${slug(variant.label)}`,
@@ -589,14 +596,14 @@ function samplePaths(files, limit = 3) {
 function assertSttFamily(repoFull, byDepth) {
   const allOnnx = byDepth.filter((f) => ONNX_RE.test(f.name));
   if (allOnnx.length === 0) {
-    throw new Error(
+    throw refused(
       "No .onnx files found in this repository — Earheart needs a sherpa-onnx transducer " +
         "bundle (encoder, decoder, joiner) or Whisper export (encoder, decoder), plus tokens.txt"
     );
   }
   const onnx = byDepth.filter((f) => componentOf(f.name));
   if (onnx.length === 0) {
-    throw new Error(
+    throw refused(
       `Found ${allOnnx.length} .onnx file${allOnnx.length === 1 ? "" : "s"} ` +
         `(${samplePaths(allOnnx)}), but none of them is an encoder, decoder or joiner — ` +
         "Earheart can only run sherpa-onnx transducer bundles and Whisper exports for " +
@@ -611,7 +618,7 @@ function assertSttFamily(repoFull, byDepth) {
   const hasJoiner = has("joiner");
   const missing = ["encoder", "decoder"].filter((part) => !has(part));
   if (missing.length) {
-    throw new Error(
+    throw refused(
       `Found ${onnx.length} .onnx file${onnx.length === 1 ? "" : "s"} ` +
         `(${samplePaths(onnx)}), but no ${missing.join(" or ")} — Earheart can only run ` +
         "sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports " +
@@ -630,10 +637,10 @@ function assertSttFamily(repoFull, byDepth) {
   const markerText = [repoFull, ...onnx.map((f) => f.path), ...tokensFiles.map((f) => f.path)].join(" ");
   const unsupported = hasJoiner ? null : unsupportedSttFamily(markerText);
   if (unsupported) {
-    throw new Error(`This looks like a ${unsupported} model, which Earheart can't run yet. ${SUPPORTED_STT}.`);
+    throw refused(`This looks like a ${unsupported} model, which Earheart can't run yet. ${SUPPORTED_STT}.`);
   }
   if (tokensFiles.length === 0) {
-    throw new Error(
+    throw refused(
       `Found the ${hasJoiner ? "encoder, decoder and joiner" : "encoder and decoder"} ` +
         ".onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. " +
         "Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; " +
@@ -650,7 +657,7 @@ function assertSttFamily(repoFull, byDepth) {
       ? "whisper"
       : null;
   if (!family) {
-    throw new Error(
+    throw refused(
       `Couldn't tell which kind of speech model this is (found ${samplePaths(onnx)}). ` +
         "Encoder and decoder files alone don't identify a model family, and Earheart won't " +
         `guess one. ${SUPPORTED_STT}.`
@@ -721,7 +728,7 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
   // ships int8-only, with no fp32 of either to fall back to).
   if (variants.length === 0) {
     const roles = family === "whisper" ? "encoder and decoder" : "encoder, decoder and joiner";
-    throw new Error(
+    throw refused(
       `Could not assemble a complete model from this repository — ${roles} never share a ` +
         `precision (${samplePaths(onnx)})`
     );
