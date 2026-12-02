@@ -122,13 +122,15 @@ function disableSpellchecker(session) {
 // View > Reload and Toggle DevTools reachable (Alt shows a hidden menu bar):
 // a reload drops a correction draft or a half-done wizard with no confirm, and
 // DevTools hand the window's bridge to whoever is at the keyboard. This keeps
-// what the default gives the keyboard otherwise: on macOS the app menu (Hide,
-// Quit) and the Edit menu, without which Cmd+C/V/X/A do nothing in a text
-// field; elsewhere File > Quit; and Window (minimize, close) everywhere.
+// what the default gives the keyboard otherwise, minus View (reload, DevTools,
+// zoom, full screen) and Help: on macOS the app menu (Hide, Quit); File (Close
+// Window on macOS, Quit elsewhere); Edit, without which Cmd+C/V/X/A do nothing
+// in a macOS text field; and Window (minimize).
 /** @param {NodeJS.Platform} platform */
 function appMenuTemplate(platform) {
   return /** @type {Electron.MenuItemConstructorOptions[]} */ ([
-    { role: platform === "darwin" ? "appMenu" : "fileMenu" },
+    ...(platform === "darwin" ? [{ role: "appMenu" }] : []),
+    { role: "fileMenu" },
     { role: "editMenu" },
     { role: "windowMenu" },
   ]);

@@ -28,6 +28,8 @@ test("the packaged app menu keeps editing and window keys, and drops reload and 
     const roles = menuRoles(appMenuTemplate(platform));
     assert.ok(roles.includes("editMenu"), `${platform}: copy and paste keep their shortcuts`);
     assert.ok(roles.includes("windowMenu"), platform);
+    // Close Window (Cmd+W) on macOS, Quit elsewhere.
+    assert.ok(roles.includes("fileMenu"), platform);
     for (const banned of ["viewMenu", "reload", "forceReload", "toggleDevTools"]) {
       assert.ok(!roles.includes(banned), `${platform}: no ${banned}`);
     }
