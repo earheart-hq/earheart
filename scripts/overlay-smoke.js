@@ -150,11 +150,11 @@ function wavStats(wav) {
   };
 }
 
-const start = (win, sid, deviceId = null) =>
+const start = (win, sid, deviceId = null, maxSeconds = 30) =>
   win.webContents.send("record:start", {
     sid,
     deviceId,
-    maxSeconds: 30,
+    maxSeconds,
     livePreview: { enabled: false },
   });
 
@@ -287,7 +287,10 @@ app.whenReady().then(async () => {
 
     // ---- Session 0: missing saved device falls back once, and notice persists ----
     await win.webContents.executeJavaScript("window.__micTest.failSaved = true");
-    start(win, 90, "missing-saved-device");
+    // A cap well past the overlay's 60 s warning window: with the default
+    // 30 s, the first timer tick flips the title to "Stopping soon…", and on a
+    // slow runner that tick can land inside the language-change probe below.
+    start(win, 90, "missing-saved-device", 600);
     await waitForStatus(win, "recording");
     let fallbackUi = await uiState();
     const fallbackCalls = await win.webContents.executeJavaScript("window.__micTest.calls");
