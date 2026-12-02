@@ -52,7 +52,7 @@
       // Escape fires "cancel" and then "close", so it resolves false too.
       dialog.addEventListener("close", () => {
         dialog.remove();
-        if (opener && opener.isConnected && typeof opener.focus === "function") {
+        if (opener?.isConnected && typeof opener.focus === "function") {
           opener.focus({ preventScroll: true });
         }
         resolve(answer);
@@ -107,7 +107,7 @@
       dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
       dialog.addEventListener("close", () => {
         dialog.remove();
-        if (opener && opener.isConnected && typeof opener.focus === "function") {
+        if (opener?.isConnected && typeof opener.focus === "function") {
           opener.focus({ preventScroll: true });
         }
         resolve(answer);

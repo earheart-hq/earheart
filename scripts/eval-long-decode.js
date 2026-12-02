@@ -455,7 +455,7 @@ if (isEntry) {
   main().then(
     (code) => (process.versions.electron ? require("electron").app.exit(code) : process.exit(code)),
     (err) => {
-      log("failed:", (err && err.stack) || err);
+      log("failed:", (err?.stack) || err);
       if (process.versions.electron) require("electron").app.exit(1);
       else process.exit(1);
     }

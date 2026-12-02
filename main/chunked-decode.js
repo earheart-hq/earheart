@@ -500,7 +500,7 @@ async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECOND
       // Not a WAV this can cut: the service gets it whole, as before.
     }
   }
-  if (!take || take.channels !== 1) return { text: await send(wav), partial: false };
+  if (take?.channels !== 1) return { text: await send(wav), partial: false };
   const cuts = splitPoints(take.pcm, take.sampleRate, {
     maxSec,
     minPauseSec: Infinity, // only the cap cuts: as few requests as it takes

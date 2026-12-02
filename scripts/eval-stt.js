@@ -741,7 +741,7 @@ async function measureModel(entry, ctx) {
     }
   } catch (err) {
     row.status = "failed";
-    row.reason = String((err && err.message) || err);
+    row.reason = String((err?.message) || err);
   } finally {
     rec.close();
     row.otherRun = sampler.stop();
@@ -859,7 +859,7 @@ function machine() {
     // Not a git checkout — record nothing rather than guess.
   }
   return {
-    cpu: cpus[0] && cpus[0].model,
+    cpu: cpus[0]?.model,
     logicalCpus: cpus.length,
     appThreads: APP_THREADS,
     ramGb: Math.round(os.totalmem() / 2 ** 30),
@@ -1045,7 +1045,7 @@ async function run(opts) {
   const ctx = { opts, appendLog, cacheDir, corpus, longForm: buildLongForm(allClips), ablation: null, bracketFirst: null, calibration: null };
   const order = plan(opts);
   for (const entry of order) {
-    const earlier = previous && previous.rows.find((r) => r.id === entry.model.id && r.role === entry.role);
+    const earlier = previous?.rows.find((r) => r.id === entry.model.id && r.role === entry.role);
     const reused = e.rowReusable(earlier, entry.model) ? earlier : null;
     if (earlier && !reused && earlier.status === "measured") log(`${entry.model.id} (${entry.role}): files changed since ${out}, measuring again`);
     let row;
@@ -1069,7 +1069,7 @@ async function run(opts) {
         if (row.status !== "measured") break;
         // Clean only if the gate held AND no other-run process was seen at
         // any sample during the decodes (unknown counts as not clean).
-        row.contended = !waited || !waited.quiet || row.otherRun.active !== false;
+        row.contended = !waited?.quiet || row.otherRun.active !== false;
         attempts.push({ contended: row.contended, decodeRtf: row.decodeRtf, otherRun: row.otherRun, loadavgBefore: row.loadavgBefore, loadavgAfter: row.loadavgAfter });
         if (opts.pass === "accuracy" || !row.contended || attempts.length >= SPEED_ATTEMPTS) break;
         log(`${entry.model.id} (${entry.role}): contended (other run ${row.otherRun.active}), re-measuring when quiet`);
@@ -1132,10 +1132,10 @@ function reportHeader(result) {
     const b = f.brackets;
     lines.push(`Speed from ${f.file}: ${f.subset}, ${f.utterances} utterances; default first/last ${num(b.first, 4)} / ${num(b.last, 4)} (drift ${pct(b.drift, 1)} %, limit ${BRACKET_DRIFT * 100} %)${b.stable ? "" : ` — NOT USABLE: ${b.reason}`}`);
   }
-  if (lockOfPass(result) || (result.passes && result.passes.speed && result.passes.speed.every((p) => p.cpuLock))) {
+  if (lockOfPass(result) || (result.passes?.speed?.every((p) => p.cpuLock))) {
     lines.push("Every speed timing was taken while holding cpu-quiet.lock, shared with the parallel cleanup run.");
   }
-  if (result.resumed && result.resumed.acrossCode) {
+  if (result.resumed?.acrossCode) {
     lines.push(`Resumed across a code change: ${result.resumed.rows} rows were measured by code ${result.resumed.fromMeasuringCode.slice(0, 8)}, not this run's (see each row's measuredWith).`);
   }
   lines.push(`Status: ${result.status}`);
@@ -1145,7 +1145,7 @@ function reportHeader(result) {
 // Per-timing statement of the conditions: was the other run's process seen,
 // and the 1-minute load average before / after the model.
 function conditionsCell(x) {
-  const la = x.loadavg || [x.loadavgBefore && x.loadavgBefore[0], x.loadavgAfter && x.loadavgAfter[0]];
+  const la = x.loadavg || [x.loadavgBefore?.[0], x.loadavgAfter?.[0]];
   const other = x.otherRunIdle !== undefined ? x.otherRunIdle : x.otherRun && x.otherRun.active === false;
   return `cleanup run ${other ? "idle" : "ACTIVE or unknown"}, load ${num(la[0], 1)}–${num(la[1], 1)}`;
 }
@@ -1178,7 +1178,7 @@ function reportTable(result) {
       loadCell = `${num(r.coldLoadWallMs / 1000, 1)}* | ${num(r.firstDecodeMs / 1000, 2)}*`;
     }
     lines.push(
-      `| ${r.id} | ${r.role} | ${r.path} | ${pct(r.werNorm)} | ${pct(r.werVerbatim)} | ${ci} | ${speedCell} | ${v && v.speedup ? `${num(v.speedup, 2)}x` : "—"} | ${loadCell} | ${condCell} | ${pct(r.punctuationRate, 0)} | ${pct(r.capitalisationRate, 0)} | ${Math.round(r.bytes / 1e6)} | ${r.verdict || (r.role.startsWith("bracket") || r.role === "calibration" ? "reference" : "baseline")}${r.catalogued ? " (catalogued)" : ""} |`
+      `| ${r.id} | ${r.role} | ${r.path} | ${pct(r.werNorm)} | ${pct(r.werVerbatim)} | ${ci} | ${speedCell} | ${v?.speedup ? `${num(v.speedup, 2)}x` : "—"} | ${loadCell} | ${condCell} | ${pct(r.punctuationRate, 0)} | ${pct(r.capitalisationRate, 0)} | ${Math.round(r.bytes / 1e6)} | ${r.verdict || (r.role.startsWith("bracket") || r.role === "calibration" ? "reference" : "baseline")}${r.catalogued ? " (catalogued)" : ""} |`
     );
   }
   const others = result.rows.flatMap((r) =>
@@ -1215,7 +1215,7 @@ function reportAblation(result) {
 }
 
 function reportSkipped(result) {
-  if (!result.skipped || !result.skipped.length) return [];
+  if (!result.skipped?.length) return [];
   return ["", "Surveyed and not measured:", ...result.skipped.map((s) => `- ${s.repo}: ${s.reason}`)];
 }
 
@@ -1264,7 +1264,7 @@ if (process.versions.electron || require.main === module) {
   main().then(
     (code) => (process.versions.electron ? require("electron").app.exit(code) : process.exit(code)),
     (err) => {
-      log("failed:", (err && err.stack) || err);
+      log("failed:", (err?.stack) || err);
       if (process.versions.electron) require("electron").app.exit(1);
       else process.exit(1);
     }

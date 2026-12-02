@@ -480,7 +480,7 @@ function updateTimer() {
   // startedAt is set on the FIRST audio samples, not at setup: the timer
   // counts captured audio, so it starts the moment "Listening…" appears —
   // and holds while the take is paused.
-  if (!recording || !recording.startedAt) return;
+  if (!recording?.startedAt) return;
   const captured = capturedMs(recording);
   const left = capCountdown(captured, recording.maxSeconds);
   if (left === null) {
@@ -855,7 +855,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   // Read per take, so a binding saved in Settings shows on the next dictation.
   discardHotkeyLabel = typeof discardHotkey === "string" ? discardHotkey : "";
   stopWhenReady = false;
-  livePreview = live && live.enabled ? live : null;
+  livePreview = live?.enabled ? live : null;
   // Read per take, like the cap: a Settings change applies from the next one.
   cueSounds = Number.isFinite(sounds?.volume) && sounds.volume > 0 ? { volume: Math.min(1, sounds.volume) } : null;
   cuePlayer.begin(); // cut the previous take's cue, void its park
@@ -1373,7 +1373,7 @@ function cancelRecording() {
 // (startedAt set) can pause; Done and Discard keep working from the paused
 // state, and the global hotkey still stops as usual.
 function togglePause() {
-  if (!recording || !recording.startedAt) return;
+  if (!recording?.startedAt) return;
   if (!recording.pausedAt) {
     recording.pausedAt = Date.now();
     // Ask the worklet to flush its partial batch before we start discarding

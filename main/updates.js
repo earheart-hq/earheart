@@ -415,7 +415,7 @@ function notifyAvailable(version) {
     // Lead with what the version actually brings when we know it — "there's an
     // update" is a chore, "this is what you get" is news. The where-to-update
     // line stays as the fallback (and lives on the prompt and in Settings).
-    const headline = state.notes[0] && state.notes[0].items[0];
+    const headline = state.notes[0]?.items[0];
     updateNotifier.show({
       title: `Earheart ${version} is available`,
       body:

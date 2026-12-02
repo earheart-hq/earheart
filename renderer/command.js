@@ -73,7 +73,7 @@ function render(next) {
 // guard's error, or both. A quiet failure (stale, cancelled) has neither.
 /** @param {IpcCommandResult | undefined} result */
 function failureText(result) {
-  if (!result || result.ok !== false) return "";
+  if (result?.ok !== false) return "";
   return [...new Set([result.reason, result.error].filter(Boolean))].join(" ");
 }
 
@@ -115,5 +115,5 @@ earheart.on("command:state", (next) => {
 // text the card sets itself.
 i18n.onChange(() => { if (view) render(view); });
 earheart.invoke("command:get").then((reply) => {
-  if (reply && reply.ok && reply.view && !view) render(reply.view);
+  if (reply?.ok && reply.view && !view) render(reply.view);
 });

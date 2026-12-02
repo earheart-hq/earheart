@@ -82,7 +82,7 @@ function readMarker(dir) {
   try {
     const parsed = JSON.parse(raw);
     return {
-      sizes: (parsed && parsed.files) || {},
+      sizes: (parsed?.files) || {},
       fingerprint: typeof parsed?.fingerprint === "string" ? parsed.fingerprint : undefined,
     };
   } catch {

@@ -336,6 +336,6 @@ app.on("window-all-closed", () => {});
 // rejection left Electron running and `make screenshots` hung instead of
 // failing.
 app.whenReady().then(main).catch((err) => {
-  console.error("[screenshots] failed:", (err && err.stack) || err);
+  console.error("[screenshots] failed:", (err?.stack) || err);
   app.exit(1);
 });

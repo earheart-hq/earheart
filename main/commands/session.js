@@ -322,7 +322,7 @@ function createCommandSession(deps) {
 
   function stop(commandId) {
     const c = current(commandId);
-    if (!c || c.phase !== "recording") return { ok: false, stale: !c };
+    if (c?.phase !== "recording") return { ok: false, stale: !c };
     deps.stopRecording();
     set({ phase: "transcribing" });
     return { ok: true };
@@ -367,7 +367,7 @@ function createCommandSession(deps) {
    */
   async function apply(commandId) {
     const c = current(commandId);
-    if (!c || c.phase !== "ready" || c.output === null) return { ok: false, stale: !c };
+    if (c?.phase !== "ready" || c.output === null) return { ok: false, stale: !c };
     const state = applyState();
     if (!state.ok) return { ok: false, blocked: true, reason: state.reason };
     c.phase = "applying";

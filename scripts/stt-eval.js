@@ -430,7 +430,7 @@ function longFormCompatible(clips, limits = LONG_FORM) {
 // not exceed the harness's own threads plus the quiet limit — the gate only
 // looks at the load before a model starts.
 function speedCleanliness(row, res, { quietLoad }) {
-  if (!row || row.status !== "measured") return { clean: false, reason: row ? `${row.status}: ${row.reason}` : "not measured" };
+  if (row?.status !== "measured") return { clean: false, reason: row ? `${row.status}: ${row.reason}` : "not measured" };
   if (row.contended) {
     const other = row.otherRun && row.otherRun.active !== false;
     return { clean: false, reason: other ? "other run seen during the decodes" : "quiet gate did not hold" };
@@ -466,7 +466,7 @@ const speedFields = (row, ref, file, res) => ({
   decodeRtf: row.decodeRtf, p50Rtf: row.p50Rtf, p95Rtf: row.p95Rtf, wallRtf: row.wallRtf,
   coldLoadWallMs: row.coldLoadWallMs, firstDecodeMs: row.firstDecodeMs,
   otherRunIdle: Boolean(row.otherRun && row.otherRun.active === false),
-  otherRunSamples: row.otherRun && row.otherRun.samples,
+  otherRunSamples: row.otherRun?.samples,
   loadavg: [row.loadavgBefore[0], row.loadavgAfter[0]],
   file,
   heldCpuLock: Boolean(res.cpuLock && res.cpuLock.role === "held for the whole pass"),
@@ -494,7 +494,7 @@ function judge(acc, spds, cfg) {
   }));
   acc.speedFiles = files.map((f) => ({ file: f.name, subset: f.res.corpus.subset, utterances: f.res.corpus.utterances, brackets: f.brackets }));
   acc.brackets = files[0] ? files[0].brackets : null;
-  acc.speedClean = Boolean(files[0] && files[0].brackets.stable);
+  acc.speedClean = Boolean(files[0]?.brackets.stable);
   const refRole = (r) => (r.arm === "exploratory" || r.role === "calibration" ? "calibration" : "bracket-first");
   for (const r of acc.rows) {
     r.speedAttempts = [];
@@ -646,7 +646,7 @@ function runtimeMismatches(a = {}, b = {}) {
     if (JSON.stringify(x) !== JSON.stringify(y)) out.push(`${label}: ${JSON.stringify(x)} vs ${JSON.stringify(y)}`);
   };
   for (const k of RUNTIME_FIELDS) same(`machine.${k}`, a[k], b[k]);
-  for (const k of RUNTIME_VERSIONS) same(`versions.${k}`, (a.versions || {})[k], (b.versions || {})[k]);
+  for (const k of RUNTIME_VERSIONS) same(`versions.${k}`, a.versions?.[k], b.versions?.[k]);
   return out;
 }
 
@@ -690,7 +690,7 @@ function resumeCompatibility(previous, current, { acrossCode = false } = {}) {
  * a different model).
  */
 function rowReusable(row, model) {
-  if (!row || row.status !== "measured" || !Array.isArray(row.files)) return false;
+  if (row?.status !== "measured" || !Array.isArray(row.files)) return false;
   const pins = (files) => files.map((f) => `${f.name}:${f.sha256}`).sort().join("|");
   return pins(row.files) === pins(model.files);
 }

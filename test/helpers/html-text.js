@@ -46,7 +46,7 @@ function untranslated(html) {
         (attrs["data-i18n-attr"] || "").split(";").map((p) => p.split(":")[0].trim()).filter(Boolean)
       );
       for (const name of TEXT_ATTRS) {
-        if (attrs[name] && attrs[name].trim() && !covered.has(name)) {
+        if (attrs[name]?.trim() && !covered.has(name)) {
           found.push({ kind: name, text: decode(attrs[name]).trim(), tag, line: lineAt(m.index) });
         }
       }
@@ -59,7 +59,7 @@ function untranslated(html) {
     } else if (text !== undefined) {
       const value = decode(text).replace(/\s+/g, " ").trim();
       const parent = stack[stack.length - 1];
-      if (value && !(parent && parent.i18n)) {
+      if (value && !(parent?.i18n)) {
         found.push({ kind: "text", text: value, tag: parent ? parent.tag : "", line: lineAt(m.index) });
       }
     }

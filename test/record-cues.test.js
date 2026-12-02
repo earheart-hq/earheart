@@ -363,7 +363,7 @@ test("playCue: a failure at any stage leaves nothing sounding and never throws",
     const { ctx, log } = fakeContext({ throwOn: stage });
     const cue = playCue(ctx, "start", 1);
     // Null only when nothing started; a note that began keeps its guard.
-    if (stage === "start2") assert.ok(cue && cue.rolledBack, stage);
+    if (stage === "start2") assert.ok(cue?.rolledBack, stage);
     else assert.strictEqual(cue, null, stage);
     for (const osc of log.oscillators) {
       if (osc.startAt !== undefined) {

@@ -401,7 +401,7 @@ test("registry: every STT model resolves its sherpa files", () => {
 
 test("registry: every cleanup model resolves to its gguf file", () => {
   for (const model of registry.listModels("cleanup")) {
-    assert.ok(model.gguf && model.gguf.file, `${model.id}: missing gguf.file`);
+    assert.ok(model.gguf?.file, `${model.id}: missing gguf.file`);
     const names = model.files.map((f) => f.name);
     assert.ok(
       names.includes(model.gguf.file),

@@ -83,7 +83,7 @@ function pendingCandidates({ prs, changelog }) {
   }
 
   const merged = prs
-    .filter((pr) => pr && pr.mergedAt)
+    .filter((pr) => pr?.mergedAt)
     .map((pr) => ({
       ...pr,
       number: Number(pr.number),

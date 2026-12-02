@@ -614,19 +614,19 @@ function setOverlayPinned(pinned) {
 // instead of attaching to a disappearing card.
 function isOverlayVisible() {
   const win = getOverlay();
-  return Boolean(win && win.isVisible() && !overlayHideTimer);
+  return Boolean(win?.isVisible() && !overlayHideTimer);
 }
 
 function hideOverlay() {
   if (overlayPinned) return;
   const win = getOverlay();
-  if (!win || !win.isVisible() || overlayHideTimer) return;
+  if (!win?.isVisible() || overlayHideTimer) return;
   // Let the card fade out before the window actually disappears.
   win.webContents.send("overlay:hide");
   overlayHideTimer = setTimeout(() => {
     overlayHideTimer = null;
     const w = getOverlay();
-    if (w && w.isVisible()) w.hide();
+    if (w?.isVisible()) w.hide();
   }, OVERLAY_FADE_MS);
 }
 

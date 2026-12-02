@@ -26,7 +26,7 @@ async function listRemoteModels(cfg, { signal, timeoutMs = HTTP_TIMEOUT_MS } = {
     throw new Error(`${SERVICE} returned an unexpected /models reply`);
   }
   const ids = list
-    .map((m) => (typeof m === "string" ? m : m && m.id))
+    .map((m) => (typeof m === "string" ? m : m?.id))
     .filter((id) => typeof id === "string" && id.length > 0);
 
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));

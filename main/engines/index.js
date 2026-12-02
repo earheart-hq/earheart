@@ -174,7 +174,7 @@ async function ensureStt(modelId) {
   // say what it is: refuse it here, with the way out, instead of loading it.
   const family =
     model.sherpa && !model.sherpa.joiner
-      ? unsupportedSttFamily([model.id, model.label, model.source && model.source.repo].join(" "))
+      ? unsupportedSttFamily([model.id, model.label, model.source?.repo].join(" "))
       : null;
   if (family) {
     // Coded: written for the user, so a Settings Test shows it (main/ipc.js).

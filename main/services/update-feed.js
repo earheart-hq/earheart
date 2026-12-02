@@ -68,7 +68,7 @@ function parseLatestYml(text, { platform, arch } = {}) {
     throw new Error(`Update artifact is incompatible with macOS ${arch}: ${path}`);
   }
   const entry = files.find((f) => f.url === path);
-  const parsedSize = entry && entry.size ? Number(entry.size) : 0;
+  const parsedSize = entry?.size ? Number(entry.size) : 0;
   const size = Number.isFinite(parsedSize) && parsedSize >= 0 ? parsedSize : 0;
   return { version, path, sha512, size };
 }

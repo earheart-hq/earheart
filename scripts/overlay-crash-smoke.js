@@ -328,7 +328,7 @@ app.whenReady().then(async () => {
     windows.destroyOverlay();
     app.exit(0);
   } catch (err) {
-    console.error("[overlay-crash-smoke] failed:", (err && err.message) || err);
+    console.error("[overlay-crash-smoke] failed:", (err?.message) || err);
     windows.destroyOverlay();
     app.exit(1);
   }

@@ -35,7 +35,6 @@
         "noUnusedFunctionParameters": "off", // 122 in 37 files
       },
       "complexity": {
-        "useOptionalChain": "off", // 64 in 29 files
       },
       "style": {
       },

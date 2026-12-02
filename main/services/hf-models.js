@@ -214,7 +214,7 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
     .map((e) => ({
       path: e.path,
       name: e.path.split("/").pop(),
-      bytes: e.size || (e.lfs && e.lfs.size) || 0,
+      bytes: e.size || (e.lfs?.size) || 0,
       ...checksumsOf(e),
     }));
   return { commit, files };
@@ -263,8 +263,7 @@ async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
         target = null;
       }
       if (
-        !target ||
-        target.protocol !== "https:" ||
+        target?.protocol !== "https:" ||
         target.host !== first.host ||
         target.pathname !== first.pathname ||
         seen.has(target.href)

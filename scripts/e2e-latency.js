@@ -256,7 +256,7 @@ function main() {
       windows.destroyOverlay();
       app.exit(0);
     } catch (err) {
-      console.error("[e2e] failed:", (err && err.stack) || err);
+      console.error("[e2e] failed:", (err?.stack) || err);
       app.exit(1);
     }
   });

@@ -292,7 +292,7 @@ export function renderUpdateState(u) {
       status.className = "status ok";
       break;
     case "downloading": {
-      const pct = Math.round(((u.progress && u.progress.fraction) || 0) * 100);
+      const pct = Math.round(((u.progress?.fraction) || 0) * 100);
       $("update-fill").style.width = `${pct}%`;
       action.textContent = i18n.t("rt.cancel");
       status.textContent = i18n.t("rt.downloadingPct", { pct });

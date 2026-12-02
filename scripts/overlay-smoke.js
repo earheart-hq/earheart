@@ -1517,7 +1517,7 @@ app.whenReady().then(async () => {
     windows.destroyOverlay();
     app.exit(0);
   } catch (err) {
-    console.error("[overlay-smoke] failed:", (err && err.message) || err);
+    console.error("[overlay-smoke] failed:", (err?.message) || err);
     app.exit(1);
   }
 });

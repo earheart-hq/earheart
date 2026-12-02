@@ -106,7 +106,7 @@ function absorbNoise(runs, sampleRate, minSoundSec) {
     const noise = !r.quiet && r.sec < minSoundSec && quietEnough(runs[i - 1]) && quietEnough(runs[i + 1]);
     const run = noise ? { ...r, quiet: true, parts: [] } : withParts(r);
     const last = out.at(-1);
-    if (last && last.quiet && run.quiet) {
+    if (last?.quiet && run.quiet) {
       last.to = run.to;
       last.windows += run.windows;
       last.sec += run.sec;

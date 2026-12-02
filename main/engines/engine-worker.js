@@ -88,7 +88,7 @@ function reply(id, promise) {
   Promise.resolve(promise)
     .then((result) => port.postMessage({ id, ok: true, result }))
     .catch((err) => {
-      const msg = { id, ok: false, error: String(err && err.message || err) };
+      const msg = { id, ok: false, error: String(err?.message || err) };
       if (typeof err?.code === "string") msg.code = err.code;
       if (typeof err?.name === "string" && err.name !== "Error") msg.name = err.name;
       // The numbers a coded error explains itself with (cleanBudgetError).
@@ -234,7 +234,7 @@ async function transcribe({ wav, modelId }) {
   recognizer.decode(stream);
   const decodeMs = Date.now() - startedAt;
   const result = recognizer.getResult(stream);
-  return { text: (result && result.text ? result.text : "").trim(), decodeMs };
+  return { text: (result?.text ? result.text : "").trim(), decodeMs };
 }
 
 /* ---------------- cleanup (node-llama-cpp / GGUF) ---------------- */
@@ -242,11 +242,11 @@ async function transcribe({ wav, modelId }) {
 // Replace the cleanup context with one of `contextSize` tokens, keeping the
 // model. The session is bound to the old context's sequence, so it goes too.
 async function rebuildCleanupContext(contextSize) {
-  if (llamaSession && llamaSession.dispose) llamaSession.dispose();
+  if (llamaSession?.dispose) llamaSession.dispose();
   llamaSession = null;
   const old = llamaContext;
   llamaContext = null;
-  if (old && old.dispose) await old.dispose();
+  if (old?.dispose) await old.dispose();
   llamaContext = await llamaModel.createContext({ contextSize });
 }
 
@@ -617,9 +617,9 @@ async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
 
 async function disposeCleanup() {
   try {
-    if (llamaSession && llamaSession.dispose) llamaSession.dispose();
-    if (llamaContext && llamaContext.dispose) await llamaContext.dispose();
-    if (llamaModel && llamaModel.dispose) await llamaModel.dispose();
+    if (llamaSession?.dispose) llamaSession.dispose();
+    if (llamaContext?.dispose) await llamaContext.dispose();
+    if (llamaModel?.dispose) await llamaModel.dispose();
   } catch {
     // Best effort; we're tearing down anyway.
   }
@@ -659,7 +659,7 @@ async function loadcheck() {
     engines.stt = true;
   } catch (err) {
     engines.stt = false;
-    engines.sttError = String((err && err.message) || err);
+    engines.sttError = String((err?.message) || err);
   }
   try {
     const { getLlama } = await import("node-llama-cpp");
@@ -673,7 +673,7 @@ async function loadcheck() {
     engines.cleanup = true;
   } catch (err) {
     engines.cleanup = false;
-    engines.cleanupError = String((err && err.message) || err);
+    engines.cleanupError = String((err?.message) || err);
   }
   return engines;
 }

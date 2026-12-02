@@ -146,7 +146,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
       // An error that escaped the worker, sent just before it exits (the
       // worker has no file logger of its own). Log it even from a superseded
       // worker: it is the only record of why that process died.
-      if (msg && msg.fatal) {
+      if (msg?.fatal) {
         logger.error("engine worker fatal error:", {
           serviceName, kind: msg.fatal.kind, message: msg.fatal.message,
         }, msg.fatal.stack || "");

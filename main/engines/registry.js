@@ -377,8 +377,8 @@ function customModelPathSegments(m) {
   const sherpa = m.sherpa || {};
   return [
     m.id,
-    ...(Array.isArray(m.files) ? m.files.map((f) => f && f.name) : []),
-    m.gguf && m.gguf.file,
+    ...(Array.isArray(m.files) ? m.files.map((f) => f?.name) : []),
+    m.gguf?.file,
     sherpa.encoder,
     sherpa.decoder,
     sherpa.joiner,
@@ -399,7 +399,7 @@ function setCustomModels(list) {
   customModels = [];
   if (!Array.isArray(list)) return;
   for (const m of list) {
-    if (!m || !m.id || !m.kind) continue;
+    if (!m?.id || !m.kind) continue;
     // Custom models come from settings.json, which the user can edit by hand.
     // A row that could name a path outside its managed directory is dropped
     // rather than left to throw from every model listing.
@@ -422,7 +422,7 @@ function setCustomModels(list) {
 /** Look up a model by kind ("stt" | "cleanup") and id. */
 function getModel(kind, id) {
   return (
-    (MODELS[kind] && MODELS[kind][id]) ||
+    (MODELS[kind]?.[id]) ||
     customModels.find((m) => m.kind === kind && m.id === id) ||
     null
   );
