@@ -116,7 +116,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
           attempts = n;
           return cleanWithProgress(raw, cleanupCfg, signal, stale);
         },
-        { stale, onRetry: retryNotice("cleaning", "cleanup") }
+        { stale, signal, onRetry: retryNotice("cleaning", "cleanup") }
       );
       return { text, cleaned: true };
     } catch (err) {

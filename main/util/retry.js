@@ -65,6 +65,31 @@ function delayFor(n, err) {
 
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The pause before a retry, cut short when `signal` aborts: Cancel must take
+// effect now, not after a Retry-After of up to 10 s. Raced outside `sleep`, so
+// an injected one needn't know about signals; the real timer is cleared.
+async function pause(sleep, ms, signal) {
+  if (!signal) return sleep(ms);
+  let timer;
+  let onAbort = () => {};
+  const aborted = new Promise((resolve) => {
+    onAbort = () => resolve(undefined);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const slept =
+    sleep === realSleep
+      ? new Promise((resolve) => {
+          timer = setTimeout(resolve, ms);
+        })
+      : sleep(ms);
+  try {
+    await Promise.race([slept, aborted]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /**
  * Run `attempt` until it succeeds, the failure isn't worth retrying, the
  * budget runs out, or the dictation goes stale (cancelled or superseded). The
@@ -77,9 +102,11 @@ const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {(info: {attempt: number, of: number, err: any}) => void} [opts.onRetry]
  *   called before attempt `attempt` (2, 3, …) of at most `of`
  * @param {(ms: number) => Promise<void>} [opts.sleep]
+ * @param {AbortSignal} [opts.signal] the request's: a cancel ends the pause at
+ *   once (a Retry-After wait can be up to MAX_RETRY_AFTER_MS)
  * @returns {Promise<T>}
  */
-async function withRetry(attempt, { stale = () => false, onRetry, sleep = realSleep } = {}) {
+async function withRetry(attempt, { stale = () => false, onRetry, sleep = realSleep, signal } = {}) {
   // The budget only ever shrinks: a timeout's smaller one holds even when a
   // later try fails some other way, so "try 2 of 2" is never followed by a
   // third.
@@ -89,9 +116,9 @@ async function withRetry(attempt, { stale = () => false, onRetry, sleep = realSl
       return await attempt(n);
     } catch (err) {
       of = Math.min(of, attemptsFor(err));
-      if (n >= of || stale()) throw err;
-      await sleep(delayFor(n, err));
-      if (stale()) throw err;
+      if (n >= of || stale() || signal?.aborted) throw err;
+      await pause(sleep, delayFor(n, err), signal);
+      if (stale() || signal?.aborted) throw err;
       onRetry?.({ attempt: n + 1, of, err });
     }
   }

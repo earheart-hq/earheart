@@ -192,3 +192,48 @@ test("retry: a Retry-After past the cap stops retrying instead of hammering earl
   assert.deepStrictEqual(seen.sleeps, []);
   assert.strictEqual(attemptsFor(limited(429, MAX_RETRY_AFTER_MS)), 3, "the cap itself is still waited");
 });
+
+test("retry: a cancel during a Retry-After wait ends it at once, with no further try", async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const started = Date.now();
+  const pending = withRetry(
+    async () => {
+      attempts++;
+      throw limited(429, 8000);
+    },
+    { stale: () => controller.signal.aborted, signal: controller.signal }
+  );
+  setTimeout(() => controller.abort(), 30);
+  await assert.rejects(pending, (err) => err.status === 429);
+  assert.ok(Date.now() - started < 1000, `waited ${Date.now() - started} ms after the cancel`);
+  assert.strictEqual(attempts, 1);
+});
+
+test("retry: an injected pause that ignores the signal is cut short by the cancel too", async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const pending = withRetry(
+    async () => {
+      attempts++;
+      throw limited(503, 5000);
+    },
+    {
+      stale: () => false,
+      signal: controller.signal,
+      sleep: () => new Promise(() => {}), // never wakes on its own
+    }
+  );
+  setTimeout(() => controller.abort(), 10);
+  await assert.rejects(pending, (err) => err.status === 503);
+  assert.strictEqual(attempts, 1, "a cancelled wait sends nothing more, even if stale() lags");
+});
+
+test("retry: an already-cancelled signal skips the pause", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const { promise, seen } = await run([coded("SERVICE_UNREACHABLE"), "ok"], { signal: controller.signal });
+  await assert.rejects(promise, { code: "SERVICE_UNREACHABLE" });
+  assert.deepStrictEqual(seen.sleeps, []);
+  assert.deepStrictEqual(seen.attempts, [1]);
+});

@@ -26,7 +26,7 @@ async function transcribeKept(wav, sttCfg, signal) {
     if (result.stale) throw cancelledError("cancelled");
     return { text: result.text, partial: false };
   }
-  await withRetry(() => engines.ensureStt(sttCfg.builtin.model), { stale });
+  await withRetry(() => engines.ensureStt(sttCfg.builtin.model), { stale, signal });
   const result = await transcribeChunked(wav, {
     runTranscribe: (piece, opts) => route.transcribe(piece, sttCfg, signal, opts),
     restartStt: engines.restartStt,
@@ -51,6 +51,7 @@ async function cleanKept(raw, settingsCfg, signal) {
     try {
       const text = await withRetry(() => route.clean(words, cleanupCfg, signal, cleanupLimits()), {
         stale: () => signal.aborted,
+        signal,
       });
       return { text, cleaned: true };
     } catch (err) {
