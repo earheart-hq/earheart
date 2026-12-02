@@ -33,6 +33,7 @@ import {
   renderPromptOffer,
   renderStyleLabel,
   renderUrlWarnings,
+  setSaveStatus,
   showHotkeys,
   syncCleanupEnabled,
   syncStyleMode,
@@ -182,9 +183,7 @@ export async function navigateSettings(destination) {
       if (!data?.settings) throw i18n.refusal(data?.error || i18n.t("rt.noReply"));
     } catch (err) {
       // The form keeps what it had; Save still merges with disk in main.
-      const status = $("save-status");
-      status.textContent = i18n.t("rt.setupReloadFailed", { message: i18n.errorText(err) });
-      status.className = "status save-line err";
+      setSaveStatus(i18n.t("rt.setupReloadFailed", { message: i18n.errorText(err) }), "err");
       return;
     }
     setSavedSetup(data.settings);

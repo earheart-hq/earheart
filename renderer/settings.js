@@ -1228,11 +1228,10 @@ function echoKey(fields) {
 // flips a control (it already shows what it saved), and a save in flight
 // reports its own result, so neither announces here.
 function announceSettingsChange(message) {
-  const status = $("save-status");
   if (!message || saving) return;
   setSaveStatus(message);
   setTimeout(() => {
-    if (status.textContent === message) status.textContent = "";
+    if (saveStatus.text === message) setSaveStatus("");
   }, 4000);
 }
 
@@ -1502,8 +1501,10 @@ export function markClean() {
 let saveStatusTimer;
 /** @type {{ text: string, kind: "" | "ok" | "err", retry: boolean }} */
 let saveStatus = { text: "", kind: "", retry: false };
+// The header line's message: every writer goes through here, so the line can
+// be redrawn from it (renderSaveLine) without losing what it said.
 /** @param {string} text @param {"" | "ok" | "err"} [kind] @param {{ retry?: boolean }} [options] */
-function setSaveStatus(text, kind = "", { retry = false } = {}) {
+export function setSaveStatus(text, kind = "", { retry = false } = {}) {
   clearTimeout(saveStatusTimer);
   saveStatus = { text, kind, retry };
   renderSaveLine();

@@ -28,6 +28,7 @@ import {
   renderCommandCapabilities,
   renderHotkeyStatus,
   renderPromptOffer,
+  setSaveStatus,
   settingsChangesReady,
 } from "../settings.js";
 import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
@@ -45,9 +46,7 @@ function showLoadFailure(err) {
   console.error("Settings failed to load:", err);
   setFormReady(false);
   document.querySelector("main").inert = true;
-  const status = $("save-status");
-  status.textContent = i18n.t("rt.settingsLoadFailed", { message: i18n.errorText(err) });
-  status.className = "status save-line err";
+  setSaveStatus(i18n.t("rt.settingsLoadFailed", { message: i18n.errorText(err) }), "err");
   if (!document.querySelector("header .load-retry")) {
     const retry = document.createElement("button");
     retry.type = "button";
@@ -58,11 +57,10 @@ function showLoadFailure(err) {
     retry.addEventListener("click", () => {
       retry.remove();
       document.querySelector("main").inert = false;
-      status.textContent = "";
-      status.className = "status save-line";
+      setSaveStatus("");
       bootSettings();
     });
-    status.after(retry);
+    $("save-status").after(retry);
   }
 }
 
