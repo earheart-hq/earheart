@@ -3260,7 +3260,7 @@ app.whenReady().then(async () => {
     } finally {
       installPermissionHandler(session.defaultSession);
     }
-    await require("./wizard-smoke").checkWizard({ waitFor, check, setDuckingStatus: (status) => { duckingStatus = status; } });
+    await require("./wizard-smoke").checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus: (status) => { duckingStatus = status; } });
     await require("./correction-smoke").checkCorrection({ waitFor, check, savedThenClose });
     await require("./theme-smoke").checkTheme({ waitFor, check, savedThenClose, waitForSaved });
     await require("./i18n-smoke").checkI18n({ waitFor, check });
