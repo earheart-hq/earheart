@@ -342,10 +342,10 @@ type IpcServiceConfig = IpcSettings;
 interface IpcInvokeContract {
   "i18n:get": { reply: IpcLocaleState };
   "settings:get": { reply: IpcSettingsSnapshot };
-  "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse };
+  "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "settings:close": IpcNone;
   "wizard:open": IpcNone;
-  "wizard:complete": { payload: IpcCommitRequest; reply: IpcCommitResponse };
+  "wizard:complete": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } };
   "permissions:accessibility-check": { reply: IpcPastePermissions };
   "permissions:accessibility-fix": { reply: IpcPastePermissions };
