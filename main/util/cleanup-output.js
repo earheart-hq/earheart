@@ -102,6 +102,126 @@ function lineCount(text) {
     .filter((line) => line.trim()).length;
 }
 
+// --- Overlap: does the reply say what was dictated? -----------------------
+//
+// Every other rule checks the reply's form, and the shortest answer has none:
+// "write a bash script that lists files" → `ls -la`, "what is the capital of
+// France" → "Paris." A cleanup keeps the speaker's words — it drops fillers
+// and false starts, spells symbols and numbers, fixes a few names — while an
+// answer keeps almost none. Words are compared as tokens: case, accents,
+// punctuation and English contractions folded, camelCase and code split
+// ("../config" is "config", "userProfileId" is "user profile id"), and
+// unspaced scripts (Chinese, Japanese, Korean, Thai) taken a character at a
+// time. Fillers, spoken symbols and numbers are neutral: the prompt tells
+// the model to remove or rewrite those, so neither side counts them.
+//
+// Two measures, each forgiving of what a cleanup legitimately does:
+//   kept  = share of the transcript's distinct tokens still in the reply
+//           (low after a self-correction or a tight Polished rewrite);
+//   known = share of the reply's tokens found in the transcript
+//           (low after a Polished paraphrase of a short dictation).
+// An answer is low on both; a cleanup is not. Calibrated on 2,640 real-model
+// cleanups (granite-4.0-micro and gemma-3-1b, scripts/eval-cleanup-guard.mjs):
+// no complete cleanup scored under 0.56 known, nor under 0.25 kept. The rule
+// is lexical, so an answer that restates the question ("The capital of
+// France is Paris.") still passes; the prompt's fence is the first defence.
+
+// Below this many transcript tokens the shares are too coarse to judge.
+const OVERLAP_MIN_TOKENS = 3;
+// Low on both counts: refused.
+const OVERLAP_KEPT = 0.4;
+const OVERLAP_KNOWN = 0.4;
+// A longer dictation reduced to a sliver of new words is an answer, however
+// those few words came about ("…move the import to the top" → `import os`).
+const OVERLAP_SLIVER_TOKENS = 8;
+const OVERLAP_SLIVER_KEPT = 0.15;
+
+const NEUTRAL = new Set(
+  [
+    // fillers (the prompt removes them; stumble-strip.js has the full rule)
+    "um uh uhm umm uhh er erm ah ahh eh hmm hm mm mhm oh ähm äh öh euh ehm",
+    // spoken symbols and layout the prompt turns into characters
+    "comma period dot slash backslash dash hyphen underscore colon semicolon question exclamation mark",
+    "quote quotes unquote open close paren parens parenthesis brackets bracket brace braces equals plus",
+    "minus star asterisk hash hashtag pound percent ampersand pipe tilde caret backtick backticks tick",
+    "triple double space tab new line lines paragraph bullet point camel snake kebab case",
+    // numbers, which come back as digits
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen",
+    "sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety",
+    "hundred thousand million billion half quarter",
+  ]
+    .join(" ")
+    .split(" ")
+);
+
+// Digits with the punctuation of numbers, times, dates, phone numbers and
+// amounts ("555-1234", "3:30", "€25,00", "+49 30 1234").
+const NUMBER_ONLY = /^[\s\p{Sc}+\-–(]*\p{N}[\p{N}\p{Sc}\s.,:/+\-–()%]*$/u;
+
+const UNSPACED = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}])/gu;
+
+/** @type {Array<[RegExp, string]>} */
+const TOKEN_CONTRACTIONS = [
+  [/\bcan't\b/g, "can not"],
+  [/\bcannot\b/g, "can not"],
+  [/\bwon't\b/g, "will not"],
+  [/n't\b/g, " not"],
+  [/'re\b/g, " are"],
+  [/'ll\b/g, " will"],
+  [/'ve\b/g, " have"],
+  [/'m\b/g, " am"],
+  [/'d\b/g, " would"],
+  [/'s\b/g, " is"],
+];
+
+// "files" and "file", "lists" and "list" are the same word to a cleanup.
+function stem(token) {
+  return token.length > 3 && token.endsWith("s") && !token.endsWith("ss") ? token.slice(0, -1) : token;
+}
+
+function overlapTokens(text) {
+  let out = String(text || "")
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(UNSPACED, " $1 ");
+  for (const [from, to] of TOKEN_CONTRACTIONS) out = out.replace(from, to);
+  return out
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t && !NEUTRAL.has(t) && !/^\d+$/.test(t))
+    .map(stem);
+}
+
+/**
+ * How much of the dictation the reply keeps, or null when the transcript is
+ * too short to judge.
+ * @returns {null | {kept: number, known: number, tokens: number}}
+ */
+function overlapOf(input, output) {
+  const said = overlapTokens(input);
+  if (said.length < OVERLAP_MIN_TOKENS) return null;
+  const saidSet = new Set(said);
+  const reply = overlapTokens(output);
+  // Numbers dictated in words come back as digits ("eins zwei drei" → "1 2
+  // 3", "dos mil veintiséis" → "2026"), and only English number words are
+  // neutral above: a reply of nothing but a number isn't judged. A reply of
+  // symbols without a digit (a shell one-liner) still is.
+  if (reply.length === 0 && NUMBER_ONLY.test(output)) return null;
+  const replySet = new Set(reply);
+  const kept = [...saidSet].filter((t) => replySet.has(t)).length / saidSet.size;
+  const known = reply.length ? reply.filter((t) => saidSet.has(t)).length / reply.length : 0;
+  return { kept, known, tokens: said.length };
+}
+
+function unrelated(input, output) {
+  const overlap = overlapOf(input, output);
+  if (!overlap) return false;
+  if (overlap.kept < OVERLAP_KEPT && overlap.known < OVERLAP_KNOWN) return true;
+  return overlap.tokens >= OVERLAP_SLIVER_TOKENS && overlap.kept < OVERLAP_SLIVER_KEPT;
+}
+
 function preambleOf(output) {
   const text = normalize(output);
   return PREAMBLES.find((p) => text === p || text.startsWith(`${p} `)) || null;
@@ -121,7 +241,7 @@ function outputRatioOf(outputRatio) {
  * @param {string} [opts.style] the cleanup style id; "custom" runs the user's
  *   own prompt, which may ask for a layout, so its line breaks are not judged
  * @param {string} [opts.formattingStyle] "code-safe" may write a code fence
- * @returns {null|"markup"|"preamble"|"code-fence"|"line-breaks"|"too-long"}
+ * @returns {null|"markup"|"preamble"|"code-fence"|"line-breaks"|"too-long"|"unrelated"}
  */
 function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattingStyle } = {}) {
   const raw = String(input ?? "");
@@ -151,6 +271,10 @@ function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattin
 
   if (size(out) > Math.ceil(size(raw) * outputRatioOf(outputRatio)) + LENGTH_SLACK) return "too-long";
 
+  // A user's own prompt (custom style) may translate or summarize, so its
+  // reply needn't share words with the transcript.
+  if (style !== "custom" && unrelated(raw, out)) return "unrelated";
+
   return null;
 }
 
@@ -162,6 +286,7 @@ const REASONS = {
   "code-fence": "the reply added a code block that wasn't dictated",
   "line-breaks": "the reply added line breaks that weren't dictated",
   "too-long": "the reply was much longer than the dictation",
+  unrelated: "the reply kept almost none of the dictated words: the model answered instead of cleaning it",
 };
 
 // A model may echo the fence around its answer; that pair is the prompt's, so
