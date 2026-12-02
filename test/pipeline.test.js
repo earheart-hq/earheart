@@ -1932,6 +1932,31 @@ test("pipeline: only a new dictation that transcribes lets the failed take go", 
   assert.deepStrictEqual(rig.log.delivered, ["said again"]);
 });
 
+// A take that fails before its audio is readable (here an ArrayBuffer the IPC
+// guard accepts but that was detached on the way, so Buffer.from throws) has
+// nothing to hold: the card offers no retry, the notice says nothing was
+// delivered, and a take held from before is left exactly as it was.
+test("pipeline: a take whose audio can't be read holds nothing and keeps the earlier held take", async () => {
+  const stt = flakyStt();
+  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const take = speechWav(5);
+  await rig.dictate(take);
+  const held = rig.pipeline.getFailedTake();
+  assert.strictEqual(held.bytes, take.length);
+  const cards = rig.log.failedTakeCards.length;
+
+  const detached = new ArrayBuffer(16);
+  structuredClone(detached, { transfer: [detached] });
+  await rig.dictate(detached);
+
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.strictEqual(rig.log.statuses.at(-1), "error");
+  assert.strictEqual(rig.log.failedTakeCards.length, cards, "the error card offers no retry");
+  assert.strictEqual(rig.log.notifications.at(-1).title, "Earheart: dictation failed, nothing was delivered");
+  assert.strictEqual(rig.pipeline.getFailedTake()?.bytes, held.bytes, "the earlier take is still held, unchanged");
+  assert.deepStrictEqual(rig.log.delivered, []);
+});
+
 test("pipeline: a longer new failure replaces the held take", async () => {
   const stt = flakyStt();
   const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
