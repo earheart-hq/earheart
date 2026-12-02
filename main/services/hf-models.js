@@ -285,11 +285,13 @@ function checksumFields(f) {
 // audit 05 N4). Keeping the repo's folders on disk would need every saved
 // model's file names, load paths and install markers re-keyed, so a colliding
 // variant is refused instead; it needs an unusual repo layout to happen.
+// Case-blind, as the macOS and Windows filesystems are.
 function duplicateName(files) {
   const seen = new Set();
   for (const f of files) {
-    if (seen.has(f.name)) return f.name;
-    seen.add(f.name);
+    const key = f.name.toLowerCase();
+    if (seen.has(key)) return f.name;
+    seen.add(key);
   }
   return null;
 }

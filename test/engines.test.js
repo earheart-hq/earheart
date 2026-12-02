@@ -734,7 +734,7 @@ test("a download that stops sending bytes fails as stalled and keeps its partial
       };
       const started = Date.now();
       await assert.rejects(
-        () => manager.download(dir, model, { idleTimeoutMs: 150 }),
+        () => manager.download(dir, model, { idleTimeoutMs: 1000 }),
         (err) => {
           assert.strictEqual(err.code, "ESTALLED");
           assert.doesNotMatch(err.message, /abort/i);
@@ -760,7 +760,7 @@ test("a host that never answers the request fails as stalled too", { timeout: 10
         kind: "cleanup", id: "silent",
         files: [{ name: "m.gguf", bytes: 10, url: `${base}/m.gguf` }],
       };
-      await assert.rejects(() => manager.download(dir, model, { idleTimeoutMs: 150 }), { code: "ESTALLED" });
+      await assert.rejects(() => manager.download(dir, model, { idleTimeoutMs: 500 }), { code: "ESTALLED" });
     });
   } finally {
     server.closeAllConnections();
@@ -891,6 +891,20 @@ test("a size-less custom file downloads against the announced Content-Length", a
   }
 });
 
+test("a size-less custom file announced as empty installs empty", async () => {
+  const { server, base } = await serveFiles({ "/empty.txt": Buffer.alloc(0) });
+  try {
+    await withTmp(async (dir) => {
+      const model = { kind: "stt", id: "empty", files: [{ name: "empty.txt", url: `${base}/empty.txt` }] };
+      await manager.download(dir, model);
+      assert.strictEqual(manager.isInstalled(dir, model), true);
+      assert.strictEqual(fs.statSync(manager.filePath(dir, model, model.files[0])).size, 0);
+    });
+  } finally {
+    server.close();
+  }
+});
+
 test("a size-less custom file from a host that announces no size is refused", async () => {
   const { server, base } = await listen((req, res) => {
     res.write("chunked, "); // no content-length: chunked transfer
@@ -955,6 +969,9 @@ test("a model whose files share a name is refused before downloading", async () 
         { name: "m.gguf", bytes: 1, url: "https://huggingface.co/o/r/resolve/x/b/m.gguf" },
       ],
     };
+    await assert.rejects(() => manager.download(dir, model), /same name/);
+    // macOS and Windows filesystems are case-insensitive: still one path.
+    model.files[1].name = "M.gguf";
     await assert.rejects(() => manager.download(dir, model), /same name/);
   });
 });

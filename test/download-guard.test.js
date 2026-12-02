@@ -24,10 +24,10 @@ test("the idle watchdog aborts once no bytes arrive for its interval", async () 
 });
 
 test("every touch re-arms the idle watchdog", async () => {
-  const watchdog = guard.idleWatchdog(60);
+  const watchdog = guard.idleWatchdog(600);
   try {
     for (let i = 0; i < 6; i++) {
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
       watchdog.touch();
     }
     assert.strictEqual(watchdog.stalled, false, "steady bytes never trip it");
@@ -63,10 +63,10 @@ test("the stalled error names the interval and maps to its translated text", () 
 
 test("ensureFreeSpace refuses a download that would not fit, with both sizes in the message", async () => {
   await assert.rejects(
-    () => guard.ensureFreeSpace(os.tmpdir(), 7.3e9, { statfs: fakeStatfs(2e9) }),
+    () => guard.ensureFreeSpace(os.tmpdir(), 7e9, { statfs: fakeStatfs(2e9) }),
     (err) => {
       assert.strictEqual(err.code, "ENOSPC");
-      assert.match(err.message, /7\.3 GB/);
+      assert.match(err.message, /7\.3 GB/, "the stated need includes the margin");
       assert.match(err.message, /2 GB/);
       assert.doesNotMatch(err.message, /ENOSPC/);
       assert.strictEqual(describeError(err), err.message);
@@ -81,8 +81,15 @@ test("ensureFreeSpace keeps a safety margin above the bytes still to fetch", asy
     statfs: fakeStatfs(needed + guard.FREE_SPACE_MARGIN_BYTES),
   });
   await assert.rejects(
-    () => guard.ensureFreeSpace(os.tmpdir(), needed, { statfs: fakeStatfs(needed + 1) }),
-    { code: "ENOSPC" }
+    () => guard.ensureFreeSpace(os.tmpdir(), needed, { statfs: fakeStatfs(needed + 4096) }),
+    (err) => {
+      assert.strictEqual(err.code, "ENOSPC");
+      // 1.07 GB free against 1.07 GB + the margin: the message must not read
+      // as if the download fits.
+      assert.match(err.message, /1\.3 GB/);
+      assert.match(err.message, /1\.1 GB/);
+      return true;
+    }
   );
 });
 

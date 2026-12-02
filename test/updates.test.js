@@ -318,6 +318,31 @@ test("an update that cannot fit on the disk is refused before downloading", asyn
   assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
 });
 
+test("a disk that fills during an update download is reported in plain words", async (t) => {
+  const ctx = loadUpdates(t);
+  ctx.updates.init({});
+  const { Writable } = require("node:stream");
+  const { createWriteStream } = fs;
+  fs.createWriteStream = (file, ...rest) =>
+    String(file).endsWith(".part")
+      ? new Writable({
+        write(_chunk, _enc, cb) {
+          cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+        },
+      })
+      : createWriteStream(file, ...rest);
+  t.after(() => {
+    fs.createWriteStream = createWriteStream;
+  });
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.doesNotMatch(s.error, /ENOSPC|no space left on device/);
+  assert.match(s.error, /disk filled up/);
+});
+
 test("a wrong sha512 fails with Checksum mismatch and leaves nothing staged", async (t) => {
   const ctx = loadUpdates(t, { feedOpts: { sha: sha512(Buffer.from("something else")) } });
   ctx.updates.init({});

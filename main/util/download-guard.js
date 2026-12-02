@@ -90,10 +90,13 @@ async function ensureFreeSpace(dir, neededBytes, { statfs = fsp.statfs } = {}) {
   } catch {
     return;
   }
-  if (!Number.isFinite(available) || available >= neededBytes + FREE_SPACE_MARGIN_BYTES) return;
+  const required = neededBytes + FREE_SPACE_MARGIN_BYTES;
+  if (!Number.isFinite(available) || available >= required) return;
+  // The margin is part of the stated need, so the message never reads as
+  // "needs 7.3 GB, 7.4 GB free".
   throw localized(
     "error.diskSpace",
-    { needed: formatBytes(neededBytes), available: formatBytes(available) },
+    { needed: formatBytes(required), available: formatBytes(available) },
     "ENOSPC"
   );
 }

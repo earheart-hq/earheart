@@ -358,8 +358,9 @@ async function openResumableFetch(paths, file, partial, signal) {
 function announcedTotal(res, offset) {
   if (offset) return parseContentRange(res.headers.get("content-range"))?.total || null;
   const encoding = (res.headers.get("content-encoding") || "identity").toLowerCase();
-  if (encoding !== "identity") return null;
-  return Number(res.headers.get("content-length")) || null;
+  const length = res.headers.get("content-length");
+  if (encoding !== "identity" || length === null || !/^\d+$/.test(length.trim())) return null;
+  return Number(length); // 0 is a real size: an empty file
 }
 
 // Stream the response into the .part file (appending at a non-zero offset),
@@ -375,7 +376,7 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   const responseTotal = announcedTotal(res, offset);
   const expected = file.bytes || responseTotal;
   try {
-    if (!expected) {
+    if (expected === null) {
       throw new Error(`Download failed for ${file.name}: the server did not say how large the file is`);
     }
     if (!file.bytes) await guard.ensureFreeSpace(path.dirname(paths.part), expected - offset, { statfs });
@@ -486,11 +487,13 @@ async function downloadModel(
   { onProgress, signal, idleTimeoutMs = guard.DOWNLOAD_IDLE_MS, statfs }
 ) {
   // Every file lands in one flat directory: two with the same name (from
-  // different folders of a repo) would overwrite each other.
+  // different folders of a repo) would overwrite each other — case-blind,
+  // as the macOS and Windows filesystems are.
   const names = new Set();
   for (const file of model.files) {
-    if (names.has(file.name)) throw new Error(`Two files of this model have the same name: ${file.name}`);
-    names.add(file.name);
+    const key = String(file.name).toLowerCase();
+    if (names.has(key)) throw new Error(`Two files of this model have the same name: ${file.name}`);
+    names.add(key);
   }
 
   // Catalog sizes are exact; custom files may omit size metadata. Clamp below
