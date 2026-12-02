@@ -115,11 +115,18 @@ function paletteBlocksDictation() {
   return true;
 }
 
+// Both callers (the overlay's audio:captured, a retry) fire and forget. The
+// take handles its own failures; anything that escapes them (a throw before
+// its try, or inside its catch) is logged here rather than left unhandled.
+function runTake(...args) {
+  return processor.processTake(...args).catch((err) => logger.error("take failed outside its error handling:", err));
+}
+
 const failedTakes = createFailedTakeRetry({
   session,
   blocked: paletteBlocksDictation,
   beforeRun: () => retranscription.cancel(),
-  runTake: (...args) => processor.processTake(...args),
+  runTake,
 });
 
 const processor = createTakeProcessor({
@@ -217,7 +224,8 @@ function startRecording(command = null) {
       if (session.isCurrent(sid) && session.phase() === "recording") cleanup.primeLogged(withFormatting(cfg.cleanup, formatting), sid);
     };
     if (take.frozen) prime(take.frozen);
-    else take.promise.then(prime);
+    // A failed formatting lookup is logged where it happens (take-context.js).
+    else take.promise.then(prime, () => {}).catch((err) => logger.warn("cleanup warm-up failed:", err));
   }
   const win = windows.createOverlay();
   const starting = () => session.isCurrent(sid) && session.state === "starting";
@@ -336,7 +344,7 @@ function init({ isDownloading = () => false } = {}) {
     session,
     livePreview,
     takes,
-    processTake: processor.processTake,
+    processTake: runTake,
     retry: failedTakes,
     cancel,
   });

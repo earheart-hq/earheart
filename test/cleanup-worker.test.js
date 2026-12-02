@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS } = require("../main/util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS, cleanBudgetMessage } = require("../main/util/clean-budget");
 const { cleanupTurnPrefix } = require("../main/util/cleanup-turn");
 const { createRequire } = require("node:module");
 
@@ -23,7 +23,7 @@ const drain = () => new Promise((resolve) => setImmediate(resolve));
 function worker({
   loadGate, promptGate, promptStarted, preloadGate, preloadStarted,
   env = { EARHEART_LLAMA_GPU: "off" }, gpuFails = false, stopReason = "eogToken",
-  contextFailsAbove = Infinity, trainContextSize, responseText, timers,
+  contextFailsAbove = Infinity, trainContextSize, responseText, timers, promptError,
 } = {}) {
   const events = [];
   // Heartbeat message ids and runtime disposals, apart from the pinned `events`.
@@ -83,6 +83,7 @@ function worker({
         promptStarted?.resolve();
         if (promptGate) await promptGate.promise;
         if (signal.aborted) throw new Error("cleanup cancelled");
+        if (promptError) throw promptError;
         return { responseText: responseText ?? this.modelPath, stopReason };
       }
       async preloadPrompt(text, { signal }) {
@@ -294,6 +295,21 @@ test("cleanup worker: a generation that hits its token cap is refused, not retur
   const reply = await w.send("clean", turn("A"));
   assert.equal(reply.ok, false);
   assert.equal(reply.error, CLEAN_RUNAWAY_MESSAGE);
+  assert.equal(reply.code, "CLEANUP_RUNAWAY");
+});
+
+// A runtime's own error may carry a `params` of anything (a function can't be
+// posted at all): only finite numbers cross, so the reply always goes out.
+test("cleanup worker: only the finite numbers of an error's params cross the process boundary", async () => {
+  const promptError = Object.assign(new Error("runtime failed"), {
+    params: { tokens: 12, handle: () => {}, label: "x", big: Infinity, nested: { a: 1 } },
+  });
+  const w = worker({ promptError });
+  const reply = await w.send("clean", turn("A"));
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error, "runtime failed");
+  assert.deepEqual({ ...reply.params }, { tokens: 12 }); // spread: the worker's vm realm
+  assert.doesNotThrow(() => structuredClone(reply), "the reply can be posted");
 });
 
 test("cleanup worker: a style's output ratio raises the generation cap, clamped at 2x", async () => {
@@ -317,6 +333,10 @@ test("cleanup worker: a turn that can't fit the context is refused before genera
   const reply = await w.send("clean", { model: tiny, transcript: "hello there", systemPrompt: "rules" });
   assert.equal(reply.ok, false);
   assert.match(reply.error, /too long/);
+  // Coded, with the numbers its message shows, for error-text.js to key.
+  assert.equal(reply.code, "CLEANUP_TOO_LONG");
+  assert.equal(reply.params.available, 10);
+  assert.equal(reply.error, cleanBudgetMessage(reply.params.needed, reply.params.available));
   assert.equal(w.events.some((event) => event.startsWith("prompt:")), false, "nothing was generated");
 });
 
@@ -366,6 +386,8 @@ test("cleanup worker: a long custom prompt past the memory ceiling is refused an
   assert.equal(reply.ok, false);
   assert.match(reply.error, /instructions and dictionary/);
   assert.match(reply.error, /Remove dictionary words or shorten the custom prompt/);
+  assert.equal(reply.code, "CLEANUP_INSTRUCTIONS_TOO_LONG");
+  assert.deepEqual(Object.keys(reply.params), ["needed", "available", "instructions"]);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:16384"], "never past the ceiling");
   assert.equal(w.events.some((event) => event.startsWith("prompt:")), false, "nothing was generated");
 });

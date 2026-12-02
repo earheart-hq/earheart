@@ -5,6 +5,7 @@
 // model settings still follow the live settings, as they always did.)
 
 const windows = require("../windows");
+const logger = require("../util/logger");
 const { createContextDetector } = require("../context-detector");
 const { resolveFormatting, freezeFormatting, formattingStyleById } = require("../formatting-profiles");
 
@@ -57,6 +58,10 @@ function createTakeContexts({ session }) {
         }
         return take.frozen;
       });
+    // Nothing may await `promise` until the take stops (or ever, if it is
+    // discarded): log a failure here so it is never an unhandled rejection.
+    // A side branch, so processTake's own await still sees the rejection.
+    take.promise.catch((err) => logger.warn("take formatting failed:", err));
     takeContext = take;
     return take;
   }

@@ -403,6 +403,25 @@ test("host: a worker-reported error keeps its code and name across the process b
   await assert.rejects(odd, (err) => err.code === undefined && err.name === "Error");
 });
 
+test("host: a worker-reported error keeps only the finite numbers of its params", async () => {
+  // A cleanup turn that doesn't fit (cleanBudgetError) is shown with its
+  // numbers; nothing but finite numbers may come along for the formatter.
+  const { child, host } = setup();
+  const failed = host.request("clean", {});
+  child.emit("message", {
+    id: child.sent[0].id, ok: false, error: "too long", code: "CLEANUP_TOO_LONG",
+    params: { needed: 5000, available: 4096, leak: "sk-secret", big: Infinity, nested: { a: 1 } },
+  });
+  await assert.rejects(failed, (err) => {
+    assert.strictEqual(err.code, "CLEANUP_TOO_LONG");
+    assert.deepStrictEqual(err.params, { needed: 5000, available: 4096 });
+    return true;
+  });
+  const bare = host.request("clean", {});
+  child.emit("message", { id: child.sent[1].id, ok: false, error: "x", params: "nope" });
+  await assert.rejects(bare, (err) => err.params === undefined);
+});
+
 test("the loadcheck deadline covers Metal init on the macOS CI runner with headroom", () => {
   // scripts/engine-smoke.js and --engine-check share it. Measured: 34.9 s for
   // getLlama({ gpu: "metal" }) on macos-latest (llama.cpp v0.5.0 compiles its
