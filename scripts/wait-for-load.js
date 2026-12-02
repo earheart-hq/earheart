@@ -28,7 +28,7 @@ function waitForLoad(wc, timeoutMs = 15000) {
       cleanup();
       resolve();
     };
-    const onFail = (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    const onFail = (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === ERR_ABORTED) return;
       cleanup();
       reject(

@@ -91,7 +91,7 @@ function commonStubs(dir, state) {
 
 // Loaded as main.js does at startup: init() awaited (after `ready`), unless
 // `init` is false.
-async function loadSettings(t, dir, { ready = true, safeStorage = fakeSafeStorage(), init = ready } = {}) {
+async function loadSettings(_t, dir, { ready = true, safeStorage = fakeSafeStorage(), init = ready } = {}) {
   const state = { ready, safeStorage, warnings: [], logs: [], handlers: {} };
   const restore = stubModules(commonStubs(dir, state));
   delete require.cache[settingsPath];
@@ -113,7 +113,7 @@ async function saveSealed(settings, next) {
 }
 
 // main/ipc.js on top of the real settings module, for the settings:get payload.
-async function loadIpc(t, dir, options = {}) {
+async function loadIpc(_t, dir, options = {}) {
   const state = {
     ready: true,
     safeStorage: options.safeStorage ?? fakeSafeStorage(),

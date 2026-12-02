@@ -285,7 +285,7 @@ function createMacBackend(run) {
     // between its answer and the set just the same). A switch before the set
     // shows up here: the readback names the device that is the default now,
     // and the controller keeps the marker for the one it meant.
-    async write(device, raw) {
+    async write(_device, raw) {
       await run(...osa.set(raw));
       // The volume query starts right after the set (alongside the slower
       // device lookup), so a user's change can't slip in behind ours.

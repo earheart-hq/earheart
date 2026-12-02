@@ -1095,7 +1095,7 @@ app.whenReady().then(async () => {
       const retryHeld = new Promise((resolve) => (finishRetry = resolve));
       let answer = "store";
       ipcMain.removeHandler("history:retranscribe");
-      registerHandler("history:retranscribe", async (event, id) => {
+      registerHandler("history:retranscribe", async (_event, id) => {
         if (answer === "busy") return { ok: false, error: "busy" };
         await retryHeld;
         const retry = { seq: Date.now(), at: new Date().toISOString(), status: "done", raw: "retried words", text: "Retried words.", cleaned: true };
@@ -1159,7 +1159,7 @@ app.whenReady().then(async () => {
       const realCopy = invokeHandlers.get("transcript:copy");
       const copied = [];
       ipcMain.removeHandler("transcript:copy");
-      registerHandler("transcript:copy", async (event, text) => {
+      registerHandler("transcript:copy", async (_event, text) => {
         copied.push(text);
         return { ok: true };
       });

@@ -406,7 +406,7 @@ function migrateLegacy(stored) {
 // save, so a hand-edited file, another version's file and a renderer payload
 // are held to the same rules. Logs what it changed, never a key.
 function normalize(merged) {
-  return schema.sanitize(merged, DEFAULTS, { onInvalid: (field, message) => logger.warn(message) });
+  return schema.sanitize(merged, DEFAULTS, { onInvalid: (_field, message) => logger.warn(message) });
 }
 
 // safeStorage answers only after app `ready` (before it, Linux reports no

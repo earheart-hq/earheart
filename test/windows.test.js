@@ -184,7 +184,7 @@ function loadWindows({
     app: { isPackaged },
     nativeTheme,
     BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
-    dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
+    dialog: { showMessageBoxSync: (_win, options) => { calls.push(["confirm", options]); return confirm(); } },
     ipcMain: {
       on: (channel, handler) => {
         ipc[channel] = fromAllowedWindow(channel, handler);

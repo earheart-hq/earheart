@@ -445,7 +445,7 @@ test("cancel aborts in-flight work and resets accumulators", async () => {
   // Recorded at settle time (after cancel()), asserted in the test body: an
   // assert inside the fake would be swallowed by handleAudio's own catch.
   let abortedAtSettle;
-  h.setTranscribe((wavArg, cfg, signal) =>
+  h.setTranscribe((_wavArg, _cfg, signal) =>
     d.promise.then((v) => {
       abortedAtSettle = signal.aborted;
       return v;
@@ -838,7 +838,7 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
 test("a cancelled cleanup rejection is quiet and does not re-arm retries", async (t) => {
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup((raw, cfg, signal) => new Promise((resolve, reject) => {
+  h.setCleanup((_raw, _cfg, signal) => new Promise((_resolve, reject) => {
     signal.addEventListener("abort", () => reject(new Error("cleanup cancelled")), { once: true });
   }));
   await h.lp.handleAudio(1, chunk(0, true));

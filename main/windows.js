@@ -211,14 +211,14 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
+  ipcMain.on("overlay:drag-start", (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof x !== "number" || typeof y !== "number") return;
     const [winX, winY] = win.getPosition();
     overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
   });
 
-  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
+  ipcMain.on("overlay:drag", (_event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -255,7 +255,7 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
+  ipcMain.on("overlay:resize", (_event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof height !== "number") return;
     const [w, h] = win.getSize();

@@ -165,7 +165,7 @@ for (const [label, end] of [
       // The lost mic never comes back, so recovery (#339) fails and the cue plays.
       const rig = createOverlayVm({
         ...LATENCY,
-        getUserMedia: async (c, calls) => {
+        getUserMedia: async (_c, calls) => {
           if (calls.length > 1) throw Object.assign(new Error("gone"), { name: "NotFoundError" });
           return rig.streams[0].stream;
         },

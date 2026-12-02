@@ -187,7 +187,7 @@ contextBridge.exposeInMainWorld("earheart", {
   platform: process.platform,
   on(channel, callback) {
     check(LISTEN, channel);
-    const handler = (event, payload) => callback(payload);
+    const handler = (_event, payload) => callback(payload);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },

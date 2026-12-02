@@ -441,7 +441,7 @@ test("remote cleanup rejects an answer the server cut off at its token limit", a
   const reply = (finish_reason) =>
     JSON.stringify({ choices: [{ finish_reason, message: { content: "Answer so far." } }] });
   let finish = "length";
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.end(reply(finish));
   });
@@ -608,7 +608,7 @@ test("listRemoteModels names the host it couldn't reach, in plain words", async 
 });
 
 test("listRemoteModels reports a stalled response body as a timeout", async () => {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.write('{"data": [');
     // Never end the response.

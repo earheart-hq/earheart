@@ -173,7 +173,7 @@ function createModelsIpc(deps) {
 
     // Round-trip a short silent WAV through the configured STT service (or the
     // in-process engine) to verify it actually works.
-    ipcMain.handle("stt:test", wrap(async (event, cfg) => {
+    ipcMain.handle("stt:test", wrap(async (_event, cfg) => {
       const wav = encodeSilenceWav(0.5);
       await route.transcribe(wav, withSavedKey("stt", cfg));
       return { ok: true };
@@ -181,7 +181,7 @@ function createModelsIpc(deps) {
 
     // List the models an external OpenAI-compatible service offers, so the
     // settings UI can present them as a pick-list instead of a free-text field.
-    ipcMain.handle("models:list-remote", wrap(async (event, cfg) => {
+    ipcMain.handle("models:list-remote", wrap(async (_event, cfg) => {
       const models = await listRemoteModels(withSavedKey(cfg?.section, cfg || {}));
       return { ok: true, models };
     }));
@@ -189,18 +189,18 @@ function createModelsIpc(deps) {
     const hfDiscover = { cleanup: listGgufQuants, stt: listSttVariants };
     const hfBuild = { cleanup: buildCleanupModel, stt: buildSttModel };
 
-    ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:hf-variants", wrap(async (_event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
       if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
       const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       return { ok: true, ...result };
     }));
 
-    ipcMain.handle("models:browse-hf", wrap(async (event, { kind } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:browse-hf", wrap(async (_event, { kind } = /** @type {ModelRequest} */ ({})) => {
       await shell.openExternal(searchUrl(kind));
       return { ok: true };
     }));
 
-    ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:add-custom", wrap(async (_event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
       if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
       const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       const chosen =
@@ -220,7 +220,7 @@ function createModelsIpc(deps) {
       return { ok: true, modelId: model.id, customModels };
     }, deleteErrorMessage));
 
-    ipcMain.handle("models:remove-custom", wrap(async (event, { modelId } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:remove-custom", wrap(async (_event, { modelId } = /** @type {ModelRequest} */ ({})) => {
       const entry = (settings.get().customModels || []).find((m) => m.id === modelId);
       const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
       return await withModelsBusy([{ kind, id: modelId }], async () => {
@@ -240,7 +240,7 @@ function createModelsIpc(deps) {
       });
     }, deleteErrorMessage));
 
-    ipcMain.handle("cleanup:test", wrap(async (event, cfg) => {
+    ipcMain.handle("cleanup:test", wrap(async (_event, cfg) => {
       const sample = "um so this is uh a test of the cleanup service";
       const result = await route.clean(sample, withSavedKey("cleanup", cfg), undefined, {
         maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
@@ -268,15 +268,15 @@ function createModelsIpc(deps) {
       return { stt: describe("stt"), cleanup: describe("cleanup") };
     });
 
-    ipcMain.handle("models:download", (event, request) => startDownload(request));
+    ipcMain.handle("models:download", (_event, request) => startDownload(request));
 
-    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = /** @type {IpcInvokeContract["models:cancel"]["payload"]} */ ({})) => {
+    ipcMain.handle("models:cancel", (_event, { kind, modelId, owner } = /** @type {IpcInvokeContract["models:cancel"]["payload"]} */ ({})) => {
       const entry = downloads.get(modelKey(kind, modelId));
       if (entry && (owner === undefined || owner === entry.owner)) entry.controller.abort();
       return { ok: true };
     });
 
-    ipcMain.handle("models:remove", wrap(async (event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:remove", wrap(async (_event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
       await withModelsBusy([{ kind, id: modelId }], () => engines.remove(kind, modelId));
       return { ok: true };
     }, deleteErrorMessage));

@@ -734,7 +734,7 @@ test("pactl backend: keeps channel balance, compares exactly, reports a gone sin
 test("pactl backend + controller: a one-unit change between the set and its readback is the user's", async () => {
   const sink = { ch: [65536, 65536] };
   let nudge = false;
-  const run = async (cmd, [op, , ...vals]) => {
+  const run = async (_cmd, [op, , ...vals]) => {
     if (op === "get-default-sink") return "s1\n";
     if (op === "get-sink-volume") {
       if (nudge) { nudge = false; sink.ch = [sink.ch[0] + 1, sink.ch[1]]; } // another tool, just after our set
@@ -1447,7 +1447,7 @@ test("ducking init(): starts the volume tool at launch and hands the call timeou
       [from("../settings")]: { peek: () => Object.freeze({ audio: Object.freeze({ duckOtherAudio: true, duckLevelPercent: 20 }) }) },
       [from("../util/logger")]: { warn() {}, info() {} },
       [from("./backends")]: {
-        candidates: (platform, run, opts) => {
+        candidates: (_platform, _run, opts) => {
           options = opts;
           return [backend];
         },

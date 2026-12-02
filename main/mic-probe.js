@@ -173,7 +173,7 @@ function init(rawIpcMain) {
   const ipcMain = guardIpc(rawIpcMain);
   probe = createProbe();
   probe.refresh();
-  ipcMain.handle("mics:classes", async (event, request) => {
+  ipcMain.handle("mics:classes", async (_event, request) => {
     const wait = Math.min(Math.max(Number(request?.wait) || 0, 0), 10000);
     const inflight = probe.stale() ? probe.refresh() : probe.pending();
     if (wait > 0 && inflight && probe.get().length === 0) {

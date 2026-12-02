@@ -422,7 +422,7 @@ function registerSettingsIpc(deps, hooks) {
   // which can quote the settings path, goes to the log.
   const describeSaveFailure = (err) => describeFailure(err, "settings save failed");
 
-  ipcMain.handle("settings:save", wrap(async (event, request) => {
+  ipcMain.handle("settings:save", wrap(async (_event, request) => {
     await sealCommitKeys(request);
     return commitSettings(request).response;
   }, describeSaveFailure));
@@ -435,7 +435,7 @@ function registerSettingsIpc(deps, hooks) {
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", wrap(async (event, request) => {
+  ipcMain.handle("wizard:complete", wrap(async (_event, request) => {
     await sealCommitKeys(request);
     const { response, hotkeyResults } = commitSettings(request, { wizard: true });
     if (hotkeyResults.hotkey.ok) {
@@ -477,7 +477,7 @@ function registerSettingsIpc(deps, hooks) {
   // new default, "keep" leaves their prompt. Either way this default is
   // decided and not offered again. Saved at once, not with the form, so the
   // answer holds even if they close Settings without saving.
-  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = /** @type {{decision?: string}} */ ({})) => {
+  ipcMain.handle("cleanup:prompt-offer", wrap(async (_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
     if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
     const cfg = settings.get();
     const offer = settings.cleanupPromptOffer(cfg);

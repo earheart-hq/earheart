@@ -96,7 +96,7 @@ function waitForMessage(channel, timeoutMs = 15000) {
       ipcMain.removeListener(channel, handler);
       reject(new Error(`timed out waiting for ${channel}`));
     }, timeoutMs);
-    const handler = (event, payload) => {
+    const handler = (_event, payload) => {
       clearTimeout(timer);
       resolve(payload);
     };
@@ -168,8 +168,8 @@ app.whenReady().then(async () => {
     installPermissionHandler(session.defaultSession);
     // Every capture edge the overlay reports (main/ducking/ follows these).
     const captureEdges = [];
-    ipcMain.on("record:capture", (event, payload) => captureEdges.push(payload));
-    ipcMain.on("record:error", (event, payload) => {
+    ipcMain.on("record:capture", (_event, payload) => captureEdges.push(payload));
+    ipcMain.on("record:error", (_event, payload) => {
       micErrors.push(payload?.message || "unknown");
       console.error("[overlay-smoke] record:error:", payload?.message);
     });

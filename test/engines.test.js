@@ -692,7 +692,7 @@ test("a download that runs past the file's size is cut off, not written to the e
   // the disk before the size check after the stream could run.
   const bytes = 1000;
   let sockets = 0;
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     sockets++;
     const timer = setInterval(() => res.write(Buffer.alloc(4096, 1)), 5);
     res.on("close", () => clearInterval(timer));
@@ -721,7 +721,7 @@ test("a download that runs past the file's size is cut off, not written to the e
 // and the partial stays for the next attempt to resume.
 test("a download that stops sending bytes fails as stalled and keeps its partial", { timeout: 10000 }, async () => {
   const body = Buffer.from("stalling model bytes ".repeat(50));
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     res.setHeader("content-length", body.length);
     res.setHeader("etag", '"strong"');
     res.write(body.subarray(0, 100)); // then nothing, connection open
@@ -773,7 +773,7 @@ test("a host that never answers the request fails as stalled too", { timeout: 10
 // "ENOSPC: no space left on device, write".
 test("a download that cannot fit is refused before any request", async () => {
   let requests = 0;
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     requests++;
     res.end("x");
   });
@@ -803,7 +803,7 @@ test("a download that cannot fit is refused before any request", async () => {
 test("the free-space check counts only the bytes still to fetch", async () => {
   const body = Buffer.from("resumable bytes ".repeat(64));
   const cut = 600;
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     res.statusCode = 206;
     res.setHeader("etag", '"stable"');
     res.setHeader("content-range", `bytes ${cut}-${body.length - 1}/${body.length}`);
@@ -906,7 +906,7 @@ test("a size-less custom file announced as empty installs empty", async () => {
 });
 
 test("a size-less custom file from a host that announces no size is refused", async () => {
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     res.write("chunked, "); // no content-length: chunked transfer
     res.end("no size anywhere");
   });
@@ -979,7 +979,7 @@ test("a model whose files share a name is refused before downloading", async () 
 test("download skips files already on disk and remove frees them", async () => {
   const a = Buffer.from("already here");
   let hits = 0;
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     hits++;
     res.end(a);
   });
@@ -1906,7 +1906,7 @@ test("engines.clean rejects empty cleanup so the pipeline records raw fallback",
   const calls = [];
   // createHost factory shape (the real host module); this test only drives the
   // cleanup path, so both services share one fake.
-  const hostModule = fakeHost(async (type, args) => {
+  const hostModule = fakeHost(async (type, _args) => {
     calls.push(type);
     if (type === "load-cleanup") return { ready: true };
     if (type === "clean") return cleanReply;
@@ -1985,7 +1985,7 @@ test("engines.clean forwards onProgress to the worker host request", async () =>
   // onProgress callback to the host so the worker's interim { id, progress }
   // messages reach the caller.
   const requests = [];
-  const hostModule = fakeHost(async (type, args, opts) => {
+  const hostModule = fakeHost(async (type, _args, opts) => {
     requests.push({ type, opts });
     if (type === "load-cleanup") return { ready: true };
     if (type === "clean") {
@@ -2615,7 +2615,7 @@ test("cleanup worker exit rejects pending cleanup and subsequent cancellation is
     cleanup.calls.push(type);
     if (type !== "clean") return Promise.resolve({ cancelled: 0 });
     cleanup.inFlight++;
-    return new Promise((resolve, reject) => { rejectPending = reject; });
+    return new Promise((_resolve, reject) => { rejectPending = reject; });
   };
   const pending = facade.clean("hello", CLEANUP_CFG);
   const rejected = assert.rejects(pending, /engine process exited/);
@@ -2642,7 +2642,7 @@ function readinessFacade({ installed = new Set(), isInstalled } = {}) {
   const managerStub = {
     isInstalled:
       isInstalled ||
-      ((base, model) => {
+      ((_base, model) => {
         checked.push(model.id);
         return installed.has(model.id);
       }),
@@ -2678,7 +2678,7 @@ test("getSttReadiness: an incomplete download is not ready", async (t) => {
   const id = registry.DEFAULT_STT_MODEL;
   const model = registry.getModel("stt", id);
   fs.mkdirSync(manager.modelDir(base, model), { recursive: true });
-  const { facade } = readinessFacade({ isInstalled: (dir, m) => manager.isInstalled(base, m) });
+  const { facade } = readinessFacade({ isInstalled: (_dir, m) => manager.isInstalled(base, m) });
 
   const readiness = facade.getSttReadiness({ engine: "builtin", builtin: { model: id } });
 
@@ -2929,7 +2929,7 @@ test("a custom model resolves through the engines facade without ipc.init", (t) 
     gguf: { file: `${id}.gguf` },
   };
   const seen = [];
-  const managerStub = { isInstalled: (dir, m) => { seen.push(m); return true; } };
+  const managerStub = { isInstalled: (_dir, m) => { seen.push(m); return true; } };
   const facade = loadFacadeWith({ host: { createHost: () => ({ request: async () => {}, stop() {}, onExit() {} }) }, manager: managerStub });
 
   assert.throws(() => facade.isInstalled("cleanup", id), /Unknown cleanup model/);
@@ -3107,7 +3107,7 @@ function removalRig() {
   };
   const managerStub = {
     ...installedManager(),
-    remove: async (base, model) => { timeline.push(`delete:${model.id}`); },
+    remove: async (_base, model) => { timeline.push(`delete:${model.id}`); },
   };
   const facade = loadFacadeWith({ host: hostModule, manager: managerStub });
   return { facade, hosts, timeline };
@@ -3230,7 +3230,7 @@ test("download failures carry codes that error-text words specifically", async (
 test("a connection lost mid-transfer is coded like an unreachable server", async () => {
   const { describeError } = require("../main/error-text");
   const { t } = require("../main/i18n");
-  const { server, base } = await listen((req, res) => {
+  const { server, base } = await listen((_req, res) => {
     res.setHeader("content-length", 1000);
     res.flushHeaders();
     res.write(Buffer.alloc(100), () => res.destroy());

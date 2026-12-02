@@ -111,11 +111,11 @@ test("requestJson: Electron net errors are classified the same way", async (t) =
 test("requestJson: a body-read deadline that net.fetch reports as AbortError is a timeout, not a cancel", async (t) => {
   // Probed under Electron 45: AbortSignal.timeout firing mid-body rejects
   // .json() with a plain AbortError, not a TimeoutError.
-  withFetch(t, async (url, init) => ({
+  withFetch(t, async (_url, init) => ({
     ok: true,
     status: 200,
     json: () =>
-      new Promise((resolve, reject) => {
+      new Promise((_resolve, reject) => {
         init.signal.addEventListener("abort", () =>
           reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
         );
@@ -170,7 +170,7 @@ test("requestJson: never follows a redirect, so the API key can't follow it to a
 
 test("requestJson: asks fetch not to follow redirects, and reads net.fetch's refusal as a redirect", async (t) => {
   let seen;
-  withFetch(t, async (url, init) => {
+  withFetch(t, async (_url, init) => {
     seen = init;
     throw new Error("Attempted to redirect, but redirect policy was 'error'");
   });

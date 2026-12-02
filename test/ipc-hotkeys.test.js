@@ -358,7 +358,7 @@ test("a failed write keeps its error when hotkey rollback reports a failure", as
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
     saveError: new Error("disk full"),
-    hotkeyResults(cfg, call) {
+    hotkeyResults(_cfg, call) {
       return call === 1
         ? { hotkey: { ok: true }, pauseHotkey: { ok: true } }
         : {
@@ -380,7 +380,7 @@ test("a failed write keeps its error when hotkey rollback throws", async () => {
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
     saveError: new Error("disk full"),
-    hotkeyResults(cfg, call) {
+    hotkeyResults(_cfg, call) {
       if (call === 2) throw new Error("rollback blew up");
       return { hotkey: { ok: true }, pauseHotkey: { ok: true } };
     },

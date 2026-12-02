@@ -77,7 +77,7 @@ function worker({
       constructor({ contextSequence }) { this.modelPath = contextSequence.modelPath; }
       resetChatHistory() {}
       dispose() { events.push(`dispose-session:${this.modelPath}`); }
-      async promptWithMeta(text, { signal, maxTokens }) {
+      async promptWithMeta(_text, { signal, maxTokens }) {
         events.push(`prompt:${this.modelPath}`);
         promptOptions.push({ maxTokens });
         promptStarted?.resolve();
@@ -86,7 +86,7 @@ function worker({
         if (promptError) throw promptError;
         return { responseText: responseText ?? this.modelPath, stopReason };
       }
-      async preloadPrompt(text, { signal }) {
+      async preloadPrompt(_text, { signal }) {
         assert.equal(signal.aborted, false);
         events.push(`prime:${this.modelPath}`);
         preloadStarted?.resolve();

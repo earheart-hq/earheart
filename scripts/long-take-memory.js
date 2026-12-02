@@ -64,14 +64,14 @@ function syntheticTake(seconds, seed = 1) {
   return wav;
 }
 
-async function measureDecode(wav, run) {
+async function measureDecode(_wav, run) {
   gc();
   const base = process.memoryUsage().arrayBuffers;
   let peak = 0;
   let calls = 0;
   let firstAt = null;
   const startedAt = performance.now();
-  const runTranscribe = async (piece) => {
+  const runTranscribe = async (_piece) => {
     if (firstAt === null) firstAt = performance.now();
     calls++;
     gc();

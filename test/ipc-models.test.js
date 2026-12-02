@@ -38,7 +38,7 @@ test("cleanup:test passes the saved max dictation length to the cleanup route", 
   const seen = [];
   const { handlers } = loadIpcHandlers({ audio: { maxRecordingSeconds: 900 } }, {
     route: {
-      clean: async (text, cfg, signal, opts) => {
+      clean: async (_text, _cfg, _signal, opts) => {
         seen.push(opts?.maxRecordingSeconds);
         return "cleaned";
       },
@@ -298,7 +298,7 @@ test("remove-custom drops a definition the registry doesn't know without deletin
   const cfg = { ...configWith("gemma-3-1b"), customModels: [invalid] };
   const removeCalls = [];
   const { handlers, saved } = loadIpcHandlers(cfg, {
-    engines: { remove: async (kind, id) => removeCalls.push(id) },
+    engines: { remove: async (_kind, id) => removeCalls.push(id) },
   });
 
   const result = await handlers["models:remove-custom"]({}, { modelId: invalid.id });
@@ -322,7 +322,7 @@ function abortableDownload(events) {
   const download = (kind, id, { signal }) => {
     events.push(`download:${kind}:${id}`);
     started.resolve();
-    return new Promise((resolve, reject) => {
+    return new Promise((_resolve, reject) => {
       signal.addEventListener(
         "abort",
         async () => {
@@ -398,7 +398,7 @@ test("removing one model leaves another model's download running", async (t) => 
   const fake = abortableDownload(events);
   const removed = [];
   const { handlers } = loadIpcHandlers(configWith("gemma-3-1b"), {
-    engines: { download: fake.download, remove: async (kind, id) => removed.push(id) },
+    engines: { download: fake.download, remove: async (_kind, id) => removed.push(id) },
   });
   const downloading = handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" });
   await fake.started;
@@ -552,7 +552,7 @@ test("a second change to a model that is already being changed is refused", asyn
   const removed = [];
   const { handlers, saved } = loadIpcHandlers(configWith(customCleanup.id), {
     engines: {
-      remove: async (kind, id) => {
+      remove: async (_kind, id) => {
         await gate.promise;
         removed.push(id);
       },
@@ -827,8 +827,8 @@ test("the Test and lookup handlers use the saved key only for the saved server",
     };
     const { handlers } = loadIpcHandlers(stored, {
       route: {
-        transcribe: async (wav, cfg) => seen.push(["stt", cfg.apiKey]),
-        clean: async (text, cfg) => {
+        transcribe: async (_wav, cfg) => seen.push(["stt", cfg.apiKey]),
+        clean: async (_text, cfg) => {
           seen.push(["cleanup", cfg.apiKey]);
           return "ok";
         },
@@ -1060,7 +1060,7 @@ test("models:status reports no failure for a cancelled download", async () => {
 test("a finished download relays progress to every window and reports done", async () => {
   const { handlers, broadcasts } = loadIpcHandlers({}, {
     engines: {
-      download: async (kind, id, { onProgress }) => {
+      download: async (_kind, _id, { onProgress }) => {
         onProgress({ received: 5, total: 10 });
       },
     },
@@ -1169,7 +1169,7 @@ test("model handlers answer a missing payload instead of throwing", async () => 
   const { handlers, saved } = loadIpcHandlers(configWith("gemma-3-1b"), {
     engines: { isInstalled: registryIsInstalled },
     route: {
-      transcribe: async (wav, cfg) => {
+      transcribe: async (_wav, cfg) => {
         if (!cfg) throw new Error("no config");
       },
       clean: async (text, cfg) => {
@@ -1365,7 +1365,7 @@ test("each updater handler calls its updater action and answers what the UI read
   let release;
   const completed = [];
   const { handlers } = loadIpcHandlers({}, {
-    engines: { download: async (kind, id, { onProgress }) => {
+    engines: { download: async (_kind, _id, { onProgress }) => {
       onProgress({ received: 123, total: 456, fraction: 123 / 456 });
       await new Promise((resolve) => { release = resolve; });
     } },
@@ -1385,7 +1385,7 @@ test("each updater handler calls its updater action and answers what the UI read
 test("wizard ownership token cannot cancel an independently started transfer", async () => {
   let signal;
   let finish;
-  const { handlers } = loadIpcHandlers({}, { engines: { download: async (kind, id, opts) => {
+  const { handlers } = loadIpcHandlers({}, { engines: { download: async (_kind, _id, opts) => {
     signal = opts.signal;
     await new Promise((resolve) => { finish = resolve; });
   } } });

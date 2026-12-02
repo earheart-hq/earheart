@@ -32,7 +32,7 @@ async function loadIpc(t, { remove = async () => {}, canCorrect = () => true, ca
       ipcMain: { handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); }, on() {} },
       shell: {},
       safeStorage,
-      dialog: { showSaveDialog: (win, opts) => saveDialog(opts) },
+      dialog: { showSaveDialog: (_win, opts) => saveDialog(opts) },
       BrowserWindow: { fromWebContents: () => null },
     },
     [resolveFrom("./engines")]: {

@@ -281,7 +281,7 @@ for (const [name, failure, kind] of [
 test("a transform that never answers times out on its own deadline", async () => {
   const r = rig({
     config: { timeoutMs: 20 },
-    transform: (request, signal) => new Promise((resolve, reject) => {
+    transform: (_request, signal) => new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
     }),
   });
@@ -414,7 +414,7 @@ test("hearing nothing is a failure that never reaches the transform", async () =
 test("cancel while the transform runs aborts it and drops its late result", async () => {
   const gate = deferred();
   let seenSignal;
-  const r = rig({ transform: (request, signal) => { seenSignal = signal; return gate.promise; } });
+  const r = rig({ transform: (_request, signal) => { seenSignal = signal; return gate.promise; } });
   await r.session.begin();
   r.speak();
   const { id } = r.last();

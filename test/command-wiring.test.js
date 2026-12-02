@@ -51,7 +51,7 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
       isCommandSender: () => false,
     },
     [resolveFrom("./services/route")]: {
-      transform: async (request, config, signal, opts) => { log.routed.push({ request, config, opts }); return "OUT"; },
+      transform: async (request, config, _signal, opts) => { log.routed.push({ request, config, opts }); return "OUT"; },
     },
     [resolveFrom("./engines")]: { getCleanupReadiness: () => readiness },
     [resolveFrom("./output/deliver")]: {

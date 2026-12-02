@@ -183,7 +183,7 @@ test("an invoke from an allowed window showing a foreign page is refused", async
 test("a send from a window that may not use the channel is dropped, not thrown", () => {
   const ipc = fakeIpcMain();
   const seen = [];
-  guardIpc(ipc).on("overlay:drag", (event, payload) => seen.push(payload));
+  guardIpc(ipc).on("overlay:drag", (_event, payload) => seen.push(payload));
   ipc.listeners["overlay:drag"](eventFrom("settings"), { x: 1, y: 2 });
   ipc.listeners["overlay:drag"]({}, { x: 1, y: 2 });
   ipc.listeners["overlay:drag"](eventFrom("overlay"), { x: 3, y: 4 });
@@ -273,7 +273,7 @@ for (const channel of Object.keys(PAYLOADS)) {
     assert.strictEqual(validPayload(channel, VALID[channel]), true, "the well-formed example passes");
     const ipc = fakeIpcMain();
     const seen = [];
-    const fn = (event, payload) => { seen.push(payload); return "ran"; };
+    const fn = (_event, payload) => { seen.push(payload); return "ran"; };
     if (kind === "INVOKE") guardIpc(ipc).handle(channel, fn);
     else guardIpc(ipc).on(channel, fn);
     const call = (payload) => (kind === "INVOKE" ? ipc.handlers : ipc.listeners)[channel](eventFrom(role), payload);

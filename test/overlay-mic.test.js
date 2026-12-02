@@ -87,7 +87,7 @@ test("the auto-chosen device vanishing at open falls back to the system default 
   const rig = createOverlayVm({
     enumerateDevices: () => USB_AND_AIRPODS,
     invoke: async () => ({ records: RECORDS, available: true }),
-    getUserMedia: async (c, calls) => {
+    getUserMedia: async (_c, calls) => {
       if (calls.length === 1) throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
       return rig.streams[0].stream;
     },
@@ -112,7 +112,7 @@ for (const mode of ["manual", "auto"]) {
 
 test("manual mode with a missing saved mic keeps today's notice and default retry", async () => {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls) => {
+    getUserMedia: async (_c, calls) => {
       if (calls.length === 1) throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
       return rig.streams[0].stream;
     },
@@ -126,7 +126,7 @@ test("manual mode with a missing saved mic keeps today's notice and default retr
 // A rig whose second microphone (the replacement) is a fresh fake stream.
 function recoverableRig(extra = {}) {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls, make) => (calls.length === 1 ? rig.streams[0].stream : make().stream),
+    getUserMedia: async (_c, calls, make) => (calls.length === 1 ? rig.streams[0].stream : make().stream),
     ...extra,
   });
   return rig;
@@ -163,7 +163,7 @@ test("a mic lost mid-take is re-acquired; speech before the loss stays in the WA
 
 test("a loss that cannot be recovered keeps the take, plays the error cue once and delivers what was captured", async () => {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls) => {
+    getUserMedia: async (_c, calls) => {
       if (calls.length === 1) return rig.streams[0].stream;
       throw Object.assign(new Error("none"), { name: "NotFoundError" });
     },
@@ -185,7 +185,7 @@ test("a loss that cannot be recovered keeps the take, plays the error cue once a
 test("stop racing the re-acquire releases the new stream and still delivers", async () => {
   let release;
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls, make) => {
+    getUserMedia: async (_c, calls, make) => {
       if (calls.length === 1) return rig.streams[0].stream;
       await new Promise((resolve) => (release = resolve));
       return make().stream;

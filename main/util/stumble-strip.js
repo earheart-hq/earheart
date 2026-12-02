@@ -172,7 +172,7 @@ function stripFillers(text) {
   );
 
   out = out
-    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (m, ch) => ch.toUpperCase())
+    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (_m, ch) => ch.toUpperCase())
     .split(CAP)
     .join("");
 

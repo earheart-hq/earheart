@@ -148,7 +148,7 @@ function main() {
 
   app.whenReady().then(async () => {
     try {
-      session.defaultSession.setPermissionRequestHandler((wc, permission, cb) =>
+      session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) =>
         cb(true)
       );
 
@@ -177,7 +177,7 @@ function main() {
       // to diagnose where the silence-aware commit lands in real captures.
       if (argv["debug-chunks"]) {
         const { wavToFloat32 } = require("../main/util/wav");
-        ipcMain.on("audio:partial", (event, { seq, final, fromSample, wav }) => {
+        ipcMain.on("audio:partial", (_event, { seq, final, fromSample, wav }) => {
           if (!final) return;
           const { samples } = wavToFloat32(Buffer.from(wav));
           let sum = 0;
@@ -191,7 +191,7 @@ function main() {
             `[e2e-chunks] commit seq=${seq} from=${fromSample} frames=${samples.length} rms=${rms.toFixed(4)} tailRms=${Math.sqrt(tsum / tw).toFixed(4)}`
           );
         });
-        ipcMain.on("audio:captured", (event, { sid, wav }) => {
+        ipcMain.on("audio:captured", (_event, { sid, wav }) => {
           const f = path.join(userData, `captured-${sid}.wav`);
           fs.writeFileSync(f, Buffer.from(wav));
           console.log(`[e2e-chunks] captured wav saved: ${f}`);

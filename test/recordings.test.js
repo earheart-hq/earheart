@@ -83,7 +83,7 @@ test("missing or unreadable audio is an answer, not a stored failure", async () 
 
 test("cancelled by a new dictation: marked cancelled, no text, and retryable", async () => {
   const { r, stored } = harness({
-    transcribe: (wav, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    transcribe: (_wav, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
   });
   const run = r.run(ID);
   assert.equal(r.cancel(), true);
@@ -96,7 +96,7 @@ test("cancelled by a new dictation: marked cancelled, no text, and retryable", a
 
 test("a cancel during cleanup still counts as cancelled", async () => {
   let rr;
-  const { r, stored } = harness({ clean: async (raw) => { rr.cancel(); return { text: "late", cleaned: true }; } });
+  const { r, stored } = harness({ clean: async (_raw) => { rr.cancel(); return { text: "late", cleaned: true }; } });
   rr = r;
   await r.run(ID);
   assert.equal(stored[0].retry.status, "cancelled");

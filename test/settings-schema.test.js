@@ -21,7 +21,7 @@ const FIXTURES = ["v0.2.0", "v0.8.0", "v0.20.0", "v0.43.0"];
 // What load() does with a stored object.
 function loadChain(stored, log = []) {
   return sanitize(deepMerge(DEFAULTS, migrate(stored, ctx).settings), DEFAULTS, {
-    onInvalid: (field, message) => log.push(message),
+    onInvalid: (_field, message) => log.push(message),
   });
 }
 
@@ -54,7 +54,7 @@ test("every number and string field in DEFAULTS has a rule", () => {
 
 test("the defaults, every style's sampling and the neutral baseline pass unchanged", () => {
   const log = [];
-  assert.deepStrictEqual(sanitize(DEFAULTS, DEFAULTS, { onInvalid: (f, m) => log.push(m) }), DEFAULTS);
+  assert.deepStrictEqual(sanitize(DEFAULTS, DEFAULTS, { onInvalid: (_f, m) => log.push(m) }), DEFAULTS);
   assert.deepStrictEqual(log, []);
   for (const sampling of [...STYLES.map((s) => s.sampling), { temperature: 0.7, ...NEUTRAL_SAMPLING }]) {
     const cfg = deepMerge(DEFAULTS, { cleanup: { custom: sampling } });
@@ -138,7 +138,7 @@ test("unknown enum values take the field's default, and the log never carries a 
   assert.ok(log.some((line) => line.includes("output.mode")), log.join("\n"));
   assert.ok(!log.some((line) => line.includes("sk-")), log.join("\n"));
   const secrets = sanitize({ ...DEFAULTS, stt: { ...DEFAULTS.stt, apiKey: 42 } }, DEFAULTS, {
-    onInvalid: (f, m) => log.push(m),
+    onInvalid: (_f, m) => log.push(m),
   });
   assert.strictEqual(secrets.stt.apiKey, "");
   assert.ok(!log.some((line) => line.includes("42")), "a secret field's bad value is not logged");

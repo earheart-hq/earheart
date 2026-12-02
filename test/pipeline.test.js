@@ -406,7 +406,7 @@ function dictationRig({
         },
       },
       "./services/route": {
-        async transcribe(wav, sttCfg, signal, opts) {
+        async transcribe(wav, sttCfg, _signal, opts) {
           const n = calls++;
           log.transcribe.push({ engine: sttCfg.engine, sec: wavDurationSec(wav) });
           const text = await transcribe(n, wav);
@@ -629,7 +629,7 @@ test("pipeline: dismissing the overlay during delivery preserves delivery and hi
   const rig = dictationRig({
     engine: "remote",
     transcribe: async () => "dictated words",
-    deliver: async (text, output, signal) => {
+    deliver: async (text, _output, signal) => {
       deliverySignal = signal;
       rig.log.delivered.push(text);
       announceDeliveryStarted();
@@ -678,7 +678,7 @@ test("pipeline: tray cancellation during delivery still records the transcript",
     engine: "remote",
     transcribe: async () => "dictated words",
     onHistory: announceHistoryWritten,
-    deliver: async (text, output, signal) => {
+    deliver: async (text, _output, signal) => {
       deliverySignal = signal;
       rig.log.delivered.push(text);
       announceDeliveryStarted();
@@ -1348,7 +1348,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 function heldCleanup() {
   const held = {};
   held.started = new Promise((resolve) => {
-    held.clean = (raw, cfg, signal) => {
+    held.clean = (_raw, _cfg, signal) => {
       held.signal = signal;
       resolve();
       return new Promise((res, rej) => {
@@ -1481,7 +1481,7 @@ const amplitudes = (w) => new Set(Array.from(wavToFloat32(w).samples, (x) => Mat
 test("pipeline: a trusted snapshot decodes only the tail and joins it onto the committed text", async () => {
   const seen = [];
   const rig = dictationRig({
-    transcribe: async (n, w) => {
+    transcribe: async (_n, w) => {
       seen.push(w);
       return "the tail";
     },
@@ -1500,7 +1500,7 @@ test("pipeline: a trusted snapshot decodes only the tail and joins it onto the c
 test("pipeline: a broken snapshot decodes the whole recording and does not reuse its text", async () => {
   const seen = [];
   const rig = dictationRig({
-    transcribe: async (n, w) => {
+    transcribe: async (_n, w) => {
       seen.push(w);
       return "all of it";
     },
@@ -1703,8 +1703,8 @@ test("pipeline: every cleanup call carries the saved max dictation length, read 
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "dictated words",
-    primeCleanup: async (cfg, prefix, opts) => { seen.push(["prime", prefix ?? "", opts?.maxRecordingSeconds]); },
-    clean: async (raw, cfg, signal, opts) => {
+    primeCleanup: async (_cfg, prefix, opts) => { seen.push(["prime", prefix ?? "", opts?.maxRecordingSeconds]); },
+    clean: async (raw, _cfg, _signal, opts) => {
       seen.push(["clean", opts?.maxRecordingSeconds]);
       return `cleaned(${raw})`;
     },
@@ -1726,7 +1726,7 @@ test("pipeline: cleanup warm-up failures are logged without blocking recording",
   rig.pipeline.toggle();
   await new Promise((resolve) => setImmediate(resolve));
   assert.strictEqual(rig.pipeline.getState(), "recording");
-  assert.ok(rig.log.logs.some(([level, label, metadata, error]) =>
+  assert.ok(rig.log.logs.some(([level, label, _metadata, error]) =>
     level === "warn" && label === "cleanup warm-up failed:" && error === err));
   rig.pipeline.cancel();
 });
@@ -1824,7 +1824,7 @@ test("pipeline: completion during transcription rechecks disk before final clean
 // and then comes back.
 function flakyStt() {
   const stt = { down: true, seen: [], reply: "the whole explanation" };
-  stt.transcribe = async (n, wav) => {
+  stt.transcribe = async (_n, wav) => {
     stt.seen.push(wav);
     if (stt.down) throw new Error("STT request timed out");
     return stt.reply;
@@ -2690,7 +2690,7 @@ test("pipeline: retranscribing a long kept take decodes it in bounded pieces and
   let base = null; // the call count when the retranscription starts
   const rig = dictationRig({
     engine: "builtin", display: false, userData, safeStorage: keyringStub(),
-    transcribe: async (n, wav) => {
+    transcribe: async (_n, wav) => {
       calls += 1;
       if (base === null) return "take";
       const k = calls - 1 - base;
@@ -3261,7 +3261,7 @@ test("pipeline formatting: two sites in one browser get different styles, unmatc
 
 test("pipeline delivery: the take's starting app is the paste target only after an overlay press", async () => {
   const targets = [];
-  const deliver = async (text, output, signal, opts) => {
+  const deliver = async (_text, _output, _signal, opts) => {
     targets.push(opts?.targetApp ?? null);
     return { method: "paste" };
   };

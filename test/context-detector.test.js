@@ -21,7 +21,7 @@ function load() {
 
 function fakeExec(frontmost, urls = {}) {
   const calls = [];
-  const exec = async (cmd, args) => {
+  const exec = async (_cmd, args) => {
     const script = args[1];
     calls.push(script);
     if (script.includes("System Events")) return `${frontmost}\n`;

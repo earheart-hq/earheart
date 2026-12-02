@@ -32,7 +32,6 @@
     "rules": {
       "preset": "recommended",
       "correctness": {
-        "noUnusedFunctionParameters": "off", // 122 in 37 files
       },
       "complexity": {
       },

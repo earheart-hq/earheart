@@ -69,7 +69,7 @@ function waitForMessage(channel, timeoutMs = 15000) {
       ipcMain.removeListener(channel, handler);
       reject(new Error(`timed out waiting for ${channel}`));
     }, timeoutMs);
-    const handler = (event, payload) => {
+    const handler = (_event, payload) => {
       clearTimeout(timer);
       resolve(payload);
     };
@@ -103,8 +103,8 @@ function watch(win) {
   const id = wc.id;
   const push = (name, extra = {}) => events.push({ id, name, at: Date.now(), loading: wc.isLoading(), ...extra });
   for (const name of ["did-start-loading", "did-finish-load"]) wc.on(name, () => push(name));
-  wc.on("did-fail-load", (event, code, description, url, isMainFrame) => push("did-fail-load", { code, isMainFrame }));
-  wc.on("render-process-gone", (event, details) => push("render-process-gone", { reason: details.reason }));
+  wc.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => push("did-fail-load", { code, isMainFrame }));
+  wc.on("render-process-gone", (_event, details) => push("render-process-gone", { reason: details.reason }));
   // Nothing in here may throw: an exception out of a `closed` listener that
   // destroy() emits wedges Electron 45's main loop (no timer fires again).
   win.on("closed", () => events.push({ id, name: "closed", at: Date.now() }));
@@ -188,7 +188,7 @@ app.whenReady().then(async () => {
     assertIsolated(app, profile);
     nativeTheme.themeSource = "dark";
     installPermissionHandler(session.defaultSession);
-    ipcMain.on("record:error", (event, payload) => {
+    ipcMain.on("record:error", (_event, payload) => {
       console.error("[overlay-crash-smoke] record:error:", payload?.message);
     });
 

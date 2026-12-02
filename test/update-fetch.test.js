@@ -35,7 +35,7 @@ test("local file update feeds remain supported", async (t) => {
 });
 
 test("update metadata fetch times out when the body stalls after headers", async () => {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.write("version: 1.2");
   });
@@ -96,11 +96,11 @@ test("update metadata fetch wraps transport failures", async () => {
 test("update metadata fetch reads a body stall net.fetch reports as AbortError as a timeout", async () => {
   // Under Electron, a deadline firing mid-body rejects text() with a plain
   // AbortError, not a TimeoutError (probed on Electron 45).
-  const fetchImpl = async (url, init) => ({
+  const fetchImpl = async (_url, init) => ({
     status: 200,
     ok: true,
     text: () =>
-      new Promise((resolve, reject) => {
+      new Promise((_resolve, reject) => {
         init.signal.addEventListener("abort", () =>
           reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
         );

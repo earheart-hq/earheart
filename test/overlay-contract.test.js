@@ -186,7 +186,7 @@ async function liveTake(t, sid, maxSeconds = 30) {
 // What the page told main from `from` on, in a realm-neutral form (the VM's
 // objects have their own prototypes); audio as its byte length.
 function sentSince(rig, from) {
-  const replacer = (key, value) => (value?.byteLength !== undefined ? `bytes:${value.byteLength}` : value);
+  const replacer = (_key, value) => (value?.byteLength !== undefined ? `bytes:${value.byteLength}` : value);
   return rig.sent.slice(from).map(({ channel, payload }) => `${channel} ${JSON.stringify(payload ?? null, replacer)}`);
 }
 

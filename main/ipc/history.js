@@ -24,7 +24,7 @@ function registerHistoryIpc(deps, hooks) {
   } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
 
-  ipcMain.handle("correction:open", wrap((event, entry) => {
+  ipcMain.handle("correction:open", wrap((_event, entry) => {
     if (!canCorrect()) throw refused("Finish the current dictation before correcting a transcript.");
     // Resolve against saved history by entry id, not renderer-supplied text.
     const found = history.isValidId(entry?.id) && history.list().find((item) => item.id === entry.id);
@@ -41,7 +41,7 @@ function registerHistoryIpc(deps, hooks) {
   // (the selected words, "Always replace" checked) it also becomes that
   // phrase's alias (#335). Both are checked before either is saved, so a
   // conflicting alias saves nothing. A bare string is the spelling alone.
-  ipcMain.handle("correction:remember", wrap((event, request) => {
+  ipcMain.handle("correction:remember", wrap((_event, request) => {
     const { spelling, heard } = typeof request === "string" ? { spelling: request } : (isPlainObject(request) ? request : {});
     if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
     const cfg = settings.get();
@@ -76,7 +76,7 @@ function registerHistoryIpc(deps, hooks) {
 
   // One page of History matching a query: { ok: true, entries, total,
   // offset, limit, all }. history.search bounds the query and page size.
-  ipcMain.handle("history:search", wrap(async (event, request) => {
+  ipcMain.handle("history:search", wrap(async (_event, request) => {
     if (request !== undefined && (request === null || typeof request !== "object")) {
       throw new TypeError("The History search request is malformed.");
     }
@@ -91,7 +91,7 @@ function registerHistoryIpc(deps, hooks) {
     return { ok: true, ...page, entries };
   }));
 
-  ipcMain.handle("history:delete", (event, id) => {
+  ipcMain.handle("history:delete", (_event, id) => {
     if (!history.isValidId(id)) return { ok: false, error: "EINVAL" };
     const result = history.remove(id);
     if (result.ok && result.removed) {
@@ -115,7 +115,7 @@ function registerHistoryIpc(deps, hooks) {
 
   /* ---- Kept recordings (#343) ---- */
 
-  ipcMain.handle("history:audio-get", (event, id) => {
+  ipcMain.handle("history:audio-get", (_event, id) => {
     if (!history.isValidId(id) || !history.list().some((entry) => entry.id === id)) return { ok: false, error: "missing" };
     return recordings.getStore().read(id);
   });
@@ -136,7 +136,7 @@ function registerHistoryIpc(deps, hooks) {
     return recordings.exportWav(audio.wav, choice.filePath);
   });
 
-  ipcMain.handle("history:retranscribe", async (event, id) => {
+  ipcMain.handle("history:retranscribe", async (_event, id) => {
     if (!history.isValidId(id)) return { ok: false, error: "missing" };
     return retranscribe(id);
   });

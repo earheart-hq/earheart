@@ -147,7 +147,7 @@ test("Close cannot restore a caller after a pending command lost focus", async (
 test("an action failing after blur releases its reservation without restoring focus", async () => {
   const f = fixture(); f.palette.open(); await f.loaded();
   let fail;
-  f.actions.checkUpdates = () => new Promise((resolve, reject) => { fail = reject; });
+  f.actions.checkUpdates = () => new Promise((_resolve, reject) => { fail = reject; });
   const pending = f.palette.execute(f.win.webContents, { id: "updates" });
   f.win.emit("blur");
   fail(new Error("offline"));

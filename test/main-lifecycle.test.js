@@ -231,7 +231,7 @@ async function loadMain(
       isRecording: () => false,
     },
     "./recordings": {
-      startPruning: (getCfg, onPruned) => {
+      startPruning: (_getCfg, onPruned) => {
         events.push("recordings.startPruning");
         recordingsHooks.onPruned = onPruned;
       },

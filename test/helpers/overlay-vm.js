@@ -21,14 +21,14 @@ function inert() {
   const store = {};
   // biome-ignore lint/complexity/useArrowFunction: the construct trap needs a constructible target
   return new Proxy(function () {}, {
-    get(target, prop) {
+    get(_target, prop) {
       if (prop === Symbol.toPrimitive) return () => 0;
       if (prop === "then") return undefined;
       if (prop in store) return store[prop];
       store[prop] = inert();
       return store[prop];
     },
-    set(target, prop, value) {
+    set(_target, prop, value) {
       store[prop] = value;
       return true;
     },
@@ -111,7 +111,7 @@ function createOverlayVm({
           this.port = { onmessage: null, postMessage: (data) => queue.push({ owner, data }) };
         }
       },
-      registerProcessor: (name, cls) => (scope.Processor = cls),
+      registerProcessor: (_name, cls) => (scope.Processor = cls),
     };
     vm.runInNewContext(fs.readFileSync(path.join(RENDERER, "recorder-worklet.js"), "utf8"), scope);
     owner.scope = scope;

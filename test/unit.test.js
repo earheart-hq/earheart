@@ -1027,7 +1027,7 @@ test("verifyMacSignature pins the designated requirement and runs codesign async
 test("verifyMacSignature fails closed and never re-signs", async () => {
   const { verifyMacSignature } = require("../main/util/mac-signature");
   const calls = [];
-  const failing = (err) => async (cmd, args) => {
+  const failing = (err) => async (_cmd, args) => {
     calls.push(args);
     throw err;
   };

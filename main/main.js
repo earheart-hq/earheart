@@ -574,7 +574,7 @@ function main() {
 if (!gotLock) {
   app.exit(0);
 } else {
-  app.on("second-instance", (event, argv) => {
+  app.on("second-instance", (_event, argv) => {
     if (started) onSecondInstance(argv);
     else pendingLaunch = argv;
   });
