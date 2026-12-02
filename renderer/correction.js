@@ -144,7 +144,9 @@ async function copy() {
   try {
     const result = await earheart.invoke("transcript:copy", transcript.value);
     if (!result.ok) throw new Error(result.error);
-    const closed = await earheart.invoke("correction:close", { copied: true });
+    // The handler answers nothing; a close main refuses (main/ipc-guard.js)
+    // answers { ok: false, error }, which keeps the draft.
+    const closed = /** @type {IpcFailure | undefined} */ (await earheart.invoke("correction:close"));
     if (closed?.ok === false) throw new Error(closed.error || i18n.t("correction.closeFailed"));
   } catch (err) {
     $("status").textContent = i18n.t("correction.copyFailed", { message: err.message });
@@ -172,8 +174,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 earheart.on("correction:notice", (notice) => {
-  const message = typeof notice === "string" ? notice : notice?.message;
-  $("status").textContent = typeof message === "string" ? message : i18n.t("correction.otherTranscript");
+  $("status").textContent = typeof notice === "string" ? notice : i18n.t("correction.otherTranscript");
 });
 // The dictionary note and the selection hint follow a language change; a
 // status line already shown keeps its language until the next one.

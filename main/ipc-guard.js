@@ -103,8 +103,82 @@ function requireKnown(kind, channel) {
 const guarded = new WeakMap();
 const GUARD = Symbol("ipc-guard");
 
-// `ipcMain` with handle() and on() that check the sender and payload first.
-// Idempotent: guarding a guarded ipcMain returns it unchanged.
+// The guarded ipcMain is typed from the IPC contract (types/ipc-contract.d.ts),
+// the one the pages' bridge is typed from: a handler receives its channel's
+// payload and must answer its channel's reply, so main and the pages cannot
+// disagree on a shape unnoticed. The payload is what the page sends; where
+// main/ipc-payloads.js has no check for the channel, the handler checks what
+// it reads itself. A channel that takes no payload gets `unknown`.
+
+/**
+ * @template E
+ * @typedef {"payload" extends keyof E ? E["payload" & keyof E] : unknown} HandlerPayload
+ */
+
+/**
+ * What a handler may answer: its channel's reply, or anything for a channel
+ * that answers nothing (the page ignores it).
+ *
+ * @template {IpcInvokeChannel} C
+ * @typedef {"reply" extends keyof IpcInvokeContract[C] ? IpcReplyOf<C> | Promise<IpcReplyOf<C>> : unknown} HandlerReply
+ */
+
+// Each channel's handler type, as a map: indexed by the channel a call names,
+// it is one concrete function type, so a destructured payload's default
+// (`{ dismiss } = {}`) checks against the real payload, not a generic one.
+
+/**
+ * @typedef {{ [C in IpcInvokeChannel]: (event: Electron.IpcMainInvokeEvent,
+ *   payload: HandlerPayload<IpcInvokeContract[C]>) => HandlerReply<C> }} InvokeHandlers
+ */
+
+/**
+ * @typedef {{ [C in IpcSendChannel]: (event: Electron.IpcMainEvent,
+ *   payload: HandlerPayload<IpcSendContract[C]>) => void }} SendHandlers
+ */
+
+/**
+ * @typedef {object} GuardedIpcMain
+ * @property {<C extends IpcInvokeChannel>(channel: C, fn: InvokeHandlers[C]) => void} handle
+ * @property {<C extends IpcSendChannel>(channel: C, fn: SendHandlers[C]) => void} on
+ * @property {(channel: string) => void} removeHandler
+ */
+
+/**
+ * main/ipc.js `wrap`: a handler whose throws become `{ ok: false, error }`
+ * answers, so its channel's reply must allow that failure.
+ *
+ * @typedef {<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>, describe?: (err: unknown) => string)
+ *   => (...args: A) => Promise<R | IpcFailure>} IpcWrap
+ */
+
+/**
+ * What main/ipc.js hands the handler modules under main/ipc/. Typed: `wrap`
+ * and the windows' senders, which every wrapped reply and every push goes
+ * through, and the modules whose results a handler answers with as is. The
+ * rest stays unchecked.
+ *
+ * @typedef {{
+ *   ipcMain: Electron.IpcMain | GuardedIpcMain,
+ *   wrap: IpcWrap,
+ *   windows: typeof import("./windows"),
+ *   engines: typeof import("./engines"),
+ *   history: typeof import("./history"),
+ *   recordings: typeof import("./recordings"),
+ *   updates: typeof import("./updates"),
+ *   settings: typeof import("./settings"),
+ *   i18n: typeof import("./i18n"),
+ *   [dep: string]: any,
+ * }} IpcDeps
+ */
+
+/**
+ * `ipcMain` with handle() and on() that check the sender and payload first.
+ * Idempotent: guarding a guarded ipcMain returns it unchanged.
+ *
+ * @param {Electron.IpcMain | GuardedIpcMain} ipcMain
+ * @returns {GuardedIpcMain}
+ */
 function guardIpc(ipcMain) {
   if (ipcMain?.[GUARD]) return ipcMain;
   if (guarded.has(ipcMain)) return guarded.get(ipcMain);

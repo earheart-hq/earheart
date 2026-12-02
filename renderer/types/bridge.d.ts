@@ -7,11 +7,9 @@
 // preload allowlist without a line here (or the other way round) fails the
 // suite. One channel per line: that test reads this file as text.
 //
-// Payloads stay `Unchecked`: the bridge enforces only the channel name, and
-// the shapes behind each channel are main's (main/ipc/*), not typed yet.
-
-// biome-ignore lint/suspicious/noExplicitAny: payloads cross IPC from main/ handlers this config does not check
-type Unchecked = any;
+// What each channel carries comes from the IPC contract (types/ipc-contract
+// .d.ts), the one the main-side handlers are checked against too: a page
+// sends a channel's payload and reads its reply as typed there.
 
 interface EarheartRoles {
   overlay: {
@@ -175,6 +173,18 @@ interface EarheartRoles {
 
 type EarheartRole = keyof EarheartRoles;
 
+// Every channel a role lists has a contract entry, or this fails to compile;
+// test/ipc-contract-types.test.js checks the converse.
+type EarheartAssert<T extends true> = T;
+type EarheartListensAreEvents = EarheartAssert<EarheartRoles[EarheartRole]["listen"] extends IpcEventChannel ? true : false>;
+type EarheartSendsAreSends = EarheartAssert<EarheartRoles[EarheartRole]["send"] extends IpcSendChannel ? true : false>;
+type EarheartInvokesAreInvokes = EarheartAssert<EarheartRoles[EarheartRole]["invoke"] extends IpcInvokeChannel ? true : false>;
+
+// Each push's listener, as a map: indexed by the channel a call names it is
+// one concrete function type, so a listener's parameter (and a destructuring
+// default) checks against that channel's payload, not a generic one.
+type EarheartListeners = { [C in IpcEventChannel]: (payload: IpcPayloadOf<IpcEventContract[C]>) => void };
+
 /** The bridge one role's window gets. The global below accepts every role's
  * channels: shared classic scripts (i18n-client.js, ducking-status.js, …) run
  * in several windows, and at runtime the preload refuses a foreign channel. */
@@ -182,9 +192,18 @@ interface EarheartBridge<R extends EarheartRole = EarheartRole> {
   /** This machine's process.platform ("darwin", "win32", "linux", …). */
   readonly platform: string;
   /** Subscribe to a main → page push; returns the unsubscribe function. */
-  on(channel: EarheartRoles[R]["listen"], callback: (payload: Unchecked) => void): () => void;
-  send(channel: EarheartRoles[R]["send"], payload?: Unchecked): void;
-  invoke(channel: EarheartRoles[R]["invoke"], payload?: Unchecked): Promise<Unchecked>;
+  on<C extends EarheartRoles[R]["listen"] & IpcEventChannel>(channel: C, callback: EarheartListeners[C]): () => void;
+  send<C extends EarheartRoles[R]["send"] & IpcSendChannel>(channel: C, ...payload: IpcArgsOf<IpcSendContract[C]>): void;
+  /**
+   * Resolves to the handler's reply (rejects when the handler throws). A
+   * request main refuses (wrong window, malformed payload: main/ipc-guard.js)
+   * is answered `{ ok: false, error }` instead, which only a page bug or a
+   * compromised page can cause, so it is left out of the reply types.
+   */
+  invoke<C extends EarheartRoles[R]["invoke"] & IpcInvokeChannel>(
+    channel: C,
+    ...payload: IpcArgsOf<IpcInvokeContract[C]>
+  ): Promise<IpcReplyOf<C>>;
 }
 
 declare var earheart: EarheartBridge;

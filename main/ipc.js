@@ -70,6 +70,7 @@ function describeFailure(err, what = "request failed") {
 
 // Wrap a handler whose failures are answers, not exceptions: whatever it
 // throws reaches the renderer as { ok: false, error }, worded by `describe`.
+/** @type {import("./ipc-guard").IpcWrap} */
 function wrap(fn, describe = (err) => describeFailure(err)) {
   return async (...args) => {
     try {
@@ -80,6 +81,7 @@ function wrap(fn, describe = (err) => describeFailure(err)) {
   };
 }
 
+/** @returns {Promise<IpcReplyOf<"logs:open">>} */
 async function openLog() {
   const logPath = logger.getLogPath();
   if (!logPath) return { ok: false, error: "No log file yet." };

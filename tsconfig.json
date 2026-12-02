@@ -11,5 +11,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["main/**/*.js", "main/renderer-globals.d.ts", "preload.js"]
+  "include": ["main/**/*.js", "main/renderer-globals.d.ts", "preload.js", "types/*.d.ts"]
 }

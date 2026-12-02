@@ -751,7 +751,7 @@ for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
   });
 }
 
-test("wizard applies all 11 owned leaves without replacing their live siblings", async (t) => {
+test("wizard applies all 14 owned leaves without replacing their live siblings", async (t) => {
   const { handlers, settings, readFile } = await loadIpc(t);
   const wizard = settings.get();
   const live = settings.save({ ...wizard, stt: { ...wizard.stt, engine: "remote" }, cleanup: { ...wizard.cleanup, engine: "remote" } });
@@ -760,7 +760,10 @@ test("wizard applies all 11 owned leaves without replacing their live siblings",
     output: { mode: "paste-copy", restoreClipboard: false },
     stt: { engine: "builtin" },
     cleanup: { enabled: false, engine: "builtin", builtin: { model: "wizard-cleanup" }, style: "custom" },
-    audio: { deviceId: "wizard-mic", duckOtherAudio: true, duckLevelPercent: 35 },
+    audio: {
+      deviceId: "wizard-mic", micMode: "auto", micIncludeBluetooth: false, micIncludeVirtual: false,
+      duckOtherAudio: true, duckLevelPercent: 35,
+    },
   };
   const reply = await handlers["wizard:complete"]({}, { settings: owned, baseline: sharedBaseline(wizard) });
   const expected = {
@@ -772,6 +775,17 @@ test("wizard applies all 11 owned leaves without replacing their live siblings",
   };
   assert.deepStrictEqual(reply.settings, shown(expected));
   assert.deepStrictEqual(readFile(), expected);
+});
+
+test("wizard saves the microphone choices it shows (automatic selection, #339)", async (t) => {
+  // renderer/wizard.js collect() sends these with the device; dropping them
+  // left the wizard's Automatic toggle and its two filters unsaved.
+  const { handlers, settings, readFile } = await loadIpc(t);
+  const wizard = settings.get();
+  const audio = { ...wizard.audio, micMode: "auto", micIncludeBluetooth: false, micIncludeVirtual: false };
+  await handlers["wizard:complete"]({}, { settings: { ...wizard, audio }, baseline: sharedBaseline(wizard) });
+  const saved = readFile().audio;
+  assert.deepStrictEqual([saved.micMode, saved.micIncludeBluetooth, saved.micIncludeVirtual], ["auto", false, false]);
 });
 
 for (const malformed of [undefined, null, [], "invalid", 7]) {

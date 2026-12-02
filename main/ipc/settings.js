@@ -146,6 +146,9 @@ const WIZARD_FIELDS = [
   ["cleanup", "builtin", "model"],
   ["cleanup", "style"],
   ["audio", "deviceId"],
+  ["audio", "micMode"],
+  ["audio", "micIncludeBluetooth"],
+  ["audio", "micIncludeVirtual"],
   ["audio", "duckOtherAudio"],
   ["audio", "duckLevelPercent"],
 ];
@@ -194,6 +197,7 @@ function withFields(base, source, fields) {
   return result;
 }
 
+/** @param {import("../ipc-guard").IpcDeps} deps */
 function registerSettingsIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
@@ -393,9 +397,11 @@ function registerSettingsIpc(deps, hooks) {
     const contents = event.sender;
     if (!watched.has(contents)) {
       watched.add(contents);
-      for (const gone of ["destroyed", "render-process-gone", "did-navigate"]) {
-        contents.on(gone, () => endCapture(contents));
-      }
+      // One call per event: WebContents.on is typed per event name.
+      const end = () => endCapture(contents);
+      contents.on("destroyed", end);
+      contents.on("render-process-gone", end);
+      contents.on("did-navigate", end);
     }
     if (active === true) capturing.add(contents);
     else capturing.delete(contents);
@@ -469,6 +475,7 @@ function registerSettingsIpc(deps, hooks) {
     if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
     const cfg = settings.get();
     const offer = settings.cleanupPromptOffer(cfg);
+    /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
     const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
     if (!offer) return answer(cfg.cleanup);
     const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };

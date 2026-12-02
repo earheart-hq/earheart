@@ -2,6 +2,7 @@
 
 const { guardIpc } = require("../ipc-guard");
 
+/** @param {import("../ipc-guard").IpcDeps} deps */
 function registerRuntimeIpc(deps, hooks) {
   const { ipcMain: rawIpcMain, app, engines, updates, logger } = deps;
   const ipcMain = guardIpc(rawIpcMain);
