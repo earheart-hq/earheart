@@ -25,7 +25,16 @@ function fakeClipboard(initial = { text: "USER-CLIPBOARD", other: "image-bytes" 
   };
 }
 
-function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs = 60, lateCopyMs = 50 } = {}) {
+// `lateCopyMs: null` keeps the shipped default; `cursor` is the pointer
+// position the late-copy watch reads.
+function rig({
+  copies,
+  platform = {},
+  clipboard = fakeClipboard(),
+  copyTimeoutMs = 60,
+  lateCopyMs = 50,
+  cursor = null,
+} = {}) {
   const calls = { copy: 0, restores: 0, snapshots: 0 };
   const fakePlatform = {
     captureSupport: () => ({ ok: true }),
@@ -52,7 +61,8 @@ function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs
     },
     platform: fakePlatform,
     copyTimeoutMs,
-    lateCopyMs,
+    ...(lateCopyMs === null ? {} : { lateCopyMs }),
+    ...(cursor ? { cursorPoint: () => ({ ...cursor }) } : {}),
     modifierWaitMs: 10,
   });
   return { capture: (signal) => capture.capture(signal), settle: () => capture.settle(), clipboard, calls };
@@ -405,4 +415,67 @@ test("Windows: an empty read while the app holds the clipboard open is not the a
   await advance(t, 400);
   assert.deepStrictEqual(await pending, { ok: true, text: "words" });
   unchanged(r);
+});
+
+// The watch can't tell a slow app's late copy from one the user makes. It is
+// narrowed so the user's own copy survives in the likely cases: it undoes only
+// in a short window right after the deadline, and never once the pointer has
+// moved (the user is busy elsewhere). The next capture still waits the longer
+// hold out, so a late copy can't become its selection.
+test("a copy the user makes a second after a failed capture is kept", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig({ copyTimeoutMs: 700, lateCopyMs: null, copies: undefined });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  await advance(t, 1000);
+  r.clipboard.state.text = "the user's copy";
+  await advance(t, 1500);
+  assert.strictEqual(r.clipboard.state.text, "the user's copy");
+});
+
+test("a late change right after the deadline is still undone with the shipped window", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig({ copyTimeoutMs: 700, lateCopyMs: null, copies: undefined });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  r.clipboard.state.text = "late selection";
+  await advance(t, 200);
+  unchanged(r);
+});
+
+test("once the pointer moves, a clipboard change is the user's and stays", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const cursor = { x: 10, y: 10 };
+  const r = rig({ copyTimeoutMs: 700, lateCopyMs: 2000, copies: undefined, cursor });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  cursor.x = 300; // the user selects something with the mouse...
+  await advance(t, 100);
+  r.clipboard.state.text = "the user's copy"; // ...and copies it
+  await advance(t, 300);
+  assert.strictEqual(r.clipboard.state.text, "the user's copy");
+});
+
+test("the next capture still waits out the hold after the undo window ends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let copies = 0;
+  const r = rig({
+    copyTimeoutMs: 700,
+    lateCopyMs: null,
+    copies: () => {
+      copies++;
+    },
+  });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  await advance(t, 900); // past the undo window, inside the hold
+  r.capture();
+  await advance(t, 100);
+  assert.strictEqual(copies, 1, "no second Copy while the first may still be answered");
+  await advance(t, 2000);
+  assert.strictEqual(copies, 2);
 });

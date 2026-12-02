@@ -32,7 +32,11 @@ out of scope: this mode only produces text.
    recording. With nothing selected (or a selection it can't read), the command
    **drafts** from your spoken brief instead, and the card says why. If speech
    is transcribed first, the command waits for these checks before generating
-   a result.
+   a result. If the app answers Copy only after Earheart stopped waiting, a
+   clipboard change in the next half second is taken to be that late copy and
+   undone, unless the pointer has moved. Earheart can't tell it from a copy you
+   make yourself, so a copy made by keyboard alone in that half second is
+   undone too.
 3. **Transform.** The instruction and the selection go to the writing model:
    the Cleanup model on your computer by default, or a remote service you
    name. The prompt is its own ([`main/util/transform-turn.js`](../main/util/transform-turn.js));
