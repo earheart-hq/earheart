@@ -4,18 +4,20 @@
 // it did this take. Dictation never depends on it. Shared by Settings and
 // the setup wizard.
 const DuckingStatus = (() => {
+  // The window's i18n client; under node (unit tests) an English translator.
+  const duckingI18n = () => (typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator());
   function text(status) {
     if (!status) return "";
-    const asUsual = "Dictation works as usual.";
-    if (status.available === false) return `Not available on this system (${status.reason}). ${asUsual}`;
-    if (status.lastError) return `Last attempt failed: ${status.lastError}. ${asUsual}`;
+    const tr = duckingI18n();
+    if (status.available === false) return tr.t("ducking.unavailable", { reason: status.reason });
+    if (status.lastError) return tr.t("ducking.lastFailed", { error: status.lastError });
     // Advice from the last take (a macOS output switch mid-lowering): a full
     // sentence already, and not a failure.
     if (status.notice) return status.notice;
-    if (status.state === "lowered") return "Other audio is lowered right now.";
-    if (status.state === "skipped" && status.detail) return `Not lowered this take: ${status.detail}.`;
-    if (status.state === "pending" && status.detail) return `Not restored yet: ${status.detail}.`;
-    return status.mechanism ? `Uses ${status.mechanism} to change the output volume.` : "";
+    if (status.state === "lowered") return tr.t("ducking.lowered");
+    if (status.state === "skipped" && status.detail) return tr.t("ducking.skipped", { detail: status.detail });
+    if (status.state === "pending" && status.detail) return tr.t("ducking.pending", { detail: status.detail });
+    return status.mechanism ? tr.t("ducking.mechanism", { mechanism: status.mechanism }) : "";
   }
 
   // Ask main and say what it answered; an older main without the handler (or

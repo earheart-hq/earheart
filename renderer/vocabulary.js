@@ -27,6 +27,12 @@ function mergeVocabularyText(baseline, text, live) {
 // and a batch learned from a folder (addVocabulary).
 const VOCAB_LIMITS = { termChars: 120, terms: 256, chars: 8192 };
 
+// The window's i18n client, or main's controller where main loads this file.
+// Numbers go in as strings so they read exactly as before (no grouping).
+function vocabularyI18n() {
+  return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
+}
+
 function validTerm(term) {
   return typeof term === "string" && term.length > 0 && term.length <= VOCAB_LIMITS.termChars &&
     !/[\r\n\x00-\x1f\x7f]/.test(term);
@@ -38,12 +44,15 @@ function validTerm(term) {
 function dictionaryProblem(terms) {
   const list = vocabularyTerms(terms);
   const long = list.find((term) => !validTerm(term));
-  if (long) return `"${long.slice(0, 24)}…" is not a valid term: use up to ${VOCAB_LIMITS.termChars} characters on one line.`;
+  const { t } = vocabularyI18n();
+  if (long) return t("vocab.invalidTerm", { term: long.slice(0, 24), max: String(VOCAB_LIMITS.termChars) });
   if (list.length > VOCAB_LIMITS.terms) {
-    return `The dictionary has ${list.length} terms; the limit is ${VOCAB_LIMITS.terms}. Remove ${list.length - VOCAB_LIMITS.terms}.`;
+    return t("vocab.tooManyTerms", {
+      count: String(list.length), max: String(VOCAB_LIMITS.terms), extra: String(list.length - VOCAB_LIMITS.terms),
+    });
   }
   const chars = list.join("\n").length;
-  if (chars > VOCAB_LIMITS.chars) return `The dictionary is ${chars} characters; the limit is ${VOCAB_LIMITS.chars}.`;
+  if (chars > VOCAB_LIMITS.chars) return t("vocab.tooManyChars", { count: String(chars), max: String(VOCAB_LIMITS.chars) });
   return "";
 }
 
@@ -72,16 +81,16 @@ function addVocabulary(terms, additions) {
 }
 
 function rememberVocabulary(terms, spelling) {
-  if (typeof spelling !== "string" || !spelling.trim()) throw new Error("Enter a spelling to remember.");
+  if (typeof spelling !== "string" || !spelling.trim()) throw new Error(vocabularyI18n().t("vocab.enterSpelling"));
   const term = spelling.trim();
   if (!validTerm(term)) {
-    throw new Error("Use a word or phrase of up to 120 characters on one line.");
+    throw new Error(vocabularyI18n().t("vocab.spellingTooLong"));
   }
   const dictionary = vocabularyTerms(terms);
   if (dictionary.includes(term)) return dictionary;
   dictionary.push(term);
   if (dictionary.length > VOCAB_LIMITS.terms || dictionary.join("\n").length > VOCAB_LIMITS.chars) {
-    throw new Error("The dictionary is full. Remove some words in Settings before adding another.");
+    throw new Error(vocabularyI18n().t("vocab.full"));
   }
   return dictionary;
 }

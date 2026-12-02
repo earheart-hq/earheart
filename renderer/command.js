@@ -5,15 +5,16 @@
 
 const $ = (id) => document.getElementById(id);
 
+// Each phase's status line (catalog keys, formatted when shown).
 const PHASES = {
-  capturing: "Reading the selection…",
-  recording: "Listening: say what to write or how to change the selection",
-  transcribing: "Transcribing what you said…",
-  transforming: "Working on it…",
-  ready: "Review the result before using it",
-  failed: "Couldn't finish",
-  applying: "Replacing the selection…",
-  applied: "Done",
+  capturing: () => i18n.t("command.phase.capturing"),
+  recording: () => i18n.t("command.phase.recording"),
+  transcribing: () => i18n.t("command.phase.transcribing"),
+  transforming: () => i18n.t("command.phase.transforming"),
+  ready: () => i18n.t("command.phase.ready"),
+  failed: () => i18n.t("command.phase.failed"),
+  applying: () => i18n.t("command.phase.applying"),
+  applied: () => i18n.t("command.phase.applied"),
 };
 
 const BUSY = ["capturing", "recording", "transcribing", "transforming", "applying"];
@@ -28,11 +29,13 @@ function render(next) {
   view = next;
   if (!view) return;
   const busy = BUSY.includes(view.phase);
-  $("title").textContent = view.mode === "rewrite" ? "Rewrite selection" : "Write from your description";
-  $("phase").textContent = view.phase === "transcribing" && view.instruction !== null && view.selectionPending
-    ? PHASES.capturing : PHASES[view.phase] || "";
+  $("title").textContent = view.mode === "rewrite" ? i18n.t("command.titleRewrite") : i18n.t("command.titleWrite");
+  const phase = view.phase === "transcribing" && view.instruction !== null && view.selectionPending
+    ? PHASES.capturing : PHASES[view.phase];
+  $("phase").textContent = phase ? phase() : "";
   show("remote-note", view.remote);
-  $("capture-note").textContent = view.captureNote ? `${view.captureNote}. Writing a new text from what you say instead.` : "";
+  $("capture-note").textContent = view.captureNote
+    ? i18n.t("command.captureNote", { reason: view.captureNote }) : "";
   show("capture-note", Boolean(view.captureNote));
 
   $("selection").textContent = view.selection;
@@ -56,7 +59,7 @@ function render(next) {
   $("apply").disabled = pending || !view.canApply;
   $("copy").disabled = pending;
   $("retry").disabled = pending || busy;
-  $("cancel").textContent = busy ? "Cancel" : "Close";
+  $("cancel").textContent = busy ? i18n.t("command.cancel") : i18n.t("command.close");
 }
 
 // Serialize ordinary actions so a double click cannot apply twice. Stop and
@@ -73,7 +76,7 @@ async function act(call, { interrupt = false } = {}) {
       show("notice", true);
     }
   } catch {
-    $("notice").textContent = "That didn't work. Try again.";
+    $("notice").textContent = i18n.t("command.actionFailed");
     show("notice", true);
   } finally {
     if (!interrupt) pending = false;
@@ -94,6 +97,9 @@ $("copy").addEventListener("click", () => act((payload) => earheart.invoke("comm
 $("apply").addEventListener("click", () => act((payload) => earheart.invoke("command:apply", payload)));
 
 earheart.on("command:state", render);
+// A language change re-applies the static copy first, then this redraws the
+// text the card sets itself.
+i18n.onChange(() => { if (view) render(view); });
 earheart.invoke("command:get", {}).then((reply) => {
   if (reply && reply.ok && reply.view && !view) render(reply.view);
 });

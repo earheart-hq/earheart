@@ -44,17 +44,30 @@ function aliasKey(text) {
   return Array.from(phrase, foldChar).join("");
 }
 
+// The window's i18n client, or main's controller where main loads this file:
+// messages are formatted in the current UI language when they are made.
+function aliasesI18n() {
+  return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
+}
+
 function cleanPhrase(text) {
   return String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
 }
 
-// Why `text` can't be a term or heard form, or "" when it can.
+// Why `text` can't be a term or heard form, or "" when it can. `what` is
+// "term" (a spelling) or "heard" (the words you heard).
 function phraseProblem(text, what) {
-  if (typeof text !== "string" || !text.trim()) return `Enter ${what}.`;
-  if (/[\x00-\x1f\x7f]/.test(text.trim())) return `Use ${what} on one line.`;
+  const { t } = aliasesI18n();
+  const term = what === "term";
+  if (typeof text !== "string" || !text.trim()) return term ? t("vocab.alias.enterTerm") : t("vocab.alias.enterHeard");
+  if (/[\x00-\x1f\x7f]/.test(text.trim())) return term ? t("vocab.alias.termOneLine") : t("vocab.alias.heardOneLine");
   const phrase = cleanPhrase(text);
-  if (phrase.length > ALIAS_TEXT_MAX) return `Use ${what} of up to ${ALIAS_TEXT_MAX} characters.`;
-  if (!/[\p{L}\p{N}]/u.test(phrase)) return `Use ${what} with at least one letter or digit.`;
+  if (phrase.length > ALIAS_TEXT_MAX) {
+    return term
+      ? t("vocab.alias.termTooLong", { max: ALIAS_TEXT_MAX })
+      : t("vocab.alias.heardTooLong", { max: ALIAS_TEXT_MAX });
+  }
+  if (!/[\p{L}\p{N}]/u.test(phrase)) return term ? t("vocab.alias.termNoLetter") : t("vocab.alias.heardNoLetter");
   return "";
 }
 
@@ -94,20 +107,20 @@ function aliasIndexOf(records) {
 }
 
 function checkPhraseInputs(heard, term) {
-  const termProblem = phraseProblem(term, "a spelling");
+  const termProblem = phraseProblem(term, "term");
   if (termProblem) throw new Error(termProblem);
-  const heardProblem = phraseProblem(heard, "the words you heard");
+  const heardProblem = phraseProblem(heard, "heard");
   if (heardProblem) throw new Error(heardProblem);
   const key = aliasKey(heard);
   const canonical = cleanPhrase(term);
-  if (key.includes("`")) throw new Error("Heard words can't contain backticks.");
+  if (key.includes("`")) throw new Error(aliasesI18n().t("vocab.alias.backticks"));
   if (heard.includes("->") || heard.includes("→") || heard.includes(",")) {
-    throw new Error("Heard words can't contain commas or arrows.");
+    throw new Error(aliasesI18n().t("vocab.alias.commasArrows"));
   }
   // The arrow separates the two halves of a Settings line, so a spelling
   // holding one could be saved here but never parsed back from Settings.
   if (canonical.includes("->") || canonical.includes("→")) {
-    throw new Error("A spelling for Always replace can't contain an arrow.");
+    throw new Error(aliasesI18n().t("vocab.alias.termArrow"));
   }
   return { key, heard: cleanPhrase(heard), term: canonical, canonicalKey: aliasKey(canonical) };
 }
@@ -127,14 +140,14 @@ function checkAliasWithIndex(index, heard, term) {
     if (!clash || at < clash.at || (at === clash.at && kind < clash.kind)) clash = { at, kind, message };
   };
   const heardOwner = index.owned.get(key);
-  consider(heardOwner, 0, () => `“${checked.heard}” already becomes “${heardOwner}”. Remove it there first.`);
+  consider(heardOwner, 0, () => aliasesI18n().t("vocab.alias.heardOwned", { heard: checked.heard, owner: heardOwner }));
   for (const other of index.termOwners.get(key) ?? []) {
-    consider(other, 1, () => `“${checked.heard}” can't become “${canonical}”: other words already become “${other}”.`);
+    consider(other, 1, () => aliasesI18n().t("vocab.alias.termClash", { heard: checked.heard, term: canonical, other }));
   }
   // The other direction: a spelling that is itself replaced would undo
   // the user's own correction the next time they say it right.
   const canonicalOwner = index.owned.get(canonicalKey);
-  consider(canonicalOwner, 2, () => `“${canonical}” is already replaced with “${canonicalOwner}”. Remove that first.`);
+  consider(canonicalOwner, 2, () => aliasesI18n().t("vocab.alias.termReplaced", { term: canonical, owner: canonicalOwner }));
   if (clash) throw new Error(clash.message());
   return { key, heard: checked.heard, term: canonical };
 }
@@ -148,7 +161,8 @@ function checkAlias(records, heard, term) {
 // The records as stored, made valid without ever throwing: what settings.json
 // holds may be hand-edited or written by another version. Invalid entries are
 // dropped; a heard form claimed twice stays with the first record that has it.
-// `onDrop(reason)` reports each dropped entry. Idempotent: normalizing the
+// `onDrop(reason, message)` reports each dropped entry: `reason` in English for
+// the log, `message` the same as a sentence for the user. Idempotent: normalizing the
 // output again returns an equal value.
 function normalizeAliases(value, onDrop = () => {}) {
   const records = [];
@@ -156,8 +170,8 @@ function normalizeAliases(value, onDrop = () => {}) {
   const index = newAliasIndex();
   let count = 0;
   for (const entry of Array.isArray(value) ? value : []) {
-    if (!entry || typeof entry !== "object" || phraseProblem(entry.term, "a spelling")) {
-      onDrop("an alias record without a valid spelling");
+    if (!entry || typeof entry !== "object" || phraseProblem(entry.term, "term")) {
+      onDrop("an alias record without a valid spelling", aliasesI18n().t("vocab.alias.notSavedInvalid"));
       continue;
     }
     const term = cleanPhrase(entry.term);
@@ -173,15 +187,18 @@ function normalizeAliases(value, onDrop = () => {}) {
       try {
         checked = checkAliasWithIndex(index, heard, term);
       } catch (err) {
-        onDrop(err.message);
+        onDrop(err.message, aliasesI18n().t("vocab.alias.notSaved", { reason: err.message }));
         continue;
       }
       if (index.owned.has(checked.key)) {
-        if (index.owned.get(checked.key) !== term) onDrop(`a heard form already owned by “${index.owned.get(checked.key)}”`);
+        const owner = index.owned.get(checked.key);
+        if (owner !== term) {
+          onDrop(`a heard form already owned by “${owner}”`, aliasesI18n().t("vocab.alias.notSavedOwned", { owner }));
+        }
         continue;
       }
       if (count >= ALIAS_HEARD_MAX) {
-        onDrop("an alias past the limit");
+        onDrop("an alias past the limit", aliasesI18n().t("vocab.alias.notSavedLimit"));
         continue;
       }
       indexHeard(index, checked.key, term);
@@ -213,8 +230,8 @@ function recordsFromPairs(pairs) {
     if (!byTerm.has(term)) byTerm.set(term, { term, heard: [] });
     byTerm.get(term).heard.push(heard);
   }
-  return normalizeAliases([...byTerm.values()], (reason) => {
-    throw new Error(`Always replace was not saved: ${/[.!?]$/.test(reason) ? reason : `${reason}.`}`);
+  return normalizeAliases([...byTerm.values()], (_reason, message) => {
+    throw new Error(message);
   });
 }
 
@@ -253,7 +270,7 @@ function rememberAlias(records, heard, term) {
   const pairs = aliasPairs(current);
   if (pairs.get(checked.key)?.term === checked.term) return current;
   if (pairs.size >= ALIAS_HEARD_MAX) {
-    throw new Error("The alias list is full. Remove some in Settings before adding another.");
+    throw new Error(aliasesI18n().t("vocab.alias.listFull"));
   }
   pairs.set(checked.key, { heard: checked.heard, term: checked.term });
   return recordsFromPairs(pairs.values());
@@ -277,12 +294,13 @@ function parseAliases(text) {
   const lines = String(text).split("\n");
   lines.forEach((line, lineIndex) => {
     if (!line.trim()) return;
-    const where = `Always replace, line ${lineIndex + 1}:`;
+    const { t } = aliasesI18n();
+    const line1 = String(lineIndex + 1);
     const parts = line.split(/->|→/);
-    if (parts.length !== 2) throw new Error(`${where} write it as “heard words -> spelling”.`);
+    if (parts.length !== 2) throw new Error(t("vocab.alias.lineFormat", { line: line1 }));
     const term = parts[1];
     const heardList = parts[0].split(",").filter((h) => h.trim());
-    if (heardList.length === 0) throw new Error(`${where} add the words you heard before the arrow.`);
+    if (heardList.length === 0) throw new Error(t("vocab.alias.lineNoHeard", { line: line1 }));
     const cleanTerm = cleanPhrase(term);
     let record = byTerm.get(cleanTerm);
     for (const heard of heardList) {
@@ -290,7 +308,7 @@ function parseAliases(text) {
       try {
         checked = checkAliasWithIndex(index, heard, term);
       } catch (err) {
-        throw new Error(`${where} ${err.message}`);
+        throw new Error(t("vocab.alias.lineProblem", { line: line1, message: err.message }));
       }
       if (!record) {
         record = { term: checked.term, heard: [] };
@@ -308,7 +326,7 @@ function parseAliases(text) {
       }
     }
   });
-  if (count > ALIAS_HEARD_MAX) throw new Error(`Always replace holds up to ${ALIAS_HEARD_MAX} heard forms.`);
+  if (count > ALIAS_HEARD_MAX) throw new Error(aliasesI18n().t("vocab.alias.tooMany", { max: ALIAS_HEARD_MAX }));
   return records;
 }
 

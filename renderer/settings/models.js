@@ -104,16 +104,16 @@ function renderManage(kind) {
     if (download) {
       bar.hidden = false;
       fill.style.width = `${Math.round(download.fraction * 100)}%`;
-      status.textContent = download.message || "Downloading…";
+      status.textContent = download.message || i18n.t("download.downloading");
       btn.textContent = i18n.t("rt.cancel");
       btn.className = "ghost";
       btn.onclick = () => earheart.invoke("models:cancel", { kind, modelId });
     } else {
       // Main keeps the last failure, so it shows even when this window
       // opened after the download's models:done (e.g. a wizard handoff).
-      status.textContent = info.error || "Not downloaded";
+      status.textContent = info.error || i18n.t("models.notDownloaded");
       if (info.error) status.className = "status err";
-      btn.textContent = info.error ? "Retry download" : "Download";
+      btn.textContent = info.error ? i18n.t("models.retryDownload") : i18n.t("models.download");
       btn.className = "ghost";
       btn.onclick = () => downloadModel(kind, modelId);
     }
@@ -142,7 +142,7 @@ function announceModelStatus(kind, modelId, message) {
 async function downloadModel(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
   if (modelDownloads.has(key)) return;
-  modelDownloads.set(key, { fraction: 0, message: "Downloading…" });
+  modelDownloads.set(key, { fraction: 0, message: i18n.t("download.downloading") });
   renderManage(kind);
 
   // While the download runs, the same button cancels it (the wizard offers the
@@ -153,7 +153,7 @@ async function downloadModel(kind, modelId) {
     if (result.error === "Already downloading") {
       // Another window owns this transfer; keep this row bound to its broadcasts.
       const active = modelDownloads.get(key);
-      if (active) active.message = "Downloading…";
+      if (active) active.message = i18n.t("download.downloading");
     }
   } catch (err) {
     finishModelDownload({ kind, modelId, ok: false, error: err.message });
@@ -168,20 +168,26 @@ async function finishModelDownload(result) {
   if (!ok && manage[kind]?.modelId === modelId) {
     const ui = manage[kind];
     ui.bar.hidden = true;
-    ui.btn.textContent = cancelled ? "Download" : "Retry download";
+    ui.btn.textContent = cancelled ? i18n.t("models.download") : i18n.t("models.retryDownload");
     ui.btn.className = "ghost";
     ui.btn.onclick = () => downloadModel(kind, modelId);
-    ui.status.textContent = cancelled ? "Cancelled" : error || "Download failed";
+    ui.status.textContent = cancelled ? i18n.t("models.cancelled") : error || i18n.t("models.downloadFailed");
     ui.status.className = cancelled ? "status" : "status err";
   }
   announceModelStatus(
     kind,
     modelId,
-    ok ? "Downloaded ✓" : cancelled ? "Cancelled" : error || "Download failed"
+    ok ? i18n.t("rt.downloaded") : cancelled ? i18n.t("models.cancelled") : error || i18n.t("models.downloadFailed")
   );
 }
 
 earheart.on("models:done", (result) => finishModelDownload(result));
+
+// A language change redraws both rows in it.
+i18n.onChange(() => {
+  renderManage("stt");
+  renderManage("cleanup");
+});
 
 // earheart.invoke that never rejects: a throw in the handler, a channel the
 // bridge refuses, or no reply at all all come back as { ok: false, error },
@@ -215,7 +221,7 @@ function setRowRemoving(modelId, removing) {
 async function removeModel(kind, modelId) {
   const info = modelStatus[kind].find((m) => m.id === modelId);
   const label = info ? info.label : modelId;
-  const question = `Remove ${label}? You'll need to download it again to use it.`;
+  const question = i18n.t("models.removeQuestion", { label });
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.remove"), danger: true }))) {
     return;
   }
@@ -226,10 +232,10 @@ async function removeModel(kind, modelId) {
   setRowRemoving(modelId, false);
   if (res.ok) {
     // Announce before refreshing, while modelStatus still has the label.
-    announceModelStatus(kind, modelId, "Removed");
+    announceModelStatus(kind, modelId, i18n.t("models.removed"));
     await refreshModels();
   } else {
-    showModelError(modelId, res.error || "Could not remove model");
+    showModelError(modelId, res.error || i18n.t("models.removeFailed"));
   }
 }
 
@@ -240,8 +246,8 @@ async function removeCustomModel(modelId) {
   // An installed custom model loses its download too; say so, like the
   // curated models' confirm does.
   const question = info?.installed
-    ? `Remove ${label} and its downloaded files? You'll need to download it again to use it.`
-    : `Remove ${label} from your models?`;
+    ? i18n.t("models.removeCustomInstalledQuestion", { label })
+    : i18n.t("models.removeCustomQuestion", { label });
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.remove"), danger: true }))) return;
   setRowRemoving(modelId, true);
   const res = await invokeSafe("models:remove-custom", { modelId });
@@ -254,11 +260,11 @@ async function removeCustomModel(modelId) {
     // Main saved that fallback itself, so a form without edits stays so.
     const wasClean = !formDirty();
     if (res.kind && res.model) current[res.kind].builtin.model = res.model;
-    announceModelStatus(res.kind || info?.kind, modelId, "Removed");
+    announceModelStatus(res.kind || info?.kind, modelId, i18n.t("models.removed"));
     await refreshModels();
     if (wasClean) markClean();
   } else {
-    showModelError(modelId, res.error || "Could not remove model");
+    showModelError(modelId, res.error || i18n.t("models.removeFailed"));
   }
 }
 
@@ -307,7 +313,7 @@ earheart.on("models:progress", (p) => {
   const key = modelDownloadKey(p.kind, p.modelId);
   let download = modelDownloads.get(key);
   if (!download) {
-    download = { fraction: 0, message: "Downloading…" };
+    download = { fraction: 0, message: i18n.t("download.downloading") };
     modelDownloads.set(key, download);
   }
   download.fraction = p.fraction;
@@ -349,7 +355,7 @@ function bindTest(buttonId, resultId, channel, getCfg) {
     try {
       const result = await invokeSafe(channel, getCfg());
       if (result.ok) {
-        el.textContent = result.sample ? `OK — "${result.sample}"` : "OK";
+        el.textContent = result.sample ? i18n.t("models.testOkSample", { sample: result.sample }) : i18n.t("models.testOk");
         el.className = "status ok";
       } else {
         el.textContent = result.error;
@@ -404,8 +410,8 @@ function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
         })
       );
       el.textContent = result.models.length
-        ? `${result.models.length} model${result.models.length === 1 ? "" : "s"} — click the field to choose`
-        : "No models reported by this service";
+        ? i18n.t("models.fetched", { count: result.models.length })
+        : i18n.t("models.noneReported");
       el.className = result.models.length ? "status ok" : "status";
     } catch (err) {
       el.textContent = i18n.t("rt.requestFailed", { message: err.message });
@@ -487,10 +493,12 @@ function bindAddCustomModel(kind) {
           const opt = document.createElement("option");
           opt.value = v.label;
           const size = humanSize(v.totalBytes);
-          opt.textContent =
-            v.label +
-            (size ? ` · ${size}` : "") +
-            (v.label === res.recommended ? " · recommended" : "");
+          // The variant label and size are data; only "recommended" is copy.
+          const recommended = v.label === res.recommended;
+          const params = { label: v.label, size };
+          opt.textContent = size
+            ? recommended ? i18n.t("models.variantSizeRecommended", params) : i18n.t("models.variantSize", params)
+            : recommended ? i18n.t("models.variantRecommended", params) : v.label;
           return opt;
         })
       );
