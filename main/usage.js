@@ -13,6 +13,7 @@
 // Format, counting policy and degrade rules: docs/usage-stats.md.
 
 const fs = require("node:fs");
+const { writeFileAtomic } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
@@ -212,19 +213,7 @@ function serialize(state) {
 // Replace usage.json through a temp file + rename, so a crash mid-write never
 // leaves a truncated file. Throws on failure, after removing the temp file.
 function writeAtomic(state) {
-  const file = usagePath();
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, serialize(state), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      // The write may have failed before the temp file was created.
-    }
-    throw err;
-  }
+  writeFileAtomic(usagePath(), serialize(state));
 }
 
 // Deferred one turn and coalesced, like history.js: record() returns at once

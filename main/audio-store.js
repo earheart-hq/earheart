@@ -53,6 +53,7 @@
 
 const crypto = require("node:crypto");
 const nodeFs = require("node:fs");
+const { writeFileAtomic } = require("./util/atomic-write");
 const path = require("node:path");
 const secretStore = require("./secret-store");
 
@@ -182,18 +183,7 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
   }
 
   function writeAtomic(file, data) {
-    const tmp = `${file}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tmp, data, { mode: 0o600 });
-      fs.renameSync(tmp, file);
-    } catch (err) {
-      try {
-        fs.unlinkSync(tmp);
-      } catch {
-        // Never created, or already gone.
-      }
-      throw err;
-    }
+    writeFileAtomic(file, data, { fs });
   }
 
   // The data key, unwrapping or (with `create`) making it. Resolves to

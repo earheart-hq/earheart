@@ -16,6 +16,7 @@
 // initial guess, and a failed save must never disturb a dictation.
 
 const fs = require("node:fs");
+const { writeFileAtomic } = require("./atomic-write");
 
 const DEFAULTS = {
   initial: 0.25, // conservative guess: Parakeet is faster than realtime on CPU
@@ -78,17 +79,10 @@ function createPersistedRtfEstimator(filePath, options = {}) {
     inner.record(audioDurationSec, elapsedSec);
     const next = inner.estimate();
     if (next === before) return; // rejected sample (or no-op fold): nothing new
-    const tempPath = `${filePath}.${process.pid}.tmp`;
     try {
-      fs.writeFileSync(tempPath, JSON.stringify({ rtf: next }), { mode: 0o600 });
-      fs.renameSync(tempPath, filePath);
+      writeFileAtomic(filePath, JSON.stringify({ rtf: next }));
     } catch {
       // Best effort — this session still benefits from the in-memory value.
-      try {
-        fs.unlinkSync(tempPath);
-      } catch {
-        // The temporary file may never have been created.
-      }
     }
   }
 

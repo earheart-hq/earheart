@@ -4,6 +4,7 @@
 const { app } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const { writeFileAtomic } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
@@ -127,19 +128,7 @@ function writeAtomic(items) {
   if (readOnly) {
     throw Object.assign(new Error("history.json could not be read, so it is not written over"), { code: "EREADONLY" });
   }
-  const file = historyPath();
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(items, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      // The write may have failed before the temp file was created.
-    }
-    throw err;
-  }
+  writeFileAtomic(historyPath(), JSON.stringify(items, null, 2));
 }
 
 // The flush writes whatever the list is when it runs, not when it was
