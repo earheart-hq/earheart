@@ -11,7 +11,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // Execute the shipped script, with the controls declared by the shipped HTML.
 // Events bubble to document so keyboard tests exercise both action handlers.
-async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled = true } = {}) {
+async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled = true, i18n: client } = {}) {
   const calls = [];
   const dirty = [];
   const notices = {};
@@ -81,7 +81,7 @@ async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled =
     },
   };
   // The window's i18n client (renderer/i18n-client.js), in English.
-  const i18n = { t: require("../renderer/i18n").createTranslator().t, locale: "en", onChange: () => () => {} };
+  const i18n = client ?? require("./helpers/i18n-client").i18nClient();
   vm.runInNewContext(script, { document, earheart: bridge, i18n });
   await settle();
   const transcript = nodes.get("transcript");
@@ -340,7 +340,11 @@ test("failed initialization leaves editing and copying disabled and reports the 
   assert.equal(e.transcript.readOnly, true);
   assert.equal(e.spelling.disabled, true);
   assert.equal(e.nodes.get("copy").disabled, true);
-  assert.match(e.nodes.get("status").textContent, /transcript unavailable/);
+  // A rejection's raw text stays out of the window; the generic words say it failed.
+  assert.equal(
+    e.nodes.get("status").textContent,
+    "Could not open transcript: Something went wrong. Open the error log from Settings for details."
+  );
   assert.deepEqual(e.dirty, []);
 });
 
@@ -446,4 +450,57 @@ test("a refused Cancel or Esc close says so instead of doing nothing", async () 
   e.transcript.focus();
   await e.key("transcript", "Escape");
   assert.equal(e.nodes.get("status").textContent, "Not available from this window");
+});
+
+// A rejected invoke carries Electron's "Error invoking remote method …" around
+// the handler's raw message: the editor shows translated text instead, when
+// loading, remembering a spelling, and copying.
+test("a rejected correction call shows translated text, never the raw rejection", async () => {
+  const { i18nClient, rejection, leaksRaw } = require("./helpers/i18n-client");
+  const i18n = i18nClient();
+  const generic = i18n.t("error.generic");
+  const shown = (e) => [...e.nodes.values()].map((n) => `${n.textContent}${n.value}`).join("\n");
+
+  const failedLoad = await editor({
+    i18n,
+    invoke: async (channel) => {
+      if (channel === "correction:get") throw rejection(channel);
+    },
+  });
+  assert.equal(failedLoad.nodes.get("status").textContent, i18n.t("correction.openFailed", { message: generic }));
+  assert.ok(!leaksRaw(shown(failedLoad)));
+
+  const e = await editor({
+    i18n,
+    invoke: async (channel) => {
+      if (channel === "correction:remember" || channel === "transcript:copy") throw rejection(channel);
+    },
+  });
+  e.select(4, 8);
+  e.type("Kube");
+  await e.click("remember");
+  assert.equal(e.nodes.get("status").textContent, i18n.t("correction.replaceFailed", { message: generic }));
+  assert.ok(!leaksRaw(shown(e)));
+
+  const copying = await editor({
+    i18n,
+    invoke: async (channel) => {
+      if (channel === "transcript:copy") throw rejection(channel);
+    },
+  });
+  await copying.click("copy");
+  assert.equal(copying.nodes.get("status").textContent, i18n.t("correction.copyFailed", { message: generic }));
+  assert.ok(!leaksRaw(shown(copying)));
+
+  // A refusal main worded ({ ok: false, error }) is still shown as it is.
+  const refused = await editor({
+    i18n,
+    invoke: async (channel) =>
+      channel === "transcript:copy" ? { ok: false, error: "Copy is not available" } : undefined,
+  });
+  await refused.click("copy");
+  assert.equal(
+    refused.nodes.get("status").textContent,
+    i18n.t("correction.copyFailed", { message: "Copy is not available" })
+  );
 });

@@ -101,7 +101,7 @@ async function replace(remember) {
         "correction:remember",
         always ? { spelling: replacement, heard } : { spelling: replacement }
       );
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw i18n.refusal(result.error);
       showNote(
         always
           ? () => i18n.t("correction.aliasNote", { heard, replacement })
@@ -122,7 +122,7 @@ async function replace(remember) {
     transcript.focus();
     transcript.setSelectionRange(chosen.start + replacement.length, chosen.start + replacement.length);
   } catch (err) {
-    $("status").textContent = i18n.t("correction.replaceFailed", { message: err.message });
+    $("status").textContent = i18n.t("correction.replaceFailed", { message: i18n.errorText(err) });
   } finally {
     busy = false;
     updateActions();
@@ -165,13 +165,13 @@ async function copy() {
   updateActions();
   try {
     const result = await earheart.invoke("transcript:copy", transcript.value);
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw i18n.refusal(result.error);
     // The handler answers nothing; a close main refuses (main/ipc-guard.js)
     // answers { ok: false, error }, which keeps the draft.
     const closed = /** @type {IpcFailure | undefined} */ (await earheart.invoke("correction:close"));
-    if (closed?.ok === false) throw new Error(closed.error || i18n.t("correction.closeFailed"));
+    if (closed?.ok === false) throw i18n.refusal(closed.error || i18n.t("correction.closeFailed"));
   } catch (err) {
-    $("status").textContent = i18n.t("correction.copyFailed", { message: err.message });
+    $("status").textContent = i18n.t("correction.copyFailed", { message: i18n.errorText(err) });
   } finally {
     busy = false;
     updateActions();
@@ -224,7 +224,7 @@ updateActions();
     // A get main refuses (main/ipc-guard.js) answers { ok: false, error }; it
     // is no empty transcript to edit.
     const refused = /** @type {IpcFailure} */ (/** @type {unknown} */ (data));
-    if (refused?.ok === false) throw new Error(refused.error);
+    if (refused?.ok === false) throw i18n.refusal(refused.error);
     transcript.value = data.text || "";
     original = transcript.value;
     ready = true;
@@ -234,6 +234,6 @@ updateActions();
     transcript.focus();
     transcript.setSelectionRange(0, 0);
   } catch (err) {
-    $("status").textContent = i18n.t("correction.openFailed", { message: err.message });
+    $("status").textContent = i18n.t("correction.openFailed", { message: i18n.errorText(err) });
   }
 })();

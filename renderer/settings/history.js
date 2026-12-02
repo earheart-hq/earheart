@@ -28,11 +28,11 @@ function historyCopyButton(label, value, report) {
     report("");
     try {
       const result = await earheart.invoke("transcript:copy", value);
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw i18n.refusal(result.error);
       button.textContent = i18n.t("rt.copied");
       setTimeout(() => (button.textContent = label), 1200);
     } catch (err) {
-      report(i18n.t("history.copyFailed", { message: err.message }));
+      report(i18n.t("history.copyFailed", { message: i18n.errorText(err) }));
     }
   });
   return button;
@@ -100,7 +100,7 @@ async function renderHistoryPage(request) {
       limit: HISTORY_PAGE_SIZE,
     });
   } catch (err) {
-    res = { ok: false, error: err.message };
+    res = { ok: false, error: i18n.errorText(err) };
   }
   if (request !== historyRequest) return; // superseded by a newer query, page or change
   // The entry being played was deleted, expired, cleared or paged away: stop
@@ -175,9 +175,9 @@ async function renderHistoryPage(request) {
       report("");
       try {
         const result = await earheart.invoke("correction:open", { id: item.id });
-        if (!result.ok) throw new Error(result.error);
+        if (!result.ok) throw i18n.refusal(result.error);
       } catch (err) {
-        report(err.message);
+        report(i18n.errorText(err));
       }
     });
     actions.append(correct);
@@ -275,7 +275,7 @@ function recordingButtons(item, li, report) {
     try {
       res = await earheart.invoke("history:audio-get", item.id);
     } catch (err) {
-      res = { ok: false, error: err.message };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     play.disabled = false;
     // Another Play, a delete or a clear came first, or the card was redrawn
@@ -312,7 +312,7 @@ function recordingButtons(item, li, report) {
     try {
       res = await earheart.invoke("history:audio-export", item.id);
     } catch (err) {
-      res = { ok: false, error: err.message };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     exportButton.disabled = false;
     if (res?.ok || res?.cancelled) return;
@@ -336,7 +336,7 @@ function recordingButtons(item, li, report) {
     try {
       res = await earheart.invoke("history:retranscribe", item.id);
     } catch (err) {
-      res = { ok: false, error: err.message };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     // A stored result redraws the page (history:changed); otherwise say why.
     if (!res?.ok && !res?.retry) {
@@ -448,7 +448,7 @@ $("recordings-clear").addEventListener("click", async () => {
   try {
     res = await earheart.invoke("recordings:clear");
   } catch (err) {
-    res = { ok: false, error: err.message };
+    res = { ok: false, error: i18n.errorText(err) };
   }
   await renderRecordingsStatus();
   if (!res?.ok) {
@@ -482,7 +482,7 @@ function historyDeleteButton(item, report) {
     try {
       res = await earheart.invoke("history:delete", item.id);
     } catch (err) {
-      res = { ok: false, error: err.message };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     if (res?.ok) {
       if (res.audioError) {

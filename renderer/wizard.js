@@ -110,8 +110,8 @@ async function skipSetup() {
   await Promise.all([...transfers.values()].map(cancelOwned));
   try {
     const result = await earheart.invoke("wizard:skip");
-    if (!result) throw new Error(i18n.t("rt.noReply"));
-    if ("error" in result) throw new Error(result.error);
+    if (!result) throw i18n.refusal(i18n.t("rt.noReply"));
+    if ("error" in result) throw i18n.refusal(result.error);
   } catch (err) {
     leaving = false;
     for (const t of cancelled) Object.assign(t, { phase: "failed", cancelled: true, error: "" });
@@ -122,7 +122,7 @@ async function skipSetup() {
       skipFailure.setAttribute("role", "alert");
       $("next").parentElement.prepend(skipFailure);
     }
-    skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
+    skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
   }
 }
 
@@ -503,7 +503,7 @@ async function startDownload(t, retry = false) {
       if (generation === t.generation) settleDownload(t, result);
     })
     .catch((err) => {
-      if (generation === t.generation) settleDownload(t, { ok: false, error: err.message });
+      if (generation === t.generation) settleDownload(t, { ok: false, error: i18n.errorText(err) });
     });
 }
 function maybeStartCleanup() {
@@ -669,9 +669,9 @@ async function finish() {
     result = await earheart.invoke("wizard:complete", { settings: collect(), baseline });
     // A refused or failed save ({ ok: false, error }, worded by main) saved
     // nothing: keep the wizard as it is and say why.
-    if (!result?.settings) throw new Error(result?.error || i18n.t("rt.noReply"));
+    if (!result?.settings) throw i18n.refusal(result?.error || i18n.t("rt.noReply"));
   } catch (err) {
-    status.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
+    status.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
     status.className = "status err";
     return;
   }
@@ -705,7 +705,7 @@ function showLoadFailure(err) {
   const message = document.createElement("span");
   message.className = "status err";
   message.setAttribute("role", "alert");
-  message.textContent = i18n.t("rt.setupLoadFailed", { message: err?.message || String(err) });
+  message.textContent = i18n.t("rt.setupLoadFailed", { message: i18n.errorText(err) });
   const retry = document.createElement("button");
   retry.textContent = i18n.t("rt.retry");
   // Loads again in place: a page reload counts as navigating away, which

@@ -213,3 +213,19 @@ test("a quiet failure (stale, cancelled) adds no text", async () => {
   await c.element("apply").click();
   assert.equal(c.notice(), "");
 });
+
+// Electron rejects an invoke whose handler threw with "Error invoking remote
+// method …" around the raw cause; no button may put any of it on the card.
+test("no rejected request puts the raw rejection on the card", async () => {
+  const { rejection, leaksRaw } = require("./helpers/i18n-client");
+  for (const button of ["copy", "apply", "retry", "again", "finish", "cancel"]) {
+    const c = card(async (channel) => {
+      throw rejection(channel);
+    });
+    c.push({ ...READY, canRetry: true, phase: button === "finish" ? "recording" : "ready" });
+    await c.element(button).click();
+    const texts = ["notice", "error", "output", "instruction", "selection"].map((id) => c.element(id).textContent);
+    assert.ok(!texts.some(leaksRaw), `${button}: ${JSON.stringify(texts)}`);
+    assert.equal(c.notice(), "That didn't work. Try again.", button);
+  }
+});

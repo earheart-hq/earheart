@@ -119,8 +119,9 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     }
     check(
       "a failed startup load makes the wizard inert with Next disabled and offers Retry",
-      failed.message.startsWith("Couldn't load setup:") &&
-        failed.message.includes("smoke: settings unavailable") &&
+      // A rejected call's own text ("Error invoking remote method …" around
+      // the handler's raw error) stays out of the page: the generic words.
+      failed.message === "Couldn't load setup: Something went wrong. Open the error log from Settings for details." &&
         failed.inert &&
         failed.next &&
         failed.back &&

@@ -262,7 +262,7 @@ test("an action failing after blur releases its reservation without restoring fo
 });
 
 // The palette page (renderer/palette.js) over a minimal DOM and a scripted bridge.
-function palettePage(invoke) {
+function palettePage(invoke, i18n = { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} }) {
   const fs = require("node:fs");
   const vm = require("node:vm");
   const node = () => ({
@@ -285,7 +285,7 @@ function palettePage(invoke) {
     document,
     earheart: { invoke },
     setInterval: () => 0,
-    i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
+    i18n,
   });
   return { nodes, document };
 }
@@ -303,4 +303,32 @@ test("a refused palette close shows its error instead of doing nothing", async (
   p.document.listeners.keydown({ key: "Escape", target: p.nodes.search, preventDefault() {} });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(p.nodes.status.textContent, "Not available from this window");
+});
+
+// A rejected invoke (a handler that threw) carries Electron's "Error invoking
+// remote method …" around the raw cause: the palette shows translated text
+// instead, for its search, an action, and a close.
+test("a rejected palette call shows translated text, never the raw rejection", async () => {
+  const { i18nClient, rejection, leaksRaw } = require("./helpers/i18n-client");
+  const i18n = i18nClient();
+  const generic = i18n.t("error.generic");
+  let failQuery = true;
+  const p = palettePage(async (channel) => {
+    if (channel === "palette:query" && !failQuery) {
+      return { ok: true, items: [{ id: "updates", label: "Check for updates", group: "App" }], notice: "" };
+    }
+    throw rejection(channel);
+  }, i18n);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.nodes.status.textContent, generic);
+  failQuery = false;
+  p.nodes.search.listeners.input();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.document.listeners.keydown({ key: "Enter", target: p.nodes.search, preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!leaksRaw(p.nodes.status.textContent), p.nodes.status.textContent);
+  assert.equal(p.nodes.status.textContent, i18n.t("palette.executeFailed", { message: generic }));
+  p.nodes.status.textContent = "";
+  await p.nodes.close.listeners.click();
+  assert.equal(p.nodes.status.textContent, generic);
 });

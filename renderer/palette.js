@@ -22,7 +22,7 @@ async function refresh() {
   try {
     const response = await earheart.invoke("palette:query", value);
     if (version !== generation || executing) return;
-    if (!response.ok) throw new Error(response.error);
+    if (!response.ok) throw i18n.refusal(response.error);
     const old = items[selected];
     items = response.items;
     results.replaceChildren();
@@ -60,7 +60,7 @@ async function refresh() {
     items = [];
     results.replaceChildren();
     select(-1);
-    status.textContent = error.message;
+    status.textContent = i18n.errorText(error);
   }
 }
 async function activate() {
@@ -75,15 +75,22 @@ async function activate() {
       entryId: item.entryId,
       query: search.value,
     });
-    if (!response.ok) throw new Error(response.error);
+    if (!response.ok) throw i18n.refusal(response.error);
   } catch (error) {
-    status.textContent = i18n.t("palette.executeFailed", { message: error.message });
+    status.textContent = i18n.t("palette.executeFailed", { message: i18n.errorText(error) });
     document.getElementById("close").focus();
   }
 }
 // A close main refuses answers { ok: false, error }: say so, don't sit there.
+// A rejected close (a handler that threw) says so in translated words.
 async function close() {
-  const response = await earheart.invoke("palette:close");
+  let response;
+  try {
+    response = await earheart.invoke("palette:close");
+  } catch (err) {
+    status.textContent = i18n.errorText(err);
+    return;
+  }
   if (response && !response.ok) status.textContent = response.error;
 }
 document.getElementById("close").addEventListener("click", close);

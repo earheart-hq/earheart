@@ -82,7 +82,7 @@ $("open-logs").addEventListener("click", async () => {
   } catch (err) {
     // A bridge-level throw (e.g. a channel missing from the preload allowlist)
     // must surface here, not die as an unhandled rejection.
-    el.textContent = i18n.t("rt.couldntOpenTheLogMessage", { message: err.message });
+    el.textContent = i18n.t("rt.couldntOpenTheLogMessage", { message: i18n.errorText(err) });
     el.className = "status err";
   }
 });
@@ -179,11 +179,11 @@ export async function navigateSettings(destination) {
     let data;
     try {
       data = await earheart.invoke("settings:get");
-      if (!data?.settings) throw new Error(data?.error || i18n.t("rt.noReply"));
+      if (!data?.settings) throw i18n.refusal(data?.error || i18n.t("rt.noReply"));
     } catch (err) {
       // The form keeps what it had; Save still merges with disk in main.
       const status = $("save-status");
-      status.textContent = i18n.t("rt.setupReloadFailed", { message: err.message });
+      status.textContent = i18n.t("rt.setupReloadFailed", { message: i18n.errorText(err) });
       status.className = "status save-line err";
       return;
     }

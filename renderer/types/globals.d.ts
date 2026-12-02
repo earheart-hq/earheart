@@ -24,6 +24,10 @@ declare var i18n: {
   onChange(fn: (locale: string) => void): () => boolean;
   apply(state: { locale: string; rev: number }): boolean;
   refresh(): void;
+  /** A reply's own worded `error`, as an Error errorText() shows as it is. */
+  refusal(message: unknown): Error;
+  /** What to show for a failure: a refusal's words, else the generic text (never a raw rejection). */
+  errorText(err: unknown): string;
 };
 
 /** The localization core (i18n.js). */

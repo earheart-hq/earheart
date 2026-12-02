@@ -46,7 +46,7 @@ function showLoadFailure(err) {
   setFormReady(false);
   document.querySelector("main").inert = true;
   const status = $("save-status");
-  status.textContent = i18n.t("rt.settingsLoadFailed", { message: err?.message || String(err) });
+  status.textContent = i18n.t("rt.settingsLoadFailed", { message: i18n.errorText(err) });
   status.className = "status save-line err";
   if (!document.querySelector("header .load-retry")) {
     const retry = document.createElement("button");

@@ -164,7 +164,7 @@ async function downloadModel(kind, modelId) {
       if (active) active.message = i18n.t("download.downloading");
     }
   } catch (err) {
-    finishModelDownload({ kind, modelId, ok: false, error: err.message });
+    finishModelDownload({ kind, modelId, ok: false, error: i18n.errorText(err) });
   }
 }
 
@@ -205,7 +205,7 @@ export async function invokeSafe(channel, payload) {
     const res = await (payload === undefined ? earheart.invoke(channel) : earheart.invoke(channel, payload));
     return res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") };
   } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
+    return { ok: false, error: i18n.errorText(err) };
   }
 }
 
@@ -371,7 +371,7 @@ function bindTest(buttonId, resultId, channel, getCfg) {
       }
     } catch (err) {
       // getCfg() itself threw: still never leave "Testing…" up.
-      el.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
       el.className = "status err";
     } finally {
       btn.disabled = false;
@@ -422,7 +422,7 @@ function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
         : i18n.t("models.noneReported");
       el.className = result.models.length ? "status ok" : "status";
     } catch (err) {
-      el.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
       el.className = "status err";
     } finally {
       btn.disabled = false;
@@ -546,7 +546,7 @@ function bindAddCustomModel(kind) {
       result.textContent = i18n.t("rt.addedClickDownloadToFetch");
       result.className = "status ok";
     } catch (err) {
-      result.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      result.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
       result.className = "status err";
     } finally {
       addBtn.disabled = false;

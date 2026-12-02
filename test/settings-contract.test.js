@@ -700,9 +700,8 @@ test("wizard Finish shows a refused save and keeps the wizard's settings", async
   const status = { textContent: "", className: "" };
   const context = {
     $: (id) => (id === "finish-status" ? status : assert.fail(`unexpected element ${id}`)),
-    i18n: {
-      t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t,
-    },
+    // The window's i18n client (renderer/i18n-client.js), in English.
+    i18n: require("./helpers/i18n-client").i18nClient(),
     collect: () => ({ hotkey: "F9" }),
     current: { hotkey: "F8" },
     baseline: {},
@@ -733,9 +732,8 @@ test("wizard Skip shows a refused save and keeps the wizard usable", async () =>
         },
       }),
     },
-    i18n: {
-      t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t,
-    },
+    // The window's i18n client (renderer/i18n-client.js), in English.
+    i18n: require("./helpers/i18n-client").i18nClient(),
     transfers: new Map([
       ["stt:a", { owned: true, phase: "downloading" }],
       ["stt:b", { owned: false, phase: "downloading" }],
@@ -761,6 +759,56 @@ test("wizard Skip shows a refused save and keeps the wizard usable", async () =>
   const phases = Object.fromEntries([...context.transfers].map(([key, t]) => [key, t.phase]));
   assert.deepStrictEqual(phases, { "stt:a": "failed", "stt:b": "downloading", "cleanup:c": "ready" });
   assert.strictEqual(context.transfers.get("stt:a").cancelled, true);
+});
+// A rejected wizard:complete or wizard:skip (a handler that threw) reaches the
+// page as Electron's "Error invoking remote method …" around the raw error:
+// the wizard says it couldn't save in the generic words instead.
+test("a rejected wizard Finish or Skip never shows the raw rejection", async () => {
+  const { i18nClient, rejection, leaksRaw } = require("./helpers/i18n-client");
+  const i18n = i18nClient();
+  const expected = i18n.t("rt.couldNotSaveMessage", { message: i18n.t("error.generic") });
+  const status = { textContent: "", className: "" };
+  const finishing = {
+    $: (id) => (id === "finish-status" ? status : assert.fail(`unexpected element ${id}`)),
+    i18n,
+    collect: () => ({ hotkey: "F9" }),
+    current: { hotkey: "F8" },
+    baseline: {},
+    earheart: {
+      invoke: async (channel) => {
+        throw rejection(channel);
+      },
+    },
+  };
+  require("node:vm").runInNewContext(`${extractFunction(wizardJs, "finish")}; this.finish = finish;`, finishing);
+  await finishing.finish();
+  assert.strictEqual(status.textContent, expected);
+  assert.ok(!leaksRaw(status.textContent));
+
+  const added = [];
+  const skipping = {
+    $: (id) => (id === "next" ? { parentElement: { prepend: (...nodes) => added.push(...nodes) } } : assert.fail(id)),
+    document: { createElement: () => ({ setAttribute() {} }) },
+    i18n,
+    transfers: new Map(),
+    cancelOwned: async () => {},
+    updateDownloadCopy: () => {},
+    leaving: false,
+    cleanupConsent: null,
+    skipFailure: null,
+    earheart: {
+      invoke: async (channel) => {
+        throw rejection(channel);
+      },
+    },
+  };
+  require("node:vm").runInNewContext(
+    `${extractFunction(wizardJs, "skipSetup")}; this.skipSetup = skipSetup;`,
+    skipping
+  );
+  await skipping.skipSetup();
+  assert.strictEqual(added[0].textContent, expected);
+  assert.ok(!leaksRaw(added[0].textContent));
 });
 test("record-cues.js loads before settings.js, whose Play preview uses it (#341)", () => {
   // playCue only runs when Play is clicked, so a dropped tag passes the smoke

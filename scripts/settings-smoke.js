@@ -2351,8 +2351,12 @@ app.whenReady().then(async () => {
 
     // M5 (epic #427): a removal whose call itself fails (the handler throws
     // past wrap(), or the IPC guard refuses it) must not leave the row on
-    // "Removing…" with its buttons disabled.
+    // "Removing…" with its buttons disabled. A rejected call's own text
+    // (Electron's "Error invoking remote method …" around the handler's raw
+    // error) never reaches the page: each says so in the generic words.
     {
+      const GENERIC = "Something went wrong. Open the error log from Settings for details.";
+      const RAW = /Error invoking remote method|fell over/;
       const realRemove = invokeHandlers.get("models:remove-custom");
       ipcMain.removeHandler("models:remove-custom");
       registerHandler("models:remove-custom", () => {
@@ -2365,7 +2369,7 @@ app.whenReady().then(async () => {
             js(`(() => {
             const status = document.querySelector("#stt-model-manage .status")?.textContent || "";
             const buttons = [...document.querySelectorAll("#stt-model-manage button")];
-            return status.includes("bridge fell over") && JSON.stringify({ status, enabled: buttons.every((b) => !b.disabled) });
+            return status.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({ status, enabled: buttons.every((b) => !b.disabled) });
           })()`),
           "a rejected removal left the row stuck"
         )
@@ -2375,8 +2379,8 @@ app.whenReady().then(async () => {
             status: await js(`document.querySelector("#stt-model-manage .status")?.textContent`),
           }));
         check(
-          "a removal whose call rejects restores the row and shows the error",
-          rejected.enabled === true,
+          "a removal whose call rejects restores the row and says it failed, without the raw rejection",
+          rejected.enabled === true && !RAW.test(rejected.status),
           JSON.stringify(rejected)
         );
       } finally {
@@ -2395,7 +2399,7 @@ app.whenReady().then(async () => {
           () =>
             js(`(() => {
             const el = document.getElementById("stt-test-result");
-            return el.textContent.includes("test bridge fell over") && JSON.stringify({
+            return el.textContent.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({
               text: el.textContent, className: el.className, enabled: !document.getElementById("stt-test").disabled,
             });
           })()`),
@@ -2407,8 +2411,8 @@ app.whenReady().then(async () => {
             text: await js(`document.getElementById("stt-test-result").textContent`),
           }));
         check(
-          "a connection test whose call rejects shows the error and re-enables the button",
-          tested.className === "status err" && tested.enabled === true,
+          "a connection test whose call rejects says it failed, without the raw rejection, and re-enables the button",
+          tested.className === "status err" && tested.enabled === true && !RAW.test(tested.text),
           JSON.stringify(tested)
         );
       } finally {
@@ -2431,32 +2435,40 @@ app.whenReady().then(async () => {
           if (real) registerHandler(channel, real);
         }
       };
-      const shown = (selector, channel) =>
+      const shown = (selector) =>
         js(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
-        return !el.hidden && el.textContent.includes(${JSON.stringify(`${channel} fell over`)}) && JSON.stringify({ text: el.textContent, className: el.className });
+        return !el.hidden && el.textContent.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({ text: el.textContent, className: el.className });
       })()`);
       const cleared = await failing("history:clear", async () => {
         await js(`window.confirmDialog = async () => true; document.getElementById("history-clear").click(); true`);
-        return waitFor(() => shown("#history-clear-status", "history:clear"), "a rejected Clear history said nothing")
+        return waitFor(() => shown("#history-clear-status"), "a rejected Clear history said nothing")
           .then(JSON.parse)
           .catch((err) => ({ error: err.message }));
       });
-      check("a Clear history whose call rejects shows the error", !cleared.error, JSON.stringify(cleared));
+      check(
+        "a Clear history whose call rejects says it failed, without the raw rejection",
+        !cleared.error && !RAW.test(cleared.text),
+        JSON.stringify(cleared)
+      );
       const opened = await failing("palette:open", async () => {
         await js(`document.getElementById("commands").click(); true`);
-        return waitFor(() => shown("#commands-status", "palette:open"), "a rejected Commands… said nothing")
+        return waitFor(() => shown("#commands-status"), "a rejected Commands… said nothing")
           .then(JSON.parse)
           .catch((err) => ({ error: err.message }));
       });
-      check("a Commands… whose call rejects shows the error", !opened.error, JSON.stringify(opened));
+      check(
+        "a Commands… whose call rejects says it failed, without the raw rejection",
+        !opened.error && !RAW.test(opened.text),
+        JSON.stringify(opened)
+      );
       const fixed = await failing("permissions:accessibility-fix", async () => {
         await js(`document.getElementById("accessibility-fix").click(); true`);
         return waitFor(
           () =>
             js(`(() => {
             const text = document.getElementById("accessibility-status").textContent;
-            return text.includes("permissions:accessibility-fix fell over") && JSON.stringify({
+            return text.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({
               text, className: document.getElementById("accessibility-status").className,
               enabled: !document.getElementById("accessibility-fix").disabled,
             });
@@ -2467,10 +2479,57 @@ app.whenReady().then(async () => {
           .catch((err) => ({ error: err.message }));
       });
       check(
-        "an auto-paste Fix whose call rejects shows the error and re-enables the button",
-        fixed.className === "status err" && fixed.enabled === true,
+        "an auto-paste Fix whose call rejects says it failed, without the raw rejection, and re-enables the button",
+        fixed.className === "status err" && fixed.enabled === true && !RAW.test(fixed.text),
         JSON.stringify(fixed)
       );
+      // The error log and a History search, each rejected. (A rejected save
+      // is checked with the refused one, in a window of its own.)
+      const logFailed = await failing("logs:open", async () => {
+        await js(`document.getElementById("open-logs").click(); true`);
+        return waitFor(() => shown("#open-logs-result"), "a rejected Open log said nothing")
+          .then(JSON.parse)
+          .catch((err) => ({ error: err.message }));
+      });
+      check(
+        "an Open log whose call rejects says it failed, without the raw rejection",
+        !logFailed.error && !RAW.test(logFailed.text),
+        JSON.stringify(logFailed)
+      );
+      const searchFailed = await failing("history:search", async () => {
+        await js(`(() => {
+          const field = document.getElementById("history-search");
+          field.value = "rejected search";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          return true;
+        })()`);
+        return waitFor(
+          () => js(`document.getElementById("tab-activity").textContent.includes(${JSON.stringify(GENERIC)})`),
+          "a rejected History search said nothing"
+        ).catch((err) => ({ error: err.message }));
+      });
+      await js(`(() => {
+        const field = document.getElementById("history-search");
+        field.value = "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+      check(
+        "a History search whose call rejects says it failed in the generic words",
+        searchFailed === true,
+        JSON.stringify(searchFailed)
+      );
+      // Nothing anywhere on the page carries a raw rejection: its text, the
+      // values of its fields, or a title or label.
+      const leaked = await js(`(() => {
+        const texts = [document.body.textContent];
+        for (const el of document.querySelectorAll("input, textarea")) texts.push(el.value);
+        for (const el of document.querySelectorAll("[title], [aria-label]")) {
+          texts.push(el.getAttribute("title") || "", el.getAttribute("aria-label") || "");
+        }
+        return texts.filter((text) => ${RAW}.test(text)).map((text) => text.slice(0, 200));
+      })()`);
+      check("no rejected call's raw text reaches the Settings page", leaked.length === 0, JSON.stringify(leaked));
     }
 
     // The retry succeeds once the files can be deleted.
@@ -3185,9 +3244,14 @@ app.whenReady().then(async () => {
         const realSave = invokeHandlers.get("settings:save");
         const requests = [];
         let refuse = 1;
+        let reject = 0;
         ipcMain.removeHandler("settings:save");
         registerHandler("settings:save", (event, request) => {
           requests.push(request);
+          if (reject > 0) {
+            reject--;
+            throw new Error("settings:save fell over at /home/someone/.config/earheart/settings.json");
+          }
           if (refuse > 0) {
             refuse--;
             return { ok: false, error: "Couldn't write the settings file (smoke)" };
@@ -3254,6 +3318,35 @@ app.whenReady().then(async () => {
               savedJson().audio.maxRecordingSeconds === retriedValue &&
               (await header()).retry === false,
             JSON.stringify({ sent: requests[before].settings.audio.maxRecordingSeconds, retriedValue })
+          );
+          // A save whose call rejects (the handler threw past wrap()): the
+          // same, in the generic words, never Electron's raw rejection text.
+          reject = 1;
+          const rejectedValue = await change("max-seconds");
+          const rejected = await waitFor(
+            () =>
+              run(`(() => {
+                const el = document.getElementById("save-status");
+                return el.classList.contains("err") && JSON.stringify({
+                  text: el.textContent, title: el.title, retry: !document.getElementById("save-retry").hidden,
+                });
+              })()`),
+            "a rejected save said nothing"
+          ).then(JSON.parse);
+          const beforeRetry = requests.length;
+          await run(`document.getElementById("save-retry").click(); true`);
+          await waitFor(
+            () => Promise.resolve(requests.length > beforeRetry),
+            "Retry after a rejected save sent nothing"
+          );
+          await waitForSaved(saveWin, "Retry after a rejected save did not save");
+          check(
+            "a save whose call rejects says it couldn't save in the generic words, and Retry saves it",
+            rejected.text === "Could not save: Something went wrong. Open the error log from Settings for details." &&
+              !/Error invoking remote method|fell over|settings\.json/.test(`${rejected.text} ${rejected.title}`) &&
+              rejected.retry &&
+              savedJson().audio.maxRecordingSeconds === rejectedValue,
+            JSON.stringify(rejected)
           );
         } finally {
           ipcMain.removeHandler("settings:save");

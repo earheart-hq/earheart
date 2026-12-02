@@ -137,7 +137,7 @@ function usageLoadError(hadFigures) {
     try {
       res = await earheart.invoke("usage:get");
     } catch (err) {
-      res = { ok: false, error: err?.message || String(err) };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     if (ticket !== refreshing) return;
     const status = el("usage-load-status");
@@ -166,7 +166,7 @@ function usageLoadError(hadFigures) {
     try {
       res = await earheart.invoke("usage:reset");
     } catch (err) {
-      res = { ok: false, error: err?.message || String(err) };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     status.hidden = res?.ok !== false;
     if (!status.hidden) status.textContent = i18n.t("usage.resetFailed", { error: res.error });

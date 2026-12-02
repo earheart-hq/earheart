@@ -47,6 +47,20 @@
     refresh() {
       if (root.document) core.applyDom(root.document, current.t);
     },
+    // Failures a page shows. A reply's own `error` ({ ok: false, error }) is
+    // already worded for the user, by main (main/error-text.js) or the IPC
+    // guard: throw it as `i18n.refusal(error)` and it is shown as it is.
+    // Anything else thrown is not: a rejected invoke's message is Electron's
+    // "Error invoking remote method …" around the handler's raw error (a
+    // path, a response body), so it shows the generic text, as main's
+    // describeError does for an error it doesn't know.
+    refusal(message) {
+      return Object.assign(new Error(String(message ?? "")), { refusal: true });
+    },
+    errorText(err) {
+      if (err?.refusal === true && typeof err.message === "string" && err.message) return err.message;
+      return current.t("error.generic");
+    },
   };
   root.i18n = i18n;
 

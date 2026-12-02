@@ -1688,8 +1688,8 @@ async function saveDownload(kind, modelId) {
     // awaited, not started twice.
     return await earheart.invoke("models:download", { kind, modelId, join: true });
   } catch (err) {
-    finishModelDownload({ kind, modelId, ok: false, error: err.message });
-    return { ok: false, error: err.message };
+    finishModelDownload({ kind, modelId, ok: false, error: i18n.errorText(err) });
+    return { ok: false, error: i18n.errorText(err) };
   }
 }
 
@@ -1742,7 +1742,7 @@ async function missingModels(next) {
   const fresh = (list) => list.filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`));
   if (!fresh(ModelSave.missing(next, modelStatus)).length) return [];
   // Without fresh status nothing can tell what is missing: apply nothing.
-  if (!(await refreshModels())) throw new Error(i18n.t("rt.modelStatusUnavailable"));
+  if (!(await refreshModels())) throw i18n.refusal(i18n.t("rt.modelStatusUnavailable"));
   return fresh(ModelSave.missing(next, modelStatus));
 }
 
@@ -1828,7 +1828,7 @@ async function saveSettings() {
   try {
     downloads = await missingModels(next);
   } catch (err) {
-    setSaveStatus(i18n.t("rt.notSavedMessage", { message: err.message }), "err", { retry: true });
+    setSaveStatus(i18n.t("rt.notSavedMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     lastSent = sentSignature;
     return;
   }
@@ -1856,7 +1856,7 @@ async function saveSettings() {
     const sentSettings = structuredClone(next);
     result = await earheart.invoke("settings:save", { settings: current, baseline, clearKeys });
     // A refused or malformed reply ({ ok: false, error }) saved nothing.
-    if (!result?.settings) throw new Error(result?.error || i18n.t("rt.noReply"));
+    if (!result?.settings) throw i18n.refusal(result?.error || i18n.t("rt.noReply"));
     // Captures made while waiting are kept over main's answer and applied by
     // the next save.
     const capturedMeanwhile = unsavedEdits(sentSettings, current);
@@ -1948,7 +1948,7 @@ async function saveSettings() {
     // A rejected save: nothing changed on disk. Keep what was sent as the
     // last attempt, so it isn't retried until the form changes again.
     lastSent = sentSignature;
-    setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: err.message }), "err", { retry: true });
+    setSaveStatus(i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) }), "err", { retry: true });
     return;
   } finally {
     pendingSaveSnapshot = null;

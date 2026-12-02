@@ -91,7 +91,7 @@ function loadSection({ replies, confirmAnswer = true }) {
     },
     confirmDialog: async () => confirmAnswer,
     // The window's i18n client (renderer/i18n-client.js) in English.
-    i18n: { ...require("../renderer/i18n").createTranslator(), onChange: () => () => {} },
+    i18n: require("./helpers/i18n-client").i18nClient(),
   };
   vm.runInNewContext(SOURCE, context);
   const el = (id) => nodes[id];
@@ -192,7 +192,13 @@ test("usage renderer: a declined Reset sends nothing and keeps the counts", asyn
 
 for (const [name, refusal, message] of [
   ["refused", { ok: false, error: "EACCES" }, "Could not reset: EACCES"],
-  ["rejected", new Error("bridge gone"), "Could not reset: bridge gone"],
+  // A rejection's own text (Electron's "Error invoking remote method …" around
+  // the raw cause) never shows: the generic text does.
+  [
+    "rejected",
+    new Error("Error invoking remote method 'usage:reset': Error: bridge gone"),
+    "Could not reset: Something went wrong. Open the error log from Settings for details.",
+  ],
 ]) {
   test(`usage renderer: a ${name} Reset shows the error and keeps the counts`, async () => {
     const s = loadSection({

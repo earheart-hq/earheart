@@ -14,8 +14,9 @@ export const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 /** A reply that should carry `field`, or a throw with why it doesn't: the IPC
  * guard's { ok: false, error } refusal, or nothing at all. `t` is the window's
- * translator. */
+ * translator. The throw is worded already, so i18n.errorText shows it as it
+ * is (i18n-client.js). */
 export function loadedReply(reply, field, t) {
   if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw new Error(reply?.error || t("rt.noReply"));
+  throw Object.assign(new Error(reply?.error || t("rt.noReply")), { refusal: true });
 }
