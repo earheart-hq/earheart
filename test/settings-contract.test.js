@@ -776,7 +776,7 @@ test("settings.css forces [hidden] to win over component display rules", () => {
   const normalized = css.replace(/\s+/g, " ");
   assert.match(
     normalized,
-    /\[hidden\]\s*{\s*display:\s*none\s*!important/,
+    /\[hidden\]\s*{\s*(?:\/\*[^*]*\*\/\s*)?display:\s*none\s*!important/,
     "expected a global `[hidden] { display: none !important }` rule"
   );
 });

@@ -8,6 +8,7 @@ h2 { font-family: var(--font-heading); margin: 0 0 4px; font-size: 12px; font-we
 h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .hint, #phase { color: var(--text-dim); font-size: 13px; margin: 0; }
 section { display: flex; flex-direction: column; min-height: 0; }
+/* biome-ignore lint/complexity/noImportantStyles: [hidden] must beat the section display: flex */
 section[hidden], [hidden] { display: none !important; }
 #selection-box, #output-box { flex: 1 1 0; }
 pre { margin: 0; flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--field); border: 1px solid var(--field-edge); border-radius: var(--radius-control); padding: 8px 10px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }

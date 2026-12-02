@@ -78,7 +78,7 @@ test("overlay.css keeps the [hidden]-always-wins rule", () => {
   // Identical whitespace-tolerant match to settings-contract's version.
   assert.match(
     css.replace(/\s+/g, " "),
-    /\[hidden\]\s*\{\s*display:\s*none\s*!important/,
+    /\[hidden\]\s*\{\s*(?:\/\*[^*]*\*\/\s*)?display:\s*none\s*!important/,
     "overlay.css must keep [hidden] { display: none !important }"
   );
 });

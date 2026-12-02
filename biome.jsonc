@@ -68,14 +68,10 @@
       "linter": { "rules": { "a11y": { "useSemanticElements": "off" } } }
     },
     {
-      // Stylesheet findings: 24 across 3 files.
+      // The stylesheets order rules by component, and the cascade depends on
+      // that order: moving a rule to satisfy this changes which one wins.
       "includes": ["renderer/**/*.css"],
-      "linter": {
-        "rules": {
-          "style": { "noDescendingSpecificity": "off" },
-          "complexity": { "noImportantStyles": "off" }
-        }
-      }
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
     },
     {
       // These strip control characters from text on purpose.
