@@ -320,12 +320,13 @@ function settingsCollectSource() {
     extractFunction(js, "collectFormatting"),
     extractFunction(js, "collectVocabPacks"),
     // A service base URL goes as baseUrlToApply shapes it, and a number field
-    // as typed unless it is being edited (none is here, so as typed).
+    // or an API key as typed unless it is being edited (none is here).
     extractFunction(js, "httpOrigin"),
     extractFunction(js, "baseUrlToApply"),
     extractFunction(js, "urlToApply"),
     extractFunction(js, "whenEdited"),
     extractFunction(js, "savedOrTyped"),
+    extractFunction(js, "keyToApply"),
     "const editing = new Set();",
     extractFunction(js, "collect"),
     "this.collect = collect;",

@@ -760,7 +760,7 @@ export function collect() {
       hotkey: current.commands?.hotkey || "",
       engine: $("commands-engine").value === "remote" ? "remote" : "builtin",
       baseUrl: urlToApply("commands"),
-      apiKey: $("commands-key").value.trim(),
+      apiKey: keyToApply("commands"),
       model: $("commands-model").value.trim(),
       allowApply: $("commands-allow-apply").checked,
     },
@@ -787,7 +787,7 @@ export function collect() {
       engine: engineValue("stt"),
       builtin: { ...current.stt.builtin, model: $("stt-builtin-model").value },
       baseUrl: urlToApply("stt"),
-      apiKey: $("stt-key").value.trim(),
+      apiKey: keyToApply("stt"),
       model: $("stt-model").value.trim(),
       language: $("stt-language").value.trim(),
       // Preserve the live-preview tuning (interval, caps); only the toggle is
@@ -804,7 +804,7 @@ export function collect() {
       engine: engineValue("cleanup"),
       builtin: { ...current.cleanup.builtin, model: $("cleanup-builtin-model").value },
       baseUrl: urlToApply("cleanup"),
-      apiKey: $("cleanup-key").value.trim(),
+      apiKey: keyToApply("cleanup"),
       model: $("cleanup-model").value.trim(),
       ...collectCleanupStyle(),
       // One term per line in the textarea; stored as an array of trimmed,
@@ -1364,9 +1364,10 @@ export function renderUrlWarnings() {
 
 // Fields whose typing applies only once the edit ends, never on a typing
 // pause: the number fields, where a pause mid-edit would apply a half-typed
-// value ("30" days backspaced to "3" prunes kept recordings), and the base
-// URL fields, where it would move the section to another server and drop its
-// saved key (baseUrlToApply). While a field is being edited (`editing`) a
+// value ("30" days backspaced to "3" prunes kept recordings), the API key
+// fields, where it would store part of a key, and the base URL fields, where
+// it would move the section to another server and drop its saved key
+// (baseUrlToApply). While a field is being edited (`editing`) a
 // save sends what is saved for it instead. The edit ends when the field is
 // left, changed or Enter is pressed: then it applies. The window losing focus
 // (switching apps to copy a value) blurs the field too, but leaves it the
@@ -1401,6 +1402,10 @@ function trackEdits(field, { fromFocus = false } = {}) {
   });
 }
 for (const section of KEY_SECTIONS) trackEdits($(`${section}-url`), { fromFocus: true });
+// An API key field: a key half typed by hand must never replace the saved
+// one, and since a stored key leaves the field (resetKeyFields), the rest
+// typed after it would then replace it on its own.
+for (const section of KEY_SECTIONS) trackEdits($(`${section}-key`));
 for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("input[type=number]"))) {
   trackEdits(field);
 }
@@ -1412,6 +1417,12 @@ function whenEdited(field, saved, read) {
 /** A number field clamped to its own range, or `saved` while it is being edited. */
 function savedOrTyped(field, saved) {
   return whenEdited(field, saved, () => Math.round(numInRange(field, saved)));
+}
+
+/** The key a save sends for `section`: none (keep the saved one) while it is being typed. @param {KeySection} section */
+function keyToApply(section) {
+  const field = $(`${section}-key`);
+  return whenEdited(field, "", () => field.value.trim());
 }
 
 /** @param {KeySection} section */
@@ -1965,12 +1976,19 @@ async function saveSettings() {
       output: current.output,
       updates: current.updates,
     });
-    // A typed key is in main now: empty its field (unless edited meanwhile)
-    // so the key leaves this window, and show the new status.
+    // A typed key is in main now: empty its field so the key leaves this
+    // window, and show the new status. Only a key (or a removal) this save
+    // carried, and only if the field wasn't edited meanwhile: a key still
+    // being typed was held back and stays as typed.
     if (result.keys) adoptKeys(result);
     if (result.keyStorage) setKeyStorage(result.keyStorage);
     resetKeyFields(
-      KEY_SECTIONS.filter((section) => unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`)))
+      KEY_SECTIONS.filter(
+        (section) =>
+          (sentSettings[section]?.apiKey || clearKeys.includes(section)) &&
+          settled($(`${section}-key`)) &&
+          unchanged($(`${section}-key-clear`))
+      )
     );
     renderSnippets();
     // Main may have kept its own value for a shared field (a tray change this

@@ -3663,6 +3663,149 @@ app.whenReady().then(async () => {
         }
       }
 
+      // An API key typed by hand, a character at a time with pauses and a
+      // switch to another app halfway, is never stored half-typed: a save
+      // mid-edit keeps the saved key, and the field keeps what was typed.
+      // Leaving the field, Enter, or closing the window stores exactly the
+      // full key, and only then does the field empty. A pasted key then
+      // leaving the field works the same.
+      {
+        const seeded = settings.get();
+        const withKey = {
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1", apiKey: "sk-smoke-saved" },
+        };
+        await settings.sealKeys(withKey);
+        settings.save(withKey);
+        const sentKeys = [];
+        const recordedSave = settings.save;
+        settings.save = (next) => {
+          sentKeys.push(next.stt?.apiKey);
+          return recordedSave(next);
+        };
+        const { saveWin, run } = await openSaveWindow();
+        const settled = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a key field save never settled",
+            1000
+          ).catch(() => false);
+        const pauseThenSave = async () => {
+          await sleep(900);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+          await settled();
+        };
+        const focusKey = () =>
+          run(`(async () => {
+            const { activateTab } = await import("./settings.js");
+            const field = document.getElementById("stt-key");
+            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+              fold.open = true;
+            }
+            field.focus();
+            return document.activeElement === field;
+          })()`);
+        const typeKey = (value, inputType = "insertText") =>
+          run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.value = ${JSON.stringify(value)};
+            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
+            return true;
+          })()`);
+        const shownKey = () => run(`document.getElementById("stt-key").value`);
+        // Stored once the field is left, and the field emptied after.
+        const storedThenEmptied = async (key) => {
+          const stored = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === key),
+            `the key ${key} was never stored`,
+            1500
+          ).catch(() => false);
+          await settled();
+          const emptied = await waitFor(
+            () => shownKey().then((v) => v === ""),
+            "the key field never emptied",
+            1000
+          ).catch(() => false);
+          return { stored, emptied };
+        };
+        try {
+          const full = "sk-typed-by-hand-123";
+          const focused = await focusKey();
+          const leaks = [];
+          for (let n = 1; n <= full.length; n++) {
+            await typeKey(full.slice(0, n));
+            // Halfway, the user switches apps to look at the rest of the key.
+            if (n === Math.floor(full.length / 2)) {
+              await run(`(() => {
+                const field = document.getElementById("stt-key");
+                field.dispatchEvent(new FocusEvent("blur"));
+                field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+                return true;
+              })()`);
+            }
+            if (n % 4 === 0 || n === Math.floor(full.length / 2)) {
+              await pauseThenSave();
+              const shown = await shownKey();
+              if (settings.get().stt.apiKey !== "sk-smoke-saved" || shown !== full.slice(0, n)) {
+                leaks.push({ n, stored: settings.get().stt.apiKey, shown });
+              }
+            }
+          }
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const typed = await storedThenEmptied(full);
+          check(
+            "a key typed with pauses and an app switch is stored only when the field is left, and exactly",
+            focused &&
+              leaks.length === 0 &&
+              typed.stored &&
+              typed.emptied &&
+              sentKeys.every((key) => key === "sk-smoke-saved" || key === full),
+            JSON.stringify({ focused, leaks, typed, sentKeys })
+          );
+          // Pasted, then the field left.
+          await focusKey();
+          await typeKey("sk-pasted-key-456", "insertFromPaste");
+          await pauseThenSave();
+          const pastedHeld = settings.get().stt.apiKey === full;
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const pasted = await storedThenEmptied("sk-pasted-key-456");
+          check(
+            "a pasted key is stored once the field is left",
+            pastedHeld && pasted.stored && pasted.emptied,
+            JSON.stringify({ pastedHeld, pasted })
+          );
+          // Enter applies it in place.
+          await focusKey();
+          await typeKey("sk-entered-789");
+          await run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            return true;
+          })()`);
+          const entered = await storedThenEmptied("sk-entered-789");
+          check("Enter in a key field stores the key", entered.stored && entered.emptied, JSON.stringify(entered));
+          // Closing the window mid-edit stores it.
+          await focusKey();
+          await typeKey("sk-closed-000");
+          await clickClose(saveWin);
+          const closed = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === "sk-closed-000"),
+            "closing mid-edit lost the typed key",
+            1500
+          ).catch(() => false);
+          check("closing Settings mid-edit stores the key as typed", closed, JSON.stringify(sentKeys));
+        } finally {
+          settings.save = recordedSave;
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
+
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
       {
