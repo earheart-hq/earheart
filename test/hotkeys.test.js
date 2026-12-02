@@ -1733,3 +1733,16 @@ test("commandHotkeyClash names the dictation slot a command hotkey would collide
   assert.strictEqual(hotkeys.commandHotkeyClash(cfg, E), null);
   assert.strictEqual(hotkeys.commandHotkeyClash(cfg, ""), null);
 });
+
+test("commandHotkeyNotice warns that Enter-to-stop yields to a command hotkey on Enter", () => {
+  const { hotkeys } = loadHotkeys();
+  const on = { hotkey: A, enterToStop: true };
+  for (const key of ["Enter", "Return", "return"]) {
+    assert.match(hotkeys.commandHotkeyNotice(on, key), /Enter-to-stop is skipped while the voice command hotkey is Enter/);
+    // Only a warning: Enter-to-stop is armed during a take, not in its way.
+    assert.strictEqual(hotkeys.commandHotkeyClash(on, key), null);
+  }
+  assert.strictEqual(hotkeys.commandHotkeyNotice({ ...on, enterToStop: false }, "Enter"), null);
+  assert.strictEqual(hotkeys.commandHotkeyNotice(on, "CommandOrControl+Enter"), null);
+  assert.strictEqual(hotkeys.commandHotkeyNotice(on, ""), null);
+});

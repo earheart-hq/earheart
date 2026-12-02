@@ -64,6 +64,9 @@ async function loadMain(
     logPath = "/home/u/.config/Earheart/logs/earheart.log",
     settingsInit = async () => {}, // settings.init(): startup awaits it
     commandAccelerator = "", // the key main/commands holds
+    // main/commands' applyHotkey binds through the shared globalShortcut fake
+    // (a key this app already holds is refused, as Electron does).
+    bindCommandHotkey = false,
     loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
   } = {}
 ) {
@@ -200,7 +203,15 @@ async function loadMain(
       init: () => events.push("commands.init"),
       begin: () => events.push("commands.begin"),
       suspend: () => {},
-      applyHotkey: () => ({ ok: true, empty: true }),
+      applyHotkey: (key) => {
+        if (!bindCommandHotkey) return { ok: true, empty: true };
+        if (!key || key === commandAccelerator) return { ok: true };
+        if (shortcuts.has(key)) return { ok: false, error: "held" };
+        shortcuts.set(key, () => events.push("commands.begin"));
+        if (commandAccelerator) shortcuts.delete(commandAccelerator);
+        commandAccelerator = key;
+        return { ok: true };
+      },
       capabilities: () => ({}),
       getHotkeyStatus: () => ({ ok: true, empty: true }),
       getAccelerator: () => commandAccelerator,
@@ -872,6 +883,39 @@ test("enter-to-stop yields when Enter is a configured hotkey (#338)", async () =
   changeCapture(true);
   assert.notStrictEqual(shortcuts.get("Enter"), undefined, "the pause hotkey holds it");
   assert.strictEqual(shortcuts.size >= 1, true);
+});
+
+test("saving Enter as the voice command hotkey mid-take hands Enter to it", async () => {
+  const { shortcuts, changeState, changeCapture, setPipelineState, cfg, changeSettings, events } = await loadMain({
+    cfg: makeCfg({ enterToStop: true }),
+    bindCommandHotkey: true,
+  });
+  setPipelineState("recording");
+  changeState("recording");
+  changeCapture(true);
+  assert.ok(shortcuts.has("Enter"), "enter-to-stop holds Enter");
+
+  const toEnter = { ...cfg, commands: { ...cfg.commands, hotkey: "Enter" } };
+  changeSettings(cfg, toEnter);
+  Object.assign(cfg, toEnter);
+  events.length = 0;
+  shortcuts.get("Enter")();
+  assert.deepStrictEqual(
+    events.filter((e) => e === "commands.begin" || e === "pipeline.stopFromEnter"),
+    ["commands.begin"],
+    "Enter now starts a command, not a stop"
+  );
+
+  // Moving the command key off Enter gives Enter-to-stop its grab back.
+  const moved = { ...cfg, commands: { ...cfg.commands, hotkey: "CommandOrControl+Alt+V" } };
+  changeSettings(cfg, moved);
+  Object.assign(cfg, moved);
+  events.length = 0;
+  shortcuts.get("Enter")();
+  assert.deepStrictEqual(
+    events.filter((e) => e === "commands.begin" || e === "pipeline.stopFromEnter"),
+    ["pipeline.stopFromEnter"]
+  );
 });
 
 // A selected built-in model missing at launch downloads through ipc's shared

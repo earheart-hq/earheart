@@ -479,6 +479,20 @@ app.whenReady().then(async () => {
       staleRow === "",
       JSON.stringify(staleRow)
     );
+    // A bound voice command hotkey can carry a warning, shown without the
+    // error styling.
+    const warningRow = await js(`(() => {
+      renderHotkeyStatus({ hotkey: { ok: true }, commandsHotkey: { ok: true, warning: "Enter-to-stop is skipped" } });
+      const row = document.getElementById("commands-hotkey-status");
+      const seen = { text: row.textContent, err: row.classList.contains("err") };
+      renderHotkeyStatus(null);
+      return seen;
+    })()`);
+    check(
+      "a command hotkey warning shows under its field, not as an error",
+      warningRow.text === "Enter-to-stop is skipped" && !warningRow.err,
+      JSON.stringify(warningRow)
+    );
     // A failed swap whose rollback also failed leaves the saved hotkey unbound:
     // the result names the attempted accelerator, the field shows the saved
     // one, and the error must still show (hotkeys.js marks it unbound).

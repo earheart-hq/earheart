@@ -328,8 +328,13 @@ function main() {
         windows.sendToSettings("history:changed", { updated: true });
       }
       ducking.refresh();
-      syncEnterToStop();
+      // The command hotkey binds first, and Enter-to-stop re-syncs against
+      // the key it holds now. A command key of Enter must find Enter free: a
+      // take's grab would make its registration fail, so it is released here
+      // and the re-sync then yields to the command key (main/hotkeys armEnter).
+      if (hotkeys.sameAccelerator(current.commands?.hotkey, "Enter")) hotkeys.armEnter(false);
       commands.applyHotkey(current.commands?.hotkey);
+      syncEnterToStop();
     });
     // Kept recordings (#343) past their limits, or whose History entry is
     // gone, are deleted now and hourly — whether or not keeping is still on.
