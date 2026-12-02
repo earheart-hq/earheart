@@ -18,14 +18,14 @@ $("open-logs").addEventListener("click", async () => {
       // "folder" = the logs directory, because nothing has faulted yet.
       el.textContent =
         result.action === "revealed"
-          ? "Opened its folder — no app is set up for .log files"
+          ? i18n.t("rt.logOpenedFolder")
           : result.action === "folder"
-            ? "Nothing logged yet — opened the logs folder"
+            ? i18n.t("rt.logNothingYet")
             : result.path;
       el.className = "status";
     } else {
       // Opening can fail (no default handler for .log); still show where it is.
-      el.textContent = result.path ? `Couldn't open it — find it at ${result.path}` : result.error;
+      el.textContent = result.path ? i18n.t("rt.logOpenFailedAt", { path: result.path }) : result.error;
       el.className = "status err";
     }
   } catch (err) {
@@ -48,10 +48,14 @@ $("accessibility-fix").addEventListener("click", async () => {
   const btn = $("accessibility-fix");
   btn.disabled = true;
   // The check can sit on a macOS permission prompt for up to half a minute.
-  setAccessibilityStatus("Checking… answer the macOS prompt if one appears.");
+  setAccessibilityStatus(i18n.t("rt.accessibilityChecking"));
   try {
-    const { text, cls } = permissionFixStatus(await earheart.invoke("permissions:accessibility-fix"));
-    setAccessibilityStatus(text, cls);
+    const result = await invokeSafe("permissions:accessibility-fix");
+    if (result.ok === false) setAccessibilityStatus(result.error, "status err");
+    else {
+      const { text, cls } = permissionFixStatus(result);
+      setAccessibilityStatus(text, cls);
+    }
   } finally {
     btn.disabled = false;
   }
@@ -63,7 +67,9 @@ $("accessibility-fix").addEventListener("click", async () => {
 // has clicked Fix (so an empty status stays empty).
 window.addEventListener("focus", async () => {
   if (platform !== "darwin" || !$("accessibility-status").textContent) return;
-  const status = permissionCheckStatus(await earheart.invoke("permissions:accessibility-check"));
+  const check = await invokeSafe("permissions:accessibility-check");
+  // A failed re-check keeps the status the Fix left.
+  const status = check.ok === false ? null : permissionCheckStatus(check);
   if (status) setAccessibilityStatus(status.text, status.cls);
 });
 
@@ -80,24 +86,26 @@ function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
   const speech = modelStatus.stt.find((m) => m.id === savedSetup.stt.builtin?.model);
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
-  $("wizard-banner-title").textContent = unavailable ? "Setup saved." : "You\u0027re set.";
+  $("wizard-banner-title").textContent = unavailable ? i18n.t("rt.setupSavedTitle") : i18n.t("rt.setupDoneTitle");
   $("wizard-saved-message").textContent = unavailable
-    ? "Your setup is saved. Download speech in Settings → Speech-to-text before dictating."
-    : "Your setup is saved — click into any text field and press " + displayHotkey(savedSetup.hotkey) + " to dictate.";
+    ? i18n.t("rt.setupSavedDownloadSpeech")
+    : i18n.t("rt.setupSavedPressHotkey", { hotkey: displayHotkey(savedSetup.hotkey) });
   const id = savedSetup.cleanup.builtin?.model;
   const usesCleanup = savedSetup.cleanup.enabled && savedSetup.cleanup.engine === "builtin";
   const download = usesCleanup && modelDownloads.get(modelDownloadKey("cleanup", id));
   // From status, not only live events: a background cleanup download can fail
   // before this window subscribed to models:done.
   const cleanup = usesCleanup && modelStatus.cleanup.find((m) => m.id === id);
+  // Follows the message above in the same line: hence the leading space.
   $("wizard-cleanup-progress").textContent = download
-    ? " Cleanup downloading — " + download.message + ". Dictations use raw transcripts until it is ready."
+    ? ` ${i18n.t("rt.setupCleanupDownloading", { message: download.message })}`
     : cleanup && !cleanup.installed
       ? cleanup.error
-        ? " Cleanup download failed (" + cleanup.error + "). Dictations use raw transcripts; retry it in Settings → Cleanup."
-        : " Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Cleanup."
+        ? ` ${i18n.t("rt.setupCleanupFailed", { error: cleanup.error })}`
+        : ` ${i18n.t("rt.setupCleanupMissing")}`
       : "";
 }
+i18n.onChange(renderSetupBanner);
 async function navigateSettings(destination) {
   const navigationVersion = ++settingsNavigation;
   if (!formReady) { pendingNavigation = destination; return; }
@@ -194,7 +202,7 @@ async function navigateSettings(destination) {
       $("history-search").focus();
       if (destination.entryId) {
         $("history-clear-status").hidden = false;
-        $("history-clear-status").textContent = "This transcript is no longer in the matching History results.";
+        $("history-clear-status").textContent = i18n.t("rt.historyEntryNotInResults");
       }
     }
   }
@@ -281,8 +289,8 @@ function renderUpdateState(u) {
       status.textContent = "";
       break;
     case "error":
-      action.textContent = u.latest ? "Retry update" : "Check for updates";
-      status.textContent = u.error || "Update failed";
+      action.textContent = u.latest ? i18n.t("rt.retryUpdate") : i18n.t("rt.checkForUpdates");
+      status.textContent = u.error || i18n.t("rt.updateFailed");
       status.className = "status err";
       break;
     default:
@@ -311,4 +319,5 @@ $("update-action").addEventListener("click", async () => {
 $("update-skip").addEventListener("click", () => earheart.invoke("updates:skip"));
 
 earheart.on("updates:state", renderUpdateState);
+i18n.onChange(() => { if (updateState) renderUpdateState(updateState); });
 

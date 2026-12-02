@@ -1,7 +1,8 @@
 // Which built-in models a settings object would use but are not downloaded,
 // speech first. Settings' Save downloads these before it persists anything.
 const ModelSave = (() => {
-  const KIND_LABELS = { stt: "speech-to-text", cleanup: "cleanup" };
+  // The window's i18n client; under node (unit tests) an English translator.
+  const saveI18n = () => (typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator());
   // [kind, modelId] for each built-in engine the settings would run.
   const used = (cfg) => [
     ...(cfg.stt.engine === "builtin" ? [["stt", cfg.stt.builtin.model]] : []),
@@ -11,7 +12,12 @@ const ModelSave = (() => {
     used(cfg).flatMap(([kind, modelId]) => {
       const info = status[kind].find((m) => m.id === modelId);
       // Never guess "installed" for a model the main process doesn't list.
-      if (!info) throw new Error(`Unknown ${KIND_LABELS[kind]} model: ${modelId || "(none)"}`);
+      if (!info) {
+        const model = modelId || saveI18n().t("models.none");
+        throw new Error(kind === "stt"
+          ? saveI18n().t("models.unknownStt", { model })
+          : saveI18n().t("models.unknownCleanup", { model }));
+      }
       return info.installed ? [] : [{ kind, modelId, label: info.label }];
     });
   return { used, missing };

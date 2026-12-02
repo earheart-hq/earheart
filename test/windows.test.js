@@ -155,6 +155,7 @@ function loadWindows({
   confirm = () => 0,
   init = true,
   nativeTheme = { shouldUseDarkColors: true },
+  isPackaged = false,
 } = {}) {
   const calls = [];
   const warnings = [];
@@ -173,6 +174,7 @@ function loadWindows({
     return displays.reduce((best, a) => (dist(a) < dist(best) ? a : best));
   };
   const electron = {
+    app: { isPackaged },
     nativeTheme,
     BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers }),
     dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
@@ -799,6 +801,25 @@ test("every window main creates is registered with the guard under its preload r
     roles.push(role);
   }
   assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
+});
+
+// DevTools in a packaged build would let anyone at the keyboard drive the
+// window's bridge (settings:get and the rest); in development they stay.
+test("app windows get DevTools in development only", () => {
+  for (const isPackaged of [false, true]) {
+    const { windows, calls } = loadWindows({ isPackaged });
+    windows.createOverlay();
+    windows.openSettings();
+    windows.openWizard();
+    windows.openCorrection({ id: "e1", text: "words" });
+    windows.createPaletteWindow();
+    windows.openCommand();
+    const constructs = calls.filter(([name]) => name === "construct");
+    assert.strictEqual(constructs.length, 6);
+    for (const [, options] of constructs) {
+      assert.strictEqual(options.webPreferences.devTools, !isPackaged, options.webPreferences.additionalArguments[0]);
+    }
+  }
 });
 
 test("the overlay keeps backgroundThrottling off; the forms keep their framed options", () => {

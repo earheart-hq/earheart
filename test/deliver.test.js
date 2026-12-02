@@ -991,6 +991,33 @@ test("the refocus check moves on to Automation once Accessibility is on", async 
   assert.strictEqual(permissionCheckStatus({ granted: false, accessibility: true, automation: "error" }).cls, "status err");
 });
 
+// Each Settings refocus asks; an unanswered Automation prompt holds the probe
+// for up to 30 s, and every refocus in that time would start another osascript.
+test("refocus checks that overlap share one probe", async () => {
+  let release;
+  let probes = 0;
+  const p = {
+    accessibilityTrusted: () => true,
+    automationStatus: () => {
+      probes++;
+      return new Promise((resolve) => { release = resolve; });
+    },
+  };
+  const first = checkPastePermissions(p);
+  const second = checkPastePermissions(p);
+  release("granted");
+  assert.deepStrictEqual(await Promise.all([first, second]), [
+    { granted: true, accessibility: true, automation: "granted" },
+    { granted: true, accessibility: true, automation: "granted" },
+  ]);
+  assert.strictEqual(probes, 1);
+  // Once it has answered, the next refocus probes afresh.
+  const third = checkPastePermissions(p);
+  release("denied");
+  assert.strictEqual((await third).automation, "denied");
+  assert.strictEqual(probes, 2);
+});
+
 function fakeMarker(value = "") {
   return {
     value,
@@ -1292,6 +1319,21 @@ test("restore keeps a marker with no data (macOS ConcealedType is often empty)",
   await flush();
   assert.strictEqual(state.clip.text, "hunter2");
   assert.ok(marker in state.clip, Object.keys(state.clip).join(","));
+});
+
+// Quit asks this before letting the process go (main.js before-quit): a quit
+// inside the restore window would otherwise leave the transcript on the
+// clipboard, and on X11 take ownership of the clipboard with it.
+test("restorePending reports an armed restore until it is settled", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onMac(t);
+  const { deliver, restorePending, settlePendingRestore, state } = loadDeliver({ trusted: true, clip: { text: "mine" } });
+  assert.strictEqual(restorePending(), false);
+  await pasteWithRestore(t, deliver, "dictated");
+  assert.strictEqual(restorePending(), true);
+  await settlePendingRestore();
+  assert.strictEqual(restorePending(), false);
+  assert.deepStrictEqual(state.clip, { text: "mine" });
 });
 
 // A voice command started inside a dictation's restore window: its selection

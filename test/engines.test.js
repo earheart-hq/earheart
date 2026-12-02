@@ -657,6 +657,35 @@ test("a custom model without a sha256 is rejected when it arrives one byte short
   }
 });
 
+test("a download that runs past the file's size is cut off, not written to the end", { timeout: 10000 }, async () => {
+  // A misbehaving host or proxy that never stops sending would otherwise fill
+  // the disk before the size check after the stream could run.
+  const bytes = 1000;
+  let sockets = 0;
+  const { server, base } = await listen((req, res) => {
+    sockets++;
+    const timer = setInterval(() => res.write(Buffer.alloc(4096, 1)), 5);
+    res.on("close", () => clearInterval(timer));
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = {
+        kind: "cleanup", id: "endless",
+        files: [{ name: "m.gguf", bytes, url: `${base}/m.gguf` }],
+      };
+      await assert.rejects(() => manager.download(dir, model), /Size mismatch for m\.gguf/);
+      const dest = manager.filePath(dir, model, model.files[0]);
+      assert.strictEqual(fs.existsSync(`${dest}.part`), false, ".part is discarded");
+      assert.strictEqual(fs.existsSync(`${dest}.part.json`), false, ".part.json is discarded");
+      assert.strictEqual(manager.isInstalled(dir, model), false);
+      assert.strictEqual(sockets, 1);
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("download skips files already on disk and remove frees them", async () => {
   const a = Buffer.from("already here");
   let hits = 0;

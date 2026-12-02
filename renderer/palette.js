@@ -56,7 +56,7 @@ async function activate() {
     const response = await earheart.invoke("palette:execute", { id: item.id, entryId: item.entryId, query: search.value });
     if (!response.ok) throw new Error(response.error);
   } catch (error) {
-    status.textContent = `${error.message} Close Commands and reopen to retry.`;
+    status.textContent = i18n.t("palette.executeFailed", { message: error.message });
     document.getElementById("close").focus();
   }
 }
@@ -85,6 +85,8 @@ document.addEventListener("keydown", event => {
 });
 search.focus();
 refresh();
+// Labels and the status come from main in the current language: ask again.
+i18n.onChange(() => { if (!executing) refresh(); });
 // Search is bounded and local; refresh saved dictations while open, including
 // deletes made by another window. Generation guards discard older replies.
 setInterval(() => { if (!executing && !document.hidden) refresh(); }, 1500);

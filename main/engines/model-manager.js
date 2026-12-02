@@ -137,10 +137,19 @@ async function remove(baseDir, model) {
   await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-// A pass-through stream that counts and hashes bytes as they are written.
-function makeMeter(onChunk, hash) {
+// A pass-through stream that counts and hashes bytes as they are written. With
+// a `limit`, the stream fails as soon as more than that many bytes arrive (the
+// error has `oversize` set): a host that never stops sending must not fill the
+// disk before the size check after the stream can run.
+function makeMeter(onChunk, hash, limit = null) {
+  let seen = 0;
   return new Transform({
     transform(chunk, _enc, cb) {
+      seen += chunk.length;
+      if (limit !== null && seen > limit) {
+        cb(Object.assign(new Error("more bytes than expected"), { oversize: true }));
+        return;
+      }
       hash?.update(chunk);
       onChunk(chunk.length);
       cb(null, chunk);
@@ -339,15 +348,25 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, signal 
   await fsp.writeFile(paths.meta, JSON.stringify(responseMetadata(res, file, responseTotal)));
 
   let streamed = 0;
-  await pipeline(
-    Readable.fromWeb(res.body),
-    makeMeter((n) => {
-      streamed += n;
-      onSize(offset + streamed);
-    }, hash),
-    fs.createWriteStream(paths.part, { flags: offset ? "a" : "w" }),
-    { signal }
-  );
+  try {
+    await pipeline(
+      Readable.fromWeb(res.body),
+      makeMeter(
+        (n) => {
+          streamed += n;
+          onSize(offset + streamed);
+        },
+        hash,
+        file.bytes ? file.bytes - offset : null
+      ),
+      fs.createWriteStream(paths.part, { flags: offset ? "a" : "w" }),
+      { signal }
+    );
+  } catch (err) {
+    if (!err?.oversize) throw err;
+    await discardPartial(paths);
+    throw new Error(`Size mismatch for ${file.name}`);
+  }
 
   const actualSize = (await fsp.stat(paths.part)).size;
   if (file.bytes && actualSize !== file.bytes) {

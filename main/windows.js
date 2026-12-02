@@ -110,6 +110,9 @@ function createAppWindow(role, { webPreferences, ...options }) {
       // turn it back on. The session-wide switch, which is what actually stops
       // the download, is window-guard.js disableSpellchecker.
       spellcheck: false,
+      // DevTools would hand this window's bridge (settings:get and the rest)
+      // to whoever is at the keyboard; a release has no use for them.
+      devTools: !electron.app?.isPackaged,
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,

@@ -38,15 +38,23 @@ const SnippetsLib = (() => {
     return `snp_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
   }
 
+  // The window's i18n client, or main's controller where main loads this
+  // file. Numbers go in as strings so they read exactly as before.
+  const snippetsI18n = () => (typeof i18n !== "undefined" ? i18n : require("../main/i18n"));
+  // The tag names, never translated; passed as values so their braces aren't
+  // read as placeholders.
+  const TAG_NAMES = { clipboard: "{{clipboard}}", date: "{{date}}", time: "{{time}}", timezone: "{{timezone}}" };
+
   const cleanTrigger = (text) => String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
 
   // Why `text` can't be a trigger, or "" when it can.
   function triggerProblem(text) {
-    if (typeof text !== "string" || !text.trim()) return "Enter a trigger phrase.";
-    if (/[\x00-\x1f\x7f]/.test(text.trim())) return "Use a trigger phrase on one line.";
+    const { t } = snippetsI18n();
+    if (typeof text !== "string" || !text.trim()) return t("snippets.enterTrigger");
+    if (/[\x00-\x1f\x7f]/.test(text.trim())) return t("snippets.triggerOneLine");
     const phrase = cleanTrigger(text);
-    if (phrase.length > SNIPPET_TRIGGER_MAX) return `Use a trigger phrase of up to ${SNIPPET_TRIGGER_MAX} characters.`;
-    if (!/[\p{L}\p{N}]/u.test(phrase)) return "Use a trigger phrase with at least one letter or digit.";
+    if (phrase.length > SNIPPET_TRIGGER_MAX) return t("snippets.triggerTooLong", { max: String(SNIPPET_TRIGGER_MAX) });
+    if (!/[\p{L}\p{N}]/u.test(phrase)) return t("snippets.triggerNoLetter");
     return "";
   }
 
@@ -62,15 +70,16 @@ const SnippetsLib = (() => {
   // Why `content` can't be a snippet body, or "". Unknown tags only count
   // when `strictTags`: stored files are read leniently.
   function contentProblem(content, strictTags) {
-    if (typeof content !== "string" || !content.trim()) return "Enter the text to insert.";
-    if (content.length > SNIPPET_CONTENT_MAX) return `Use text of up to ${SNIPPET_CONTENT_MAX} characters.`;
-    if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(content)) return "The text can't contain control characters.";
+    const { t } = snippetsI18n();
+    if (typeof content !== "string" || !content.trim()) return t("snippets.enterContent");
+    if (content.length > SNIPPET_CONTENT_MAX) return t("snippets.contentTooLong", { max: String(SNIPPET_CONTENT_MAX) });
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(content)) return t("snippets.controlChars");
     if (strictTags) {
       const bad = unknownTags(content);
       if (bad.length) {
         return bad[0].slice(2, -2).trim() === ""
-          ? "Empty tag {{}}. Use {{clipboard}}, {{date}}, {{time}} or {{timezone}}."
-          : `Unknown tag ${bad[0]}. Use {{clipboard}}, {{date}}, {{time}} or {{timezone}}.`;
+          ? t("snippets.emptyTag", { tag: "{{}}", ...TAG_NAMES })
+          : t("snippets.unknownTag", { tag: bad[0], ...TAG_NAMES });
       }
     }
     return "";
@@ -81,8 +90,9 @@ const SnippetsLib = (() => {
   // One record made valid, or the reason it can't be. Triggers are cleaned and
   // deduplicated within the record; the cross-record rules are the callers'.
   function cleanRecord(entry, strictTags) {
-    if (!entry || typeof entry !== "object") return { problem: "a snippet that is not an object" };
-    if (typeof entry.id !== "string" || !ID_PATTERN.test(entry.id)) return { problem: "a snippet without a valid id" };
+    const { t } = snippetsI18n();
+    if (!entry || typeof entry !== "object") return { problem: t("snippets.notObject") };
+    if (typeof entry.id !== "string" || !ID_PATTERN.test(entry.id)) return { problem: t("snippets.noId") };
     const content = typeof entry.content === "string" ? normalizeContent(entry.content) : entry.content;
     const problem = contentProblem(content, strictTags);
     if (problem) return { problem };
@@ -96,9 +106,9 @@ const SnippetsLib = (() => {
       seen.add(key);
       triggers.push(cleanTrigger(raw));
     }
-    if (triggers.length === 0) return { problem: "Add at least one trigger phrase.", trigger: true };
+    if (triggers.length === 0) return { problem: t("snippets.noTrigger"), trigger: true };
     if (triggers.length > SNIPPET_TRIGGERS_MAX) {
-      return { problem: `Use up to ${SNIPPET_TRIGGERS_MAX} trigger phrases per snippet.`, trigger: true };
+      return { problem: t("snippets.tooManyTriggers", { max: String(SNIPPET_TRIGGERS_MAX) }), trigger: true };
     }
     return { record: { id: entry.id, triggers, content } };
   }
@@ -140,8 +150,9 @@ const SnippetsLib = (() => {
   // that has not changed is accepted even if it holds a tag a newer version
   // would refuse, so an old file can never block saving something else.
   function validateSnippets(value, { trusted = [] } = {}) {
-    if (!Array.isArray(value)) throw new Error("Snippets were not saved: the list is not valid.");
-    if (value.length > SNIPPET_MAX) throw new Error(`Snippets hold up to ${SNIPPET_MAX} entries.`);
+    const { t } = snippetsI18n();
+    if (!Array.isArray(value)) throw new Error(t("snippets.listInvalid"));
+    if (value.length > SNIPPET_MAX) throw new Error(t("snippets.tooMany", { max: String(SNIPPET_MAX) }));
     const same = new Map(trusted.map((r) => [r?.id, JSON.stringify(r)]));
     const out = [];
     const ids = new Set();
@@ -149,14 +160,15 @@ const SnippetsLib = (() => {
     value.forEach((entry, index) => {
       const unchanged = same.get(entry?.id) === JSON.stringify(entry);
       const { record, problem } = cleanRecord(entry, !unchanged);
-      const where = `Snippet ${index + 1}${record?.triggers ? ` (“${record.triggers[0]}”)` : ""}:`;
-      if (!record) throw new Error(`${where} ${problem}`);
-      if (ids.has(record.id)) throw new Error(`${where} duplicate snippet id.`);
+      const at = String(index + 1);
+      if (!record) throw new Error(t("snippets.problem", { index: at, problem }));
+      const named = { index: at, trigger: record.triggers[0] };
+      if (ids.has(record.id)) throw new Error(t("snippets.duplicateId", named));
       ids.add(record.id);
       for (const trigger of record.triggers) {
         const key = aliasKeyOf(trigger);
         if (owners.has(key)) {
-          throw new Error(`${where} “${trigger}” already inserts another snippet (“${owners.get(key)}”). Change one of them.`);
+          throw new Error(t("snippets.triggerTaken", { ...named, taken: trigger, owner: owners.get(key) }));
         }
         owners.set(key, record.triggers[0]);
       }

@@ -23,11 +23,9 @@ function addFormatRow(rule) {
   row.dataset.ruleId = rule.id || "";
 
   const type = document.createElement("select");
-  type.setAttribute("aria-label", "Rule applies to");
-  for (const [value, text] of [["host", "Website"], ["app", "Application"]]) {
+  for (const value of ["host", "app"]) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = text;
     type.append(option);
   }
   type.value = rule.scope?.type === "app" ? "app" : "host";
@@ -37,24 +35,38 @@ function addFormatRow(rule) {
   value.spellcheck = false;
   value.autocomplete = "off";
   value.maxLength = 253;
-  value.setAttribute("aria-label", "Website or application id");
   value.placeholder = "github.com";
   value.value = rule.scope?.value || "";
 
-  const style = formatStyleSelect(rule.style, "Formatting style");
+  const style = formatStyleSelect(rule.style, "");
 
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "ghost";
-  remove.textContent = "Remove";
-  remove.setAttribute("aria-label", "Remove rule");
   remove.addEventListener("click", () => {
     row.remove();
     $("format-add").focus();
   });
   row.append(type, value, style, remove);
+  labelFormatRow(row);
   $("format-rules").append(row);
 }
+
+// A rule row's words, set in place (its controls are tracked for unsaved
+// edits, so a language change must not rebuild them).
+function labelFormatRow(row) {
+  const [type, value, style, remove] = row.children;
+  type.setAttribute("aria-label", i18n.t("rt.ruleAppliesTo"));
+  type.options[0].textContent = i18n.t("rt.ruleWebsite");
+  type.options[1].textContent = i18n.t("rt.ruleApplication");
+  value.setAttribute("aria-label", i18n.t("rt.ruleTarget"));
+  style.setAttribute("aria-label", i18n.t("rt.formattingStyle"));
+  remove.textContent = i18n.t("rt.remove");
+  remove.setAttribute("aria-label", i18n.t("rt.removeRule"));
+}
+i18n.onChange(() => {
+  for (const row of document.querySelectorAll("#format-rules .format-rule")) labelFormatRow(row);
+});
 
 function renderFormatting(formatting) {
   const select = $("format-default");
@@ -135,23 +147,25 @@ function renderSnippets() {
     const edit = document.createElement("button");
     edit.type = "button";
     edit.className = "ghost";
-    edit.textContent = "Edit";
-    edit.setAttribute("aria-label", `Edit snippet ${record.triggers[0]}`);
+    edit.textContent = i18n.t("rt.edit");
+    edit.setAttribute("aria-label", i18n.t("rt.editSnippetNamed", { trigger: record.triggers[0] }));
     edit.addEventListener("click", () => openSnippetEditor(record));
     li.append(body, edit);
     list.appendChild(li);
   }
   $("snippet-empty").textContent = all.length === 0
-    ? "No snippets yet. Add one to dictate a longer text by saying a short phrase."
-    : shown.length === 0 ? `No snippets match “${snippetQuery.trim()}”.` : "";
-  $("snippet-count").textContent = `${all.length} of ${SnippetsLib.SNIPPET_MAX} snippets`;
+    ? i18n.t("rt.snippetsEmpty")
+    : shown.length === 0 ? i18n.t("rt.snippetsNoMatch", { query: snippetQuery.trim() }) : "";
+  $("snippet-count").textContent = i18n.t("rt.snippetCount", { used: all.length, count: SnippetsLib.SNIPPET_MAX });
   $("snippet-new").disabled = all.length >= SnippetsLib.SNIPPET_MAX;
 }
 
 function renderSnippetPreview() {
   const { content } = snippetDraft();
   // The clipboard is only known when you dictate; the preview shows where it goes.
-  $("snippet-preview").textContent = SnippetsLib.renderSnippet(content, { clipboard: "‹clipboard›", now: new Date() });
+  $("snippet-preview").textContent = SnippetsLib.renderSnippet(content, {
+    clipboard: i18n.t("rt.snippetClipboardPlaceholder"), now: new Date(),
+  });
 }
 
 function showSnippetError(message) {
@@ -164,8 +178,7 @@ function openSnippetEditor(record) {
   snippetEditing = { id: record ? record.id : null };
   $("snippet-triggers").value = record ? record.triggers.join("\n") : "";
   $("snippet-content").value = record ? record.content : "";
-  $("snippet-editor-title").textContent = record ? "Edit snippet" : "New snippet";
-  $("snippet-apply").textContent = record ? "Update snippet" : "Add snippet";
+  labelSnippetEditor();
   $("snippet-delete").hidden = !record;
   $("snippet-editor").hidden = false;
   showSnippetError("");
@@ -173,6 +186,21 @@ function openSnippetEditor(record) {
   renderSnippets();
   $("snippet-triggers").focus();
 }
+
+// The editor's heading and button: new or an existing snippet.
+function labelSnippetEditor() {
+  const existing = snippetEditing?.id != null;
+  $("snippet-editor-title").textContent = existing ? i18n.t("rt.editSnippet") : i18n.t("rt.newSnippet");
+  $("snippet-apply").textContent = existing ? i18n.t("rt.updateSnippet") : i18n.t("rt.addSnippet");
+}
+i18n.onChange(() => {
+  if (!current) return;
+  renderSnippets();
+  if (snippetEditing) {
+    labelSnippetEditor();
+    renderSnippetPreview();
+  }
+});
 
 function closeSnippetEditor() {
   snippetEditing = null;

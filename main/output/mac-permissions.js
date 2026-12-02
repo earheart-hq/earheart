@@ -145,10 +145,22 @@ async function fixPastePermissions(p = macPermissions) {
 // Passive state for the settings window's refocus check: never resets or
 // opens anything. `automation` is only probed once Accessibility is on, so the
 // UI can move on to the next blocker after the user flips the first toggle.
-async function checkPastePermissions(p = macPermissions) {
-  if (!p.accessibilityTrusted()) return { granted: false, accessibility: false };
-  const automation = await p.automationStatus();
-  return { granted: automation === "granted", accessibility: true, automation };
+// Checks that overlap share one probe: an unanswered Automation prompt holds it
+// for up to OSASCRIPT_TIMEOUT_MS, and each refocus meanwhile would otherwise
+// start another osascript.
+const checksInFlight = new WeakMap();
+
+/** @param {Pick<typeof macPermissions, "accessibilityTrusted" | "automationStatus">} [p] */
+function checkPastePermissions(p = macPermissions) {
+  const running = checksInFlight.get(p);
+  if (running) return running;
+  const check = (async () => {
+    if (!p.accessibilityTrusted()) return { granted: false, accessibility: false };
+    const automation = await p.automationStatus();
+    return { granted: automation === "granted", accessibility: true, automation };
+  })().finally(() => checksInFlight.delete(p));
+  checksInFlight.set(p, check);
+  return check;
 }
 
 // Which build the automatic stale-grant repair last ran for. Its own file, not

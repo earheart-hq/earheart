@@ -63,19 +63,43 @@ function guardNavigation(webContents, { onBlocked = () => {} } = {}) {
 }
 
 // Microphone and clipboard-write are the only permissions the renderer asks
-// for, and only the app's own pages may have them.
-const GRANTED_PERMISSIONS = new Set(["media", "clipboard-sanitized-write"]);
+// for, and only the app's own pages may have them. The microphone goes only
+// to the pages that open one (the overlay records; Settings and the wizard
+// run the microphone picker and test), and never with a camera.
+const MEDIA_PAGES = new Set(["overlay.html", "settings.html", "wizard.html"]);
 
-function shouldGrantPermission(permission, requestingUrl) {
-  return GRANTED_PERMISSIONS.has(permission) && isAppPage(requestingUrl);
+/**
+ * @param {string} permission
+ * @param {string | undefined} requestingUrl
+ * @param {string[]} [mediaTypes] what a `media` request or check is for
+ */
+function shouldGrantPermission(permission, requestingUrl, mediaTypes = []) {
+  if (!isAppPage(requestingUrl)) return false;
+  if (permission === "clipboard-sanitized-write") return true;
+  if (permission !== "media") return false;
+  const page = path.basename(fileURLToPath(new URL(/** @type {string} */ (requestingUrl))));
+  return MEDIA_PAGES.has(page) && !mediaTypes.includes("video");
 }
 
-// Install the permission policy on a session. details.requestingUrl is the
-// URL the asking frame last loaded; fall back to the page's own URL.
+// Install the permission policy on a session, for requests and checks alike:
+// without a check handler Electron answers every check
+// (navigator.permissions.query, microphone labels) with true, for any page.
+// details.requestingUrl is the URL the asking frame last loaded; fall back to
+// the page's own URL. Device pickers (WebUSB, HID, serial) are never needed.
+/** @param {Electron.Session} session */
 function installPermissionHandler(session) {
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    callback(shouldGrantPermission(permission, details?.requestingUrl || webContents?.getURL()));
+    const { mediaTypes } = /** @type {{mediaTypes?: string[]}} */ (details || {});
+    callback(shouldGrantPermission(permission, details?.requestingUrl || webContents?.getURL(), mediaTypes));
   });
+  session.setPermissionCheckHandler((webContents, permission, _origin, details) =>
+    shouldGrantPermission(
+      permission,
+      details?.requestingUrl || webContents?.getURL(),
+      details?.mediaType ? [details.mediaType] : []
+    )
+  );
+  session.setDevicePermissionHandler(() => false);
 }
 
 // No undisclosed outbound calls: on Windows and Linux, Chromium's spellchecker
@@ -94,7 +118,26 @@ function disableSpellchecker(session) {
   }
 }
 
+// The application menu for a packaged build. Electron's default menu keeps
+// View > Reload and Toggle DevTools reachable (Alt shows a hidden menu bar):
+// a reload drops a correction draft or a half-done wizard with no confirm, and
+// DevTools hand the window's bridge to whoever is at the keyboard. This keeps
+// what the default gives the keyboard otherwise, minus View (reload, DevTools,
+// zoom, full screen) and Help: on macOS the app menu (Hide, Quit); File (Close
+// Window on macOS, Quit elsewhere); Edit, without which Cmd+C/V/X/A do nothing
+// in a macOS text field; and Window (minimize).
+/** @param {NodeJS.Platform} platform */
+function appMenuTemplate(platform) {
+  return /** @type {Electron.MenuItemConstructorOptions[]} */ ([
+    ...(platform === "darwin" ? [{ role: "appMenu" }] : []),
+    { role: "fileMenu" },
+    { role: "editMenu" },
+    { role: "windowMenu" },
+  ]);
+}
+
 module.exports = {
+  appMenuTemplate,
   isAppPage,
   guardNavigation,
   shouldGrantPermission,

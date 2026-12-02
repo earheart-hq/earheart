@@ -39,6 +39,18 @@ async function checkPalette({ waitFor, check, invokeHandlers }) {
     key(form, "K", [process.platform === "darwin" ? "meta" : "control"]);
     await opened();
     check("Commands shortcut focuses its named combobox", await run('document.activeElement.id === "search" && !!document.querySelector("label[for=search]")'));
+    // Commands loads the i18n client: a locale state retexts its static copy
+    // and accessible names in place (the draft Romanian catalog, page only).
+    const retexted = JSON.parse(await run(`(() => {
+      EarheartLocales.ro = ${JSON.stringify(require("../renderer/locales/ro.js"))};
+      i18n.apply({ locale: "ro", rev: 1e9 });
+      const out = { lang: document.documentElement.lang, h1: document.querySelector("h1").textContent,
+        close: document.getElementById("close").getAttribute("aria-label") };
+      i18n.apply({ locale: "en", rev: 1e9 + 1 });
+      return JSON.stringify(out);
+    })()`));
+    check("Commands follows the UI language (static copy and accessible names)",
+      retexted.lang === "ro" && retexted.h1 === "Comenzi" && retexted.close === "Închide Comenzile", JSON.stringify(retexted));
     palette.open(); check("repeated Commands opens use a singleton", creates === 1);
     key(win, "End");
     await waitFor(() => run('search.getAttribute("aria-activedescendant") === document.querySelector("[role=option]:last-child").id'), "End did not select last result");

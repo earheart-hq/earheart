@@ -57,8 +57,8 @@ const ROLES = {
     ],
   },
   palette: {
-    LISTEN: [], SEND: [],
-    INVOKE: ["palette:query", "palette:execute", "palette:close"],
+    LISTEN: ["i18n:changed"], SEND: [],
+    INVOKE: ["i18n:get", "palette:query", "palette:execute", "palette:close"],
   },
   settings: {
     LISTEN: [
@@ -128,9 +128,10 @@ const ROLES = {
   // nothing about settings, history or models. Each handler in
   // main/commands/ipc.js also checks that the sender IS this window.
   command: {
-    LISTEN: ["command:state"],
+    LISTEN: ["i18n:changed", "command:state"],
     SEND: [],
     INVOKE: [
+      "i18n:get",
       "command:get",
       "command:stop",
       "command:cancel",

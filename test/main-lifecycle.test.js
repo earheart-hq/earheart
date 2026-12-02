@@ -68,6 +68,8 @@ async function loadMain(
     // (a key this app already holds is refused, as Electron does).
     bindCommandHotkey = false,
     loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
+    isPackaged = false,
+    deliver = {}, // overrides for main/output/deliver
   } = {}
 ) {
   const events = [];
@@ -118,6 +120,11 @@ async function loadMain(
           appHandlers[event] = handler;
         },
         whenReady: () => Promise.resolve(),
+        isPackaged,
+      },
+      Menu: {
+        buildFromTemplate: (template) => ({ template }),
+        setApplicationMenu: (menu) => events.push(`setApplicationMenu:${menu.template.map((m) => m.role).join(",")}`),
       },
       dialog: {
         showErrorBox: (title, content) => events.push(`errorBox:${title}:${content}`),
@@ -127,6 +134,8 @@ async function loadMain(
           setPermissionRequestHandler: (handler) => {
             permissionHandler = handler;
           },
+          setPermissionCheckHandler() {},
+          setDevicePermissionHandler() {},
           setSpellCheckerEnabled: (on) => events.push(`spellchecker:${on}`),
           setSpellCheckerLanguages: (langs) => events.push(`spellchecker-languages:${langs.length}`),
         },
@@ -299,6 +308,9 @@ async function loadMain(
         return false;
       },
       repairPastePermissions: async () => {},
+      restorePending: () => false,
+      settlePendingRestore: async () => {},
+      ...deliver,
     },
     "./engines/host": {
       createHost: () => ({ request: async () => ({ stt: true, cleanup: true }), stop() {} }),
@@ -358,6 +370,19 @@ test("a second instance that loses the lock exits without starting the app", asy
   const { events, appHandlers } = await loadMain({ gotLock: false });
   assert.deepStrictEqual(events, ["requestSingleInstanceLock", "app.exit:0"]);
   assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+});
+
+// The default menu's View > Reload and Toggle DevTools stay reachable in a
+// packaged build (Alt shows the hidden menu bar): reload drops a correction
+// draft with no confirm. Development keeps the default menu.
+test("a packaged build replaces the default menu; development keeps it", async () => {
+  const packaged = await loadMain({ isPackaged: true });
+  const installed = packaged.events.filter((e) => e.startsWith("setApplicationMenu:"));
+  assert.strictEqual(installed.length, 1, packaged.events.join(", "));
+  assert.match(installed[0], /editMenu/);
+  assert.doesNotMatch(installed[0], /viewMenu/);
+  const dev = await loadMain();
+  assert.ok(!dev.events.some((e) => e.startsWith("setApplicationMenu:")));
 });
 
 test("the first instance forwards a second instance's --toggle and --pause", async () => {
@@ -684,6 +709,54 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
   prevented = false;
   appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
   assert.strictEqual(prevented, false);
+});
+
+// Quitting inside a paste's 1 s restore window left the transcript on the
+// clipboard (and on X11 without a clipboard manager, no clipboard at all).
+test("quitting inside a paste's restore window puts the clipboard back first, then quits", async () => {
+  let pending = true;
+  let finish;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        events.push("deliver.settle");
+        pending = false;
+        return new Promise((resolve) => { finish = resolve; });
+      },
+    },
+  });
+  events.length = 0;
+  let prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
+  prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, false, "the second pass lets the quit through");
+});
+
+test("a clipboard restore that never settles holds the quit only briefly", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pending = true;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        pending = false;
+        return new Promise(() => {});
+      },
+    },
+  });
+  events.length = 0;
+  appHandlers["before-quit"]({ preventDefault() {} });
+  assert.ok(!events.includes("app.quit"));
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
 });
 
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {
