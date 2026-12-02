@@ -117,14 +117,14 @@ const INVOKE = union("INVOKE");
 // below holds that assumption.
 const invokedBy = (source) =>
   new Set([
-    ...channels(source, /earheart\.invoke\(\s*"([a-z0-9:-]+)"/g),
+    ...channels(source, /earheart\s*\.invoke\(\s*"([a-z0-9:-]+)"/g),
     // Settings' invokeSafe (renderer/settings/models.js) wraps earheart.invoke.
     ...channels(source, /invokeSafe\(\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /channel:\s*"([a-z0-9:-]+)"/g),
   ]);
-const listenedBy = (source) => channels(source, /earheart\.on\(\s*"([a-z0-9:-]+)"/g);
-const sentBy = (source) => channels(source, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
+const listenedBy = (source) => channels(source, /earheart\s*\.on\(\s*"([a-z0-9:-]+)"/g);
+const sentBy = (source) => channels(source, /earheart\s*\.send\(\s*"([a-z0-9:-]+)"/g);
 const invoked = invokedBy(renderer);
 const handled = channels(main, /ipcMain\.handle\(\s*"([a-z0-9:-]+)"/g);
 
@@ -282,7 +282,7 @@ function functionSource(source, name) {
 // caught only by the heavier settings smoke. Compare the success return's
 // fields with the fields removeCustomModel reads off the result.
 test("every models:remove-custom result field Settings reads is one main returns", () => {
-  const start = main.indexOf('ipcMain.handle("models:remove-custom"');
+  const start = main.search(/ipcMain\.handle\(\s*"models:remove-custom"/);
   assert.notStrictEqual(start, -1, "models:remove-custom handler must exist");
   const handler = main.slice(start, main.indexOf("ipcMain.handle(", start + 1));
   const success = /return \{ ok: true, ([^}]*)\}/.exec(handler);

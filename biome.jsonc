@@ -6,19 +6,37 @@
     "useIgnoreFile": true
   },
   "files": {
+    "includes": ["**", "!**/node_modules", "!**/dist", "!stt-server", "!docs/videos", "!.claude"]
+  },
+  // Matches the hand-written style: 2-space indent, double quotes,
+  // semicolons, trailing commas where ES5 allows them, and 120 columns (the
+  // width nearly every line already kept to). Code and stylesheets only:
+  // the pages' markup is matched literally by contract tests and its text
+  // nodes are whitespace-sensitive; docs, workflows and data JSON keep their
+  // own layout. page-ids.d.ts is generated (scripts/gen-page-ids.js), and a
+  // test compares it with the generator's output byte for byte.
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120,
     "includes": [
       "**",
-      "!**/node_modules",
-      "!**/dist",
-      "!stt-server",
-      "!docs/videos",
-      "!.claude"
+      "!**/*.html",
+      "!**/*.md",
+      "!**/*.yml",
+      "!**/*.yaml",
+      "!**/*.json",
+      "!renderer/types/page-ids.d.ts"
     ]
   },
-  // Off until one dedicated reformat commit, so turning it on does not
-  // collide with in-flight work across many files.
-  "formatter": {
-    "enabled": false
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "es5",
+      "arrowParentheses": "always"
+    }
   },
   "assist": {
     "enabled": false
@@ -66,12 +84,7 @@
     },
     {
       // These strip control characters from text on purpose.
-      "includes": [
-        "main/engines/registry.js",
-        "renderer/aliases.js",
-        "renderer/snippets.js",
-        "renderer/vocabulary.js"
-      ],
+      "includes": ["main/engines/registry.js", "renderer/aliases.js", "renderer/snippets.js", "renderer/vocabulary.js"],
       "linter": {
         "rules": { "suspicious": { "noControlCharactersInRegex": "off" } }
       }

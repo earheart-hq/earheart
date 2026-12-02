@@ -60,7 +60,7 @@ test("exported release helpers document their contracts", () => {
 });
 
 test("release selection parses changelog markers through one shared traversal", () => {
-  assert.equal(autoReleaseScript.match(/releaseNotes\.parseChangelog/g)?.length, 1);
+  assert.equal(autoReleaseScript.match(/releaseNotes\s*\.parseChangelog/g)?.length, 1);
 });
 
 test("contract sources normalize Windows checkout newlines", () => {

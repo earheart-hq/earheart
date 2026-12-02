@@ -30,13 +30,15 @@ function declaredRoles() {
   let kind = null;
   for (const line of block[1].split("\n")) {
     const roleLine = /^ {2}([a-z]+): \{$/.exec(line);
-    const kindLine = /^ {4}(listen|send|invoke):( never;)?$/.exec(line);
+    const kindLine = /^ {4}(listen|send|invoke):((?: "[^"]+"(?: \|)?)*|( never))?;?$/.exec(line);
     const channelLine = /^ {6}\| "([^"]+)";?$/.exec(line);
     if (roleLine) {
       role = { LISTEN: [], SEND: [], INVOKE: [] };
       roles[roleLine[1]] = role;
     } else if (kindLine) {
       kind = kindLine[1].toUpperCase();
+      // A short union fits on the kind's own line: `listen: "a" | "b";`.
+      for (const [, channel] of (kindLine[2] || "").matchAll(/"([^"]+)"/g)) role[kind].push(channel);
     } else if (channelLine) {
       role[kind].push(channelLine[1]);
     } else {

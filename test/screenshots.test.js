@@ -19,7 +19,7 @@ const source = fs.readFileSync(path.join(__dirname, "..", "scripts", "screenshot
 
 test("screenshots.js runs its body through a catch that exits non-zero", () => {
   assert.match(source, /^async function main\(\) \{/m, "the body is a named main()");
-  const wiring = source.match(/app\.whenReady\(\)\.then\(main\)\.catch\(\(err\) => \{([\s\S]*?)\n\}\);/);
+  const wiring = source.match(/app\s*\.whenReady\(\)\s*\.then\(main\)\s*\.catch\(\(err\) => \{([\s\S]*?)\n\s*\}\);/);
   assert.ok(wiring, "whenReady runs main with a catch");
   assert.match(wiring[1], /console\.error\(/, "the catch prints the error");
   assert.match(wiring[1], /app\.exit\(1\)/, "the catch exits 1");
