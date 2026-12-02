@@ -13,6 +13,7 @@ const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
  * @typedef {{kind?: string, modelId?: string, owner?: string, join?: boolean, url?: string, variant?: string}} ModelRequest
  */
 
+/** @param {import("../ipc-guard").IpcDeps} deps */
 function createModelsIpc(deps) {
   const {
     ipcMain: rawIpcMain, shell, settings, windows, engines, route, logger,
@@ -269,7 +270,7 @@ function createModelsIpc(deps) {
 
     ipcMain.handle("models:download", (event, request) => startDownload(request));
 
-    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = /** @type {ModelRequest} */ ({})) => {
+    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = /** @type {IpcInvokeContract["models:cancel"]["payload"]} */ ({})) => {
       const entry = downloads.get(modelKey(kind, modelId));
       if (entry && (owner === undefined || owner === entry.owner)) entry.controller.abort();
       return { ok: true };

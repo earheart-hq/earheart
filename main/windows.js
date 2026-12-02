@@ -211,14 +211,14 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
+  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof x !== "number" || typeof y !== "number") return;
     const [winX, winY] = win.getPosition();
     overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
   });
 
-  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
+  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -255,7 +255,7 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = /** @type {{height?: number}} */ ({})) => {
+  ipcMain.on("overlay:resize", (event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof height !== "number") return;
     const [w, h] = win.getSize();
@@ -630,11 +630,20 @@ function hideOverlay() {
   }, OVERLAY_FADE_MS);
 }
 
+/**
+ * A main → page push, typed from the IPC contract (types/ipc-contract.d.ts),
+ * the one the pages' `earheart.on` is typed from: the channel's payload, or
+ * none for a channel that carries none.
+ *
+ * @typedef {<C extends IpcEventChannel>(channel: C, ...payload: IpcArgsOf<IpcEventContract[C]>) => void} EventSender
+ */
+
+/** @type {EventSender} */
 function sendToOverlay(channel, payload) {
   if (
     overlayRendererReloading &&
     channel === "pipeline:status" &&
-    payload?.status === "error"
+    /** @type {IpcPipelineStatus} */ (payload)?.status === "error"
   ) {
     pendingOverlayStatus = { channel, payload };
     return;
@@ -866,6 +875,7 @@ function closeCommand() {
   commandWindow = null;
 }
 
+/** @type {EventSender} */
 function sendToCommand(channel, payload) {
   if (alive(commandWindow)) commandWindow.webContents.send(channel, payload);
 }
@@ -900,12 +910,14 @@ function closeSettings() {
   if (alive(settingsWindow)) settingsWindow.close();
 }
 
+/** @type {EventSender} */
 function sendToSettings(channel, payload) {
   if (alive(settingsWindow)) settingsWindow.webContents.send(channel, payload);
 }
 
 // Send to the Settings and wizard windows only — for payloads that carry the
 // full settings (API keys included), which the overlay has no use for.
+/** @type {EventSender} */
 function sendToForms(channel, payload) {
   for (const win of [settingsWindow, wizardWindow]) {
     if (alive(win)) win.webContents.send(channel, payload);
@@ -914,6 +926,7 @@ function sendToForms(channel, payload) {
 
 // Send to every live window. Used for events both the wizard and Settings care
 // about (e.g. model download progress) so whichever is open stays in sync.
+/** @type {EventSender} */
 function broadcast(channel, payload) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (alive(win)) win.webContents.send(channel, payload);

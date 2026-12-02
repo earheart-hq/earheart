@@ -289,6 +289,8 @@ function summary(opts = {}) {
  * Start counting again from today. Written at once (an explicit user action,
  * allowed even over a newer version's file); on failure the counts in memory
  * stay as they were, so the screen never claims a reset the disk didn't take.
+ *
+ * @returns {IpcOk | IpcFailure} the usage:reset reply
  */
 function reset(now = new Date()) {
   const fresh = emptyState(localDayKey(now));

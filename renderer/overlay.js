@@ -1415,7 +1415,7 @@ earheart.on("record:start", startRecording);
 // The matched destination rule, shown while recording (#336). textContent
 // only: the label holds a user-supplied host. Dropped for a stale take.
 const destinationEl = document.getElementById("destination");
-earheart.on("record:destination", ({ sid, label } = {}) => {
+earheart.on("record:destination", ({ sid, label }) => {
   if (sid !== currentSid || typeof label !== "string" || !label) return;
   destinationEl.textContent = label.slice(0, 120);
   destinationEl.hidden = false;
