@@ -93,8 +93,9 @@ const DEFAULTS = {
   enterToStop: false,
   // Launch Earheart automatically at login (it lands in the tray, ready for
   // the hotkey). Pushed to the OS by main/autostart.js — a native login item
-  // on Windows/macOS, an XDG autostart .desktop file on Linux — on save, and
-  // reconciled on every startup.
+  // on Windows/macOS, an XDG autostart .desktop file on Linux — on save. At
+  // launch it is only refreshed while both this and the OS have it on, so a
+  // login item the user removed in the OS stays removed.
   startOnBoot: false,
   // "system" (follow the OS), "light" or "dark" — every window's palette,
   // applied by main/appearance.js. Anything else reads as "system".

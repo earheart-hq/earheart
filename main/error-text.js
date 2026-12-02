@@ -19,6 +19,9 @@ const KEYS = new Set([
   "commands.modelMissing",
   "error.cleanupTooLong",
   "error.cleanupInstructionsTooLong",
+  "error.downloadStalled",
+  "error.diskSpace",
+  "error.diskFull",
 ]);
 
 // Our own cleanup failures, by the code they cross the engine worker's process

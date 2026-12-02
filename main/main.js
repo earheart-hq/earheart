@@ -239,10 +239,11 @@ function main() {
     // later save (engines/catalog.js).
     bindCustomModels(settings);
 
-    // Reconcile the OS login item with the saved setting on every launch, so a
-    // moved AppImage or an externally-cleared registration self-heals.
+    // Refresh the login item's launch command (a moved AppImage) while it is
+    // on both here and in the OS. A login item the user turned off in the OS
+    // stays off: only a save in Settings writes it (main/autostart.js).
     try {
-      autostart.apply(cfg.startOnBoot);
+      autostart.reconcile(cfg.startOnBoot);
     } catch (err) {
       logger.warn(`could not apply start-on-boot: ${err.message}`);
     }

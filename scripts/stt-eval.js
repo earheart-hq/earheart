@@ -35,7 +35,7 @@
 // Earheart actually pastes.
 
 const { join: joinPath } = require("node:path");
-const { encodeWav, SAMPLE_RATE } = require("../main/util/wav");
+const { encodeWav, toPcm16Sample, SAMPLE_RATE } = require("../main/util/wav");
 
 /* ---------------- normalisation ---------------- */
 
@@ -946,8 +946,8 @@ function levelGain(samples) {
 
 /**
  * Re-encode a mono WAV as the exact PCM16 bytes Earheart's overlay produces
- * (renderer/overlay.js: clamp to [-1, 1], scale by 0x8000 below zero and
- * 0x7fff above, truncate into an Int16Array), so the engine worker parses it
+ * (renderer/overlay.js, the same convention as main's toPcm16Sample:
+ * round(x·32768) clamped to the Int16 range), so the engine worker parses it
  * with its own wavToFloat32. Accepts IEEE float32 (FLEURS) or PCM16. With
  * `level: true` the samples are first normalised (see levelGain).
  * @returns {{ wav: Buffer, pcm: Int16Array, sampleRate: number, gain: number }}
@@ -999,8 +999,7 @@ function toPcm16Wav(buf, { level = false } = {}) {
     return { wav: encodeWav(pcm, SAMPLE_RATE), pcm, sampleRate: SAMPLE_RATE, gain };
   }
   for (let i = 0; i < floats.length; i++) {
-    const s = Math.max(-1, Math.min(1, floats[i] * gain));
-    pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    pcm[i] = toPcm16Sample(floats[i] * gain);
   }
   return { wav: encodeWav(pcm, SAMPLE_RATE), pcm, sampleRate: SAMPLE_RATE, gain };
 }

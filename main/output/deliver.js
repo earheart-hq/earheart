@@ -38,6 +38,7 @@ const { t } = require("../i18n");
 const fs = require("node:fs");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
+const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
 const { terminalKind, x11Identity, macSecureInputActive } = require("../util/focus-target");
 const {
   accessibilityTrusted, automationStatus, resetMacPermission,
@@ -233,7 +234,7 @@ async function simulatePaste(signal, targetApp, target = {}) {
     // signal lets Cancel kill the waiting child instead of leaving it to fire
     // Cmd+V into whatever is focused once the dialog is finally answered.
     const out = await execFileAsync(
-      "osascript",
+      OSASCRIPT,
       [...PASTE_SCRIPT, String(process.pid), macRestoreTarget(targetApp)],
       { timeout: OSASCRIPT_TIMEOUT_MS, signal }
     );
@@ -241,12 +242,11 @@ async function simulatePaste(signal, targetApp, target = {}) {
     return outcome === "lost" || outcome === "restored" ? outcome : "pasted";
   } else if (process.platform === "win32") {
     if (signal?.aborted) throw abortedError();
-    await execFileAsync("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-    ], { signal });
+    await execFileAsync(
+      powershellPath(),
+      powershellArgs("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')"),
+      { signal }
+    );
   } else {
     await simulatePasteLinux(signal, { terminal: target.kind === "terminal" });
   }
@@ -425,6 +425,19 @@ let restoring = Promise.resolve();
  * a paste has been consumed, and the keystroke has long been sent. Never
  * rejects.
  */
+// Called, synchronously, before deliver() writes the clipboard.
+const clipboardWriteHooks = new Set();
+
+/**
+ * Run `hook` before every deliver() clipboard write (commands/index.js ends
+ * the selection capture's late-copy watch with it). → a function that removes it.
+ * @param {() => void} hook
+ */
+function beforeClipboardWrite(hook) {
+  clipboardWriteHooks.add(hook);
+  return () => clipboardWriteHooks.delete(hook);
+}
+
 /** True while a paste's restore is armed: quit settles it first (main.js). */
 function restorePending() {
   return pendingRestore !== null;
@@ -494,6 +507,9 @@ async function secureInputOn(signal) {
  */
 async function deliver(text, cfg, signal, { targetApp = null } = {}) {
   if (signal?.aborted) return { method: "cancelled" };
+  // Whoever watches the clipboard for another app's late write (a voice
+  // command's selection capture) must not take this one for it.
+  for (const hook of clipboardWriteHooks) hook();
   // A restore scheduled by a previous dictation must not fire under this one,
   // but its promise still stands: put the user's contents back now, before
   // this dictation takes its own snapshot — otherwise re-dictating within the
@@ -614,6 +630,7 @@ module.exports = {
   snapshotClipboard,
   restoreSnapshot,
   settlePendingRestore,
+  beforeClipboardWrite,
   restorePending,
   forgetOwnPrimary,
   commandExists,

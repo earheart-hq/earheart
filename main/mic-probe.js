@@ -15,6 +15,7 @@
 // output resolves to []. Callers read the cache and refresh in the background.
 
 const { execFileAsync } = require("./util/exec-file");
+const { powershellPath, powershellArgs } = require("./util/system-tools");
 const { guardIpc } = require("./ipc-guard");
 
 const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
@@ -112,7 +113,7 @@ function commandFor(platform) {
   if (platform === "linux") return { cmd: "pactl", args: ["-f", "json", "list", "sources"], parse: parsePactlSources, env: { LC_ALL: "C" } };
   if (platform === "darwin") return { cmd: "system_profiler", args: ["SPAudioDataType", "-json"], parse: parseSystemProfiler };
   if (platform === "win32") {
-    return { cmd: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", PS_COMMAND], parse: parsePnpDevices };
+    return { cmd: powershellPath(), args: powershellArgs(PS_COMMAND), parse: parsePnpDevices };
   }
   return null;
 }

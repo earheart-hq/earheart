@@ -7,6 +7,8 @@
 // Every probe is an exec of a platform tool, injected by the caller so it is
 // testable without an OS.
 
+const { OSASCRIPT } = require("./system-tools");
+
 // Terminal emulators. Matched, lowercased and without ".exe", against the X11
 // WM_CLASS, the window's process name (/proc comm is cut to 15 characters,
 // hence "gnome-terminal-") or the Windows process name.
@@ -94,7 +96,7 @@ async function x11Identity({ exec, hasCommand, readFile }, signal) {
  */
 async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
   try {
-    const out = await exec("osascript", ["-l", "JavaScript", "-e",
+    const out = await exec(OSASCRIPT, ["-l", "JavaScript", "-e",
       "ObjC.import('Carbon'); $.IsSecureEventInputEnabled() ? 'secure' : 'open'"], { timeout, signal });
     return String(out).trim() === "secure";
   } catch (err) {

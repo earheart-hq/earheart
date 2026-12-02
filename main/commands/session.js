@@ -77,7 +77,7 @@ function classify(err, { timedOut, timeoutMs }) {
 /**
  * @param {object} deps
  * @param {() => Record<string, any>} deps.getConfig        settings.commands (read per command)
- * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>}} deps.selection
+ * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>, settle?(): void}} deps.selection  settle(): Earheart is about to write the clipboard
  * @param {{captureSupport(): {ok: boolean, reason?: string}, fingerprintSupport(): {ok: boolean, reason?: string}, fingerprint(signal?: AbortSignal): Promise<{id: string, label?: string}|null>}} deps.platform
  * @param {(request: object, signal: AbortSignal) => Promise<string>} deps.transform
  * @param {(handlers: {onTranscript: Function, onEnd: Function}) => number|false} deps.startRecording  pipeline: returns the recording sid
@@ -352,6 +352,7 @@ function createCommandSession(deps) {
   async function copy(commandId) {
     const c = current(commandId);
     if (!c || c.output === null || (c.phase !== "ready" && c.phase !== "applied")) return { ok: false, stale: !c };
+    deps.selection.settle?.(); // our own write is no late copy to undo
     await deps.writeClipboard(c.output);
     set({ notice: "Copied to the clipboard" });
     return { ok: true };
@@ -397,6 +398,7 @@ function createCommandSession(deps) {
         if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
         if (again.ok || again.reason !== "empty") return blocked(DRIFT);
       }
+      deps.selection.settle?.(); // the paste writes the clipboard: no late copy to undo
       const result = await deps.paste(c.output, signal);
       if (cmd !== c || signal.aborted || result.method === "cancelled") return { ok: false, cancelled: true };
       if (result.method === "paste" || result.method === "paste-copy") {

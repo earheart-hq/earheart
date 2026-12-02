@@ -14,6 +14,7 @@ const assert = require("node:assert");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -78,7 +79,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes
 
 function loadUpdates(
   t,
-  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false, shell = {} } = {}
+  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false, guard, shell = {} } = {}
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -145,6 +146,8 @@ function loadUpdates(
     [resolveFrom("./services/update-feed")]: realFeedGate
       ? feed
       : { ...feed, resolveFeedBase: () => ({ base: feedUrl, overridden: true, ignored: null }) },
+    // The download guards with test-sized limits (idle interval, free space).
+    ...(guard ? { [resolveFrom("./util/download-guard")]: guard } : {}),
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
       DEFAULT_CLEANUP_MODEL: "cleanup-default",
@@ -187,6 +190,7 @@ function loadUpdates(
   return {
     updates,
     root,
+    feedDir,
     temp,
     stagingDir,
     staged: path.join(stagingDir, assetName),
@@ -270,6 +274,96 @@ test("a download larger than the feed's size fails and leaves nothing staged", a
   assert.strictEqual(s.status, "error");
   assert.match(s.error, /larger than expected/);
   assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+// #427 audit 05 L2: a half-open connection must not hold the banner at
+// "Downloading 43%" (and block check()) for minutes: with no bytes for the idle
+// interval the download fails as stalled, an error rather than a cancel.
+test("an update download that stops sending bytes fails as stalled", { timeout: 10000 }, async (t) => {
+  const realGuard = require("../main/util/download-guard");
+  const ctx = loadUpdates(t, {
+    realFeedGate: true,
+    guard: { ...realGuard, DOWNLOAD_IDLE_MS: 150 },
+  });
+  const server = http.createServer((req, res) => {
+    const file = path.join(ctx.feedDir, decodeURIComponent(req.url.slice(1)));
+    if (!fs.existsSync(file)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    const body = fs.readFileSync(file);
+    res.setHeader("content-length", body.length);
+    if (file.endsWith(".yml")) res.end(body);
+    else res.write(body.subarray(0, 4)); // then silence, connection open
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  process.env.EARHEART_UPDATE_FEED = `http://127.0.0.1:${server.address().port}/`;
+  ctx.updates.init({});
+
+  const started = Date.now();
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error", "a stall is an error, not a silent return to available");
+  assert.match(s.error, /stopped receiving data/);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+// L3: an update that cannot fit is refused up front in plain words, and a disk
+// that fills mid-stream is reported the same way, never as raw ENOSPC text.
+test("an update that cannot fit on the disk is refused before downloading", async (t) => {
+  const realGuard = require("../main/util/download-guard");
+  const asked = [];
+  const ctx = loadUpdates(t, {
+    guard: {
+      ...realGuard,
+      ensureFreeSpace: (dir, needed) => {
+        asked.push(needed);
+        return realGuard.ensureFreeSpace(dir, needed, { statfs: async () => ({ bavail: 0, bsize: 4096 }) });
+      },
+    },
+  });
+  ctx.updates.init({});
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.doesNotMatch(s.error, /ENOSPC/);
+  assert.match(s.error, /space/i);
+  assert.deepStrictEqual(asked, [ASSET_BYTES.length]);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+test("a disk that fills during an update download is reported in plain words", async (t) => {
+  const ctx = loadUpdates(t);
+  ctx.updates.init({});
+  const { Writable } = require("node:stream");
+  const { createWriteStream } = fs;
+  fs.createWriteStream = (file, ...rest) =>
+    String(file).endsWith(".part")
+      ? new Writable({
+        write(_chunk, _enc, cb) {
+          cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+        },
+      })
+      : createWriteStream(file, ...rest);
+  t.after(() => {
+    fs.createWriteStream = createWriteStream;
+  });
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.doesNotMatch(s.error, /ENOSPC|no space left on device/);
+  assert.match(s.error, /disk filled up/);
 });
 
 test("a wrong sha512 fails with Checksum mismatch and leaves nothing staged", async (t) => {

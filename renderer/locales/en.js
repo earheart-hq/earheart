@@ -198,6 +198,11 @@
     "error.serviceAuth": "{service} error {status} — check the API key in Settings",
     "error.serviceStatus": "{service} error {status}",
 
+    // Download guards (main/util/download-guard.js): model and update downloads.
+    "error.downloadStalled": "The download stopped receiving data for {seconds} s. Check your connection, then try again.",
+    "error.diskSpace": "Not enough free disk space: the download needs about {needed} more and only {available} is free. Free up some space, then try again.",
+    "error.diskFull": "The disk filled up during the download. Free up some space, then try again.",
+
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",
