@@ -222,6 +222,7 @@ const { countWords: realCountWords } = require("../main/usage");
 // The failed-take notice names the tray menu, or the menu bar icon on macOS.
 const TRAY = process.platform === "darwin" ? "the menu bar icon" : "the tray menu";
 
+const { statusError } = require("../main/services/transport-error");
 const exited = () => Object.assign(new Error("engine process exited"), { code: "ENGINE_EXITED", exitCode: 134 });
 
 // A pipeline wired to recording fakes, driven through its real IPC handlers:
@@ -1004,7 +1005,8 @@ test("pipeline: a cleanup that keeps failing falls back to the raw text after th
     transcribe: async () => "keep these words",
     clean: async () => {
       attempts++;
-      throw Object.assign(new Error("Cleanup service error 503"), { status: 503 });
+      // As services/cleanup.js reports it: a keyed transport error.
+      throw statusError("Cleanup service", 503);
     },
   });
   await rig.dictate(speechWav(1));
@@ -2909,7 +2911,8 @@ test("pipeline: a failed command transcription is reported and never held for a 
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
 
-  assert.deepStrictEqual(events, [["end", sid, "error", "speech service is down"]]);
+  // The card gets keyed text, never the raw message (error-text.js).
+  assert.deepStrictEqual(events, [["end", sid, "error", GENERIC_ERROR]]);
   assert.strictEqual(rig.pipeline.getFailedTake(), null, "a retry would type the instruction as a dictation");
   assert.strictEqual(rig.pipeline.retryFailedTake(), false);
   assert.deepStrictEqual(rig.log.delivered, []);
@@ -2922,7 +2925,7 @@ test("pipeline: a command take that hears nothing, is cancelled or errors ends e
   let idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
-  assert.deepStrictEqual(events, [["end", sid, "error", "speech decoded to no text"]]);
+  assert.deepStrictEqual(events, [["end", sid, "error", GENERIC_ERROR]]);
 
   // Cancelled while recording; a second cancel reports nothing more.
   ({ rig, events, handlers } = commandRig({ transcribe: async () => "never" }));

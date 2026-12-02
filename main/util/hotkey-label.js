@@ -11,6 +11,7 @@
 
 const { isWaylandSession } = require("./session");
 const { formatHotkey } = require("../../renderer/hotkey-names");
+const { t } = require("../i18n");
 
 /**
  * Human-readable form of an Electron accelerator (renderer/hotkey-names.js
@@ -31,9 +32,7 @@ function prettyHotkey(accelerator, platform = process.platform) {
  * @returns {string} a clause to put inside parentheses after the error
  */
 function registrationHint(platform = process.platform, wayland = isWaylandSession()) {
-  return platform === "linux" && wayland
-    ? "already in use, or your desktop blocks global shortcuts — see the Wayland note in Settings"
-    : "already in use by another app";
+  return t(platform === "linux" && wayland ? "hotkey.hint.wayland" : "hotkey.hint.inUse");
 }
 
 module.exports = { prettyHotkey, registrationHint };

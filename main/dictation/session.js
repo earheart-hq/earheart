@@ -7,6 +7,7 @@
 // new take, retry and cancel.
 
 const { createStateMachine, phaseOf } = require("./state");
+const { emit } = require("../util/emit");
 
 // `onTransition(prev, next)` runs for every applied move, before anything
 // else; `onPhase(phase)` runs when the public phase changes, before the
@@ -52,7 +53,9 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
       // Capture ends with the recording phase, whichever way it leaves.
       if (after !== "recording") setCapturing(false);
       onPhase(after);
-      for (const listener of stateListeners) listener(after);
+      // A throwing listener (the tray, say) must neither silence the rest nor
+      // abort the transition that is already applied (audit M7).
+      emit(stateListeners, [after], logger, "state");
     },
   });
 
@@ -64,13 +67,7 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
   function setCapturing(live) {
     if (session.capturing === live) return;
     session.capturing = live;
-    for (const listener of captureListeners) {
-      try {
-        listener(live);
-      } catch (err) {
-        logger.warn("capture listener failed:", err);
-      }
-    }
+    emit(captureListeners, [live], logger, "capture");
   }
 
   // Report the end of a command take that produced no transcript (cancelled,
@@ -94,9 +91,15 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
     isCurrent: (sid) => sid === session.sid,
     setCapturing,
     endCommand,
-    onStateChange: (listener) => stateListeners.add(listener),
-    onCaptureChange: (listener) => captureListeners.add(listener),
+    // Each returns its unsubscribe, like settings.onChanged.
+    onStateChange: (listener) => subscribe(stateListeners, listener),
+    onCaptureChange: (listener) => subscribe(captureListeners, listener),
   });
+}
+
+function subscribe(set, listener) {
+  set.add(listener);
+  return () => set.delete(listener);
 }
 
 module.exports = { createSession };

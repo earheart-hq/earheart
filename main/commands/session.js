@@ -22,6 +22,7 @@ const {
   TRANSFORM_TRUNCATED_MESSAGE,
   TRANSFORM_EMPTY_MESSAGE,
 } = require("../util/transform-turn");
+const { describeError } = require("../error-text");
 
 const BUSY = new Set(["capturing", "recording", "transcribing", "transforming", "applying"]);
 
@@ -39,8 +40,10 @@ function classify(err, { timedOut, timeoutMs }) {
   const message = String(err?.message || "The command failed");
   if (message === TRANSFORM_TRUNCATED_MESSAGE) return { kind: "truncated", message };
   if (message === TRANSFORM_EMPTY_MESSAGE) return { kind: "empty", message: "The model returned no text" };
-  if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message };
-  return { kind: "failed", message };
+  // Anything else is shown as keyed text (error-text.js); the raw message
+  // is for the log.
+  if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message: describeError(err) };
+  return { kind: "failed", message: describeError(err) };
 }
 
 /**

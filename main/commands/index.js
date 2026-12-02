@@ -16,6 +16,7 @@ const deliver = require("../output/deliver");
 const logger = require("../util/logger");
 const hotkeys = require("../hotkeys");
 const { prettyHotkey, registrationHint } = require("../util/hotkey-label");
+const { t } = require("../i18n");
 const { createPlatform } = require("./platform");
 const { createSelectionCapture } = require("./selection");
 const { createCommandSession } = require("./session");
@@ -46,7 +47,7 @@ async function transform(request, signal) {
     // plain answer, not a worker error naming "cleanup".
     const readiness = engines.getCleanupReadiness({ enabled: true, engine: "builtin", builtin: all.cleanup.builtin });
     if (!readiness.ok) {
-      throw new Error("The local text model isn't downloaded yet. Download it in Settings → Cleanup, or set up a remote service in Settings → Commands.");
+      throw Object.assign(new Error(t("commands.modelMissing")), { i18n: { key: "commands.modelMissing" } });
     }
   }
   return route.transform(request, cfg, signal, {
@@ -136,9 +137,13 @@ function register(accelerator) {
   try {
     return globalShortcut.register(accelerator, () => { begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`)); })
       ? { ok: true }
-      : { ok: false, error: `Could not register "${prettyHotkey(accelerator)}" (${registrationHint()}).` };
+      : { ok: false, error: t("hotkey.registerFailed", { key: prettyHotkey(accelerator), hint: registrationHint() }) };
   } catch (err) {
-    return { ok: false, error: `Invalid hotkey "${prettyHotkey(accelerator)}": ${err.message}` };
+    // Electron's own accelerator parse error: local, short, clipped.
+    return {
+      ok: false,
+      error: t("hotkey.invalid", { key: prettyHotkey(accelerator), detail: String(err.message).slice(0, 120) }),
+    };
   }
 }
 

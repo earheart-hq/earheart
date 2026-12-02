@@ -6,6 +6,7 @@
 // for the log, never for interpolation.
 
 const { t } = require("./i18n");
+const { CLEAN_RUNAWAY_MESSAGE } = require("./util/clean-budget");
 
 const KEYS = new Set([
   "error.serviceTimeout",
@@ -15,6 +16,14 @@ const KEYS = new Set([
   "error.serviceRedirect",
   "error.serviceAuth",
   "error.serviceStatus",
+  "commands.modelMissing",
+]);
+
+// Fixed messages of our own that cross the engine worker's process boundary,
+// where an `i18n` property doesn't survive: matched whole, never interpolated.
+const MESSAGE_KEYS = new Map([
+  [CLEAN_RUNAWAY_MESSAGE, "error.cleanupRunaway"],
+  ["Cleanup returned no usable text", "error.cleanupEmpty"],
 ]);
 
 function describeError(err) {
@@ -26,6 +35,8 @@ function describeError(err) {
     }
     return t(i18n.key, params);
   }
+  const known = typeof err?.message === "string" && MESSAGE_KEYS.get(err.message);
+  if (known) return t(known);
   return t("error.generic");
 }
 

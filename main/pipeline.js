@@ -111,7 +111,7 @@ function setPaletteGuard(guard) { dismissPalette = guard; }
 function isPaletteIdle() { return session.state === "idle"; }
 function paletteBlocksDictation() {
   if (!dismissPalette()) return false;
-  notices.commands.show({ title: "Commands closed", body: "Focus your destination and press the dictation shortcut again." });
+  notices.commands.show({ title: t("pipeline.paletteClosed.title"), body: t("pipeline.paletteClosed.body") });
   return true;
 }
 
@@ -306,11 +306,12 @@ function stopRecording() {
 
 function onOverlayRendererGone() {
   if (!session.can("rendererGone")) return;
-  session.endCommand(session.sid, "error", "Recording lost because the overlay stopped unexpectedly");
+  const message = t("pipeline.overlayGone");
+  session.endCommand(session.sid, "error", message);
   session.next(); // invalidate any capture event from the dead renderer
   livePreview.cancel();
   session.dispatch("rendererGone");
-  overlayStatus("error", { message: "Recording lost because the overlay stopped unexpectedly" });
+  overlayStatus("error", { message });
 }
 
 function cancel() {
@@ -364,21 +365,15 @@ module.exports = {
   retranscribe: (id) => retranscription.retranscribe(id),
   discardFailedTake: () => failedTakes.discard(),
   getFailedTake: () => failedTakes.info(),
-  onFailedTakeChange: (listener) => {
-    failedTakes.onChange(listener);
-  },
+  onFailedTakeChange: (listener) => failedTakes.onChange(listener),
   cancel,
   onOverlayRendererGone,
   // The public phase: "idle", "recording" or "processing".
   getState: () => session.phase(),
   getUndelivered: () => processor.getUndelivered(),
   clearUndelivered: (historyId) => processor.clearUndelivered(historyId),
-  onStateChange: (listener) => {
-    session.onStateChange(listener);
-  },
-  onCaptureChange: (listener) => {
-    session.onCaptureChange(listener);
-  },
+  onStateChange: (listener) => session.onStateChange(listener),
+  onCaptureChange: (listener) => session.onCaptureChange(listener),
   onSettingsChanged,
   onCleanupDownloaded: (id) => cleanup.onDownloaded(id),
 };
