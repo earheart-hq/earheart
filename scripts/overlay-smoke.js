@@ -653,6 +653,7 @@ app.whenReady().then(async () => {
 
     // ---- Record cues (#341): off by default, tied to real capture --------
     const cueLog = () =>
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: page code, evaluated in the overlay
       win.webContents.executeJavaScript("cueLog.map((c) => `${c.cue}:${c.sid}:${c.played}`)");
     check("no record cue plays when sounds are off (the default)",
       (await cueLog()).length === 0, JSON.stringify(await cueLog()));

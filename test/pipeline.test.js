@@ -1404,7 +1404,10 @@ for (const [name, rejectOnAbort] of [
 test("pipeline: a built-in take with nothing to hear says \"empty\" without a decode, and pastes nothing", async () => {
   // The model would make "You." of it, and that would be cleaned and pasted.
   let decodes = 0;
-  const rig = dictationRig({ engine: "builtin", transcribe: async () => (decodes++, "You.") });
+  const rig = dictationRig({ engine: "builtin", transcribe: async () => {
+    decodes++;
+    return "You.";
+  } });
   await rig.dictate(encodeSilenceWav(2));
   assert.strictEqual(decodes, 0);
   assert.ok(rig.log.statuses.includes("empty"), JSON.stringify(rig.log.statuses));

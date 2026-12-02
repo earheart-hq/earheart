@@ -236,7 +236,10 @@ test("parseRetryAfter reads delta-seconds and HTTP-dates, and ignores anything e
 
 test("httpFetch: uses Electron's net.fetch, without the HTTP cache or cookies", async () => {
   const calls = [];
-  const net = { fetch: async (url, init) => (calls.push([url, init]), "net") };
+  const net = { fetch: async (url, init) => {
+    calls.push([url, init]);
+    return "net";
+  } };
   const httpFetch = createHttpFetch({ loadElectron: () => ({ net, app: { isReady: () => true } }) });
   assert.strictEqual(await httpFetch("https://x.test/a", { method: "POST", signal: null }), "net");
   assert.deepStrictEqual(calls, [

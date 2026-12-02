@@ -278,7 +278,7 @@ const QUOTE_CLOSE = /([.!?]+["”'’])$/u;
 const LITERAL_TOKEN = /[^\s]+/gu;
 // What surrounds a token without being part of it: sentence punctuation stays
 // outside, so a path ending a sentence still ends it for the filler pass.
-const TOKEN_EDGES = /^([(\[{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
+const TOKEN_EDGES = /^([([{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
 
 function isLiteralToken(t) {
   return (

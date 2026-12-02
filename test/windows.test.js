@@ -546,10 +546,7 @@ test("darwin: the card never takes focus and the hit-testing nudge survives", (t
   // Transparent frameless windows do not hit-test until their bounds change
   // while visible, so the nudge has to follow showInactive(), not precede it.
   const shown = indexOf(calls, "showInactive");
-  const nudge = names(calls).reduce(
-    (acc, name, i) => (name === "setSize" && i > shown ? [...acc, i] : acc),
-    []
-  );
+  const nudge = names(calls).flatMap((name, i) => (name === "setSize" && i > shown ? [i] : []));
   assert.strictEqual(nudge.length, 2, "the one-pixel nudge must still be a pair of setSize calls");
   assert.deepStrictEqual(calls[nudge[0]], ["setSize", 500, 96]);
   assert.deepStrictEqual(calls[nudge[1]], ["setSize", 500, 95]);

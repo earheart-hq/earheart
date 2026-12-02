@@ -376,7 +376,10 @@ test("chunked decode: silence that decodes to no text is fine, with no second tr
   let calls = 0;
   // Noise gating off, so the silent take reaches the decoder (with it on, a
   // silent take isn't decoded at all; see "a one-piece take of ...").
-  const r = await transcribeChunked(silent, { runTranscribe: async () => (calls++, ""), minSoundSec: 0 });
+  const r = await transcribeChunked(silent, { runTranscribe: async () => {
+    calls++;
+    return "";
+  }, minSoundSec: 0 });
   assert.deepStrictEqual([r.text, r.partial, r.pieces[0].ok, calls], ["", false, true, 1]);
 });
 
@@ -604,7 +607,10 @@ test("chunked decode: a merged piece that decodes empty is retried padded from i
   const input = dictationWav(26, [[0, 5], [15.5, 26]], [[10, 10.5]]);
   const seen = [];
   const r = await transcribeChunked(input, {
-    runTranscribe: async (w) => (seen.push(wavDurationSec(w)), seen.length === 1 ? "" : "rescued"),
+    runTranscribe: async (w) => {
+      seen.push(wavDurationSec(w));
+      return seen.length === 1 ? "" : "rescued";
+    },
   });
   assert.strictEqual(seen.length, 3, `inputs ${seen}`);
   assert.ok(Math.abs(seen[1] - seen[0] - 0.5) < 0.01, `padded ${seen[1]} s from ${seen[0]} s`);
@@ -656,7 +662,10 @@ test("chunked decode: a short word taken for noise is never squeezed out of a me
   // it is sound: it reaches the decoder, and no cut goes through it.
   const input = dictationWav(9.08, [[0, 1], [8.08, 9.08]], [[4, 4.08]]);
   const seen = [];
-  const r = await transcribeChunked(input, { runTranscribe: async (w) => (seen.push(holdsMarked(w)), "words") });
+  const r = await transcribeChunked(input, { runTranscribe: async (w) => {
+    seen.push(holdsMarked(w));
+    return "words";
+  } });
   assert.ok(seen.some(Boolean), "the word reached the decoder");
   for (const p of r.pieces) assert.ok(p.toFrame <= 4 * SR || p.fromFrame >= 4.08 * SR || (p.fromFrame <= 4 * SR && p.toFrame >= 4.08 * SR), "no cut inside the word");
 });
@@ -674,10 +683,16 @@ test("chunked decode: a click between thoughts never reaches the decoder", async
   // word of it ("A", "You").
   const input = dictationWav(14, [[0, 5], [9, 14]], [[6.99, 7.01]]);
   const seen = [];
-  await transcribeChunked(input, { runTranscribe: async (p) => (seen.push(holdsMarked(p)), "words"), minUtteranceSec: 0 });
+  await transcribeChunked(input, { runTranscribe: async (p) => {
+    seen.push(holdsMarked(p));
+    return "words";
+  }, minUtteranceSec: 0 });
   assert.strictEqual(seen.length, 2, `decodes ${seen.length}`);
   const old = [];
-  await transcribeChunked(input, { runTranscribe: async (p) => (old.push(holdsMarked(p)), "words"), minUtteranceSec: 0, minSoundSec: 0 });
+  await transcribeChunked(input, { runTranscribe: async (p) => {
+    old.push(holdsMarked(p));
+    return "words";
+  }, minUtteranceSec: 0, minSoundSec: 0 });
   assert.strictEqual(old.length, 3, "off: the click was decoded alone");
   assert.ok(old.some(Boolean));
 });
@@ -865,7 +880,10 @@ test("chunked decode: a long take is decoded without a float copy of the whole t
 test("remote pieces: a take within the cap is one request with the take itself", async () => {
   const take = wav(REMOTE_MAX_SECONDS);
   const sent = [];
-  const result = await transcribeRemote(take, { runTranscribe: async (w) => (sent.push(w), " whole take ") });
+  const result = await transcribeRemote(take, { runTranscribe: async (w) => {
+    sent.push(w);
+    return " whole take ";
+  } });
   assert.deepStrictEqual(sent, [take]);
   assert.deepStrictEqual(result, { text: "whole take", partial: false });
 });
@@ -906,12 +924,18 @@ test("remote pieces: a take just over the cap is never followed by a sliver of i
   const silentEnd = wav(REMOTE_MAX_SECONDS + 0.5, [[REMOTE_MAX_SECONDS - 0.2, REMOTE_MAX_SECONDS + 0.5]]);
   for (const take of [wav(REMOTE_MAX_SECONDS + 0.05), silentEnd]) {
     const sent = [];
-    await transcribeRemote(take, { runTranscribe: async (w) => (sent.push(w), "ok") });
+    await transcribeRemote(take, { runTranscribe: async (w) => {
+    sent.push(w);
+    return "ok";
+  } });
     assert.deepStrictEqual(sent, [take], `${wavDurationSec(take)} s: one request`);
   }
   // Further over, the last piece is a real one.
   const sent = [];
-  await transcribeRemote(wav(REMOTE_MAX_SECONDS + 5), { runTranscribe: async (w) => (sent.push(wavDurationSec(w)), "ok") });
+  await transcribeRemote(wav(REMOTE_MAX_SECONDS + 5), { runTranscribe: async (w) => {
+    sent.push(wavDurationSec(w));
+    return "ok";
+  } });
   assert.strictEqual(sent.length, 2);
   assert.ok(Math.min(...sent) >= 2, `pieces: ${sent}`);
 });

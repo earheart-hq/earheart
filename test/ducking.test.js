@@ -627,15 +627,13 @@ test("ducking: launch recovery restores a crash's lowering only when untouched",
     assert.strictEqual(vol(backend), 17, "the user's later change is kept");
     assert.strictEqual(store.peek(), null);
   }
-  {
-    // Another mechanism wrote it (pactl then, wpctl now) or it is stale: cleared untouched.
-    for (const m of [{ ...marker(), mechanism: "other" }, marker(Date.now() - MARKER_MAX_AGE_MS - 1)]) {
-      const backend = fakeBackend({ devices: { A: { raw: 16, muted: false } } });
-      const { ducker, store } = setup({ backend, store: memoryStore(m) });
-      await ducker.recover();
-      assert.strictEqual(vol(backend), 16);
-      assert.strictEqual(store.peek(), null);
-    }
+  // Another mechanism wrote it (pactl then, wpctl now) or it is stale: cleared untouched.
+  for (const m of [{ ...marker(), mechanism: "other" }, marker(Date.now() - MARKER_MAX_AGE_MS - 1)]) {
+    const backend = fakeBackend({ devices: { A: { raw: 16, muted: false } } });
+    const { ducker, store } = setup({ backend, store: memoryStore(m) });
+    await ducker.recover();
+    assert.strictEqual(vol(backend), 16);
+    assert.strictEqual(store.peek(), null);
   }
   {
     // Recovery runs even with the setting off: the lowering was ours.

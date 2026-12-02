@@ -23,22 +23,13 @@
   "assist": {
     "enabled": false
   },
-  // Baseline: the recommended set, minus every rule the existing code breaks.
-  // Each "off" below is a follow-up (fix the code, then delete the line), not
-  // a style decision. Rules broken across many files are off everywhere; rules
-  // broken in a few places are off only for those files (see "overrides").
+  // The recommended set, everywhere. The few exceptions are scoped to the
+  // files that need them (see "overrides"), each with its reason; a single
+  // deliberate use elsewhere carries a biome-ignore comment instead.
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended",
-      "correctness": {
-      },
-      "complexity": {
-      },
-      "style": {
-      },
-      "suspicious": {
-      }
+      "preset": "recommended"
     }
   },
   "overrides": [
@@ -86,30 +77,14 @@
       }
     },
     {
-      // One needless escape; left alone while other work edits this file.
-      "includes": ["main/util/stumble-strip.js"],
-      "linter": {
-        "rules": { "complexity": { "noUselessEscapeInRegex": "off" } }
-      }
-    },
-    {
       // Contract tests match workflow and source text literally: `${{ ... }}`
       // strings, `[^]` any-character classes and aligned spaces are intended.
-      "includes": ["test/**", "scripts/overlay-smoke.js"],
+      "includes": ["test/**"],
       "linter": {
         "rules": {
           "correctness": { "noEmptyCharacterClassInRegex": "off" },
-          "complexity": {
-            "noAdjacentSpacesInRegex": "off",
-            "noCommaOperator": "off",
-            "noUselessLoneBlockStatements": "off",
-            "noUselessTernary": "off"
-          },
-          "suspicious": {
-            "noTemplateCurlyInString": "off",
-            "noPrototypeBuiltins": "off"
-          },
-          "performance": { "noAccumulatingSpread": "off" }
+          "complexity": { "noAdjacentSpacesInRegex": "off" },
+          "suspicious": { "noTemplateCurlyInString": "off" }
         }
       }
     }

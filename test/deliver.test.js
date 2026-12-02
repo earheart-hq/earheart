@@ -1135,7 +1135,10 @@ test("overlapping repair requests share one run", async () => {
   };
   const marker = fakeMarker();
   let writes = 0;
-  const countingMarker = { read: () => marker.read(), write: (v) => (writes++, marker.write(v)) };
+  const countingMarker = { read: () => marker.read(), write: (v) => {
+    writes++;
+    return marker.write(v);
+  } };
   const env = { p, marker: countingMarker, platform: "darwin", packaged: true, version: "0.32.0" };
   const first = repairPastePermissions(env);
   const second = repairPastePermissions(env);

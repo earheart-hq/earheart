@@ -42,7 +42,10 @@ test("otherwise names the mechanism, and says nothing without an answer", () => 
 test("show writes what main answered, and nothing when the call fails", async (t) => {
   t.after(() => delete global.earheart);
   const element = { textContent: "Checking this system's volume controls…" };
-  global.earheart = { invoke: async (channel) => (assert.strictEqual(channel, "ducking:status"), idle) };
+  global.earheart = { invoke: async (channel) => {
+    assert.strictEqual(channel, "ducking:status");
+    return idle;
+  } };
   await DuckingStatus.show(element);
   assert.strictEqual(element.textContent, "Uses pactl to change the output volume.");
   global.earheart = { invoke: async () => { throw new Error("No handler registered"); } };

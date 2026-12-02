@@ -1315,7 +1315,10 @@ test("the auto-paste permission handlers pass the platform answer through", asyn
 test("history:search returns the page history.search found", async () => {
   const page = { entries: [{ id: "a", text: "hello" }], total: 1, offset: 0, limit: 5, all: 1 };
   const requests = [];
-  const { handlers } = loadIpcHandlers({}, { history: { search: (request) => (requests.push(request), page) } });
+  const { handlers } = loadIpcHandlers({}, { history: { search: (request) => {
+    requests.push(request);
+    return page;
+  } } });
   assert.deepStrictEqual(await handlers["history:search"]({}, { query: "hello", limit: 5 }), { ok: true, ...page });
   assert.deepStrictEqual(requests, [{ query: "hello", limit: 5 }]);
 });

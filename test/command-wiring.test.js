@@ -66,11 +66,14 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
   };
   if (fakeEdges) {
     stubs[require.resolve("../main/commands/platform")] = {
-      createPlatform: () => (log.fakePlatform++, {
-        captureSupport: () => ({ ok: true }),
-        fingerprintSupport: () => ({ ok: true }),
-        fingerprint: async () => ({ id: "w:1" }),
-      }),
+      createPlatform: () => {
+        log.fakePlatform++;
+        return {
+          captureSupport: () => ({ ok: true }),
+          fingerprintSupport: () => ({ ok: true }),
+          fingerprint: async () => ({ id: "w:1" }),
+        };
+      },
     };
     stubs[require.resolve("../main/commands/selection")] = {
       createSelectionCapture: () => ({ capture: async () => ({ ok: false, reason: "empty", message: "Nothing is selected" }) }),
