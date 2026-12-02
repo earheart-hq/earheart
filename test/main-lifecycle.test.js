@@ -51,6 +51,9 @@ async function loadMain(
     notificationsSupported = true,
     pipelineState = "idle",
     canCloseCorrection = true,
+    // requestSettingsClose: false = Settings holds unsaved edits and asked its
+    // page; the `onClosed` it was given is kept in settingsCloseThen.
+    canCloseSettings = true,
     pruned = () => [], // ids a kept-recordings prune (#343) removes
     ducking = {},
     sttReadiness = { ok: true },
@@ -65,6 +68,7 @@ async function loadMain(
   } = {}
 ) {
   const events = [];
+  const settingsCloseThen = [];
   const appHandlers = {};
   const shortcuts = new Map();
   const ipcInit = {};
@@ -182,6 +186,10 @@ async function loadMain(
       destroyOverlay: () => events.push("destroyOverlay"),
       openSettings: (opts) => events.push(opts?.section === "usage" ? "openUsage" : "openSettings"),
       confirmCorrectionClose: () => canCloseCorrection,
+      requestSettingsClose: ({ onClosed } = {}) => {
+        settingsCloseThen.push(onClosed);
+        return canCloseSettings;
+      },
       closeCorrection: () => events.push("closeCorrection"),
       openWizard: () => { wizardOpen = true; events.push("openWizard"); },
       openCorrection: (entry) => events.push(`correct:${entry.text}`),
@@ -261,6 +269,7 @@ async function loadMain(
       },
       dispose: () => events.push("updates.dispose"),
       onSettingsChanged: () => updatesSettingsChanged.push(cfg.updates),
+      installNow: () => events.push("updates.installNow"),
     },
     "./util/logger": {
       init: () => events.push("logger.init"),
@@ -298,6 +307,7 @@ async function loadMain(
   await new Promise((resolve) => setImmediate(resolve));
   return {
     events,
+    settingsCloseThen,
     appHandlers,
     shortcuts,
     ipcInit,
@@ -664,6 +674,27 @@ test("cancelling quit with an uncopied correction keeps the recording overlay al
   appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
   assert.strictEqual(prevented, true);
   assert.deepStrictEqual(events, []);
+});
+
+test("quitting with unsaved Settings edits holds the quit, keeps the overlay, and quits once the page closes Settings", async () => {
+  const { events, appHandlers, settingsCloseThen } = await loadMain({ canCloseSettings: false });
+  events.length = 0;
+  let prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, true);
+  assert.deepStrictEqual(events, [], "the overlay stays while Settings asks");
+  settingsCloseThen.at(-1)();
+  assert.deepStrictEqual(events, ["app.quit"]);
+});
+
+test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
+  let callbacks = null;
+  const { events, settingsCloseThen } = await loadMain({ canCloseSettings: false, updatesInit: (cb) => { callbacks = cb; } });
+  events.length = 0;
+  assert.strictEqual(callbacks.confirmInstall(), false);
+  assert.deepStrictEqual(events, ["closeCorrection"], "only the (clean) correction editor closed");
+  settingsCloseThen.at(-1)(); // the page saved or discarded, and closed Settings
+  assert.deepStrictEqual(events.slice(-1), ["updates.installNow"]);
 });
 
 test("an update install asks about an uncopied correction first, then closes the editor so quit does not ask again", async () => {

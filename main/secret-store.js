@@ -134,6 +134,16 @@ async function decodeSecrets(stored, safeStorage) {
 // caller to merge. A key that fails to encrypt is left out — it is written
 // plaintext and reported (encodeSecrets) — and a forced one keeps its old
 // ciphertext, which still decrypts. Nothing happens without secure storage.
+/**
+ * @param {Record<string, any>} settings
+ * @param {object} [opts]
+ * @param {{secure: boolean}} [opts.status] the key storage's status (settings.keyStorage)
+ * @param {{encryptStringAsync(text: string): Promise<Buffer>}} [opts.safeStorage]
+ * @param {Map<string, string>} [opts.sealed] key → ciphertext already made
+ * @param {string[]} [opts.force] sections to re-encrypt even if sealed
+ * @param {(section: string, err: Error) => void} [opts.onError]
+ * @returns {Promise<Map<string, string>>}
+ */
 async function sealSecrets(settings, { status, safeStorage, sealed = new Map(), force = [], onError } = {}) {
   const fresh = new Map();
   if (!status?.secure || !safeStorage || !isObject(settings)) return fresh;
@@ -160,6 +170,13 @@ async function sealSecrets(settings, { status, safeStorage, sealed = new Map(), 
 // unencrypted }`: the sections written as ciphertext, and those written
 // plaintext although storage is secure (so Settings must not call them
 // encrypted).
+/**
+ * @param {Record<string, any>} settings
+ * @param {object} [opts]
+ * @param {{secure: boolean}} [opts.status] the key storage's status (settings.keyStorage)
+ * @param {Map<string, string>} [opts.sealed] key → ciphertext (sealSecrets)
+ * @param {Record<string, string>} [opts.unreadable] section → ciphertext that could not be decrypted
+ */
 function encodeSecrets(settings, { status, sealed = new Map(), unreadable = {} } = {}) {
   const disk = { ...settings };
   const encrypted = [];

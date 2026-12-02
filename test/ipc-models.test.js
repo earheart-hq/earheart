@@ -108,6 +108,8 @@ function loadIpcHandlers(cfg, {
       sendToForms: (channel, payload) => broadcasts.push({ channel, payload }),
       openSettings: recordWindowCall("openSettings"),
       closeSettings: recordWindowCall("closeSettings"),
+      setSettingsDirty: recordWindowCall("setSettingsDirty"),
+      cancelSettingsClose: recordWindowCall("cancelSettingsClose"),
       openWizard: recordWindowCall("openWizard"),
       closeWizard: recordWindowCall("closeWizard"),
       ...windows,

@@ -42,6 +42,42 @@ function renderHistory() {
   return historyRender;
 }
 
+// Every change rebuilds the list (a dictation, a delete), so keyboard focus
+// inside it would fall to <body> (L2). Remember which entry and which of its
+// controls held it, and put it back on the same control, or, when that entry
+// is gone, the card now in its place, else the search field. Focus elsewhere
+// is left alone: a dictation landing must not pull it into History.
+// A delete disables its button (which drops focus) before the redraw, so it
+// hands the spot over here first.
+let historyHeldFocus = null;
+function historyFocus(list) {
+  const active = document.activeElement;
+  if (!active || active === list || !list.contains(active)) return null;
+  const li = active.closest("li[data-id]");
+  if (!li) return { id: null, index: 0 };
+  const peers = [...li.querySelectorAll(active.tagName)].filter((el) => el.className === active.className);
+  return {
+    id: li.dataset.id,
+    index: [...list.children].indexOf(li),
+    tag: active.tagName,
+    className: active.className,
+    nth: peers.indexOf(active),
+  };
+}
+function restoreHistoryFocus(list, focus) {
+  if (!focus) return;
+  const cards = [...list.children].filter((li) => li.dataset.id);
+  const same = cards.find((li) => li.dataset.id === focus.id);
+  let target = same
+    ? [...same.querySelectorAll(focus.tag)].filter((el) => el.className === focus.className)[focus.nth]
+    : null;
+  if (!target || target.disabled) {
+    const card = same || cards[Math.min(focus.index, cards.length - 1)];
+    target = card?.querySelector("button:not(:disabled)");
+  }
+  (target || $("history-search")).focus({ preventScroll: true });
+}
+
 async function renderHistoryPage(request) {
   const query = historyQuery;
   let res;
@@ -60,10 +96,13 @@ async function renderHistoryPage(request) {
   }
   const list = $("history-list");
   const pager = $("history-pager");
+  const focus = historyFocus(list) || (document.activeElement === document.body ? historyHeldFocus : null);
+  historyHeldFocus = null;
 
   if (!res?.ok) {
     pager.hidden = true;
     historyNotice(`Could not search History: ${res?.error || "unknown error"}`);
+    restoreHistoryFocus(list, focus);
     return;
   }
   // Main pulls an offset past the last match back to the last page (after a
@@ -74,6 +113,7 @@ async function renderHistoryPage(request) {
 
   if (res.total === 0) {
     historyNotice(res.all === 0 || !query.trim() ? "No transcriptions yet." : `No transcriptions match “${query.trim()}”.`);
+    restoreHistoryFocus(list, focus);
     return;
   }
   list.replaceChildren();
@@ -145,6 +185,7 @@ async function renderHistoryPage(request) {
       actions.prepend(more);
     }
   }
+  restoreHistoryFocus(list, focus);
 }
 
 /* ---------- kept recordings (#343) ---------- */
@@ -397,6 +438,7 @@ function historyDeleteButton(item, report) {
     if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
     // Deleted mid-playback: stop and release it before the audio goes.
     if (activePlayer?.id === item.id) releasePlayer();
+    historyHeldFocus = historyFocus($("history-list"));
     button.disabled = true;
     let res;
     try {
@@ -412,6 +454,9 @@ function historyDeleteButton(item, report) {
       return;
     }
     button.disabled = false;
+    // The card stays: so does the focus.
+    if (document.activeElement === document.body) button.focus({ preventScroll: true });
+    historyHeldFocus = null;
     report(historyEntryDeleteError(res?.error || "unknown error"));
   });
   return button;

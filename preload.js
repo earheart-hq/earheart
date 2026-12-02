@@ -70,8 +70,9 @@ const ROLES = {
       "updates:state",
       "settings:changed",
       "usage:changed",
+      "settings:close-request",
     ],
-    SEND: ["hotkeys:capture"],
+    SEND: ["hotkeys:capture", "settings:dirty", "settings:close-cancelled"],
     INVOKE: [
       "palette:open",
       "i18n:get",

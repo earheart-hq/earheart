@@ -18,6 +18,8 @@
     "main/services/**/*.js",
     "main/output/**/*.js",
     "main/dictation/state.js",
+    "main/commands/**/*.js",
+    "main/ipc/**/*.js",
     "preload.js"
   ]
 }

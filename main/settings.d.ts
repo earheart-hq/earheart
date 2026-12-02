@@ -24,6 +24,7 @@ export function sealKeys(next: Settings): Promise<Unchecked>;
 export function effectiveOutputMode(output: Unchecked): string;
 export function isFirstRun(): boolean;
 export function keyStorage(): { secure: boolean; backend: string | null; unreadable: string[]; unencrypted: string[] };
+export function takeLoadProblem(): { reason: "corrupt" | "unreadable"; backup: string | null } | null;
 export function migrateLegacy(stored: Unchecked): Unchecked;
 export function deepMerge(base: Unchecked, override: Unchecked): Unchecked;
 export function cleanupPromptOffer(cfg: Unchecked): Unchecked;

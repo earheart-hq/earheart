@@ -54,9 +54,9 @@ const PAYLOADS = {
   "overlay:resize": shape({ height: isFiniteNumber }),
   "mics:classes": optional(shape({ wait: optional(isFiniteNumber) })),
 
-  // Settings and wizard → main. (hotkeys:capture and correction:dirty take
-  // anything but `true` as "off", so a malformed one can't strand the hotkeys
-  // or block a close; they have no entry.)
+  // Settings and wizard → main. (hotkeys:capture, correction:dirty and
+  // settings:dirty take anything but `true` as "off", so a malformed one can't
+  // strand the hotkeys or block a close; they have no entry.)
   "settings:save": commitRequest,
   "wizard:complete": commitRequest,
   "cleanup:prompt-offer": shape({ decision: isString }),

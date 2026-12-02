@@ -45,6 +45,11 @@ let correctionWindow = null;
 let paletteWindow = null;
 let correctionText = "";
 let correctionDirty = false;
+// Settings holds edits it hasn't saved (the page reports it, settings:dirty),
+// and what to run once the page has answered a held close by closing (a quit
+// waiting on it). See requestSettingsClose().
+let settingsDirty = false;
+let afterSettingsClose = null;
 let commandWindow = null; // the voice command card (#344)
 let overlayCustomPosition = null; // set when the user drags the card
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
@@ -177,14 +182,14 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof x !== "number" || typeof y !== "number") return;
     const [winX, winY] = win.getPosition();
     overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
   });
 
-  ipcMain.on("overlay:drag", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {{x?: number, y?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -216,7 +221,7 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = {}) => {
+  ipcMain.on("overlay:resize", (event, { height } = /** @type {{height?: number}} */ ({})) => {
     const win = getOverlay();
     if (!win || typeof height !== "number") return;
     const [w, h] = win.getSize();
@@ -236,6 +241,7 @@ function init() {
   });
 }
 
+/** @param {{onOverlayRendererGone?: () => void}} [opts] called when the overlay's renderer dies, before it reloads */
 function createOverlay({ onOverlayRendererGone } = {}) {
   if (alive(overlayWindow)) return overlayWindow;
   restoreOverlayPosition();
@@ -552,6 +558,10 @@ function restorePaletteCaller(win) {
   if (alive(win)) bringForward(win);
 }
 
+/**
+ * @param {{fromWizard?: boolean, section?: string, model?: boolean, query?: string, entryId?: string}} [opts]
+ *   where to land: a Settings section, and for history a search and an entry
+ */
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
   const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section) ? section : undefined;
   const historyDestination = destination === "history" && typeof historyQuery === "string"
@@ -590,10 +600,53 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     title: t("window.settings.title"),
   });
   load(settingsWindow);
-  settingsWindow.on("closed", () => {
+  settingsDirty = false;
+  afterSettingsClose = null;
+  const win = settingsWindow;
+  win.on("close", (event) => {
+    if (!requestSettingsClose()) event.preventDefault();
+  });
+  // A page that reloads or dies holds no edits any more.
+  for (const gone of ["did-navigate", "render-process-gone"]) {
+    win.webContents.on(gone, () => { if (settingsWindow === win) settingsDirty = false; });
+  }
+  win.on("closed", () => {
+    if (settingsWindow !== win) return;
     settingsWindow = null;
+    settingsDirty = false;
+    const onClosed = afterSettingsClose;
+    afterSettingsClose = null;
+    onClosed?.();
   });
   return settingsWindow;
+}
+
+// The Settings page reports whether its form holds unsaved edits.
+function setSettingsDirty(sender, dirty) {
+  if (isSettingsSender(sender)) settingsDirty = dirty === true;
+}
+
+// The page's question ended with the window staying open (Cancel, or a Save
+// that failed): a quit waiting on the close is called off.
+function cancelSettingsClose(sender) {
+  if (isSettingsSender(sender)) afterSettingsClose = null;
+}
+
+// True when Settings may close now: not open, or nothing unsaved. Otherwise
+// the page is asked (settings:close-request: Save / Discard / Cancel, in-page,
+// since a native dialog in Settings breaks its <select> popups — see
+// renderer/confirm-dialog.js) and this returns false. The page closes the
+// window itself once the edits are saved or discarded; `onClosed` runs after that
+// close (a quit or an update install waiting on it).
+/** @param {{onClosed?: () => void}} [opts] */
+function requestSettingsClose({ onClosed } = {}) {
+  if (!alive(settingsWindow) || !settingsDirty) return true;
+  afterSettingsClose = typeof onClosed === "function" ? onClosed : null;
+  // A quit from the tray or an install from the overlay can find Settings
+  // minimized or behind other windows: show the question.
+  bringForward(settingsWindow);
+  settingsWindow.webContents.send("settings:close-request");
+  return false;
 }
 
 // Reopening keeps the current draft, even if a new dictation has arrived.
@@ -659,6 +712,7 @@ function closeCorrection() { if (alive(correctionWindow)) correctionWindow.close
 const COMMAND_WIDTH = 540;
 const COMMAND_HEIGHT = 520;
 
+/** @param {{onClosed?: () => void}} [opts] called once the card's window has closed */
 function openCommand({ onClosed } = {}) {
   if (alive(commandWindow)) {
     if (!commandWindow.isVisible()) commandWindow.showInactive();
@@ -815,6 +869,9 @@ module.exports = {
   getCorrectionText,
   setCorrectionDirty,
   confirmCorrectionClose,
+  setSettingsDirty,
+  cancelSettingsClose,
+  requestSettingsClose,
   closeCorrection,
   isSettingsSender,
   openCommand,

@@ -5,6 +5,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const windows = require("../main/windows");
+const { discardAndCloseSettings } = require("./discard-settings");
 const settings = require("../main/settings");
 const usage = require("../main/usage");
 const { ipcMain } = require("electron");
@@ -224,7 +225,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     );
     check("with counting off, a take is not counted", usage.record({ takeId: "usage-smoke-2", words: 1, speechMs: 1000 }, settings.get().usage) === false);
   } finally {
-    if (!win.isDestroyed()) windows.closeSettings();
+    if (!win.isDestroyed()) discardAndCloseSettings();
     const now = settings.get();
     settings.save({ ...now, usage: before.usage });
   }

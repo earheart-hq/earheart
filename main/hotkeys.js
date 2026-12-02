@@ -117,6 +117,16 @@ const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : register
 
 // ---- results
 
+/**
+ * One slot's outcome, as Settings reads it. `accelerator` is added by
+ * toHotkeyResults (and by the voice command hotkey's status).
+ *
+ * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, error?: string, accelerator?: string}} HotkeyResult
+ */
+
+/** @typedef {{record: HotkeyResult, pause: HotkeyResult}} PairResults */
+
+/** @type {(key: string) => HotkeyResult} */
 const ok = (key) => (key ? { ok: true } : { ok: true, empty: true });
 
 function attemptRegister(key, onTrigger) {
@@ -171,7 +181,7 @@ function lostOnRollback(id, key, attempt, { saved = false } = {}) {
  *
  * @param {string[]} ids slot ids, in registration order
  * @param {Record<string, {accelerator: string, onTrigger: Function}>} target
- * @returns {Record<string, {ok: boolean, empty?: boolean, unbound?: boolean, error?: string}>}
+ * @returns {Record<string, HotkeyResult>}
  */
 function transact(ids, target) {
   const previous = new Map(ids.map((id) => [id, registered.get(id)]));
@@ -261,7 +271,7 @@ function transact(ids, target) {
  * reports the clash.
  *
  * @param {{record?: string, pause?: string, onRecord: () => void, onPause: () => void}} next
- * @returns {{record: {ok: boolean, empty?: boolean, error?: string}, pause: {ok: boolean, empty?: boolean, error?: string}}}
+ * @returns {PairResults}
  */
 function applyPair(next) {
   const target = Object.fromEntries(
@@ -269,7 +279,7 @@ function applyPair(next) {
   );
   // Validate the requested final pair, rather than comparing one requested
   // slot with the other slot's current registration (which rejects swaps).
-  if (!sameAccelerator(target.record.accelerator, target.pause.accelerator)) return transact(PAIR, target);
+  if (!sameAccelerator(target.record.accelerator, target.pause.accelerator)) return /** @type {PairResults} */ (transact(PAIR, target));
 
   if (PAIR.every((id) => !registered.get(id))) {
     const recordOnly = applyPair({ ...next, pause: "" });
@@ -281,7 +291,7 @@ function applyPair(next) {
       },
     };
   }
-  const results = Object.fromEntries(PAIR.map((id) => [id, ok(target[id].accelerator)]));
+  const results = /** @type {PairResults} */ (Object.fromEntries(PAIR.map((id) => [id, ok(target[id].accelerator)])));
   for (const id of PAIR) {
     if (sameBinding(accelerator(id), target[id].accelerator)) continue;
     results[id] = { ok: false, error: usedBy(id === "record" ? "pause" : "record", target[id].accelerator) };
@@ -695,11 +705,13 @@ function armDiscard(live) {
 // requested: the OS consumes the key (RegisterHotKey / Carbon / XGrabKey), so
 // Enter never reaches the destination app, and a held key cannot repeat into
 // a second stop. Nothing is synthesized.
-const enter = { want: false, onTrigger: null, armed: false };
+const enter = { want: false, onTrigger: null, commandKey: () => "", armed: false };
 
-// Whether the user's own hotkeys already use plain Enter (or Return).
+// Whether the user's own hotkeys already use plain Enter (or Return),
+// including the voice command hotkey (held by main/commands, so read live).
 function enterTaken() {
-  return [...registered.values(), discard].some((entry) => sameAccelerator(entry.accelerator, "Enter"));
+  const keys = [...registered.values(), discard].map((entry) => entry.accelerator);
+  return [...keys, enter.commandKey()].some((key) => sameAccelerator(key, "Enter"));
 }
 
 function releaseEnter() {
@@ -714,11 +726,14 @@ function releaseEnter() {
  *
  * @param {boolean} want
  * @param {() => void} [onTrigger] called once per grab, after the grab is released
+ * @param {() => string} [commandKey] the key the voice command hotkey holds now
+ *   (main/commands' getAccelerator); Enter is not grabbed while it is Enter
  * @returns {boolean} whether Enter is held now
  */
-function armEnter(want, onTrigger) {
+function armEnter(want, onTrigger, commandKey) {
   enter.want = want;
   if (onTrigger) enter.onTrigger = onTrigger;
+  if (commandKey) enter.commandKey = commandKey;
   if (suspended) return false;
   if (want && !enter.armed) {
     if (enterTaken()) {
@@ -788,7 +803,7 @@ function unregisterAll() {
  * so a later reader (Settings, on open) can tell whether a failure still
  * describes the value in the field.
  *
- * @param {Record<string, object>} results applyPair or applyAll output
+ * @param {Record<string, HotkeyResult>} results applyPair or applyAll output
  * @param {Record<string, string>} [accelerators] the settings that were applied
  */
 function toHotkeyResults(results, accelerators) {

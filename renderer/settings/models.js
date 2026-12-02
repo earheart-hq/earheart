@@ -183,6 +183,18 @@ async function finishModelDownload(result) {
 
 earheart.on("models:done", (result) => finishModelDownload(result));
 
+// earheart.invoke that never rejects: a throw in the handler, a channel the
+// bridge refuses, or no reply at all all come back as { ok: false, error },
+// the same shape as a handler's own failure (and the IPC guard's refusal).
+async function invokeSafe(channel, payload) {
+  try {
+    const res = await (payload === undefined ? earheart.invoke(channel) : earheart.invoke(channel, payload));
+    return res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
 // While a removal runs (main first stops any download of the model, which can
 // take a moment) the row says so and its buttons are disabled, so a second
 // click can't send the same removal again.
@@ -208,7 +220,9 @@ async function removeModel(kind, modelId) {
     return;
   }
   setRowRemoving(modelId, true);
-  const res = await earheart.invoke("models:remove", { kind, modelId });
+  // A rejected call (or the IPC guard's { ok: false, error }) must not leave
+  // the row on "Removing…" with its buttons disabled.
+  const res = await invokeSafe("models:remove", { kind, modelId });
   setRowRemoving(modelId, false);
   if (res.ok) {
     // Announce before refreshing, while modelStatus still has the label.
@@ -230,26 +244,37 @@ async function removeCustomModel(modelId) {
     : `Remove ${label} from your models?`;
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.remove"), danger: true }))) return;
   setRowRemoving(modelId, true);
-  const res = await earheart.invoke("models:remove-custom", { modelId });
+  const res = await invokeSafe("models:remove-custom", { modelId });
   setRowRemoving(modelId, false);
   if (res.ok) {
     current.customModels = res.customModels;
     // Main falls back to the default when the removed model was the saved
     // one. Adopt that, or refreshModels would keep pointing the select at the
     // removed id, which reads back as "" and gets saved as an empty model.
+    // Main saved that fallback itself, so a form without edits stays so.
+    const wasClean = !formDirty();
     if (res.kind && res.model) current[res.kind].builtin.model = res.model;
     announceModelStatus(res.kind || info?.kind, modelId, "Removed");
     await refreshModels();
+    if (wasClean) markClean();
   } else {
     showModelError(modelId, res.error || "Could not remove model");
   }
 }
 
+// Resolves false when the status could not be read (see below).
 // Re-pull model status and rebuild the dropdowns (custom models may have been
 // added or removed), keeping the current selection — or a `preferred` id per
 // kind, e.g. to select a model that was just added.
 async function refreshModels(preferred = {}) {
-  modelStatus = await earheart.invoke("models:status");
+  // A failed status read keeps the last one: the rows and selects stay as
+  // they were rather than breaking on a refusal.
+  const status = await invokeSafe("models:status");
+  if (!Array.isArray(status.stt) || !Array.isArray(status.cleanup)) {
+    console.warn("models:status failed:", status.error);
+    return false;
+  }
+  modelStatus = status;
   for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
     if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
       fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
@@ -270,6 +295,8 @@ async function refreshModels(preferred = {}) {
   // A model added, downloaded or removed can move a select after the click
   // that started it was already checked.
   clearStaleSaved();
+  reportDirty();
+  return true;
 }
 
 // "42% · 280 MB / 660 MB" — concrete progress so a slow download reads as
@@ -320,7 +347,7 @@ function bindTest(buttonId, resultId, channel, getCfg) {
     el.textContent = i18n.t("rt.testing");
     el.className = "status";
     try {
-      const result = await earheart.invoke(channel, getCfg());
+      const result = await invokeSafe(channel, getCfg());
       if (result.ok) {
         el.textContent = result.sample ? `OK — "${result.sample}"` : "OK";
         el.className = "status ok";
@@ -328,6 +355,10 @@ function bindTest(buttonId, resultId, channel, getCfg) {
         el.textContent = result.error;
         el.className = "status err";
       }
+    } catch (err) {
+      // getCfg() itself threw: still never leave "Testing…" up.
+      el.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      el.className = "status err";
     } finally {
       btn.disabled = false;
     }
@@ -358,7 +389,7 @@ function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
     el.textContent = i18n.t("rt.fetching");
     el.className = "status";
     try {
-      const result = await earheart.invoke("models:list-remote", getCfg());
+      const result = await invokeSafe("models:list-remote", getCfg());
       if (!result.ok) {
         el.textContent = result.error;
         el.className = "status err";
@@ -376,6 +407,9 @@ function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
         ? `${result.models.length} model${result.models.length === 1 ? "" : "s"} — click the field to choose`
         : "No models reported by this service";
       el.className = result.models.length ? "status ok" : "status";
+    } catch (err) {
+      el.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      el.className = "status err";
     } finally {
       btn.disabled = false;
     }
@@ -418,7 +452,7 @@ function bindAddCustomModel(kind) {
   browseBtn.addEventListener("click", async () => {
     browseBtn.disabled = true;
     try {
-      const res = await earheart.invoke("models:browse-hf", { kind });
+      const res = await invokeSafe("models:browse-hf", { kind });
       if (!res.ok) {
         browseError = res.error;
         result.textContent = res.error;
@@ -442,7 +476,7 @@ function bindAddCustomModel(kind) {
     result.textContent = i18n.t("rt.lookingUpVersions");
     result.className = "status";
     try {
-      const res = await earheart.invoke("models:hf-variants", { kind, url });
+      const res = await invokeSafe("models:hf-variants", { kind, url });
       if (!res.ok) {
         result.textContent = res.error;
         result.className = "status err";
@@ -477,7 +511,7 @@ function bindAddCustomModel(kind) {
     result.textContent = i18n.t("rt.adding");
     result.className = "status";
     try {
-      const res = await earheart.invoke("models:add-custom", { kind, url, variant });
+      const res = await invokeSafe("models:add-custom", { kind, url, variant });
       if (!res.ok) {
         result.textContent = res.error;
         result.className = "status err";
@@ -490,6 +524,9 @@ function bindAddCustomModel(kind) {
       pick.hidden = true;
       result.textContent = i18n.t("rt.addedClickDownloadToFetch");
       result.className = "status ok";
+    } catch (err) {
+      result.textContent = i18n.t("rt.requestFailed", { message: err.message });
+      result.className = "status err";
     } finally {
       addBtn.disabled = false;
     }
