@@ -346,7 +346,7 @@ interface IpcInvokeContract {
   "settings:close": IpcNone;
   "wizard:open": IpcNone;
   "wizard:complete": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
-  "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } };
+  "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } | IpcFailure };
   "permissions:accessibility-check": { reply: IpcPastePermissions };
   "permissions:accessibility-fix": { reply: IpcPastePermissions };
   "cleanup:prompt-offer": {

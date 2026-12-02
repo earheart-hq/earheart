@@ -465,12 +465,13 @@ function registerSettingsIpc(deps, hooks) {
   ipcMain.handle("permissions:accessibility-fix", () => deliver.fixPastePermissions());
 
   // Skipping still persists the defaults so the wizard only ever runs once.
-  ipcMain.handle("wizard:skip", () => {
+  // A failed write is answered like a failed save, and the wizard stays open.
+  ipcMain.handle("wizard:skip", wrap(() => {
     const saved = settings.save(settings.get());
     windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
     windows.closeWizard();
     return withoutSecrets(saved);
-  });
+  }, describeSaveFailure));
 
   // The user's answer to the new-default-prompt offer: "use" switches to the
   // new default, "keep" leaves their prompt. Either way this default is

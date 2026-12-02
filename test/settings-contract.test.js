@@ -664,6 +664,48 @@ test("wizard Finish shows a refused save and keeps the wizard's settings", async
   assert.deepStrictEqual({ ...status }, { textContent: "Could not save: Settings couldn't be written.", className: "status err" });
   assert.deepStrictEqual(context.current, { hotkey: "F8" });
 });
+
+// wizard:skip answers a failed save the same way: Skip says why next to the
+// buttons and the wizard becomes usable again (`leaving` is cleared, and the
+// downloads it cancelled can be retried), rather than ignoring the reply.
+test("wizard Skip shows a refused save and keeps the wizard usable", async () => {
+  const added = [];
+  const row = { prepend: (...nodes) => added.push(...nodes) };
+  const context = {
+    $: (id) => (id === "next" ? { parentElement: row } : assert.fail(`unexpected element ${id}`)),
+    document: {
+      createElement: () => ({ attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } }),
+    },
+    i18n: { t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t },
+    transfers: new Map([
+      ["stt:a", { owned: true, phase: "downloading" }],
+      ["stt:b", { owned: false, phase: "downloading" }],
+      ["cleanup:c", { owned: true, phase: "ready" }],
+    ]),
+    cancelOwned: async () => {},
+    updateDownloadCopy: () => {},
+    leaving: false,
+    cleanupConsent: "model",
+    skipFailure: null,
+    earheart: { invoke: async () => ({ ok: false, error: "Settings couldn't be written." }) },
+  };
+  require("node:vm").runInNewContext(
+    `${extractFunction(wizardJs, "skipSetup")}; this.skipSetup = skipSetup;`,
+    context,
+  );
+  await context.skipSetup();
+  await context.skipSetup();
+  assert.strictEqual(added.length, 1, "a repeated failure reuses one message");
+  assert.strictEqual(added[0].textContent, "Could not save: Settings couldn't be written.");
+  assert.strictEqual(added[0].className, "status err");
+  assert.strictEqual(added[0].attrs.role, "alert");
+  assert.strictEqual(context.leaving, false);
+  assert.strictEqual(context.cleanupConsent, null);
+  // The cancelled download offers Retry instead of waiting on an ignored outcome.
+  const phases = Object.fromEntries([...context.transfers].map(([key, t]) => [key, t.phase]));
+  assert.deepStrictEqual(phases, { "stt:a": "failed", "stt:b": "downloading", "cleanup:c": "ready" });
+  assert.strictEqual(context.transfers.get("stt:a").cancelled, true);
+});
 test("record-cues.js loads before settings.js, whose Play preview uses it (#341)", () => {
   // playCue only runs when Play is clicked, so a dropped tag passes the smoke
   // checks and throws (silently, inside the handler) later.

@@ -1023,3 +1023,25 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     });
   }
 }
+
+// Skip persists the settings too: a failed write is answered the same way,
+// and the wizard stays open (Settings is not opened over it).
+for (const code of ["EACCES", "ENOSPC"]) {
+  test(`wizard:skip: a ${code} write failure is answered with translated text, the raw message only logged`, async (t) => {
+    const { handlers, calls, userData } = await loadIpc(t);
+    const raw = `${code}: simulated failure, open '${path.join(userData, "settings.json.tmp")}'`;
+    const originalWrite = fs.writeFileSync;
+    fs.writeFileSync = () => {
+      throw Object.assign(new Error(raw), { code });
+    };
+    let reply;
+    try {
+      reply = await handlers["wizard:skip"]();
+    } finally {
+      fs.writeFileSync = originalWrite;
+    }
+    assert.deepStrictEqual(reply, { ok: false, error: catalogs.en["error.settingsWriteFailed"] });
+    assert.ok(!reply.error.includes(userData) && !reply.error.includes(code), reply.error);
+    assert.ok(calls.warnings.some((line) => line.includes(raw)), JSON.stringify(calls.warnings));
+  });
+}

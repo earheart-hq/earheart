@@ -87,11 +87,35 @@ $("next").addEventListener("click", () => {
   }
 });
 
-$("skip").addEventListener("click", async () => {
+$("skip").addEventListener("click", skipSetup);
+
+// Skip saves the settings as they are; main then opens Settings and closes
+// this window. A failed save ({ ok: false, error }, worded by main) leaves the
+// wizard open: say why next to the buttons and let the user carry on or retry.
+// The downloads Skip cancelled show as cancelled, with Retry: their outcome
+// was ignored while leaving, so they would otherwise stay "downloading".
+let skipFailure = null;
+async function skipSetup() {
   leaving = true; cleanupConsent = null;
+  const cancelled = [...transfers.values()].filter((t) => t.owned && t.phase === "downloading");
   await Promise.all([...transfers.values()].map(cancelOwned));
-  earheart.invoke("wizard:skip");
-});
+  try {
+    const result = await earheart.invoke("wizard:skip");
+    if (!result) throw new Error(i18n.t("rt.noReply"));
+    if ("error" in result) throw new Error(result.error);
+  } catch (err) {
+    leaving = false;
+    for (const t of cancelled) Object.assign(t, { phase: "failed", cancelled: true, error: "" });
+    updateDownloadCopy();
+    if (!skipFailure) {
+      skipFailure = document.createElement("span");
+      skipFailure.className = "status err";
+      skipFailure.setAttribute("role", "alert");
+      $("next").parentElement.prepend(skipFailure);
+    }
+    skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
+  }
+}
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
