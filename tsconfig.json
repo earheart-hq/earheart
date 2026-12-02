@@ -21,6 +21,7 @@
     "main/dictation/session.js",
     "main/commands/**/*.js",
     "main/ipc/**/*.js",
-    "preload.js"
+    "preload.js",
+    "types/*.d.ts"
   ]
 }

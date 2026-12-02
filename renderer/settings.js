@@ -1170,7 +1170,10 @@ function limitAdjustments(saved, sent) {
 
 // Start (or join) one model's download for Save, through the same row state a
 // Download click uses, and resolve with its outcome.
-/** @param {import("./settings/models.js").ModelKind} kind */
+/**
+ * @param {import("./settings/models.js").ModelKind} kind
+ * @returns {Promise<IpcDownloadResult>}
+ */
 async function saveDownload(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
   if (!modelDownloads.has(key)) modelDownloads.set(key, { fraction: 0, message: i18n.t("rt.downloadingEllipsis") });

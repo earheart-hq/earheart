@@ -59,6 +59,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     const query = checkedQuery(value);
     const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
     const navigation = t("palette.group.navigation"), actionsGroup = t("palette.group.actions");
+    /** @type {IpcPaletteItem[]} */
     const commands = NAVIGATION.map(({ section, labelKey }) => ({ id: `nav-${section}`, label: t(labelKey), group: navigation, keywords: `${section} settings preferences` }));
     commands.push(
       { id: "copy", label: t("tray.copyLast"), group: actionsGroup, disabled: !actions.lastTranscript() },
@@ -78,6 +79,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       : query ? t("palette.noMatches") : t("palette.noHistory");
     return { items, total: page.total, notice };
   }
+  /** @returns {Promise<IpcOk>} */
   async function execute(sender, request) {
     const current = requireSender(sender);
     if (!pipeline.isPaletteIdle()) { close(); throw new Error(t("palette.busyExecute")); }
@@ -116,6 +118,8 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
   }
   function install(rawIpcMain) {
     const ipcMain = guardIpc(rawIpcMain);
+    // A throw becomes the { ok: false, error } answer (types/ipc-contract.d.ts).
+    /** @type {<P, R>(fn: (sender: Electron.WebContents, payload: P) => R | Promise<R>) => (event: Electron.IpcMainInvokeEvent, payload: P) => Promise<R | IpcFailure>} */
     const answer = fn => async (event, payload) => {
       try { return await fn(event.sender, payload); }
       catch (error) { return { ok: false, error: error.message }; }

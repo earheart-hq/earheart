@@ -85,7 +85,7 @@ function classify(err, { timedOut, timeoutMs }) {
  * @param {() => void} deps.cancelRecording
  * @param {(text: string) => Promise<void>} deps.writeClipboard
  * @param {(text: string, signal: AbortSignal) => Promise<{method: string, note?: string}>} deps.paste  replaces the selection
- * @param {(view: object|null) => void} deps.onView
+ * @param {(view: IpcCommandView|null) => void} deps.onView  the card's view (command:state)
  * @param {{info(...a: any[]): void, warn(...a: any[]): void}} [deps.logger]
  */
 function createCommandSession(deps) {

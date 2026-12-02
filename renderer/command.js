@@ -103,6 +103,6 @@ earheart.on("command:state", render);
 // A language change re-applies the static copy first, then this redraws the
 // text the card sets itself.
 i18n.onChange(() => { if (view) render(view); });
-earheart.invoke("command:get", {}).then((reply) => {
+earheart.invoke("command:get").then((reply) => {
   if (reply && reply.ok && reply.view && !view) render(reply.view);
 });

@@ -8,6 +8,7 @@ const { guardIpc } = require("../ipc-guard");
 // any other failure gets the generic text (main/ipc.js describeFailure).
 const refused = (message) => Object.assign(new Error(message), { code: "REQUEST_REFUSED" });
 
+/** @param {import("../ipc-guard").IpcDeps} deps */
 function registerHistoryIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain, app, dialog, BrowserWindow, settings, history, recordings,

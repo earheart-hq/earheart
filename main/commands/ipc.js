@@ -11,11 +11,21 @@
 
 const { guardIpc } = require("../ipc-guard");
 
+/** @type {IpcFailure} */
 const REJECTED = { ok: false, error: "Not available from this window" };
+/** @type {IpcFailure} */
 const INVALID = { ok: false, error: "Invalid request" };
 
+/**
+ * @param {{ipcMain: Electron.IpcMain, session: ReturnType<typeof import("./session").createCommandSession>,
+ *   isCommandSender: (sender: Electron.WebContents) => boolean, closeWindow: () => void}} deps
+ */
 function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, closeWindow }) {
   const ipcMain = guardIpc(rawIpcMain);
+  /**
+   * @param {(id: number) => IpcCommandResult | Promise<IpcCommandResult>} fn
+   * @returns {(event: Electron.IpcMainInvokeEvent, payload: IpcCommandRequest) => Promise<IpcCommandResult>}
+   */
   const guarded = (fn) => async (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
     const id = payload?.id;

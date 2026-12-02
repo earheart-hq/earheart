@@ -187,7 +187,7 @@ test("Escape in spelling cancels its pending replacement; elsewhere it requests 
   assert.equal(e.calls.at(-1).payload, undefined);
 });
 
-test("copy refuses an unapplied spelling, then copies the full draft with the copied close override", async () => {
+test("copy refuses an unapplied spelling, then copies the full draft and closes", async () => {
   const e = await editor();
   e.select(4, 15); e.type("kubectl");
   await e.click("copy");
@@ -198,7 +198,8 @@ test("copy refuses an unapplied spelling, then copies the full draft with the co
   assert.equal(e.calls.at(-2).channel, "transcript:copy");
   assert.equal(e.calls.at(-2).payload, "Run kubectl next.");
   assert.equal(e.calls.at(-1).channel, "correction:close");
-  assert.equal(e.calls.at(-1).payload.copied, true);
+  // No payload: main's correction:close reads none (types/ipc-contract.d.ts).
+  assert.equal(e.calls.at(-1).payload, undefined);
 });
 
 for (const failure of ["reply", "rejection", "close", "close-reply"]) {
@@ -239,7 +240,8 @@ test("remember failure preserves the draft and pending spelling for Replace only
 test("correction notices display safely without replacing or cleaning the draft", async () => {
   const e = await editor();
   e.edit("Unsaved draft");
-  e.notices["correction:notice"]({ message: "<b>Another transcript cannot replace your active draft.</b>" });
+  // A string, as main sends it (main/windows.js openCorrection).
+  e.notices["correction:notice"]("<b>Another transcript cannot replace your active draft.</b>");
   assert.equal(e.nodes.get("status").textContent, "<b>Another transcript cannot replace your active draft.</b>");
   assert.equal(e.transcript.value, "Unsaved draft");
   assert.equal(e.dirty.at(-1), true);
