@@ -27,6 +27,8 @@
 const {
   splitPoints,
   fitCap,
+  pauseSpans,
+  pauseCut,
   mergedRuns,
   soundSecondsFromMerged,
   squeezeFromMerged,
@@ -99,11 +101,12 @@ function retryable(failure) {
 // that piece is decoded (see takeSamples).
 function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
-  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE };
+  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE, chunks: [] };
   const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
   shape = { ...shape, quietRms };
   const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
   const cuts = new Set(natural);
+  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, ...shape });
   for (const c of salvageChunks) {
     for (const edge of [c.from, c.to]) if (edge > 0 && edge < frames) cuts.add(edge);
   }
@@ -122,7 +125,56 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     while (group < natural.length && natural[group] <= from) group++;
     ranges.push([from, edges[i], group]);
   }
-  return { ranges, floats, sampleRate };
+  return { ranges, floats, sampleRate, chunks: salvageChunks };
+}
+
+// How far a committed chunk's edge may sit outside a pause and still be moved
+// to it: the tail of a word, not a word.
+const SALVAGE_SNAP_SEC = 0.3;
+
+// A broken snapshot's chunks with every edge that lies in a pause, or within
+// SALVAGE_SNAP_SEC of one, moved to that pause's cut (pauseCut, where the
+// splitter itself would cut). The overlay commits a chunk when the last 0.3 s
+// it holds is quiet on average, which can be the fading end of a word just
+// before the pause rather than the pause: the reporting take committed at
+// 5.2 s with the pause at 5.29-5.69 s. Cut there, the final pass decoded the
+// rest of "this" as a 0.2 s piece of its own, and anywhere from 5.0 to 5.3 s
+// the model read that sliver as a stray "J.", "Yes." or "Mm." and the piece
+// before it lost the sentence it ended with (docs/long-recordings.md). Moved,
+// the chunk still covers whole pieces; at most that fading tail changes
+// sides. A chunk that lies inside one pause would shrink to nothing, so it
+// keeps its edges: it holds only silence, which is never decoded anyway.
+// Chunks are returned in order without overlaps (orderedChunks).
+function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, quietRms, minSoundSec }) {
+  const chunks = orderedChunks(salvageChunks);
+  if (!chunks.length) return chunks;
+  const pauses = pauseSpans(samples, sampleRate, {
+    minPauseSec: Number.isFinite(minPauseSec) ? minPauseSec : undefined,
+    quietRms,
+    minSoundSec,
+  });
+  const reach = SALVAGE_SNAP_SEC * sampleRate;
+  const snap = (edge) => {
+    if (edge <= 0 || edge >= frames) return edge;
+    let best = null;
+    let bestDistance = Infinity;
+    for (const span of pauses) {
+      const distance = edge < span[0] ? span[0] - edge : edge > span[1] ? edge - span[1] : 0;
+      if (distance <= reach && distance < bestDistance) {
+        best = span;
+        bestDistance = distance;
+      }
+    }
+    return best ? pauseCut(best) : edge;
+  };
+  const out = [];
+  for (const c of chunks) {
+    let from = snap(c.from);
+    let to = snap(c.to);
+    if (to <= from) [from, to] = [c.from, c.to];
+    if (!out.length || from >= out.at(-1).to) out.push({ ...c, from, to });
+  }
+  return out;
 }
 
 // PCM16 full scale: wavToFloat32 divides by this.
@@ -211,11 +263,62 @@ function salvageOwners(pieces, salvageChunks) {
   return owners;
 }
 
+// Words, for comparing two decodes of the same speech: whatever holds a
+// letter or a digit (a lone dash or ellipsis is not a word).
+function wordCount(text) {
+  let n = 0;
+  for (const w of String(text || "").split(/\s+/)) if (/[\p{L}\p{N}]/u.test(w)) n++;
+  return n;
+}
+
+// A chunk's words beat the pieces decoded under it when those pieces came
+// back with far fewer, measured against how much speech they hold. The
+// shipped model's failure is dropping words, not inventing them (#168): the
+// reporting take's 0-5.2 s decoded to "Okay." where the live preview had
+// heard "Okay. Can you do another review? I need to make sure this", and
+// nothing marked that piece as failed. "Far fewer" is
+//   - at least SHORTFALL_MIN_WORDS words missing, and
+//   - at least SHORTFALL_WORDS_PER_SEC missing per second of sound in the
+//     pieces: half a word a second is a sixth of read speech's median rate
+//     (3.0 words per second of sound on FLEURS en_us, slowest utterance 1.2),
+//     so one or two words two decodes disagree on never qualify, while a
+//     sentence lost from a few seconds of speech does;
+// and the chunk's count must be one its sound could hold
+// (SHORTFALL_MAX_WORDS_PER_SEC): a piece that is mostly silence is never
+// overridden by a chunk claiming a sentence over it.
+const SHORTFALL_MIN_WORDS = 2;
+const SHORTFALL_WORDS_PER_SEC = 0.5;
+const SHORTFALL_MAX_WORDS_PER_SEC = 4.5;
+
+function shortfall(chunkText, under) {
+  if (under.some(isGap)) return false;
+  const heard = wordCount(chunkText);
+  const decoded = under.reduce((n, p) => n + wordCount(p.text), 0);
+  const sound = under.reduce((n, p) => n + (p.soundSec || 0), 0);
+  const missing = heard - decoded;
+  return (
+    missing >= SHORTFALL_MIN_WORDS &&
+    missing >= sound * SHORTFALL_WORDS_PER_SEC &&
+    heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC
+  );
+}
+
 function assemble(pieces, owners) {
   const standsIn = new Set();
+  const under = new Map();
   pieces.forEach((p, i) => {
-    if (owners[i] && isGap(p)) standsIn.add(owners[i]);
+    const c = owners[i];
+    if (!c) return;
+    if (isGap(p)) standsIn.add(c);
+    if (!under.has(c)) under.set(c, []);
+    under.get(c).push(p);
   });
+  for (const [c, list] of under) {
+    if (!standsIn.has(c) && shortfall(c.text, list)) {
+      standsIn.add(c);
+      for (const p of list) p.salvaged = true;
+    }
+  }
   let text = "";
   pieces.forEach((p, i) => {
     const c = owners[i];
@@ -239,6 +342,10 @@ function assemble(pieces, owners) {
  * @property {string} [text]
  * @property {boolean} [skipped] passed over once the failure budget ran out
  * @property {boolean} [unconfirmed] speech heard, no text decoded
+ * @property {boolean} [noise] nothing to hear: not decoded
+ * @property {number} [soundSec] seconds of sound in the piece
+ * @property {boolean} [salvaged] decoded far fewer words than the committed
+ *   live-preview chunk over it heard, which stands in for it (see shortfall)
  * @property {string} [error]
  * @property {string} [code]
  * @property {number} [exitCode]
@@ -328,7 +435,10 @@ async function transcribeChunked(
       const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
       const needsSoundCheck = minSoundSec > 0;
       const needsSqueeze = Number.isFinite(keepPauseSec);
-      const merged = needsSoundCheck || needsSqueeze ? mergedRuns(pieceSamples, rate, { minSoundSec }) : null;
+      const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
+      // How much of the piece is sound: what its words are weighed against
+      // when a committed chunk over it heard more (see shortfall).
+      piece.soundSec = soundSecondsFromMerged(merged.runs);
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
       // The speech probe has the last say, so a low-gain voice that never
@@ -350,7 +460,7 @@ async function transcribeChunked(
       // surfaces: callers load it (ensureStt) first.
       if (
         needsSoundCheck &&
-        soundSecondsFromMerged(merged.runs) < minSoundSec &&
+        piece.soundSec < minSoundSec &&
         !containsSpeech(pieceSamples, rate) &&
         steadyBackground(pieceSamples, rate)
       ) {
@@ -449,7 +559,7 @@ async function transcribeChunked(
     if (!(await decodePass(missed))) return STALE;
   }
 
-  const owners = salvageOwners(pieces, salvageChunks);
+  const owners = salvageOwners(pieces, plan.chunks);
   let decoded = assemble(pieces, owners);
   if (!decoded && pieces.some((p) => p.unconfirmed)) {
     // Speech heard and no text anywhere: that is not an empty dictation.

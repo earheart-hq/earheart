@@ -402,6 +402,7 @@ module.exports = {
   splitPoints,
   fitCap,
   pauseSpans,
+  pauseCut,
   soundSeconds,
   squeezePauses,
   mergedRuns,

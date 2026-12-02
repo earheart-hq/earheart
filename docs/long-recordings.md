@@ -265,7 +265,20 @@ Whatever was recovered is delivered: the committed live-preview text and the
 finished pieces. With a broken snapshot, its committed chunks' boundaries are
 cut points of the final pass too, so each chunk covers whole pieces; a chunk
 over a piece that failed stands in for every piece under it, so its words are
-neither lost nor repeated. It goes through
+neither lost nor repeated. Two more rules keep a chunk's edge from costing
+words (2026-12-02, from a user's 9.6 s take whose chunk was committed at
+5.2 s, in the fading end of "this", with the pause at 5.29–5.69 s). First,
+a chunk edge inside a pause or within 0.3 s of one moves to that pause's cut,
+where the splitter cuts anyway. Cut where it was committed, the take's last
+0.2 s of "this" became a piece of its own; anywhere from 5.0 to 5.3 s the
+model read that sliver as a stray "J.", "Yes." or "Mm." and the piece before
+it lost the sentence it ended with ("Okay. Huge PR is doing well."). Second,
+a chunk also stands in for the pieces under it when they decoded far fewer
+words than it holds — at least 2 and at least half a word per second of their
+sound — provided its count fits that sound (at most 4.5 words a second, so a
+piece that is mostly silence keeps its own words): a piece that drops a
+sentence decodes to fewer words, not to nothing, and isn't marked failed.
+`scripts/piece-joins-check.js` replays that take with the real model. It goes through
 the normal cleanup and paste, with a notification ("transcription
 interrupted"). The overlay's done card says "— incomplete" and the History
 entry is marked `incomplete: true` and shows it, so the dictation is still
