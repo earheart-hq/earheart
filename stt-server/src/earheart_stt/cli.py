@@ -52,7 +52,7 @@ def main() -> None:
     parser.add_argument(
         "--quantization",
         default=os.environ.get("EARHEART_STT_QUANTIZATION") or None,
-        choices=[None, "int8"],
+        choices=["int8"],
         help="Model quantization; int8 is smaller/faster on CPU (default: full precision)",
     )
     parser.add_argument(
@@ -96,14 +96,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    # argparse applies `type`/`choices` only to values given on the command
-    # line, so an environment default can carry an invalid value straight
-    # through. Validate the env-sourced fields here with the same argparse
-    # error style, naming the env var that set them.
+    # argparse converts a string default with `type` (so a bad port in the
+    # environment already fails), but never checks a default against
+    # `choices`, so an environment value could carry an invalid choice
+    # straight through. Validate those env-sourced fields here with the same
+    # argparse error style, naming the env var that set them.
     if args.quantization not in (None, "int8"):
         parser.error(
-            f"EARHEART_STT_QUANTIZATION: invalid choice {args.quantization!r} "
-            "(choose from None, int8)"
+            f"EARHEART_STT_QUANTIZATION: invalid choice {args.quantization!r} (choose from int8)"
         )
     if args.provider not in PROVIDER_MAP:
         parser.error(

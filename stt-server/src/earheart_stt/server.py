@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio.from_thread
+import anyio.to_thread
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -145,8 +146,14 @@ def honours_language(asr) -> bool:
     wraps, rather than by model name, so custom Hugging Face repos typed by
     their config.json are handled too.
     """
-    from onnx_asr.models.nemo import NemoConformerAED
-    from onnx_asr.models.whisper import WhisperHf, WhisperOrt
+    try:
+        from onnx_asr.models.nemo import NemoConformerAED
+        from onnx_asr.models.whisper import WhisperHf, WhisperOrt
+    except ImportError:
+        # Internal module paths, pinned by the onnx-asr range in pyproject:
+        # if a release moves them, stop passing `language` rather than fail.
+        logger.warning("Could not detect the model family; the language field will be ignored")
+        return False
 
     return isinstance(getattr(asr, "asr", None), (WhisperHf, WhisperOrt, NemoConformerAED))
 
@@ -216,9 +223,13 @@ def peak_working_set_bytes(frames: int, sample_rate: int, channels: int) -> int:
     destination_frames = resampled_frame_count(frames, sample_rate, TARGET_SAMPLE_RATE)
     # np.interp converts float32 sample values to a contiguous float64 input
     # and returns float64. During astype(float32), both are live with the
-    # source waveform and both timelines.
+    # source waveform and both timelines. Downsampling interpolates the
+    # low-passed float32 copy, which is live next to the source too (the
+    # filter's own padded input is gone by then, and never outweighs this).
+    filtered_bytes = frames * FLOAT32_BYTES if sample_rate > TARGET_SAMPLE_RATE else 0
     resample_bytes = (
         frames * FLOAT32_BYTES
+        + filtered_bytes
         + frames * FLOAT64_BYTES
         + frames * FLOAT64_BYTES
         + destination_frames * FLOAT64_BYTES
@@ -284,10 +295,52 @@ def decode_audio(data: bytes) -> tuple[np.ndarray, int]:
     return waveform, sample_rate
 
 
+# Downsampling low-passes first, or everything between the target's Nyquist
+# frequency and the source's folds back into the speech band. The passband
+# ends at this fraction of the target's Nyquist (6.4 kHz for 16 kHz), and the
+# filter is long enough to be in its stopband by the Nyquist frequency itself.
+LOWPASS_PASSBAND = 0.8
+# Transition width of a Blackman-windowed sinc, in cycles per sample x taps.
+BLACKMAN_TRANSITION = 5.5
+
+
+def lowpass_taps(src_rate: int, dst_rate: int) -> np.ndarray:
+    """A windowed-sinc low-pass for decimating src_rate audio to dst_rate."""
+    nyquist = dst_rate / 2
+    cutoff = LOWPASS_PASSBAND * nyquist
+    transition = nyquist - cutoff
+    count = int(np.ceil(BLACKMAN_TRANSITION * src_rate / transition)) | 1  # odd: symmetric
+    # Centre the transition band on the cutoff the stopband needs.
+    centre = (cutoff + nyquist) / 2 / src_rate
+    n = np.arange(count) - (count - 1) / 2
+    taps = 2 * centre * np.sinc(2 * centre * n) * np.blackman(count)
+    return (taps / taps.sum()).astype(np.float32)
+
+
+def lowpass(waveform: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
+    """Band-limit float32 audio for dst_rate, keeping its length and dtype.
+
+    The edges are extended by odd reflection, which a straight line passes
+    through unchanged, so a clip's ends aren't pulled toward zero.
+    """
+    taps = lowpass_taps(src_rate, dst_rate)
+    # A clip no longer than the filter (a few milliseconds) is left as it is:
+    # there is nothing in it to fold back, and its reflections would be
+    # mostly made up.
+    if waveform.shape[0] <= taps.shape[0]:
+        return waveform
+    half = (taps.shape[0] - 1) // 2
+    padded = np.pad(waveform, half, mode="reflect", reflect_type="odd")
+    filtered = np.convolve(padded, taps, mode="valid")
+    return filtered.astype(np.float32, copy=False)
+
+
 def resample_linear(waveform: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
-    """Lightweight linear resampler; dictation audio doesn't need polyphase."""
+    """Linear resampler, band-limited first when downsampling."""
     if src_rate == dst_rate:
         return waveform
+    if src_rate > dst_rate:
+        waveform = lowpass(waveform, src_rate, dst_rate)
     duration = waveform.shape[0] / src_rate
     # A non-empty clip shorter than half a destination sample would otherwise
     # round down to zero after it already passed the endpoint's empty check.
@@ -445,7 +498,9 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        state["model"] = load_asr_model(config)
+        # In a worker thread: a first run downloads the model, and on the event
+        # loop that would leave signals and shutdown unanswered meanwhile.
+        state["model"] = await anyio.to_thread.run_sync(load_asr_model, config)
         state["honours_language"] = honours_language(state["model"])
         yield
 
