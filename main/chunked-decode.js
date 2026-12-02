@@ -336,18 +336,23 @@ async function transcribeChunked(
       //
       // A recording that is one piece — an accidental tap, a take of room
       // noise — is gated too, or "You." gets cleaned and pasted; the empty
-      // text is the pipeline's "nothing heard". It needs one more proof,
-      // though: the probe can't tell a voice that never pauses from steady
-      // room tone, and with no other piece around it a wrong "no" costs the
-      // whole dictation. So a whole take is dropped only when it is dead air
-      // or holds one steady level throughout (steadyBackground); a whisper,
-      // which rises and falls with every syllable, is decoded. A model that
-      // isn't downloaded still surfaces: callers load it (ensureStt) first.
+      // text is the pipeline's "nothing heard".
+      //
+      // Every piece needs one more proof, though: the probe can't tell a voice
+      // that never pauses from steady room tone, and its relative bar (3x its
+      // own floor) misses quiet words over a fan. The last words of a take,
+      // trailing off quieter than its start, never clear the silence level
+      // and became a piece of their own that was dropped ("Cheese, tuna fish,
+      // etc." at -20 dB; test/speech-gate.test.js). So a piece is dropped only
+      // when it is dead air or holds one steady level throughout
+      // (steadyBackground); a voice, even a whisper, rises and falls with
+      // every syllable and is decoded. A model that isn't downloaded still
+      // surfaces: callers load it (ensureStt) first.
       if (
         needsSoundCheck &&
         soundSecondsFromMerged(merged.runs) < minSoundSec &&
         !containsSpeech(pieceSamples, rate) &&
-        (pieces.length > 1 || steadyBackground(pieceSamples, rate))
+        steadyBackground(pieceSamples, rate)
       ) {
         Object.assign(piece, { ok: true, text: "", noise: true });
         continue;
