@@ -131,6 +131,12 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
     }
   }
 
+  /**
+   * @param {number} sid the session the take belongs to
+   * @param {ArrayBuffer} wavArrayBuffer the take's WAV
+   * @param {{ retry?: boolean, purpose?: string, formatting?: object }} [opts]
+   *   `formatting`: a retried take's frozen formatting decision (take-context.js)
+   */
   async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dictation", formatting: retryFormatting } = {}) {
     // Read-only for the whole take: a frozen snapshot, not a copy (settings.peek).
     const cfg = settings.peek();
@@ -254,7 +260,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       });
       if (expansion?.stale || stale()) return;
       if (expansion) {
-        ({ text, cleaned } = expansion);
+        ({ text, cleaned } = /** @type {import("../text-expansions").Expanded} */ (expansion));
       } else {
         if (cleanupOn) {
           overlayStatus("cleaning");

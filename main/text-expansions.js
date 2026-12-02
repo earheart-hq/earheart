@@ -83,6 +83,12 @@ function planExpansion(raw, snippets) {
 const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
 
 /**
+ * A transcript with its snippets expanded. Non-strict tsc does not narrow
+ * expandTranscript's result on `.stale`, so callers cast to this past the check.
+ * @typedef {{ stale?: false, text: string, cleaned: boolean }} Expanded
+ */
+
+/**
  * Expand the snippets spoken in `raw`. Resolves to null when nothing matched
  * (the caller then runs its normal cleanup path), to { stale: true } when
  * `stale()` turned true while waiting, else to { text, cleaned }.
@@ -95,6 +101,11 @@ const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
  *   finish   (words) => words, applied to every non-snippet piece (aliases);
  *            never to a snippet's text
  *   stale    () => boolean
+ *
+ * @param {string} raw
+ * @param {unknown} snippets
+ * @param {{ context?: object, clean?: ((words: string) => Promise<{ text: string, cleaned: boolean }>) | null, finish?: (words: string) => string, stale?: () => boolean }} [opts]
+ * @returns {Promise<{ stale: true } | Expanded | null>}
  */
 async function expandTranscript(raw, snippets, { context = {}, clean = null, finish = (t) => t, stale = () => false } = {}) {
   const plan = planExpansion(raw, snippets);

@@ -99,7 +99,8 @@ interface IpcSettingsSnapshot {
   hotkeyStatus: IpcHotkeyStatus | null;
   commandCapabilities: IpcCommandCapabilities | null;
   keyStorage: IpcKeyStorage;
-  promptOffer: { id: string; kind: "previous-default" | "custom" } | null;
+  /** kind: "previous-default" or "custom". */
+  promptOffer: { id: string; kind: string } | null;
   formattingStyles: { id: string; label: string; hint: string }[];
   cleanupStyles: { id: string; label: string; hint: string; sampling: IpcSettingsValue }[];
 }

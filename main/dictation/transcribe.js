@@ -184,7 +184,7 @@ async function transcribeLive(wav, sttCfg, signal) {
   });
   if (result.stale) throw cancelledError("aborted");
   if (result.partial) {
-    const err = new Error("live chunk decode incomplete");
+    const err = /** @type {Error & { partialText?: string }} */ (new Error("live chunk decode incomplete"));
     if (result.text) err.partialText = result.text;
     throw err;
   }

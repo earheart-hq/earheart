@@ -155,15 +155,19 @@ const GUARD = Symbol("ipc-guard");
 /**
  * What main/ipc.js hands the handler modules under main/ipc/. Typed: `wrap`
  * and the windows' senders, which every wrapped reply and every push goes
- * through, and the engines. The rest (history, recordings, updates, …) stays
- * unchecked until main/ root is type-checked: naming their types here would
- * pull all of main/ into this program before it is ready.
+ * through, and the modules whose results a handler answers with as is. The
+ * rest stays unchecked.
  *
  * @typedef {{
  *   ipcMain: Electron.IpcMain | GuardedIpcMain,
  *   wrap: IpcWrap,
  *   windows: typeof import("./windows"),
  *   engines: typeof import("./engines"),
+ *   history: typeof import("./history"),
+ *   recordings: typeof import("./recordings"),
+ *   updates: typeof import("./updates"),
+ *   settings: typeof import("./settings"),
+ *   i18n: typeof import("./i18n"),
  *   [dep: string]: any,
  * }} IpcDeps
  */

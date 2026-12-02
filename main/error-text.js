@@ -1,7 +1,7 @@
 // User-facing text for an error, formatted in the UI language where it is shown
 // (#349). Only a stable key and allowlisted scalar parameters ever reach the
 // formatter: an error that carries `i18n: { key, params }` (transport-error.js)
-// or one of our own cleanup codes (clean-budget.js) is translated; anything
+// or one of our own codes (CODE_KEYS below) is translated; anything
 // else — an arbitrary exception, a native error, a response body quoted in a
 // message — gets the generic text. The raw message is for the log, never for
 // interpolation, and never what an error is classified by.
@@ -24,8 +24,10 @@ const KEYS = new Set([
   "error.diskFull",
 ]);
 
-// Our own cleanup failures, by the code they cross the engine worker's process
-// boundary with (an `i18n` property doesn't survive it). `params` names the
+// Our own failures by code: cleanup's, which cross the engine worker's process
+// boundary (an `i18n` property doesn't survive it), and the model downloads'
+// and Hugging Face lookups' (the English message quotes a file name or a
+// foreign error, so it stays in the log). `params` names the
 // numbers a key takes: each must arrive as a finite number, or the error is
 // not taken to be ours and gets the generic text.
 const CODE_KEYS = new Map([
@@ -36,6 +38,15 @@ const CODE_KEYS = new Map([
     "CLEANUP_INSTRUCTIONS_TOO_LONG",
     { key: "error.cleanupInstructionsTooLong", params: ["needed", "available", "instructions"] },
   ],
+  // Model downloads (util/download-guard.js's downloadError, thrown by
+  // engines/model-manager.js) and Hugging Face lookups (services/hf-models.js).
+  ["DOWNLOAD_UNREACHABLE", { key: "error.downloadUnreachable", params: [] }],
+  ["DOWNLOAD_HTTP", { key: "error.downloadHttp", params: ["status"] }],
+  ["DOWNLOAD_CHECKSUM", { key: "error.downloadChecksum", params: [] }],
+  ["HF_GATED", { key: "error.hfGated", params: [] }],
+  ["HF_NOT_FOUND", { key: "error.hfNotFound", params: [] }],
+  ["HF_RATE_LIMITED", { key: "error.hfRateLimited", params: [] }],
+  ["HF_HTTP", { key: "error.hfHttp", params: ["status"] }],
 ]);
 
 function codedText(err) {

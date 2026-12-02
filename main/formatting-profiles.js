@@ -128,7 +128,7 @@ function normalizeScope(scope) {
 // dropped (the first one claiming a scope wins, so `www.GitHub.com` and
 // `github.com` collide); at most MAX_RULES kept. Never throws. `onDrop(reason)`
 // is called per dropped rule, with no user text in the reason.
-function sanitizeFormatting(raw, onDrop = () => {}) {
+function sanitizeFormatting(raw, onDrop = /** @type {(reason: string) => void} */ (() => {})) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const defaultStyle = isFormattingStyle(src.defaultStyle) ? src.defaultStyle : DEFAULT_FORMATTING_STYLE;
   const rules = [];

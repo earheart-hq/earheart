@@ -8,6 +8,8 @@
 //     model on a near-full disk is refused up front with both sizes.
 //   - the disk-full error the user sees in place of a raw
 //     "ENOSPC: no space left on device, write".
+//   - coded model download failures (unreachable, HTTP status, checksum),
+//     which error-text.js words by their code.
 //
 // Messages are formatted in the UI language when thrown and also carry
 // `i18n: { key, params }`, so error-text.js's describeError renders them too.
@@ -101,6 +103,22 @@ async function ensureFreeSpace(dir, neededBytes, { statfs = fsp.statfs } = {}) {
   );
 }
 
+/**
+ * A model download failure named by code: DOWNLOAD_UNREACHABLE (the request
+ * never got an answer, or the connection was lost mid-transfer), DOWNLOAD_HTTP (`params.status`, a number) or
+ * DOWNLOAD_CHECKSUM (wrong size or hash; the bytes were discarded). The
+ * English `message` names the file for the log; a window gets the code's
+ * translated text (error-text.js). `cause` keeps a transport error's detail.
+ *
+ * @param {"DOWNLOAD_UNREACHABLE"|"DOWNLOAD_HTTP"|"DOWNLOAD_CHECKSUM"} code
+ * @param {string} message
+ * @param {{ status?: number }} [params]
+ * @param {unknown} [cause]
+ */
+function downloadError(code, message, params = {}, cause = undefined) {
+  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, params });
+}
+
 /** A raw ENOSPC as the user-facing disk-full error; anything else unchanged. */
 function asDiskFull(err) {
   if (err?.code !== "ENOSPC" || err.i18n) return err;
@@ -113,5 +131,6 @@ module.exports = {
   idleWatchdog,
   stalledError,
   ensureFreeSpace,
+  downloadError,
   asDiskFull,
 };

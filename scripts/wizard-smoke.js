@@ -3,6 +3,7 @@ const windows = require("../main/windows");
 const { discardAndCloseSettings } = require("./discard-settings");
 const engines = require("../main/engines");
 const settings = require("../main/settings");
+const { downloadError } = require("../main/util/download-guard");
 const { waitForLoad } = require("./wait-for-load");
 
 async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus }) {
@@ -24,7 +25,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     active.set(key, {
       progress: onProgress,
       finish: () => { installed.add(key); active.delete(key); resolve(); },
-      fail: () => { active.delete(key); reject(new Error("offline fixture")); },
+      // Coded as model-manager.js throws it, so windows show its translated text.
+      fail: () => { active.delete(key); reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed: offline fixture")); },
     });
     signal.addEventListener("abort", () => {
       const settle = () => { aborts.push(key); active.delete(key); reject(new Error("aborted")); };
@@ -296,8 +298,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     const retryForm = externalSettings = windows.openSettings();
     const retryJs = (code) => retryForm.webContents.executeJavaScript(code, true);
     await waitFor(() => retryJs('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "handoff banner did not initialize");
-    // The raw transfer error is for the log; windows show the generic text (error-text.js).
-    const failedText = JSON.stringify(require("../main/i18n").t("error.generic"));
+    // The raw transfer error is for the log; windows show its code's translated text (error-text.js).
+    const failedText = JSON.stringify(require("../main/i18n").t("error.downloadUnreachable"));
     check("a background cleanup failure before Settings loads still shows in the banner and row",
       await waitFor(() => retryJs(`document.getElementById("wizard-cleanup-progress").textContent.includes("Cleanup download failed (" + ${failedText} + ")") && [...document.querySelectorAll("#cleanup-model-manage button")].some((b) => b.textContent === "Retry download") && document.querySelector("#cleanup-model-manage .status").textContent === ${failedText}`), "the failed retry was lost in the handoff"));
     discardAndCloseSettings();

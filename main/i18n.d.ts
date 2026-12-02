@@ -1,8 +1,10 @@
-// Type-check boundary (#427 M6). The directories tsconfig.json covers import
-// main/i18n.js, which imports renderer/i18n.js; renderer/ is not type-checked
-// yet, and following the import would pull it into the program. `tsc` resolves
-// `require("../i18n")` to this declaration instead of the .js file, so it stops
-// here. Node ignores it. Delete it once main/ root and renderer/ are covered.
+// Type-check boundary (#427 M6). The shared renderer modules (aliases,
+// snippets, vocabulary) fall back to `require("../main/i18n")` where main loads
+// them, so the renderer program (tsconfig.renderer.json: DOM, no Node types)
+// would follow that into main/i18n.js and fail on Node's `process`. `tsc`
+// resolves the require to this declaration instead, so it stops here; Node
+// ignores it. main/i18n.js itself is checked by tsconfig.json, but main's own
+// requires of it resolve here too: keep the two in step.
 
 export function t(key: string, params?: Record<string, unknown>): string;
 export function getLocale(): string;
