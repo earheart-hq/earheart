@@ -750,9 +750,9 @@ async function installNow() {
     return;
   }
   try {
-    if (installKind === "nsis") installWindows(file);
+    if (installKind === "nsis") await installWindows(file);
     else if (installKind === "mac-app") await installMac(file);
-    else if (installKind === "appimage") installLinux(file);
+    else if (installKind === "appimage") await installLinux(file);
     else {
       logger.info(`dry-run: would install ${file} (${installKind})`);
       setState({ status: "ready" });
@@ -767,9 +767,23 @@ async function installNow() {
 
 // The same flags electron-updater passes to the NSIS installer: silent
 // upgrade over the existing install, relaunch when done.
-function installWindows(setupExe) {
-  spawn(setupExe, ["/S", "--force-run"], { detached: true, stdio: "ignore" }).unref();
+async function installWindows(setupExe) {
+  await spawnDetached(setupExe, ["/S", "--force-run"], { detached: true, stdio: "ignore" });
   app.quit();
+}
+
+// Start a detached child and resolve once it is running, or reject if it can't
+// start (antivirus quarantined it, the file vanished): quitting first would
+// leave the app closed and not updated, with the failure an uncaught 'error'.
+function spawnDetached(command, args, options) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, options);
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve(undefined);
+    });
+  });
 }
 
 // --- macOS -------------------------------------------------------------
@@ -841,7 +855,7 @@ async function installMac(zipPath) {
   // LSFileQuarantineEnabled), but stripping it here costs nothing.
   spawnSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle]);
 
-  runDetachedScript(path.dirname(zipPath), "swap.sh", MAC_SWAP_SCRIPT, [bundle, newBundle]);
+  await runDetachedScript(path.dirname(zipPath), "swap.sh", MAC_SWAP_SCRIPT, [bundle, newBundle]);
   app.quit();
 }
 
@@ -863,7 +877,7 @@ done
 exec "$APP"
 `;
 
-function installLinux(newAppImage) {
+async function installLinux(newAppImage) {
   const target = process.env.APPIMAGE;
   if (!target) throw new Error("APPIMAGE is not set");
   const part = `${target}.update.part`;
@@ -885,21 +899,24 @@ function installLinux(newAppImage) {
     );
   }
 
-  runDetachedScript(path.dirname(newAppImage), "relaunch.sh", LINUX_RELAUNCH_SCRIPT, [target]);
+  await runDetachedScript(path.dirname(newAppImage), "relaunch.sh", LINUX_RELAUNCH_SCRIPT, [target]);
   app.quit();
 }
 
 // Write `content` to dir/name and run it detached as `sh script <pid> ...args`,
 // logging to userData/update.log, so it can outlive this process.
-function runDetachedScript(dir, name, content, args) {
+async function runDetachedScript(dir, name, content, args) {
   const script = path.join(dir, name);
   writeFresh(script, content, 0o755);
   const log = fs.openSync(path.join(app.getPath("userData"), "update.log"), "a");
-  spawn("/bin/sh", [script, String(process.pid), ...args], {
-    detached: true,
-    stdio: ["ignore", log, log],
-  }).unref();
-  fs.closeSync(log);
+  try {
+    await spawnDetached("/bin/sh", [script, String(process.pid), ...args], {
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+  } finally {
+    fs.closeSync(log);
+  }
 }
 
 // --- housekeeping ---------------------------------------------------------
