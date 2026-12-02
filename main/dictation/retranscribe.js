@@ -33,6 +33,7 @@ async function transcribeKept(wav, sttCfg, signal, terms = []) {
     restartStt: engines.restartStt,
     stale,
     terms,
+    wholeTake: true,
     log: logger,
   });
   if (result.stale) throw cancelledError("cancelled");

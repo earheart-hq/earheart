@@ -20,6 +20,10 @@
 // is left out, so the user gets every word that could be decoded — marked
 // `partial` — rather than an error (golden rule 8: never lose the user's words).
 //
+// The final pass over a take within MAX_DECODE_SECONDS (`wholeTake`) decodes
+// it whole as well, and keeps that unless the pieces hold far more words: see
+// wholeOrPieces.
+//
 // Dependency-injected like live-preview.js, so it runs without Electron: the
 // pipeline passes the real route.transcribe, and scripts/eval-long-decode.js a
 // bare worker host.
@@ -388,9 +392,76 @@ function assemble(pieces, owners) {
  * @param {{warn: Function}} [deps.log]
  * @param {boolean} [deps.recover] give pieces lost to a dying worker a second
  *   pass (off for live-preview chunks: the final pass decodes those again)
- * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: object[]}>}
+ * @param {boolean} [deps.wholeTake] a take within the cap is also decoded
+ *   whole, and that decode kept unless the pieces hold far more words (see
+ *   wholeOrPieces). The final pass's; off for live-preview chunks.
+ * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: object[], chose?: "whole" | "pieces"}>}
  */
-async function transcribeChunked(
+async function transcribeChunked(wav, deps) {
+  if (deps.wholeTake && wavDurationSec(wav) <= (deps.maxSec ?? MAX_DECODE_SECONDS)) return wholeOrPieces(wav, deps);
+  return transcribePieces(wav, deps);
+}
+
+// A take within the cap, decoded in pieces and then, unless it was one piece
+// anyway, whole. Measured on 177 short takes ("Short takes: one decode or
+// pieces" in docs/long-recordings.md) neither is right on its own: pieces
+// cut a sentence's hesitations into fragments the model reads with no
+// context (stray "S", "Always", "can not be a little bit of a"), while one
+// decode over two sentences sometimes drops one of them (#168). So the whole
+// decode is kept unless the pieces hold far more words than it — the same
+// "far more" as a salvage chunk's (shortfall): at least SHORTFALL_MIN_WORDS,
+// and at least SHORTFALL_WORDS_PER_SEC per second of sound. Pieces that came
+// back partial, or not at all, are compared the same way: what they lost
+// counts against them. A whole decode that fails or comes back partial
+// leaves the pieces' result as it was (or their error, when they had
+// nothing). A take that is one piece anyway is decoded once. The whole
+// decode reports no decode time, so the transcribing bar's realtime estimate
+// keeps learning the piecewise decode it was calibrated on.
+async function wholeOrPieces(wav, deps) {
+  const { prefixText = "", terms = [], stale = () => false, log } = deps;
+  const withPrefix = (r, chose) => ({ ...r, text: joinAll([prefixText, r.text], { terms }), chose });
+  let pieces = null;
+  let piecesError = null;
+  try {
+    pieces = await transcribePieces(wav, { ...deps, prefixText: "" });
+  } catch (err) {
+    piecesError = err;
+  }
+  if (pieces && (pieces.stale || pieces.pieces.length < 2)) return withPrefix(pieces, "pieces");
+  let whole = null;
+  try {
+    whole = await transcribePieces(wav, {
+      ...deps,
+      minPauseSec: Number.POSITIVE_INFINITY,
+      prefixText: "",
+      salvageChunks: [],
+      salvageText: "",
+      onDecodeMs: undefined,
+    });
+  } catch (err) {
+    log?.warn("STT decode: the whole-take decode failed; keeping the pieces:", err?.message);
+  }
+  if (stale()) return { text: "", partial: false, stale: true, pieces: pieces?.pieces || [] };
+  const usable = !!whole && !whole.partial && !whole.stale && !!whole.text;
+  if (!pieces) {
+    if (usable) return withPrefix(whole, "whole");
+    // Nothing from either: the committed prefix, or the pieces' error.
+    if (prefixText) return { text: prefixText, partial: true, pieces: [], chose: "pieces" };
+    throw piecesError;
+  }
+  const sound = pieces.pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
+  const missing = usable ? wordCount(pieces.text) - wordCount(whole.text) : 0;
+  const useWhole = usable && !(missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC);
+  return useWhole ? withPrefix(whole, "whole") : withPrefix(pieces, "pieces");
+}
+
+/**
+ * The piecewise decode behind transcribeChunked (its deps, wholeTake aside).
+ * @param {Buffer} wav
+ * @param {Parameters<typeof transcribeChunked>[1]} deps
+ * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: Piece[]}>}
+ */
+async function transcribePieces(
   wav,
   {
     runTranscribe,

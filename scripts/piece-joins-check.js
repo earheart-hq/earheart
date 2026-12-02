@@ -29,7 +29,8 @@ const e = require("./stt-eval");
 const FIXTURE = path.join(__dirname, "..", "test", "fixtures", "huge-pr-review-join.wav");
 const REPLAY = path.join(__dirname, "..", "test", "fixtures", "huge-pr-review-join.replay.json");
 const REFERENCE = "Okay. Uh can you do another review? I need to make sure this huge PR is doing well.";
-// What the user's live preview had committed for its first chunk.
+// The user's live-preview text for its first chunk, as near as the log
+// shows it: inferred from the delivered (cleaned) text, not recorded.
 const LIVE_TEXT = "Okay. Can you do another review? I need to make sure this";
 
 const chunkAt = (sec) => ({
@@ -41,6 +42,9 @@ const SCENARIOS = [
   { name: "with the live chunk committed at 5.2 s", options: chunkAt(5.2) },
   { name: "with the live chunk committed at 5.0 s", options: chunkAt(5.0) },
   { name: "with the live chunk committed at 5.12 s", options: chunkAt(5.12) },
+  // The final pass as it ships: a take within the cap is decoded whole too.
+  { name: "as the final pass decodes it", options: { wholeTake: true } },
+  { name: "as the final pass decodes it after the 5.2 s chunk", options: { ...chunkAt(5.2), wholeTake: true } },
 ];
 
 async function main() {

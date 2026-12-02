@@ -47,6 +47,28 @@
         "salvageText": "Okay. Can you do another review? I need to make sure this"
       },
       "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this huge PR is doing well."
+    },
+    {
+      "name": "as the final pass decodes it",
+      "options": {
+        "wholeTake": true
+      },
+      "expected": "Okay. Uh can you do another review? I need to make sure this huge PR is doing well."
+    },
+    {
+      "name": "as the final pass decodes it after the 5.2 s chunk",
+      "options": {
+        "salvageChunks": [
+          {
+            "from": 0,
+            "to": 83200,
+            "text": "Okay. Can you do another review? I need to make sure this"
+          }
+        ],
+        "salvageText": "Okay. Can you do another review? I need to make sure this",
+        "wholeTake": true
+      },
+      "expected": "Okay. Uh can you do another review? I need to make sure this huge PR is doing well."
     }
   ],
   "decodes": {
@@ -59,6 +81,7 @@
     "5b2377bf34f8d92542a7c38d6ac971a0c48ed48a": "J.",
     "37684321bd4065d11ff7916b6c7eb114be379eb2": "Okay.",
     "1330b41608b4f0cf0b6833bbbd0d11b671da34ef": "",
-    "6fab4437343895b5545e6aded10d03f2f71dbfbe": "Yes."
+    "6fab4437343895b5545e6aded10d03f2f71dbfbe": "Yes.",
+    "0f3afc3a3f8c8fcd12a11f290ad0908f3db7977e": "Okay. Uh can you do another review? I need to make sure this huge PR is doing well."
   }
 }

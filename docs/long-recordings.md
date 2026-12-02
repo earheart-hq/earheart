@@ -15,7 +15,10 @@ Both are fixed by
 final and live preview alike, is split at the pauses in the speech (and never
 longer than 20 s), decoded one piece at a time, and joined. Dictation adds
 hesitations and noise to that, which the splitter handles too ([Dictation:
-hesitations and noise](#dictation-hesitations-and-noise)). This page records
+hesitations and noise](#dictation-hesitations-and-noise)). A final pass
+over a take within the 20 s cap also decodes it whole, and keeps that unless
+it lost words ([Short takes: one decode or
+pieces](#short-takes-one-decode-or-pieces-2026-12-02)). This page records
 the evidence behind that design. The harness is
 [`scripts/eval-long-decode.js`](../scripts/eval-long-decode.js); its gate is
 pinned by `test/eval-long-decode.test.js`.
@@ -289,6 +292,133 @@ A request that times out retires its worker (`main/engines/host.js`), so a
 wedged STT worker is replaced without touching cleanup. The decoder also calls
 `engines.restartStt()` on a timeout, a safeguard that is a no-op once the host
 has retired the worker.
+
+## Short takes: one decode or pieces (2026-12-02)
+
+A user's 9.6 s take came back as "…'Cause I need to make sure this Huge PR is
+doing well." from two pieces, where one decode of the whole buffer read "…I
+need to make sure this huge PR is doing well." That raised the question of
+decoding every take within the 20 s cap whole. Measured with
+[`scripts/eval-short-takes.js`](../scripts/eval-short-takes.js) on the same
+machine as above (Electron 45.5.0, the shipped int8 model, the app's engine
+worker), takes of 3–20 s built with two seeds of the dictation shape (177
+and 175 takes; the seeds share the sentences and differ in hesitations,
+gaps and noise, so the second is a check, not an independent sample):
+
+- **single**: 60 FLEURS sentences, each dictation-shaped (hesitations inside,
+  hotkey clicks, room tone);
+- **dictation**: 58 (57) takes of two or three sentences with dictation gaps
+  (0.8–2.5 s, breaths and clicks);
+- **read**: the same sentences 300 ms apart, nothing else;
+- **take**: the user's recording.
+
+Modes: **whole** is one decode of the take; **pieces** is the pause cuts as
+shipped; **live** is the default path, chunks committed as the overlay does
+(every 10 s at a pause) then the tail; **salvage** is those chunks with the
+snapshot broken; **hybrid** decodes both pieces and whole and keeps the whole
+decode unless the pieces hold far more words (below). "Before" is the code
+before the fixes in this section; the other rows include them. Stray capitals
+are mid-sentence capitals the reference writes in lower case. Whole's own
+count (36 and 33) is the model's own title-casing, so a join's capitals are
+the excess over it. Failed/empty counts the final pass's pieces only.
+
+Seed 1, all 177 takes:
+
+| mode | WER | word retention | stray capitals | failed/empty pieces | partial | decode RTF |
+| --- | --- | --- | --- | --- | --- | --- |
+| whole | 8.36 % | 0.965 | 36 | 0 | 0 | 0.051 |
+| pieces (before) | 7.38 % | 1.000 | 85 | 5 | 5 | 0.068 |
+| pieces | 7.38 % | 1.000 | 62 | 5 | 5 | 0.055 |
+| live (before) | 7.42 % | 1.001 | 88 | 19 | 18 | 0.072 |
+| live | 7.40 % | 1.001 | 66 | 18 | 18 | 0.060 |
+| salvage (before) | 7.52 % | 1.000 | 89 | 20 | 19 | 0.106 |
+| salvage | 7.48 % | 1.001 | 63 | 13 | 13 | 0.085 |
+| **hybrid** | **5.94 %** | 0.998 | 40 | 0 | 0 | 0.161 |
+| **hybrid after live chunks (ships)** | **6.08 %** | 0.998 | 40 | 0 | 0 | 0.211 |
+
+Per shape, WER (seed 1 / seed 2):
+
+| shape | whole | pieces | live | hybrid | hybrid after live chunks |
+| --- | --- | --- | --- | --- | --- |
+| single | 7.47 / 8.01 % | 10.48 / 10.86 % | 10.63 / 11.71 % | 7.70 / 8.63 % | 8.01 / 8.63 % |
+| dictation | 10.41 / 9.70 % | 8.18 / 8.83 % | 8.13 / 9.05 % | 6.16 / 6.45 % | 6.32 / 6.94 % |
+| read | 7.01 / 7.53 % | 4.46 / 4.34 % | 4.46 / 4.39 % | 4.57 / 4.72 % | 4.57 / 4.77 % |
+| the user's take | 0 % | 5.88 % | 5.88 % | 0 % | 0 % |
+| all | 8.36 / 8.43 % | 7.38 / 7.69 % | 7.40 / 8.01 % | 5.94 / 6.35 % | 6.08 / 6.55 % |
+
+Neither single mode is right on its own:
+
+- **Whole loses sentences.** Over two or three sentences it keeps 0.94–0.97 of
+  the words: the #168 drop ("The U.S. Corps of Engineers estimated…" and
+  nothing of the sentence after it). It is the most accurate on one sentence.
+- **Pieces garble hesitations.** A sentence cut at its hesitations is read in
+  fragments without context: "…the word C for U Always", "the only insects
+  that can not be a little bit of a Hold back their wings". They are the most
+  accurate on read speech, where every cut falls between sentences.
+
+So option 3 as posed, one decode for every take within the cap, would be
+**less** accurate than the pieces (8.36 % against 7.38 %) and is not what
+ships. What ships is the hybrid (`wholeTake` in `main/chunked-decode.js`, the
+final pass and History's retranscribe). It decodes a take within the cap in
+pieces, then whole unless it was one piece anyway, and keeps the whole decode
+unless the pieces hold at least 2 more words and at least half a word more
+per second of sound. The thresholds are the salvage shortfall rule's, fixed
+before these runs. One rule was changed after seed 1's first run: pieces
+that came back partial used to be returned without the whole decode
+(6.10 % overall, 8.78 % on singles); now they are compared like any other
+(5.94 %, 7.70 %), and seed 2 was run after that change. The hybrid chose
+the pieces for 28 and 27 of the takes.
+
+Paired bootstrap, resampling clip groups, 95 % intervals, hybrid minus pieces:
+
+- seed 1: −1.44 points (−2.41 to −0.53);
+- seed 2: −1.34 points (−2.24 to −0.50);
+- singles: −2.77 and −2.23 points;
+- dictation: −2.02 and −2.38 points;
+- read: +0.11 and +0.38 points, intervals spanning zero.
+
+Against whole, the hybrid is −2.42 and −2.08 points, singles +0.23 and +0.62
+(within noise). The shipped path against today's default (live) is −1.32 and
+−1.46 points. Passing the live chunks as salvage costs the hybrid 0.14
+points on seed 1 (0.04 to 0.26) and 0.20 on seed 2 (0.00 to 0.54): their
+edges add cuts, and a chunk's text can carry words the model invented. Not
+acted on: one seed of two, and the chunks are what keeps the words when a
+piece fails.
+
+So a take within the cap is no longer decoded as committed live-preview text
+plus its tail (`decodePlan` in `main/dictation/transcribe.js`). It is decoded
+whole and in pieces, with the snapshot's chunks as salvage. Decode work is
+about double for those takes, at most 0.22 of the audio's length here
+(dictation shape, with other runs in parallel), far from the 2× real time
+that would matter. The transcribing bar's estimate learns from the
+piecewise decode only, as before. Takes over 20 s are unchanged, the tail
+after a trusted snapshot included.
+
+The same runs measured the two join fixes above:
+
+- **Capitals at joins:** the excess over whole fell from 49 to 26 (seed 1)
+  and from 46 to 24 (seed 2) with the pieces. What remains is mostly words the
+  common-word list doesn't hold ("not Necessarily", "transport Goods"); the
+  list is conservative by design. With the hybrid it is 4 and 3.
+- **Salvage shortfall and edge snapping:** these change no corpus number
+  beyond noise (salvage −0.04 and +0.16 points, intervals spanning zero;
+  dictation −0.11 and +0.65, −0.06 to 1.40). They cut where the old code
+  didn't, which changes some decodes either way, and the shortfall rule
+  sometimes prefers a chunk whose extra words the model invented ("One
+  bomb is a little bit more"). The simulated commits rarely land in a
+  word's fading tail the way the user's did. On that take, they are what
+  keeps the sentence (`scripts/piece-joins-check.js`).
+
+Raw results: `eval-short-takes.js --out` JSON, one file per run and seed.
+Reproduce with:
+
+```sh
+xvfb-run -a npx electron scripts/eval-short-takes.js --no-sandbox \
+  --cache-dir <eval-stt cache> --model-dir <parakeet-tdt-0.6b-v3-int8 dir> \
+  --out <run.json> --seed 1 --singles 60 --multis 80 \
+  --modes whole,pieces,hybrid,live,salvage,hybrid-live
+# the code before a change, same takes: --code <a checkout of it>
+```
 
 ## Why the worker died (#169)
 
