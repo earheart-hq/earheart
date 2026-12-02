@@ -29,6 +29,7 @@ const settings = require("./settings");
 const route = require("./services/route");
 const engines = require("./engines");
 const logger = require("./util/logger");
+const { describeError } = require("./error-text");
 const { t } = require("./i18n");
 const { createLivePreview } = require("./live-preview");
 const { guardCleaned } = require("./formatting-profiles");
@@ -72,6 +73,7 @@ const cleanup = createCleanupReadiness({ session, isIdle });
 
 // Known missing optional files bypass cleanup; this says which are on their
 // way (set by init).
+/** @type {(kind: string, modelId: string) => boolean} */
 let isModelDownloading = () => false;
 
 // Live preview (the streaming partial transcript shown while recording) lives in
@@ -118,8 +120,32 @@ function paletteBlocksDictation() {
 // Both callers (the overlay's audio:captured, a retry) fire and forget. The
 // take handles its own failures; anything that escapes them (a throw before
 // its try, or inside its catch) is logged here rather than left unhandled.
-function runTake(...args) {
-  return processor.processTake(...args).catch((err) => logger.error("take failed outside its error handling:", err));
+// A throw before the try also skips the finally that returns the session to
+// idle, so a take still current and not yet over is ended here, as an
+// overlay error would end it: left alone, it would ignore every later press.
+/**
+ * @param {number} sid
+ * @param {ArrayBuffer} wav
+ * @param {{ retry?: boolean, purpose?: string, formatting?: object }} [opts]
+ */
+function runTake(sid, wav, opts) {
+  return processor.processTake(sid, wav, opts).catch((err) => {
+    logger.error("take failed outside its error handling:", err);
+    if (!session.isCurrent(sid) || session.state === "idle") return;
+    try {
+      const message = describeError(err);
+      session.endCommand(sid, "error", message);
+      session.abortController?.abort();
+      session.abortController = null;
+      livePreview.cancel();
+      session.dispatch("cancel");
+      overlayStatus("error", { message });
+      hideOverlaySoon(session, sid, 5000);
+    } catch (endErr) {
+      // Still fire and forget: never an unhandled rejection.
+      logger.error("ending the failed take failed:", endErr);
+    }
+  });
 }
 
 const failedTakes = createFailedTakeRetry({
@@ -136,7 +162,7 @@ const processor = createTakeProcessor({
   cleanup,
   hold: failedTakes,
   notify: notices.notify,
-  isModelDownloading: (...args) => isModelDownloading(...args),
+  isModelDownloading: (kind, modelId) => isModelDownloading(kind, modelId),
 });
 
 function toggle() {
@@ -338,6 +364,7 @@ function cancel() {
   windows.hideOverlay();
 }
 
+/** @param {{ isDownloading?: (kind: string, modelId: string) => boolean }} [deps] */
 function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
   registerPipelineIpc({

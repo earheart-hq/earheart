@@ -1609,6 +1609,29 @@ test("pipeline: a take that throws before its own error handling is logged, not 
   }
 });
 
+// The same throw never reaches processTake's finally, which is what returns
+// the session to idle: left alone, the take would sit in "recording" (or
+// "processing") for good and every later hotkey press would be ignored.
+test("pipeline: a take that throws before its own error handling still ends, back to idle", async (t) => {
+  const rig = dictationRig({ transcribe: async () => "never decoded" });
+  t.after(() => rig.pipeline.cancel());
+  rig.pipeline.toggle();
+  const { sid } = rig.log.lastStart;
+  const { stt } = rig.cfg;
+  Object.defineProperty(rig.cfg, "stt", { configurable: true, get() { throw new Error("settings unreadable"); } });
+  rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  Object.defineProperty(rig.cfg, "stt", { configurable: true, writable: true, value: stt });
+
+  assert.strictEqual(rig.pipeline.getState(), "idle", "the take is over");
+  assert.ok(rig.log.statuses.includes("error"), "the overlay says it failed");
+  assert.deepStrictEqual(rig.log.delivered, []);
+
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording", "the next press starts a new take");
+  assert.notStrictEqual(rig.log.lastStart.sid, sid);
+});
+
 test("pipeline: an empty or stale audio:captured payload is ignored, not thrown", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   rig.pipeline.toggle();
