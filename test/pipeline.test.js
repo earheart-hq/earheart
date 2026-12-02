@@ -1545,7 +1545,17 @@ function halfCommittedWav() {
 }
 const amplitudes = (w) => new Set(Array.from(wavToFloat32(w).samples, (x) => Math.round(Math.abs(x * 32768))));
 
-test("pipeline: a trusted snapshot decodes only the tail and joins it onto the committed text", async () => {
+// 30 s: the first 20 s (committed) at one amplitude, the last 10 s at another.
+function longCommittedWav() {
+  const samples = new Int16Array(30 * SR);
+  for (let i = 0; i < samples.length; i++) {
+    const amp = i < 20 * SR ? 6000 : 8000;
+    samples[i] = i % 2 ? amp : -amp;
+  }
+  return encodeWav(samples, SR);
+}
+
+test("pipeline: a trusted snapshot of a take over the cap decodes only the tail and joins it on", async () => {
   const seen = [];
   const rig = dictationRig({
     transcribe: async (_n, w) => {
@@ -1553,20 +1563,71 @@ test("pipeline: a trusted snapshot decodes only the tail and joins it onto the c
       return "the tail";
     },
   });
-  await rig.dictate(halfCommittedWav(), {
+  await rig.dictate(longCommittedWav(), {
     committedRaw: "committed words",
-    decodedSamples: 4000,
+    decodedSamples: 20 * SR,
     broken: false,
     chunks: [],
   });
 
   assert.strictEqual(seen.length, 1, "one decode, of the tail only");
-  assert.strictEqual(wavToFloat32(seen[0]).samples.length, 4000, "4000 of 8000 frames");
-  assert.deepStrictEqual([...amplitudes(seen[0])], [8000], "and they are the last 4000");
+  assert.strictEqual(wavToFloat32(seen[0]).samples.length, 10 * SR, "10 s of 30 s");
+  assert.deepStrictEqual([...amplitudes(seen[0])], [8000], "and they are the last 10 s");
   assert.deepStrictEqual(rig.log.delivered, ["committed words the tail"]);
   assert.deepStrictEqual(rig.log.history, [
     { raw: "committed words the tail", text: "committed words the tail", cleaned: false },
   ]);
+});
+
+test("pipeline: the tail after a trusted snapshot is decoded in pieces only, never also whole", async () => {
+  // 30 s, 20 s committed; the 10 s tail has a pause at 24.5-25 s.
+  const samples = new Int16Array(30 * SR);
+  for (let i = 0; i < samples.length; i++) {
+    if (i >= 24.5 * SR && i < 25 * SR) continue;
+    samples[i] = i % 2 ? 8000 : -8000;
+  }
+  const seen = [];
+  const rig = dictationRig({
+    transcribe: async (_n, w) => {
+      seen.push(+wavDurationSec(w).toFixed(2));
+      return "w";
+    },
+  });
+  await rig.dictate(encodeWav(samples, SR), {
+    committedRaw: "committed words",
+    decodedSamples: 20 * SR,
+    broken: false,
+    chunks: [],
+  });
+  assert.deepStrictEqual(seen, [4.75, 5.25]);
+  assert.deepStrictEqual(rig.log.delivered, ["committed words w w"]);
+});
+
+test("pipeline: a take within the cap is decoded whole even after a trusted snapshot", async () => {
+  // A short take decodes better whole than as committed chunk + tail
+  // ("Short takes: one decode or pieces" in docs/long-recordings.md); the
+  // snapshot's chunks only stand by as salvage.
+  const seen = [];
+  const rig = dictationRig({
+    transcribe: async (_n, w) => {
+      seen.push(w);
+      return wavToFloat32(w).samples.length === 8000 ? "all of it" : "half";
+    },
+  });
+  await rig.dictate(halfCommittedWav(), {
+    committedRaw: "committed words",
+    decodedSamples: 4000,
+    broken: false,
+    chunks: [{ from: 0, to: 4000, text: "committed words" }],
+  });
+
+  // In pieces (the chunk's edge is a cut), then whole.
+  assert.deepStrictEqual(
+    seen.map((w) => wavToFloat32(w).samples.length),
+    [4000, 4000, 8000]
+  );
+  assert.deepStrictEqual(rig.log.delivered, ["all of it"]);
+  assert.strictEqual(rig.log.history[0].incomplete, undefined);
 });
 
 test("pipeline: a broken snapshot decodes the whole recording and does not reuse its text", async () => {

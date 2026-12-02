@@ -8,7 +8,7 @@ const engines = require("../engines");
 const logger = require("../util/logger");
 const { createPersistedRtfEstimator } = require("../util/rtf");
 const { wavDurationSec, wavSliceFromFrame } = require("../util/wav");
-const { transcribeChunked, transcribeRemote } = require("../chunked-decode");
+const { transcribeChunked, transcribeRemote, MAX_DECODE_SECONDS } = require("../chunked-decode");
 const { withRetry } = require("../util/retry");
 const { cancelledError } = require("../util/cancelled");
 const { sendProgress, retryNotice } = require("./overlay-bridge");
@@ -36,11 +36,15 @@ function getSttRtf() {
 // preview's snapshot (null for remote STT). A trusted snapshot leaves only the
 // tail past its committed text (`prefixText`, which precedes `decodeWav`
 // exactly); otherwise the whole recording is decoded, and a broken snapshot's
-// words — which have holes — are only salvage for ranges that fail.
+// words — which have holes — are only salvage for ranges that fail. A take
+// within MAX_DECODE_SECONDS is always decoded whole (transcribeChunked's
+// wholeTake), with a trusted snapshot's chunks as salvage too: decoded in one
+// go it keeps more of the words than a committed chunk plus its tail ("Short
+// takes: one decode or pieces" in docs/long-recordings.md).
 function decodePlan(wav, assembly) {
   const plan = { decodeWav: wav, tailOnly: false, prefixText: "", salvageText: "", salvageChunks: [] };
   if (!assembly) return plan;
-  if (!assembly.broken && assembly.decodedSamples > 0) {
+  if (!assembly.broken && assembly.decodedSamples > 0 && wavDurationSec(wav) > MAX_DECODE_SECONDS) {
     return {
       ...plan,
       decodeWav: wavSliceFromFrame(wav, assembly.decodedSamples),
@@ -81,9 +85,10 @@ function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
 // The builtin decode goes through chunked-decode.js (why: see there). If the
 // worker dies part-way, every word already decoded — the committed text, the
 // finished pieces, and a broken snapshot's chunks for the ranges that failed —
-// comes back with `partial: true` instead of an error. Resolves to
-// { text, partial }.
-async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
+// comes back with `partial: true` instead of an error. `terms` is the user's
+// vocabulary, whose capitals a join between pieces keeps (util/join-text.js).
+// Resolves to { text, partial }.
+async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, terms = []) {
   const rtf = sttCfg.engine === "builtin" ? getSttRtf() : null;
   const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, rtf ? assembly : null);
   if (rtf) {
@@ -148,6 +153,10 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
       prefixText,
       salvageChunks,
       salvageText,
+      terms,
+      // A tail after committed text is decoded as before: the measurement
+      // behind wholeTake is of whole takes.
+      wholeTake: !tailOnly,
       stale,
       onDecodeMs: (ms) => {
         decodeMs = (decodeMs || 0) + ms;

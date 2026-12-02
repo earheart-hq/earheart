@@ -178,6 +178,9 @@ const NON_ENGLISH_WORD = new Set([
 // A word not opened by an apostrophe: the "em" in "tell 'em" is English.
 const TEXT_WORD = /(?<![\p{L}\p{N}'’])\p{L}+/gu;
 
+// Any sign that `text` is not English: a letter outside A-Z, or one of the
+// function words above. Also what keeps util/join-text.js from lower-casing a
+// German noun after a join.
 function umMayBeAWord(text) {
   if (NON_ENGLISH_LETTER.test(text)) return true;
   for (const [word] of text.matchAll(TEXT_WORD)) {
@@ -534,6 +537,7 @@ function stripStumbles(text) {
 // cleanup benchmark (scripts/cleanup-metrics.js), which counts exactly what
 // this backstop strips and so must use the same rules, not a copy of them.
 module.exports = {
+  looksNonEnglish: umMayBeAWord,
   stripStumbles,
   stripFillers,
   collapseRepeats,

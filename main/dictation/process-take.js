@@ -16,6 +16,7 @@ const windows = require("../windows");
 const logger = require("../util/logger");
 const { wavDurationSec } = require("../util/wav");
 const { withRetry } = require("../util/retry");
+const { vocabularyTerms } = require("../util/join-text");
 const { t } = require("../i18n");
 const { trayOrMenuBar } = require("../util/tray-place");
 const { describeError } = require("../error-text");
@@ -202,7 +203,14 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       }
 
       overlayStatus("transcribing");
-      const { text: raw, partial } = await transcribeWithEstimate(wav, cfg.stt, signal, stale, assembly);
+      const { text: raw, partial } = await transcribeWithEstimate(
+        wav,
+        cfg.stt,
+        signal,
+        stale,
+        assembly,
+        vocabularyTerms(cfg.cleanup)
+      );
       transcribed = true;
       if (stale()) return;
 

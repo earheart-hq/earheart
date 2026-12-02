@@ -20,6 +20,10 @@
 // is left out, so the user gets every word that could be decoded — marked
 // `partial` — rather than an error (golden rule 8: never lose the user's words).
 //
+// The final pass over a take within MAX_DECODE_SECONDS (`wholeTake`) decodes
+// it whole as well, and keeps that unless the pieces hold far more words: see
+// wholeOrPieces.
+//
 // Dependency-injected like live-preview.js, so it runs without Electron: the
 // pipeline passes the real route.transcribe, and scripts/eval-long-decode.js a
 // bare worker host.
@@ -27,12 +31,14 @@
 const {
   splitPoints,
   fitCap,
+  pauseSpans,
+  pauseCut,
   mergedRuns,
   soundSecondsFromMerged,
   squeezeFromMerged,
   QUIET_RMS,
 } = require("./util/split-silence");
-const { joinText } = require("./util/join-text");
+const { joinAll } = require("./util/join-text");
 // The overlay loads renderer/speech-probe.js as a plain <script>
 // (renderer/overlay.html); its CommonJS export guard lets the main process
 // apply the same speech verdict.
@@ -99,11 +105,12 @@ function retryable(failure) {
 // that piece is decoded (see takeSamples).
 function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
-  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE };
+  if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE, chunks: [] };
   const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
   shape = { ...shape, quietRms };
   const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
   const cuts = new Set(natural);
+  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, ...shape });
   for (const c of salvageChunks) {
     for (const edge of [c.from, c.to]) if (edge > 0 && edge < frames) cuts.add(edge);
   }
@@ -122,7 +129,56 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     while (group < natural.length && natural[group] <= from) group++;
     ranges.push([from, edges[i], group]);
   }
-  return { ranges, floats, sampleRate };
+  return { ranges, floats, sampleRate, chunks: salvageChunks };
+}
+
+// How far a committed chunk's edge may sit outside a pause and still be moved
+// to it: the tail of a word, not a word.
+const SALVAGE_SNAP_SEC = 0.3;
+
+// A broken snapshot's chunks with every edge that lies in a pause, or within
+// SALVAGE_SNAP_SEC of one, moved to that pause's cut (pauseCut, where the
+// splitter itself would cut). The overlay commits a chunk when the last 0.3 s
+// it holds is quiet on average, which can be the fading end of a word just
+// before the pause rather than the pause: the reporting take committed at
+// 5.2 s with the pause at 5.29-5.69 s. Cut there, the final pass decoded the
+// rest of "this" as a 0.2 s piece of its own, and anywhere from 5.0 to 5.3 s
+// the model read that sliver as a stray "J.", "Yes." or "Mm." and the piece
+// before it lost the sentence it ended with (docs/long-recordings.md). Moved,
+// the chunk still covers whole pieces; at most that fading tail changes
+// sides. A chunk that lies inside one pause would shrink to nothing, so it
+// keeps its edges: it holds only silence, which is never decoded anyway.
+// Chunks are returned in order without overlaps (orderedChunks).
+function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, quietRms, minSoundSec }) {
+  const chunks = orderedChunks(salvageChunks);
+  if (!chunks.length) return chunks;
+  const pauses = pauseSpans(samples, sampleRate, {
+    minPauseSec: Number.isFinite(minPauseSec) ? minPauseSec : undefined,
+    quietRms,
+    minSoundSec,
+  });
+  const reach = SALVAGE_SNAP_SEC * sampleRate;
+  const snap = (edge) => {
+    if (edge <= 0 || edge >= frames) return edge;
+    let best = null;
+    let bestDistance = Infinity;
+    for (const span of pauses) {
+      const distance = edge < span[0] ? span[0] - edge : edge > span[1] ? edge - span[1] : 0;
+      if (distance <= reach && distance < bestDistance) {
+        best = span;
+        bestDistance = distance;
+      }
+    }
+    return best ? pauseCut(best) : edge;
+  };
+  const out = [];
+  for (const c of chunks) {
+    let from = snap(c.from);
+    let to = snap(c.to);
+    if (to <= from) [from, to] = [c.from, c.to];
+    if (!out.length || from >= out.at(-1).to) out.push({ ...c, from, to });
+  }
+  return out;
 }
 
 // PCM16 full scale: wavToFloat32 divides by this.
@@ -211,21 +267,73 @@ function salvageOwners(pieces, salvageChunks) {
   return owners;
 }
 
+// Words, for comparing two decodes of the same speech: whatever holds a
+// letter or a digit (a lone dash or ellipsis is not a word).
+function wordCount(text) {
+  let n = 0;
+  for (const w of String(text || "").split(/\s+/)) if (/[\p{L}\p{N}]/u.test(w)) n++;
+  return n;
+}
+
+// A chunk's words beat the pieces decoded under it when those pieces came
+// back with far fewer, measured against how much speech they hold. The
+// shipped model's failure is dropping words, not inventing them (#168): the
+// reporting take's 0-5.2 s decoded to "Okay." where the live preview had
+// heard "Okay. Can you do another review? I need to make sure this", and
+// nothing marked that piece as failed. "Far fewer" is
+//   - at least SHORTFALL_MIN_WORDS words missing, and
+//   - at least SHORTFALL_WORDS_PER_SEC missing per second of sound in the
+//     pieces: half a word a second is a sixth of read speech's median rate
+//     (3.0 words per second of sound on FLEURS en_us, slowest utterance 1.2),
+//     so one or two words two decodes disagree on never qualify, while a
+//     sentence lost from a few seconds of speech does;
+// and the chunk's count must be one its sound could hold
+// (SHORTFALL_MAX_WORDS_PER_SEC): a piece that is mostly silence is never
+// overridden by a chunk claiming a sentence over it.
+const SHORTFALL_MIN_WORDS = 2;
+const SHORTFALL_WORDS_PER_SEC = 0.5;
+const SHORTFALL_MAX_WORDS_PER_SEC = 4.5;
+
+function shortfall(chunkText, under) {
+  if (under.some(isGap)) return false;
+  const heard = wordCount(chunkText);
+  const decoded = under.reduce((n, p) => n + wordCount(p.text), 0);
+  const sound = under.reduce((n, p) => n + (p.soundSec || 0), 0);
+  const missing = heard - decoded;
+  return (
+    missing >= SHORTFALL_MIN_WORDS &&
+    missing >= sound * SHORTFALL_WORDS_PER_SEC &&
+    heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC
+  );
+}
+
+// The texts to join, in recording order (see joinAll).
 function assemble(pieces, owners) {
   const standsIn = new Set();
+  const under = new Map();
   pieces.forEach((p, i) => {
-    if (owners[i] && isGap(p)) standsIn.add(owners[i]);
+    const c = owners[i];
+    if (!c) return;
+    if (isGap(p)) standsIn.add(c);
+    if (!under.has(c)) under.set(c, []);
+    under.get(c).push(p);
   });
-  let text = "";
+  for (const [c, list] of under) {
+    if (!standsIn.has(c) && shortfall(c.text, list)) {
+      standsIn.add(c);
+      for (const p of list) p.salvaged = true;
+    }
+  }
+  const parts = [];
   pieces.forEach((p, i) => {
     const c = owners[i];
     if (c && standsIn.has(c)) {
-      if (i === 0 || owners[i - 1] !== c) text = joinText(text, c.text);
+      if (i === 0 || owners[i - 1] !== c) parts.push(c.text);
     } else if (!isGap(p)) {
-      text = joinText(text, p.text);
+      parts.push(p.text);
     }
   });
-  return text;
+  return parts.filter(Boolean);
 }
 
 /**
@@ -239,6 +347,10 @@ function assemble(pieces, owners) {
  * @property {string} [text]
  * @property {boolean} [skipped] passed over once the failure budget ran out
  * @property {boolean} [unconfirmed] speech heard, no text decoded
+ * @property {boolean} [noise] nothing to hear: not decoded
+ * @property {number} [soundSec] seconds of sound in the piece
+ * @property {boolean} [salvaged] decoded far fewer words than the committed
+ *   live-preview chunk over it heard, which stands in for it (see shortfall)
  * @property {string} [error]
  * @property {string} [code]
  * @property {number} [exitCode]
@@ -273,14 +385,83 @@ function assemble(pieces, owners) {
  * @param {string} [deps.prefixText]
  * @param {{from: number, to: number, text: string}[]} [deps.salvageChunks]
  * @param {string} [deps.salvageText]
+ * @param {string[]} [deps.terms] the user's vocabulary: a capital at a join
+ *   is kept for these words (util/join-text.js)
  * @param {() => boolean} [deps.stale] true once the session was cancelled
  * @param {(ms: number) => void} [deps.onDecodeMs] each piece's worker decode time
  * @param {{warn: Function}} [deps.log]
  * @param {boolean} [deps.recover] give pieces lost to a dying worker a second
  *   pass (off for live-preview chunks: the final pass decodes those again)
- * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: object[]}>}
+ * @param {boolean} [deps.wholeTake] a take within the cap is also decoded
+ *   whole, and that decode kept unless the pieces hold far more words (see
+ *   wholeOrPieces). The final pass's; off for live-preview chunks.
+ * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: object[], chose?: "whole" | "pieces"}>}
  */
-async function transcribeChunked(
+async function transcribeChunked(wav, deps) {
+  if (deps.wholeTake && wavDurationSec(wav) <= (deps.maxSec ?? MAX_DECODE_SECONDS)) return wholeOrPieces(wav, deps);
+  return transcribePieces(wav, deps);
+}
+
+// A take within the cap, decoded in pieces and then, unless it was one piece
+// anyway, whole. Measured on 177 short takes ("Short takes: one decode or
+// pieces" in docs/long-recordings.md) neither is right on its own: pieces
+// cut a sentence's hesitations into fragments the model reads with no
+// context (stray "S", "Always", "can not be a little bit of a"), while one
+// decode over two sentences sometimes drops one of them (#168). So the whole
+// decode is kept unless the pieces hold far more words than it — the same
+// "far more" as a salvage chunk's (shortfall): at least SHORTFALL_MIN_WORDS,
+// and at least SHORTFALL_WORDS_PER_SEC per second of sound. Pieces that came
+// back partial, or not at all, are compared the same way: what they lost
+// counts against them. A whole decode that fails or comes back partial
+// leaves the pieces' result as it was (or their error, when they had
+// nothing). A take that is one piece anyway is decoded once. The whole
+// decode reports no decode time, so the transcribing bar's realtime estimate
+// keeps learning the piecewise decode it was calibrated on.
+async function wholeOrPieces(wav, deps) {
+  const { prefixText = "", terms = [], stale = () => false, log } = deps;
+  const withPrefix = (r, chose) => ({ ...r, text: joinAll([prefixText, r.text], { terms }), chose });
+  let pieces = null;
+  let piecesError = null;
+  try {
+    pieces = await transcribePieces(wav, { ...deps, prefixText: "" });
+  } catch (err) {
+    piecesError = err;
+  }
+  if (pieces && (pieces.stale || pieces.pieces.length < 2)) return withPrefix(pieces, "pieces");
+  let whole = null;
+  try {
+    whole = await transcribePieces(wav, {
+      ...deps,
+      minPauseSec: Number.POSITIVE_INFINITY,
+      prefixText: "",
+      salvageChunks: [],
+      salvageText: "",
+      onDecodeMs: undefined,
+    });
+  } catch (err) {
+    log?.warn("STT decode: the whole-take decode failed; keeping the pieces:", err?.message);
+  }
+  if (stale()) return { text: "", partial: false, stale: true, pieces: pieces?.pieces || [] };
+  const usable = !!whole && !whole.partial && !whole.stale && !!whole.text;
+  if (!pieces) {
+    if (usable) return withPrefix(whole, "whole");
+    // Nothing from either: the committed prefix, or the pieces' error.
+    if (prefixText) return { text: prefixText, partial: true, pieces: [], chose: "pieces" };
+    throw piecesError;
+  }
+  const sound = pieces.pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
+  const missing = usable ? wordCount(pieces.text) - wordCount(whole.text) : 0;
+  const useWhole = usable && !(missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC);
+  return useWhole ? withPrefix(whole, "whole") : withPrefix(pieces, "pieces");
+}
+
+/**
+ * The piecewise decode behind transcribeChunked (its deps, wholeTake aside).
+ * @param {Buffer} wav
+ * @param {Parameters<typeof transcribeChunked>[1]} deps
+ * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: Piece[]}>}
+ */
+async function transcribePieces(
   wav,
   {
     runTranscribe,
@@ -293,6 +474,7 @@ async function transcribeChunked(
     prefixText = "",
     salvageChunks = [],
     salvageText = "",
+    terms = [],
     stale = () => false,
     onDecodeMs,
     log,
@@ -328,7 +510,10 @@ async function transcribeChunked(
       const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
       const needsSoundCheck = minSoundSec > 0;
       const needsSqueeze = Number.isFinite(keepPauseSec);
-      const merged = needsSoundCheck || needsSqueeze ? mergedRuns(pieceSamples, rate, { minSoundSec }) : null;
+      const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
+      // How much of the piece is sound: what its words are weighed against
+      // when a committed chunk over it heard more (see shortfall).
+      piece.soundSec = soundSecondsFromMerged(merged.runs);
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
       // The speech probe has the last say, so a low-gain voice that never
@@ -350,7 +535,7 @@ async function transcribeChunked(
       // surfaces: callers load it (ensureStt) first.
       if (
         needsSoundCheck &&
-        soundSecondsFromMerged(merged.runs) < minSoundSec &&
+        piece.soundSec < minSoundSec &&
         !containsSpeech(pieceSamples, rate) &&
         steadyBackground(pieceSamples, rate)
       ) {
@@ -449,19 +634,21 @@ async function transcribeChunked(
     if (!(await decodePass(missed))) return STALE;
   }
 
-  const owners = salvageOwners(pieces, salvageChunks);
-  let decoded = assemble(pieces, owners);
-  if (!decoded && pieces.some((p) => p.unconfirmed)) {
+  const owners = salvageOwners(pieces, plan.chunks);
+  let parts = assemble(pieces, owners);
+  if (!parts.length && pieces.some((p) => p.unconfirmed)) {
     // Speech heard and no text anywhere: that is not an empty dictation.
     for (const p of pieces.filter((q) => q.unconfirmed)) {
       Object.assign(p, { ok: false, code: "EMPTY_SPEECH", error: "speech decoded to no text" });
     }
     firstError = firstError || emptySpeechError();
-    decoded = assemble(pieces, owners);
+    parts = assemble(pieces, owners);
   }
   const partial = pieces.some((p, i) => !p.ok || (p.unconfirmed && !owners[i]));
-  const recovered = partial && !decoded ? salvageText : decoded;
-  const text = joinText(prefixText, recovered);
+  const recovered = partial && !parts.length ? [salvageText] : parts;
+  // One join over the whole take, so the rule for a capital at a join sees
+  // every other place the word is written.
+  const text = joinAll([prefixText, ...recovered], { terms });
   if (partial && !text) throw firstError;
   return { text, partial, pieces };
 }
@@ -523,12 +710,12 @@ async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECOND
   if (cuts.length && take.frameCount - cuts.at(-1) < REMOTE_MIN_PIECE_SEC * take.sampleRate) cuts.pop();
   if (!cuts.length) return { text: await send(wav), partial: false };
   const edges = [0, ...cuts, take.frameCount];
-  let text = "";
+  const texts = [];
   for (let i = 1; i < edges.length; i++) {
     if (stale()) return { text: "", partial: false, stale: true };
-    text = joinText(text, await send(wavSlice(wav, edges[i - 1], edges[i])));
+    texts.push(await send(wavSlice(wav, edges[i - 1], edges[i])));
   }
-  return { text, partial: false };
+  return { text: joinAll(texts), partial: false };
 }
 
 module.exports = { transcribeChunked, transcribeRemote, MAX_DECODE_SECONDS, REMOTE_MAX_SECONDS, EVERY_PAUSE };
