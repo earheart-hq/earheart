@@ -43,7 +43,7 @@ const HF_SEARCH = {
 
 /** The Hugging Face search page for models Earheart can run as `kind`. */
 function searchUrl(kind) {
-  const url = HF_SEARCH[kind];
+  const url = Object.hasOwn(HF_SEARCH, kind) ? HF_SEARCH[kind] : null;
   if (!url) throw new Error(`Unknown model kind: ${kind}`);
   return url;
 }
@@ -61,6 +61,11 @@ function parseRepoInput(input) {
   // Bare "owner/model" — exactly two path segments, no host, no scheme.
   if (/^[\w.-]+\/[\w.-]+$/.test(raw)) {
     const [owner, repo] = raw.split("/");
+    // "." and ".." would be resolved away inside the API and download URLs
+    // built from them, pointing those at some other path on the host.
+    if (/^\.+$/.test(owner) || /^\.+$/.test(repo)) {
+      throw new Error(`Not a Hugging Face URL or owner/model: ${raw}`);
+    }
     return { owner, repo, ref: undefined };
   }
   // "huggingface.co/owner/model" pasted without the scheme.
@@ -154,7 +159,13 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
   if (info.gated) {
     throw new Error("This repository is gated — Earheart can only download public models");
   }
-  const commit = info.sha || ref || "main";
+  // The commit everything below is pinned to. Never fall back to the ref or a
+  // branch name: a branch can move between listing and download, or between a
+  // partial download and its resume, and a non-LFS file has no hash to catch it.
+  const commit = info.sha;
+  if (typeof commit !== "string" || !/^[\da-f]{40}$/i.test(commit)) {
+    throw new Error("Hugging Face did not report the repository's commit; try again later");
+  }
   const tree = await hfJson(
     fetchImpl,
     `${base}/tree/${encodeURIComponent(commit)}?recursive=true`,

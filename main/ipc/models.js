@@ -182,7 +182,7 @@ function createModelsIpc(deps) {
     const hfBuild = { cleanup: buildCleanupModel, stt: buildSttModel };
 
     ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
-      if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
+      if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
       const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       return { ok: true, ...result };
     }));
@@ -193,7 +193,7 @@ function createModelsIpc(deps) {
     }));
 
     ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
-      if (!hfDiscover[kind]) return { ok: false, error: `Unknown model kind: ${kind}` };
+      if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
       const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
       const chosen =
         listing.variants.find((v) => v.label === variant) ||

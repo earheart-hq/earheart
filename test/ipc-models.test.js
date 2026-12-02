@@ -674,7 +674,7 @@ function serveTree(t, paths) {
   globalThis.fetch = async (url) => {
     const body = String(url).includes("/tree/")
       ? paths.map((p) => ({ type: "file", path: p, size: 1 }))
-      : { sha: "c" };
+      : { sha: "cccccccccccccccccccccccccccccccccccccccc" };
     return { ok: true, status: 200, async json() { return body; } };
   };
   t.after(() => { globalThis.fetch = realFetch; });
@@ -882,6 +882,13 @@ test("every Test and lookup handler turns a throw into { ok: false, error }", as
     ok: false,
     error: "Unknown model kind: tts",
   });
+  // Nor does a kind that names an Object.prototype member.
+  for (const channel of ["models:hf-variants", "models:add-custom"]) {
+    assert.deepStrictEqual(await handlers[channel]({}, { kind: "constructor", url: "o/r" }), {
+      ok: false,
+      error: "Unknown model kind: constructor",
+    }, channel);
+  }
   // A non-http base URL never reaches fetch.
   const remote = await handlers["models:list-remote"]({}, { baseUrl: "file:///etc" });
   assert.strictEqual(remote.ok, false);
@@ -896,6 +903,10 @@ test("models:browse-hf opens the hub search for the kind, never a renderer URL",
   assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "nope" }), {
     ok: false,
     error: "Unknown model kind: nope",
+  });
+  assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "toString" }), {
+    ok: false,
+    error: "Unknown model kind: toString",
   });
   assert.deepStrictEqual(opened, [hfModels.searchUrl("stt")]);
 });
