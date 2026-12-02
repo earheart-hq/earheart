@@ -68,6 +68,7 @@ async function loadMain({
   bindCommandHotkey = false,
   loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
   isPackaged = false,
+  chromiumSwitches = [], // what app.commandLine.hasSwitch() reports
   deliver = {}, // overrides for main/output/deliver
 } = {}) {
   const events = [];
@@ -119,6 +120,7 @@ async function loadMain({
         },
         whenReady: () => Promise.resolve(),
         isPackaged,
+        commandLine: { hasSwitch: (name) => chromiumSwitches.includes(name) },
       },
       Menu: {
         buildFromTemplate: (template) => ({ template }),
@@ -393,6 +395,25 @@ test("a second instance that loses the lock exits without starting the app", asy
   assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
 });
 
+// Debugging switches are for development: a release exits before it takes
+// the single-instance lock or opens anything.
+test("a packaged build started with a debugging switch exits at once; development runs", async () => {
+  for (const launch of [
+    { argv: ["--remote-debugging-port=9333"] },
+    { argv: ["--hidden", "--", "--remote-debugging-pipe"] },
+    { argv: ["--inspect"] },
+    { chromiumSwitches: ["remote-debugging-port"] },
+  ]) {
+    const { events, appHandlers } = await loadMain({ isPackaged: true, ...launch });
+    assert.deepStrictEqual(events, ["app.exit:1"], JSON.stringify(launch));
+    assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+  }
+  const dev = await loadMain({ argv: ["--remote-debugging-port=9333"] });
+  assert.ok(dev.events.includes("tray.init"), "npm start keeps its debugging switches");
+  const plain = await loadMain({ isPackaged: true, argv: ["--hidden"] });
+  assert.ok(plain.events.includes("tray.init"));
+});
+
 // The default menu's View > Reload and Toggle DevTools stay reachable in a
 // packaged build (Alt shows the hidden menu bar): reload drops a correction
 // draft with no confirm. Development keeps the default menu.
@@ -638,6 +659,35 @@ test("a startup failure after the hotkeys keeps the app up and says so in a noti
   assert.strictEqual(notices[0].title, "Earheart: startup incomplete");
   assert.match(notices[0].body, /models dir unreadable/);
   assert.match(notices[0].body, /earheart\.log/);
+});
+
+// The app that stays up must keep answering `earheart --toggle` and friends:
+// on Wayland without the shortcuts portal they are the hotkeys.
+test("after a late startup failure, second-instance launches are still answered", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { events, appHandlers } = await loadMain({
+    settingsInit: () => gate,
+    getSttReadiness: () => {
+      throw new Error("models dir unreadable");
+    },
+  });
+  // One arrives while startup is still under way...
+  appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--pause"]);
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(events.some((e) => e.startsWith("error:") && e.includes("models dir unreadable")));
+  assert.deepStrictEqual(
+    events.filter((e) => e === "pipeline.pauseToggle"),
+    ["pipeline.pauseToggle"],
+    "the queued launch is answered"
+  );
+  // ...and one after the failure.
+  events.length = 0;
+  appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--toggle"]);
+  assert.deepStrictEqual(events, ["pipeline.toggle"]);
 });
 
 test("a startup failure in a smoke test exits non-zero without a blocking dialog", async (t) => {

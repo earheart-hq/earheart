@@ -236,7 +236,14 @@ function createSelectionCapture({
     // the dictation's restore, finding our marker on the clipboard, would
     // stand down: the user's own contents would be gone (#427).
     await settleClipboard();
-    const snap = await snapshot();
+    // A clipboard that can't be read can't be put back either: stop before
+    // the marker replaces it.
+    let snap;
+    try {
+      snap = await snapshot();
+    } catch {
+      return fail("unavailable", "Earheart couldn't read the clipboard, so it didn't copy the selection");
+    }
     const marker = sentinel();
     const ours = [marker];
     // Whether a copy keystroke went out (or may have), and whether its copy
