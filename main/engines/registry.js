@@ -366,7 +366,9 @@ const MODELS = {
   // prose and technical corpora (docs/cleanup-models.md) it never removed a
   // filler from these models' output, and on technical dictation every edit it
   // made was a broken symbol. Absent means on — the Gemma 3 models that leave
-  // fillers in, user-added models and remote servers nobody has measured.
+  // fillers in, Granite 4.0 Micro (the default: since the transcript is fenced,
+  // main/util/cleanup-turn.js, it leaves the fillers of a long fluent dictation
+  // in on every run), user-added models and remote servers nobody has measured.
   cleanup: {
     "gemma-3-1b": {
       id: "gemma-3-1b",
@@ -394,7 +396,6 @@ const MODELS = {
     },
     "granite-4.0-micro": {
       id: "granite-4.0-micro",
-      stumbleBackstop: false,
       label: "Medium · Granite 4.0 Micro · code and speech (recommended)",
       kind: "cleanup",
       default: true,
