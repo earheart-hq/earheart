@@ -537,7 +537,11 @@ function customModelPathSegments(m) {
   return [
     m.id,
     ...(Array.isArray(m.files) ? m.files.map((f) => f?.name) : []),
-    m.gguf?.file,
+    // Not m.gguf?.file: a falsy non-object gguf (false, "") must stay a
+    // segment, so isPathSegment rejects the row instead of the filter
+    // dropping an undefined.
+    // biome-ignore lint/complexity/useOptionalChain: keeps a falsy gguf as the segment
+    m.gguf && m.gguf.file,
     sherpa.encoder,
     sherpa.decoder,
     sherpa.joiner,
