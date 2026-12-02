@@ -22,7 +22,7 @@
     const main = document.getElementById(id);
     main.textContent = text;
     main.title = text;
-    const node = document.getElementById(id + "-detail");
+    const node = document.getElementById(`${id}-detail`);
     node.textContent = detail || "";
     node.hidden = !detail;
   }

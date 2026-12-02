@@ -321,7 +321,7 @@ function neededModels(cfg = collect()) {
 }
 export function infoFor(kind, modelId) { return modelStatus?.[kind]?.find((m) => m.id === modelId); }
 export function transfer(kind, modelId) {
-  const key = kind + ":" + modelId;
+  const key = `${kind}:${modelId}`;
   if (!transfers.has(key)) {
     const info = infoFor(kind, modelId);
     transfers.set(key, { kind, modelId, phase: info?.installed ? "ready" : info?.download ? "downloading" : "idle",
@@ -413,8 +413,8 @@ function updateDownloadCopy() {
           : t.phase === "downloading"
             ? ModelProgress.label(t)
             : t.kind === "cleanup" ? i18n.t("wizard.waitingForSpeech") : i18n.t("wizard.waitingForDownload");
-    row.status.className = "status" + (t.phase === "ready" ? " ok" : t.phase === "failed" ? " err" : "");
-    row.fill.style.width = (t.phase === "ready" ? 100 : ModelProgress.fraction(t) * 100) + "%";
+    row.status.className = `status${t.phase === "ready" ? " ok" : t.phase === "failed" ? " err" : ""}`;
+    row.fill.style.width = `${t.phase === "ready" ? 100 : ModelProgress.fraction(t) * 100}%`;
     row.retry.hidden = !["failed", "skipped"].includes(t.phase);
   }
 }
@@ -485,7 +485,7 @@ function buildRow(t) {
     if (t.kind === "cleanup" && !speechReady()) { t.phase = "idle"; later = false; updateDownloadCopy(); }
     else startDownload(t, true);
   });
-  wrap.append(head, bar, retry); dlRows.set(t.kind + ":" + t.modelId, { status, fill, retry }); return wrap;
+  wrap.append(head, bar, retry); dlRows.set(`${t.kind}:${t.modelId}`, { status, fill, retry }); return wrap;
 }
 function enterDownloadStep() {
   dlRows.clear();
@@ -498,7 +498,7 @@ earheart.on("models:progress", (p) => {
   t.phase = "downloading"; t.received = Math.max(0, p.received || 0); if (!t.total && p.total) t.total = p.total;
   updateDownloadCopy();
 });
-earheart.on("models:done", (p) => { const t = transfers.get(p.kind + ":" + p.modelId); if (t) settleDownload(t, p); });
+earheart.on("models:done", (p) => { const t = transfers.get(`${p.kind}:${p.modelId}`); if (t) settleDownload(t, p); });
 $("download-later").addEventListener("click", () => {
   later = true; cleanupConsent = null;
   for (const n of neededModels()) { const t = transfer(n.kind, n.modelId); if (t.phase === "ready") continue; cancelOwned(t); t.phase = "skipped"; }

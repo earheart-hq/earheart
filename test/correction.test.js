@@ -144,7 +144,7 @@ test("undo reverses multiple replacements and never removes remembered vocabular
 test("direct edits start a new replacement undo history", async () => {
   const e = await editor();
   e.select(4, 15); e.type("kubectl"); await e.click("replace");
-  e.edit(e.transcript.value + " Keep this direct edit.");
+  e.edit(`${e.transcript.value} Keep this direct edit.`);
   await e.click("undo");
   assert.equal(e.transcript.value, "Run kubectl next. Keep this direct edit.");
   assert.equal(e.nodes.get("undo").disabled, true);

@@ -321,8 +321,8 @@ async function benchModel(modelPath, opts, mod, now = () => performance.now()) {
       score: { ...score, delivered: undefined },
     };
     runs.push(row);
-    fs.appendFileSync(runsFile, JSON.stringify(row) + "\n");
-    fs.writeFileSync(path.join(dir, "raw", `${t.corpus}-${t.style}-${t.index}-s${t.seed}.txt`), r.output + "\n");
+    fs.appendFileSync(runsFile, `${JSON.stringify(row)}\n`);
+    fs.writeFileSync(path.join(dir, "raw", `${t.corpus}-${t.style}-${t.index}-s${t.seed}.txt`), `${r.output}\n`);
     log(
       `${n + 1}/${turns.length} ${t.corpus}/${t.style}#${t.index} s${t.seed}: ${row.wallMs} ms, ` +
         `${row.genTokens} tok, fillers ${score.fillers} repeats ${score.repeats}` +
@@ -335,8 +335,8 @@ async function benchModel(modelPath, opts, mod, now = () => performance.now()) {
   const summary = metrics.summarizeRuns(runs);
   manifest.finishedAt = new Date().toISOString();
   manifest.loadAvgAtEnd = os.loadavg().map((x) => Number(x.toFixed(2)));
-  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  fs.writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ manifest, summary }, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, "summary.json"), `${JSON.stringify({ manifest, summary }, null, 2)}\n`);
 
   return { manifest, summary };
 }
@@ -406,8 +406,8 @@ function rescore(dir) {
     }
     const { manifest } = readJson(summaryFile);
     manifest.rescoredAt = new Date().toISOString();
-    fs.writeFileSync(runsFile, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    fs.writeFileSync(summaryFile, JSON.stringify({ manifest, summary: metrics.summarizeRuns(rows) }, null, 2) + "\n");
+    fs.writeFileSync(runsFile, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+    fs.writeFileSync(summaryFile, `${JSON.stringify({ manifest, summary: metrics.summarizeRuns(rows) }, null, 2)}\n`);
     models++;
   }
   return { models, runs };

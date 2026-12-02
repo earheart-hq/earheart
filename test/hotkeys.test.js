@@ -1258,8 +1258,8 @@ test("acceleratorFromEvent maps modifiers per platform and names keys", () => {
     );
     assert.strictEqual(acceleratorFromEvent(ev({ key: "0", code: "Numpad0", ctrlKey: true })), "CommandOrControl+num0");
     for (let digit = 0; digit <= 9; digit++) {
-      const code = "Numpad" + digit;
-      const accelerator = "CommandOrControl+num" + digit;
+      const code = `Numpad${digit}`;
+      const accelerator = `CommandOrControl+num${digit}`;
       assert.strictEqual(acceleratorFromEvent(ev({ key: String(digit), code, ctrlKey: true })), accelerator);
     }
     for (const [code, key, accelerator] of [
@@ -1271,7 +1271,7 @@ test("acceleratorFromEvent maps modifiers per platform and names keys", () => {
     ]) {
       assert.strictEqual(
         acceleratorFromEvent(ev({ key, code, ctrlKey: true })),
-        "CommandOrControl+" + accelerator
+        `CommandOrControl+${accelerator}`
       );
     }
     assert.strictEqual(

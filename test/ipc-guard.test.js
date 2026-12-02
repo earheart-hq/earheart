@@ -62,7 +62,7 @@ function readAll(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) out += readAll(p);
-    else if (entry.name.endsWith(".js")) out += fs.readFileSync(p, "utf8") + "\n";
+    else if (entry.name.endsWith(".js")) out += `${fs.readFileSync(p, "utf8")}\n`;
   }
   return out;
 }

@@ -579,7 +579,7 @@ test("download streams files, reports progress, and marks complete", async () =>
         assert.ok(fractions[i] >= fractions[i - 1]);
       }
       // No leftover temp files.
-      assert.ok(!fs.existsSync(manager.filePath(dir, model, model.files[0]) + ".part"));
+      assert.ok(!fs.existsSync(`${manager.filePath(dir, model, model.files[0])}.part`));
     });
   } finally {
     server.close();

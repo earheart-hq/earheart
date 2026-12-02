@@ -34,7 +34,7 @@ test("addVocabulary merges a batch up to the term and character limits and repor
   assert.equal(filled.terms.length, VOCAB_LIMITS.terms);
   assert.deepEqual(filled.added, ["one"]);
   assert.deepEqual(filled.skipped, ["two", "three"]);
-  const wide = addVocabulary(Array.from({ length: 72 }, (_, i) => "a".repeat(110) + i), ["a".repeat(110) + "x", "a".repeat(110) + "y"]);
+  const wide = addVocabulary(Array.from({ length: 72 }, (_, i) => "a".repeat(110) + i), [`${"a".repeat(110)}x`, `${"a".repeat(110)}y`]);
   assert.ok(wide.terms.join("\n").length <= VOCAB_LIMITS.chars);
   assert.ok(wide.skipped.length >= 1);
 });

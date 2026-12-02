@@ -44,7 +44,7 @@ const htmlNames = new Set([...html.matchAll(/name="([a-z0-9-]+)"/g)].map((m) => 
 const cssRules = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function definesRule(sel) {
-  return new RegExp(escapeRegExp(sel) + "(?![\\w:)-])[^{}]*\\{").test(cssRules);
+  return new RegExp(`${escapeRegExp(sel)}(?![\\w:)-])[^{}]*\\{`).test(cssRules);
 }
 
 function expand(id) {

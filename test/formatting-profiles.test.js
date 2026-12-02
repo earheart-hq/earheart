@@ -25,7 +25,7 @@ test("normalizeHost reduces URLs and hosts to one comparable form", () => {
 });
 
 test("normalizeHost rejects anything that is not a plain host", () => {
-  for (const bad of ["", "   ", "*.github.com", "git hub.com", "[::1]", "a..b", "-bad.com", "github.com\\evil", "%67ithub.com", null, undefined, 42, "a".repeat(300) + ".com"]) {
+  for (const bad of ["", "   ", "*.github.com", "git hub.com", "[::1]", "a..b", "-bad.com", "github.com\\evil", "%67ithub.com", null, undefined, 42, `${"a".repeat(300)}.com`]) {
     assert.strictEqual(fp.normalizeHost(bad), "", String(bad).slice(0, 20));
   }
 });
@@ -100,7 +100,7 @@ test("sanitizeFormatting tolerates old and malformed files", () => {
 test("sanitizeFormatting caps the rule count", () => {
   const many = Array.from({ length: fp.MAX_RULES + 20 }, (_, i) => host(`site${i}.example`, "chat"));
   assert.strictEqual(fp.sanitizeFormatting({ rules: many }).rules.length, fp.MAX_RULES);
-  assert.strictEqual(fp.normalizeHost("a".repeat(fp.MAX_HOST_LENGTH) + ".com"), "");
+  assert.strictEqual(fp.normalizeHost(`${"a".repeat(fp.MAX_HOST_LENGTH)}.com`), "");
 });
 
 test("freezeFormatting captures the directive and is immutable", () => {

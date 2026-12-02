@@ -1403,7 +1403,7 @@ for (const readiness of [
   { ok: true, label: "installed" },
   { ok: true, label: "remote" },
 ]) {
-  test("wizard Skip routes " + (readiness.reason || readiness.label) + " speech without downloading", async () => {
+  test(`wizard Skip routes ${readiness.reason || readiness.label} speech without downloading`, async () => {
     let started = 0;
     const cfg = { stt: { engine: readiness.label === "remote" ? "remote" : "builtin" } };
     const { handlers, windowCalls } = loadIpcHandlers(cfg, {

@@ -226,7 +226,7 @@ export async function navigateSettings(destination) {
     }
   }
   if (destination.model && ["stt", "cleanup"].includes(destination.section)) {
-    const target = $(destination.section + "-model-manage");
+    const target = $(`${destination.section}-model-manage`);
     target?.scrollIntoView({ block: "center" });
     target?.querySelector("button")?.focus({ preventScroll: true });
   }

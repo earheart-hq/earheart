@@ -121,7 +121,7 @@ async function main(modelPath, out) {
       packsOnCore: summarize(rows.filter((row) => row.arm === "packs" && row.set === "core"), armTerms("packs")),
       rows,
     };
-    fs.writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
+    fs.writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
     console.log(JSON.stringify({ baseline: report.baseline, remembered: report.remembered, packs: report.packs }));
     if (report.packs.falseSubstitutions > 0) { console.error("Large dictionary forced a term in: lower the caps or tighten the directive."); process.exitCode = 2; }
   } finally { session.dispose(); await context.dispose(); await model.dispose(); await llama.dispose(); }

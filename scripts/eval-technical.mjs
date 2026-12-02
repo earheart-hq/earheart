@@ -128,7 +128,7 @@ async function run(opts) {
           });
           const output = (responseText || "").trim();
           const s = score(item, output, stopReason);
-          fs.appendFileSync(runsFile, JSON.stringify({ id, style, corpus, index, seed, stopReason, output, ...s }) + "\n");
+          fs.appendFileSync(runsFile, `${JSON.stringify({ id, style, corpus, index, seed, stopReason, output, ...s })}\n`);
           console.error(`[${id}] ${style}/${corpus}#${index} s${seed}` +
             s.keep.map((k) => ` ${k.name}:${k.model ? (k.delivered ? "ok" : "BROKEN-BY-BACKSTOP") : "MODEL-LOST"}`).join(""));
         }

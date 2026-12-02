@@ -217,7 +217,7 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
     check(`${scheme}: the keyboard focus outline is visible and wears the palette`,
       states.visible && states.focus.style !== "none" && states.focus.width > 0 &&
         states.focus.color === asRgb(tokens.get("--focus")),
-      JSON.stringify(states.focus) + ` visible=${states.visible}`);
+      `${JSON.stringify(states.focus)} visible=${states.visible}`);
   }
 
   // Back to the starting point, the edit undone so Close needs no answer.

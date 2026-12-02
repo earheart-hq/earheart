@@ -85,7 +85,7 @@ function ratio(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const hex = ({ r, g, b }) => "#" + [r, g, b].map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+const hex = ({ r, g, b }) => `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
 
 // The surfaces text and controls sit on, per palette. A surface is a token
 // (opaque) or a stack of translucent tokens over one, bottom first.
@@ -211,4 +211,4 @@ function report(palettes = readPalettes()) {
 
 module.exports = { readPalettes, parseColor, over, ratio, measure, report, PAIRS, SURFACES, TEXT, UI };
 
-if (require.main === module) process.stdout.write(report() + "\n");
+if (require.main === module) process.stdout.write(`${report()}\n`);

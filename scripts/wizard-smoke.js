@@ -18,9 +18,9 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
   const cleanup = settings.get().cleanup.builtin.model;
   let win;
   let externalSettings;
-  engines.isInstalled = (kind, id) => installed.has(kind + ":" + id);
+  engines.isInstalled = (kind, id) => installed.has(`${kind}:${id}`);
   engines.download = (kind, id, { signal, onProgress }) => new Promise((resolve, reject) => {
-    const key = kind + ":" + id;
+    const key = `${kind}:${id}`;
     starts.push(key);
     active.set(key, {
       progress: onProgress,
@@ -44,12 +44,12 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     if (!dir) return;
     await waitFor(() => target.webContents.executeJavaScript('Array.from(document.querySelectorAll(".dl-fill")).every(f => Math.abs(f.getBoundingClientRect().width - f.parentElement.clientWidth * (parseFloat(f.style.width) || 0) / 100) < 1)'), "download bar did not settle for capture");
     await target.webContents.executeJavaScript("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
-    require("node:fs").writeFileSync(require("node:path").join(dir, name + ".png"), (await target.webContents.capturePage()).toPNG());
+    require("node:fs").writeFileSync(require("node:path").join(dir, `${name}.png`), (await target.webContents.capturePage()).toPNG());
   };
-  const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click(); undefined');
+  const click = (id) => js(`document.getElementById(${JSON.stringify(id)}).click(); undefined`);
   const until = (expression, message) => waitFor(() => js(expression), message);
-  const key = "stt:" + speech;
-  const cleanupKey = "cleanup:" + cleanup;
+  const key = `stt:${speech}`;
+  const cleanupKey = `cleanup:${cleanup}`;
   try {
     // A failed startup load leaves the wizard inert with a Retry, never a form
     // that looks usable but does nothing; Retry loads again in place.
@@ -253,12 +253,12 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await open();
     await click("next"); await click("next"); await click("next"); await click("next");
     const alternative = engines.registry.listModels("cleanup").find((m) => m.id !== cleanup).id;
-    const chooseCleanup = (id) => js('document.getElementById("cleanup-builtin-model").value = ' + JSON.stringify(id) + '; document.getElementById("cleanup-builtin-model").dispatchEvent(new Event("change")); undefined');
+    const chooseCleanup = (id) => js(`document.getElementById("cleanup-builtin-model").value = ${JSON.stringify(id)}; document.getElementById("cleanup-builtin-model").dispatchEvent(new Event("change")); undefined`);
     await chooseCleanup(alternative);
     await click("next");
     check("cleanup consent cost follows the selected catalog model", await js('import("./wizard.js").then(({ infoFor }) => document.getElementById("next").textContent.includes(ModelProgress.bytes(infoFor("cleanup", document.getElementById("cleanup-builtin-model").value).bytes)))'));
     await click("next");
-    await waitFor(() => active.get("cleanup:" + alternative), "alternative cleanup did not start");
+    await waitFor(() => active.get(`cleanup:${alternative}`), "alternative cleanup did not start");
     await click("back"); await click("back");
     await chooseCleanup(cleanup);
     await click("next"); await click("next");
@@ -266,9 +266,9 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await click("back"); await click("back");
     await chooseCleanup(alternative);
     await click("next"); await click("next");
-    await waitFor(() => active.get("cleanup:" + alternative), "reselected cancelled cleanup did not restart");
-    check("renewed consent restarts reselected cleanup without restarting speech", starts.filter((s) => s === "cleanup:" + alternative).length === 2 && starts.filter((s) => s === key).length === 2);
-    active.get("cleanup:" + alternative).finish();
+    await waitFor(() => active.get(`cleanup:${alternative}`), "reselected cancelled cleanup did not restart");
+    check("renewed consent restarts reselected cleanup without restarting speech", starts.filter((s) => s === `cleanup:${alternative}`).length === 2 && starts.filter((s) => s === key).length === 2);
+    active.get(`cleanup:${alternative}`).finish();
     await close();
 
     // Finish setup retries a failed optional cleanup download in the
@@ -311,7 +311,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     discardAndCloseSettings();
     await new Promise((resolve) => setImmediate(resolve));
     const sw = externalSettings = windows.openSettings(); await waitForLoad(sw.webContents);
-    await sw.webContents.executeJavaScript('earheart.invoke("models:download", { kind: "stt", modelId: ' + JSON.stringify(speech) + ' }); undefined', true);
+    await sw.webContents.executeJavaScript(`earheart.invoke("models:download", { kind: "stt", modelId: ${JSON.stringify(speech)} }); undefined`, true);
     await waitFor(() => active.get(key), "external speech did not start");
     await open();
     await click("skip");

@@ -179,7 +179,7 @@ function writeRun(dir, { id, bytes, backend = "cpu", s, wall, load = [10, 10, 10
   };
   const d = path.join(dir, backend === "cpu" ? id : `${id}-gpu`);
   fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, "runs.jsonl"), runs.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  fs.writeFileSync(path.join(d, "runs.jsonl"), `${runs.map((r) => JSON.stringify(r)).join("\n")}\n`);
   fs.writeFileSync(path.join(d, "summary.json"), JSON.stringify({ manifest, summary: metrics.summarizeRuns(runs) }));
 }
 
@@ -300,9 +300,9 @@ test("rescore re-scores saved runs from their raw outputs and keeps the timings"
     { corpus: "fluent", style: "clean", index: 0, seed: 1, stopReason: "eogToken", wallMs: 1234, loadAvg1: 9, score: stale },
     { corpus: "fluent", style: "clean", index: 0, seed: 2, stopReason: "maxTokens", wallMs: 5678, loadAvg1: 9, score: stale },
   ];
-  fs.writeFileSync(path.join(d, "raw", "fluent-clean-0-s1.txt"), FLUENT.modelOutput + "\n");
+  fs.writeFileSync(path.join(d, "raw", "fluent-clean-0-s1.txt"), `${FLUENT.modelOutput}\n`);
   fs.writeFileSync(path.join(d, "raw", "fluent-clean-0-s2.txt"), "I want to I want to\n");
-  fs.writeFileSync(path.join(d, "runs.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  fs.writeFileSync(path.join(d, "runs.jsonl"), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
   fs.writeFileSync(path.join(d, "summary.json"), JSON.stringify({ manifest: { id: "m" }, summary: {} }));
 
   assert.deepStrictEqual(rescore(dir), { models: 1, runs: 2 });
@@ -433,7 +433,7 @@ test("benchModel: the CPU pass prompts as the app does, fresh each time, and sav
   assert.strictEqual(runs.length, 8);
   for (const r of runs) {
     const raw = fs.readFileSync(path.join(out, "raw", `${r.corpus}-${r.style}-${r.index}-s${r.seed}.txt`), "utf8");
-    assert.strictEqual(raw, (r.corpus === "fluent" ? FLUENT.modelOutput : "so so so") + "\n");
+    assert.strictEqual(raw, `${r.corpus === "fluent" ? FLUENT.modelOutput : "so so so"}\n`);
     assert.strictEqual(r.genTokens, 3);
   }
   // A cap hit is a runaway, delivered raw — never scored as the looping text.

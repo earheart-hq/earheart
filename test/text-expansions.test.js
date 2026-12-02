@@ -36,7 +36,7 @@ test("overlap: leftmost wins, then the longest trigger at that spot", () => {
 test("Unicode: NFC/NFD, case folding and non-Latin boundaries", () => {
   const snippets = [rec("a", ["café"], "X"), rec("b", ["Straße"], "Y"), rec("c", ["пример"], "Z")];
   assert.strictEqual(text(planExpansion("un café noir", snippets)), "~un [a]~ noir");
-  assert.strictEqual(text(planExpansion("STRASSE".toLowerCase() + " STRAßE", snippets)), "~strasse [b]");
+  assert.strictEqual(text(planExpansion(`${"STRASSE".toLowerCase()} STRAßE`, snippets)), "~strasse [b]");
   assert.strictEqual(text(planExpansion("ПРИМЕР тут", snippets)), "[c]~ тут");
   assert.strictEqual(planExpansion("cafés", snippets).matched, false, "a letter after the trigger is not a boundary");
   assert.strictEqual(planExpansion("naïve café́", snippets).matched, false, "a combining mark continues the word");
