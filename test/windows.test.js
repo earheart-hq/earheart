@@ -54,6 +54,7 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
         },
         send: (channel, payload) => calls.push(["send", channel, payload]),
         isLoading: () => false,
+        isCrashed: () => this.crashed === true,
         reload: () => calls.push(["reload"]),
       };
     }
@@ -132,6 +133,11 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
     }
     destroy() {
       calls.push(["destroy"]);
+      // Like Electron: no "close", straight to "closed".
+      if (!this.closed) {
+        this.closed = true;
+        this.handlers.closed?.();
+      }
     }
     on(name, handler) {
       this.handlers[name] = handler;
@@ -1274,4 +1280,87 @@ test("a quit held for Settings' question runs once the page closes the window, a
   windows.closeSettings();
   assert.strictEqual(quits, 1, "Save or Discard closes the window, then the quit goes on");
   assert.strictEqual(windows.requestSettingsClose(), true, "no Settings window: nothing to ask");
+});
+
+// A hung Settings page must not hold a quit (or an update install) forever.
+// The page acknowledges the question (it re-reports its edits) as it shows
+// it; a page that doesn't within SETTINGS_ANSWER_MS is closed, edits lost.
+test("a quit held for a Settings page that never takes the question goes on after the deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows, warnings } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS - 1);
+  assert.strictEqual(quits, 0);
+  assert.strictEqual(win.isDestroyed(), false);
+  t.mock.timers.tick(1);
+  assert.strictEqual(win.isDestroyed(), true, "the window goes, without the page");
+  assert.strictEqual(quits, 1, "the quit goes on");
+  assert.ok(
+    warnings.some((w) => /unsaved/i.test(w)),
+    "the lost edits are logged"
+  );
+  assert.strictEqual(windows.requestSettingsClose(), true);
+});
+
+test("a page that took the question waits for the user's answer, however long", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  windows.setSettingsDirty(win.webContents, true); // the page: "asking"
+  t.mock.timers.tick(10 * windows.SETTINGS_ANSWER_MS);
+  assert.strictEqual(win.isDestroyed(), false);
+  assert.strictEqual(quits, 0);
+  windows.setSettingsDirty(win.webContents, false); // Discard
+  windows.closeSettings();
+  assert.strictEqual(quits, 1);
+});
+
+test("Cancel before the deadline calls the quit off for good", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  t.mock.timers.tick(3000);
+  windows.cancelSettingsClose(win.webContents);
+  t.mock.timers.tick(2 * windows.SETTINGS_ANSWER_MS);
+  assert.strictEqual(win.isDestroyed(), false);
+  assert.strictEqual(quits, 0);
+});
+
+test("an unresponsive Settings page lets a held quit go on at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  windows.setSettingsDirty(win.webContents, true); // it took the question, then hung
+  win.handlers.unresponsive?.();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1);
+});
+
+test("a crashed Settings page holds nothing, and one that dies mid-question releases the quit", () => {
+  const { windows, webContentsHandlers } = loadWindows();
+  let win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  win.crashed = true;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => {} }), true, "nothing to ask a dead page");
+  win.close();
+
+  win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  webContentsHandlers["render-process-gone"]?.();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1);
 });

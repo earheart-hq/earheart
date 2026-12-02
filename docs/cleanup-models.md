@@ -779,6 +779,15 @@ a caller's AbortSignal cancels only its own clean, including work waiting for
 a cold model load. Native model loading finishes before that cancellation can
 release the queue.
 
+A remote cleanup service can't be asked to stop reasoning, so its limit adds
+1,024 tokens of room for it, and 25,000 once the model is known to reason (a
+reply showed reasoning, or the server asked for `max_completion_tokens`). The
+first reply cut off while reasoning is sent once more with that room. A server
+that refuses `max_tokens` with a 400 (OpenAI's reasoning models) is sent
+`max_completion_tokens` instead, or no limit if it refuses both, and the
+spelling it took is remembered until the app quits
+(`main/services/token-cap.js`; voice commands use the same).
+
 An empty, thought-only, or output-limited answer fails cleanup explicitly.
 The dictation pipeline keeps the raw transcript, records `cleaned: false`, and
 shows the cleanup-failed notification. A completed answer identical to its

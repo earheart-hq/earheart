@@ -11,8 +11,9 @@
 // failing keystroke tool), but only while it still holds what this capture put
 // there. If another app copied something meanwhile, that copy is the user's
 // newer intent and stays. A copy the app answers only after the deadline is
-// undone too, for a short while after (watchLateCopy), and the next capture
-// waits that out so it can't take the late copy for its own selection.
+// undone too, for half a second after and only while the pointer stays put
+// (watchLateCopy: the user's own copy looks the same), and the next capture
+// waits a longer hold out so it can't take the late copy for its own selection.
 //
 // A sentinel is written before the copy so "the selection is the same text as
 // what was on the clipboard" and "nothing was copied" can be told apart: the
@@ -31,9 +32,16 @@ const crypto = require("node:crypto");
 const { MAX_SELECTION_CHARS } = require("../util/transform-turn");
 
 const POLL_MS = 25;
-// How long after a capture gave up on the copy its late arrival is still
-// recognised and undone (watchLateCopy).
-const LATE_COPY_MS = 2000;
+// How long after a capture gave up on the copy a change of the clipboard is
+// still taken for its late arrival and undone (watchLateCopy). Short, because
+// a copy the user makes looks the same: half a second right after the
+// deadline catches a slow app that only just missed it, and is less than it
+// takes someone to read the failure and copy something themselves.
+const LATE_COPY_MS = 500;
+// How long the next capture waits before sending its own Copy, so a late
+// answer to this one can't land in its poll and pass for its selection. Not
+// undone after LATE_COPY_MS, only kept out of the next capture.
+const LATE_COPY_HOLD_MS = 2000;
 
 /**
  * `text` when ok; `reason` and `message` when not. One shape rather than a
@@ -52,6 +60,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {ReturnType<typeof import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
  * @param {number} [deps.lateCopyMs] how long a copy that missed copyTimeoutMs is still undone (0: not at all)
+ * @param {number} [deps.lateCopyHoldMs] how long the next capture waits after such a miss (at least lateCopyMs)
+ * @param {() => {x: number, y: number}} [deps.cursorPoint] the pointer's position (screen.getCursorScreenPoint):
+ *   once it moves, the user is active and a clipboard change is theirs
  * @param {number} [deps.modifierWaitMs] how long to wait for the hotkey's modifiers to come up
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  * @param {() => Promise<void>} [deps.settleClipboard] deliver.settlePendingRestore: a dictation's pending restore, kept first
@@ -63,6 +74,8 @@ function createSelectionCapture({
   platform,
   copyTimeoutMs = 700,
   lateCopyMs = LATE_COPY_MS,
+  lateCopyHoldMs = LATE_COPY_HOLD_MS,
+  cursorPoint = null,
   modifierWaitMs,
   forgetPrimary = () => {},
   settleClipboard = async () => {},
@@ -119,21 +132,45 @@ function createSelectionCapture({
   // was put back, and the selection would then replace it for good. For
   // lateCopyMs after such a restore, a change of the clipboard is taken to be
   // that copy and the snapshot goes back again. Stops at the first change, or
-  // when settle() says Earheart is writing the clipboard itself. (A copy the
-  // user makes in those moments is indistinguishable, and is undone too.)
+  // when settle() says Earheart is writing the clipboard itself.
+  //
+  // A copy the user makes is indistinguishable: Electron exposes no clipboard
+  // change count or owner, and asking the OS which keys are down shells out
+  // (platform.js), too slow to poll. So the watch is narrowed instead: it is
+  // short (LATE_COPY_MS), and it stands down for good once the pointer moves,
+  // since the user is then busy elsewhere. A user who copies by keyboard
+  // alone within that half second still loses that copy; a slow app's copy
+  // arriving after it, or after the pointer moved, replaces the clipboard.
   async function watchLateCopy(snap) {
     const self = { stopped: false };
     watch = self;
+    const pointer = () => {
+      try {
+        const { x, y } = cursorPoint?.() ?? {};
+        return `${x},${y}`;
+      } catch {
+        return "";
+      }
+    };
     try {
       const baseline = await clipboard.readText();
-      const end = Date.now() + lateCopyMs;
+      const at = pointer();
+      const start = Date.now();
+      const undoUntil = start + lateCopyMs;
+      // Past the undo window the watch only holds the next capture back
+      // (capture() waits on it) until the first change or the hold's end.
+      const end = start + Math.max(lateCopyMs, lateCopyHoldMs);
+      let userActive = false;
       while (!self.stopped && Date.now() < end) {
         await sleep(POLL_MS);
         if (self.stopped) return;
+        if (!userActive && pointer() !== at) userActive = true; // what they copy now stays
         const now = await clipboard.readText();
         if (now === baseline) continue;
-        if (snap) await restore(snap);
-        else clipboard.clear();
+        if (!userActive && Date.now() <= undoUntil) {
+          if (snap) await restore(snap);
+          else clipboard.clear();
+        }
         return;
       }
     } catch {

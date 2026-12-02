@@ -58,7 +58,7 @@ function decodePlan(wav, assembly) {
 // { text, partial: false, stale? }.
 function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
   return transcribeRemote(wav, {
-    runTranscribe: (piece) => withRetry(() => route.transcribe(piece, sttCfg, signal), { stale, onRetry }),
+    runTranscribe: (piece) => withRetry(() => route.transcribe(piece, sttCfg, signal), { stale, onRetry, signal }),
     stale,
   });
 }
@@ -96,6 +96,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
     try {
       await withRetry(() => engines.ensureStt(sttCfg.builtin.model), {
         stale,
+        signal,
         onRetry: retryNotice("transcribing", "STT model load"),
       });
     } catch (err) {

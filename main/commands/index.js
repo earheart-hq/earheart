@@ -7,7 +7,7 @@
 // dictation never reaches this module and a command never reaches cleanup.
 // See docs/commands.md.
 
-const { clipboard, globalShortcut, ipcMain } = require("electron");
+const { clipboard, globalShortcut, ipcMain, screen } = require("electron");
 const settings = require("../settings");
 const windows = require("../windows");
 const route = require("../services/route");
@@ -74,6 +74,8 @@ function init({ pipeline: pipelineModule }) {
     restore: deliver.restoreSnapshot,
     forgetPrimary: deliver.forgetOwnPrimary,
     settleClipboard: deliver.settlePendingRestore,
+    // The late-copy watch stands down once the pointer moves (selection.js).
+    cursorPoint: () => screen.getCursorScreenPoint(),
     platform,
   });
   // A dictation's paste writes the clipboard too: the capture's late-copy
