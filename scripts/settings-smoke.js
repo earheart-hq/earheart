@@ -2145,6 +2145,49 @@ app.whenReady().then(async () => {
         ipcMain.removeHandler("stt:test");
         registerHandler("stt:test", realTest);
       }
+      // M5 (cont.): Clear history, Commands… and the auto-paste Fix each say
+      // when their call itself fails, and leave their button usable.
+      const failing = async (channel, run) => {
+        const real = invokeHandlers.get(channel);
+        ipcMain.removeHandler(channel);
+        registerHandler(channel, () => { throw new Error(`${channel} fell over`); });
+        try { return await run(); } finally {
+          ipcMain.removeHandler(channel);
+          // palette:open is installed later, by palette-smoke.
+          if (real) registerHandler(channel, real);
+        }
+      };
+      const shown = (selector, channel) => js(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        return !el.hidden && el.textContent.includes(${JSON.stringify(`${channel} fell over`)}) && JSON.stringify({ text: el.textContent, className: el.className });
+      })()`);
+      const cleared = await failing("history:clear", async () => {
+        await js(`window.confirmDialog = async () => true; document.getElementById("history-clear").click(); true`);
+        return waitFor(() => shown("#history-clear-status", "history:clear"), "a rejected Clear history said nothing")
+          .then(JSON.parse).catch((err) => ({ error: err.message }));
+      });
+      check("a Clear history whose call rejects shows the error", !cleared.error, JSON.stringify(cleared));
+      const opened = await failing("palette:open", async () => {
+        await js(`document.getElementById("commands").click(); true`);
+        return waitFor(() => shown("#commands-status", "palette:open"), "a rejected Commands… said nothing")
+          .then(JSON.parse).catch((err) => ({ error: err.message }));
+      });
+      check("a Commands… whose call rejects shows the error", !opened.error, JSON.stringify(opened));
+      const fixed = await failing("permissions:accessibility-fix", async () => {
+        await js(`document.getElementById("accessibility-fix").click(); true`);
+        return waitFor(
+          () => js(`(() => {
+            const text = document.getElementById("accessibility-status").textContent;
+            return text.includes("permissions:accessibility-fix fell over") && JSON.stringify({
+              text, className: document.getElementById("accessibility-status").className,
+              enabled: !document.getElementById("accessibility-fix").disabled,
+            });
+          })()`),
+          "a rejected auto-paste Fix said nothing"
+        ).then(JSON.parse).catch((err) => ({ error: err.message }));
+      });
+      check("an auto-paste Fix whose call rejects shows the error and re-enables the button",
+        fixed.className === "status err" && fixed.enabled === true, JSON.stringify(fixed));
     }
 
     // The retry succeeds once the files can be deleted.
@@ -3183,7 +3226,7 @@ app.whenReady().then(async () => {
     }
     await require("./wizard-smoke").checkWizard({ waitFor, check, setDuckingStatus: (status) => { duckingStatus = status; } });
     await require("./correction-smoke").checkCorrection({ waitFor, check, savedThenClose });
-    await require("./theme-smoke").checkTheme({ waitFor, check, savedThenClose });
+    await require("./theme-smoke").checkTheme({ waitFor, check, savedThenClose, waitForSaved });
     await require("./i18n-smoke").checkI18n({ waitFor, check });
 
     // The i18n check closes Settings without waiting; Commands needs a fresh one.

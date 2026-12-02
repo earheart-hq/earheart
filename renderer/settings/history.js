@@ -507,7 +507,7 @@ $("history-clear").addEventListener("click", async () => {
   // (main/ipc.js history:clear), so the question says so.
   const question = "Clear all saved transcriptions and any kept recordings? This can't be undone.";
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
-  const res = await earheart.invoke("history:clear");
+  const res = await invokeSafe("history:clear");
   // A failed delete left the transcripts on disk: say so, and keep showing
   // them so the user can try again (#287).
   const status = $("history-clear-status");

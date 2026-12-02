@@ -229,8 +229,10 @@ wireHotkeyCapture(paletteHotkeyInput, {
 });
 $("palette-hotkey-clear").addEventListener("click", () => { current.paletteHotkey = ""; paletteHotkeyInput.value = ""; });
 async function openCommands() {
-  const result = await earheart.invoke("palette:open");
-  $("commands-status").textContent = result.ok ? "" : result.error;
+  const result = await invokeSafe("palette:open");
+  const status = $("commands-status");
+  status.textContent = result.ok ? "" : result.error;
+  status.className = result.ok ? "status" : "status err";
 }
 $("commands").addEventListener("click", openCommands);
 document.addEventListener("keydown", event => {

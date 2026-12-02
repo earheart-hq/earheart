@@ -50,8 +50,12 @@ $("accessibility-fix").addEventListener("click", async () => {
   // The check can sit on a macOS permission prompt for up to half a minute.
   setAccessibilityStatus("Checking… answer the macOS prompt if one appears.");
   try {
-    const { text, cls } = permissionFixStatus(await earheart.invoke("permissions:accessibility-fix"));
-    setAccessibilityStatus(text, cls);
+    const result = await invokeSafe("permissions:accessibility-fix");
+    if (result.ok === false) setAccessibilityStatus(result.error, "status err");
+    else {
+      const { text, cls } = permissionFixStatus(result);
+      setAccessibilityStatus(text, cls);
+    }
   } finally {
     btn.disabled = false;
   }
@@ -63,7 +67,9 @@ $("accessibility-fix").addEventListener("click", async () => {
 // has clicked Fix (so an empty status stays empty).
 window.addEventListener("focus", async () => {
   if (platform !== "darwin" || !$("accessibility-status").textContent) return;
-  const status = permissionCheckStatus(await earheart.invoke("permissions:accessibility-check"));
+  const check = await invokeSafe("permissions:accessibility-check");
+  // A failed re-check keeps the status the Fix left.
+  const status = check.ok === false ? null : permissionCheckStatus(check);
   if (status) setAccessibilityStatus(status.text, status.cls);
 });
 
