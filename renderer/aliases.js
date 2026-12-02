@@ -164,6 +164,7 @@ function checkAlias(records, heard, term) {
 // `onDrop(reason, message)` reports each dropped entry: `reason` in English for
 // the log, `message` the same as a sentence for the user. Idempotent: normalizing the
 // output again returns an equal value.
+/** @param {(reason: string, message: string) => void} [onDrop] */
 function normalizeAliases(value, onDrop = () => {}) {
   const records = [];
   const byTerm = new Map();

@@ -63,7 +63,7 @@ let historyHeldFocus = null;
 function historyFocus(list) {
   const active = document.activeElement;
   if (!active || active === list || !list.contains(active)) return null;
-  const li = active.closest("li[data-id]");
+  const li = /** @type {HTMLLIElement | null} */ (active.closest("li[data-id]"));
   if (!li) return { id: null, index: 0 };
   const peers = [...li.querySelectorAll(active.tagName)].filter((el) => el.className === active.className);
   return {
@@ -476,7 +476,7 @@ function historyDeleteButton(item, report) {
 // way, and the request itself waits for a pause.
 let historySearchTimer = null;
 $("history-search").addEventListener("input", (event) => {
-  historyQuery = event.target.value;
+  historyQuery = /** @type {HTMLInputElement} */ (event.target).value;
   historyPage = 0;
   historyRequest += 1;
   clearTimeout(historySearchTimer);

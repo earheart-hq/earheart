@@ -27,7 +27,7 @@ test: ## Run unit tests
 	npm test
 
 .PHONY: typecheck
-typecheck: ## Type-check the JS with tsc (scope: tsconfig.json "include")
+typecheck: ## Type-check the JS with tsc (tsconfig.json for main/, tsconfig.renderer.json for renderer/)
 	npm run typecheck
 
 .PHONY: lint

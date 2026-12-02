@@ -102,6 +102,14 @@ test("engines.node is a floor every locked package accepts", () => {
   assert.deepStrictEqual(tooNew, [], `engines.node ${pkg.engines.node} is below locked packages`);
 });
 
+test("npm run typecheck checks both the main and the renderer configs", () => {
+  // make typecheck and CI both run `npm run typecheck`, so this script is the
+  // one place a config is wired in; dropping one would quietly stop checking it.
+  const configs = [...pkg.scripts.typecheck.matchAll(/tsc -p (\S+)/g)].map((m) => m[1]);
+  assert.deepStrictEqual(configs, [".", "tsconfig.renderer.json"]);
+  assert.ok(fs.existsSync(path.join(ROOT, "tsconfig.renderer.json")));
+});
+
 test("CI tests the engines.node floor, not only the .nvmrc version", () => {
   assert.match(ciWorkflow, /^\s+floor=\$\(jq -r '\.engines\.node' package\.json\)$/m);
   assert.match(ciWorkflow, /^\s+node-version: \$\{\{ steps\.floor\.outputs\.version \}\}$/m);

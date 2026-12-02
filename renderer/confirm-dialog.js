@@ -40,7 +40,7 @@
     dialog.append(box);
     dialog.setAttribute("aria-label", message);
     // Return focus where it was, like the native dialog did.
-    const opener = doc.activeElement;
+    const opener = /** @type {HTMLElement | null} */ (doc.activeElement);
     doc.body.append(dialog);
 
     return new Promise((resolve) => {
@@ -96,7 +96,7 @@
     box.append(row);
     dialog.append(box);
     dialog.setAttribute("aria-label", message);
-    const opener = doc.activeElement;
+    const opener = /** @type {HTMLElement | null} */ (doc.activeElement);
     doc.body.append(dialog);
 
     return new Promise((resolve) => {

@@ -22,7 +22,7 @@
     "icons": "node scripts/gen-icons.js",
     "test": "node --test --test-timeout=30000",
     "test:coverage": "node --test --test-timeout=30000 --experimental-test-coverage --test-coverage-include=\"main/**\" --test-coverage-include=\"renderer/**\" --test-coverage-include=preload.js",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p tsconfig.renderer.json",
     "lint": "biome lint --error-on-warnings .",
     "dist": "electron-builder",
     "dist:linux": "electron-builder --linux",

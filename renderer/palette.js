@@ -1,4 +1,4 @@
-const search = document.getElementById("search");
+const search = /** @type {HTMLInputElement} */ (document.getElementById("search"));
 const results = document.getElementById("results");
 const status = document.getElementById("status");
 let items = [], selected = -1, generation = 0, executing = false;

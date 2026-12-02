@@ -185,7 +185,7 @@ export function collect() {
     ...current,
     output: {
       ...current.output,
-      mode: document.querySelector("input[name=\"output-mode\"]:checked").value,
+      mode: /** @type {HTMLInputElement} */ (document.querySelector("input[name=\"output-mode\"]:checked")).value,
       // As in Settings: the explicit paste-copy mode replaces the legacy
       // restoreClipboard: false, so plain paste always restores.
       restoreClipboard: true,
@@ -508,7 +508,7 @@ function applySettingsChange({ previous, current: saved }) {
   baseline.remind = saved.updates.remind !== false;
   if (outputModeChanged(previous, saved)) {
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
-    const shownBefore = document.querySelector('input[name="output-mode"]:checked')?.value;
+    const shownBefore = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="output-mode"]:checked'))?.value;
     checkOutputMode(document, displayedOutputMode(saved.output));
     baseline.outputMode = sharedBaseline(saved).outputMode;
     renderSummary();
