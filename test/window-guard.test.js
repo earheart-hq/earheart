@@ -197,3 +197,22 @@ test("guardNavigation lets same-document navigation through", () => {
   wc.handlers["will-navigate"](event);
   assert.strictEqual(event.prevented, false);
 });
+
+// The pages' own half of the guard: each meta CSP shuts the directives that
+// default-src does not cover (finding 02 N-1). A <base> would redirect every
+// relative script and module URL, a <form> could post the page off-app, and
+// object-src names plugins outright rather than leaving them to default-src.
+test("every app page's CSP sets base-uri, form-action and object-src to 'none'", () => {
+  const fs = require("node:fs");
+  const renderer = path.join(__dirname, "..", "renderer");
+  const pages = fs.readdirSync(renderer).filter((f) => f.endsWith(".html"));
+  assert.ok(pages.length >= 6, `expected the six pages, got ${pages.length}`);
+  for (const file of pages) {
+    const html = fs.readFileSync(path.join(renderer, file), "utf8");
+    const csp = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)?.[1];
+    assert.ok(csp, `${file} must set a meta CSP`);
+    for (const directive of ["base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
+      assert.ok(csp.split(/\s*;\s*/).includes(directive), `${file}: CSP must include ${directive}`);
+    }
+  }
+});
