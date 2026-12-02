@@ -541,10 +541,18 @@ function main() {
     palette?.close();
     windows.destroyOverlay();
     // Put lowered output back before exiting (bounded, best effort; a marker
-    // covers the rest on the next launch), then quit again.
-    if (ducking.holding()) {
+    // covers the rest on the next launch), and the user's clipboard if a
+    // paste's restore is still due (or the transcript stays on it; on X11
+    // without a clipboard manager the clipboard goes with the process). Then
+    // quit again: both report nothing pending on the second pass.
+    const waits = [];
+    if (ducking.holding()) waits.push(ducking.shutdown(2000));
+    if (deliver.restorePending()) {
+      waits.push(Promise.race([deliver.settlePendingRestore(), new Promise((resolve) => setTimeout(resolve, 1000))]));
+    }
+    if (waits.length) {
       event.preventDefault();
-      ducking.shutdown(2000).finally(() => app.quit());
+      Promise.allSettled(waits).finally(() => app.quit());
     }
   });
 

@@ -1294,6 +1294,21 @@ test("restore keeps a marker with no data (macOS ConcealedType is often empty)",
   assert.ok(marker in state.clip, Object.keys(state.clip).join(","));
 });
 
+// Quit asks this before letting the process go (main.js before-quit): a quit
+// inside the restore window would otherwise leave the transcript on the
+// clipboard, and on X11 take ownership of the clipboard with it.
+test("restorePending reports an armed restore until it is settled", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  onMac(t);
+  const { deliver, restorePending, settlePendingRestore, state } = loadDeliver({ trusted: true, clip: { text: "mine" } });
+  assert.strictEqual(restorePending(), false);
+  await pasteWithRestore(t, deliver, "dictated");
+  assert.strictEqual(restorePending(), true);
+  await settlePendingRestore();
+  assert.strictEqual(restorePending(), false);
+  assert.deepStrictEqual(state.clip, { text: "mine" });
+});
+
 // A voice command started inside a dictation's restore window: its selection
 // capture snapshotted the transcript, the pending restore then came due while
 // the capture's marker was on the clipboard (so it stood down), and the

@@ -69,6 +69,7 @@ async function loadMain(
     bindCommandHotkey = false,
     loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
     isPackaged = false,
+    deliver = {}, // overrides for main/output/deliver
   } = {}
 ) {
   const events = [];
@@ -303,6 +304,9 @@ async function loadMain(
         return false;
       },
       repairPastePermissions: async () => {},
+      restorePending: () => false,
+      settlePendingRestore: async () => {},
+      ...deliver,
     },
     "./engines/host": {
       createHost: () => ({ request: async () => ({ stt: true, cleanup: true }), stop() {} }),
@@ -683,6 +687,54 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
   prevented = false;
   appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
   assert.strictEqual(prevented, false);
+});
+
+// Quitting inside a paste's 1 s restore window left the transcript on the
+// clipboard (and on X11 without a clipboard manager, no clipboard at all).
+test("quitting inside a paste's restore window puts the clipboard back first, then quits", async () => {
+  let pending = true;
+  let finish;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        events.push("deliver.settle");
+        pending = false;
+        return new Promise((resolve) => { finish = resolve; });
+      },
+    },
+  });
+  events.length = 0;
+  let prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
+  prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, false, "the second pass lets the quit through");
+});
+
+test("a clipboard restore that never settles holds the quit only briefly", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pending = true;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        pending = false;
+        return new Promise(() => {});
+      },
+    },
+  });
+  events.length = 0;
+  appHandlers["before-quit"]({ preventDefault() {} });
+  assert.ok(!events.includes("app.quit"));
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
 });
 
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {
