@@ -20,6 +20,7 @@
 
 const { MAX_OUTPUT_RATIO, cleanupError } = require("./clean-budget");
 const { OPEN_TAG, CLOSE_TAG } = require("./cleanup-turn");
+const { saysLayout } = require("./spoken-layout");
 
 // Cleanup removes fillers and adds punctuation, so a 1x style's reply runs
 // about as long as the input; past this multiple it has added content. A style
@@ -37,10 +38,6 @@ const CHARS_PER_UNIT = 4;
 const WORDS_PER_LINE = 40;
 const BASE_LINES = 2;
 
-// Spoken layout the prompt tells the model to apply ("new line", "new
-// paragraph"); with any of these said, line breaks are the speaker's.
-const SPOKEN_LAYOUT =
-  /\b(new ?lines?|new paragraphs?|next line|line breaks?|bullet(?: points?)?s?|numbered list|next item)\b/i;
 const SPOKEN_FENCE = /back ?ticks?|code (?:block|fence)/i;
 
 // How an assistant opens a reply rather than a cleanup, in normalized form
@@ -264,7 +261,7 @@ function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattin
 
   // Code-safe is the profile for terminals, where every pasted line runs, so
   // it keeps this rule: its directive asks for no layout of its own.
-  if (style !== "custom" && !raw.includes("\n") && !SPOKEN_LAYOUT.test(raw)) {
+  if (style !== "custom" && !raw.includes("\n") && !saysLayout(raw)) {
     const allowed = BASE_LINES + Math.floor(wordCount(raw) / WORDS_PER_LINE);
     if (lineCount(out) > allowed) return "line-breaks";
   }
