@@ -238,7 +238,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await js('document.querySelector("#download-list button").click(); undefined');
     await click("download-later");
     holdAbort = false;
-    pendingAborts.splice(0).forEach((settle) => settle());
+    pendingAborts.splice(0).forEach((settle) => { settle(); });
     await until('import("./wizard.js").then(({ current, transfer }) => !transfer("stt", current.stt.builtin.model).starting)', "pending Retry did not settle");
     check("Download later invalidates Retry waiting for old cancellation", starts.length === 2);
     check("Download later preserves unavailable speech and optional cleanup explanations after cancellation", await js('document.getElementById("download-list").textContent.includes("dictation won\'t work") && document.getElementById("download-list").textContent.includes("optional") && !document.getElementById("download-list").textContent.includes("Cancelled")'));
@@ -371,7 +371,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     discardAndCloseSettings();
     if (externalSettings) await waitFor(() => externalSettings.isDestroyed(), "Settings did not close");
     if (win && !win.isDestroyed()) windows.closeWizard();
-    pendingAborts.splice(0).forEach((settle) => settle());
+    pendingAborts.splice(0).forEach((settle) => { settle(); });
     for (const item of active.values()) item.fail();
     await new Promise((resolve) => setImmediate(resolve));
     engines.download = original.download; engines.isInstalled = original.isInstalled;

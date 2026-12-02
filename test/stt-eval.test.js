@@ -354,7 +354,7 @@ test("stt-eval: tar reader walks GNU and ustar entries, long names, and pax path
 
 function floatWav(samples, sampleRate = 16000, format = 3) {
   const data = Buffer.alloc(samples.length * 4);
-  samples.forEach((s, i) => data.writeFloatLE(s, i * 4));
+  samples.forEach((s, i) => { data.writeFloatLE(s, i * 4); });
   const h = Buffer.alloc(44);
   h.write("RIFF", 0);
   h.writeUInt32LE(36 + data.length, 4);

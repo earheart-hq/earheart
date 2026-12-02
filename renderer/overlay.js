@@ -847,7 +847,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   const myGeneration = ++generation;
   const isCurrent = () => myGeneration === generation;
   const stopStream = (stream) => {
-    stream?.getTracks().forEach((track) => track.stop());
+    stream?.getTracks().forEach((track) => { track.stop(); });
   };
   currentSid = sid;
   destinationEl.hidden = true;
@@ -1219,7 +1219,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
       next = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
     }
     if (!stillCurrent()) {
-      next.getTracks().forEach((t) => t.stop());
+      next.getTracks().forEach((t) => { t.stop(); });
       return;
     }
     const [track] = next.getAudioTracks();
@@ -1231,7 +1231,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     try {
       rec.source.disconnect();
     } catch {}
-    rec.stream.getTracks().forEach((t) => t.stop());
+    rec.stream.getTracks().forEach((t) => { t.stop(); });
     rec.source = source;
     rec.stream = next;
     rec.inputLatency = track.getSettings?.().latency;
@@ -1241,7 +1241,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     next = null;
     rememberMicrophoneLabels();
   } catch {
-    next?.getTracks().forEach((t) => t.stop());
+    next?.getTracks().forEach((t) => { t.stop(); });
     fail(tr("overlay.micLostKept"));
   }
 }
@@ -1317,7 +1317,7 @@ function teardown({ collectTail = false } = {}) {
   try {
     rec.recorder.disconnect();
   } catch {}
-  rec.stream.getTracks().forEach((track) => track.stop());
+  rec.stream.getTracks().forEach((track) => { track.stop(); });
   audioContext?.suspend().catch(() => {});
   return rec;
 }
@@ -1388,13 +1388,13 @@ function togglePause() {
     }
     // Mute at the track so nothing is even delivered; the onmessage guard
     // discards any chunk already in flight.
-    recording.stream.getAudioTracks().forEach((track) => (track.enabled = false));
+    recording.stream.getAudioTracks().forEach((track) => { track.enabled = false; });
     setStatus("paused", tr("overlay.paused"), recording.microphoneNotice || tr("overlay.pressPlay"));
     reportCapture(false);
   } else {
     recording.pausedMs += Date.now() - recording.pausedAt;
     recording.pausedAt = null;
-    recording.stream.getAudioTracks().forEach((track) => (track.enabled = true));
+    recording.stream.getAudioTracks().forEach((track) => { track.enabled = true; });
     const remainingMs = recording.maxSeconds * 1000 - capturedMs(recording);
     if (remainingMs <= 0) {
       // The take was already at the cap when it paused; finish it.

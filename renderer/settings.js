@@ -754,7 +754,7 @@ function collectCleanupStyle() {
 $("cleanup-style").addEventListener("input", renderStyleLabel);
 document
   .querySelectorAll('input[name="cleanup-style-mode"]')
-  .forEach((r) => r.addEventListener("change", syncStyleMode));
+  .forEach((r) => { r.addEventListener("change", syncStyleMode); });
 
 // Seed the custom fields from the preset the slider points at, so tweaking
 // can start from a known-good profile instead of whatever was last saved.

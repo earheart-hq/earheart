@@ -77,7 +77,7 @@ export function renderFormatting(formatting) {
   select.replaceChildren(...formatStyleSelect(formatting?.defaultStyle, "").children);
   select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle) ? formatting.defaultStyle : "standard";
   $("format-rules").replaceChildren();
-  (formatting?.rules || []).forEach((rule) => addFormatRow(rule));
+  (formatting?.rules || []).forEach((rule) => { addFormatRow(rule); });
 }
 
 // Rows → stored shape. Empty rows are skipped; main validates the rest

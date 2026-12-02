@@ -121,12 +121,12 @@ function createModelsIpc(deps) {
         throw Object.assign(new Error("This model is already being changed"), { code: "MODEL_BUSY" });
       }
     }
-    keys.forEach((key) => busyModels.add(key));
+    keys.forEach((key) => { busyModels.add(key); });
     try {
       for (const { kind, id } of models) await stopDownload(kind, id);
       return await fn();
     } finally {
-      keys.forEach((key) => busyModels.delete(key));
+      keys.forEach((key) => { busyModels.delete(key); });
     }
   }
 

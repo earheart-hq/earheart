@@ -39,7 +39,6 @@
       "style": {
       },
       "suspicious": {
-        "useIterableCallbackReturn": "off" // 23 in 10 files
       }
     }
   },

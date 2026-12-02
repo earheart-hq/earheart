@@ -342,10 +342,10 @@ earheart.on("models:progress", (p) => {
 
 document
   .querySelectorAll('input[name="stt-engine"]')
-  .forEach((r) => r.addEventListener("change", () => syncEngine("stt")));
+  .forEach((r) => { r.addEventListener("change", () => syncEngine("stt")); });
 document
   .querySelectorAll('input[name="cleanup-engine"]')
-  .forEach((r) => r.addEventListener("change", () => syncEngine("cleanup")));
+  .forEach((r) => { r.addEventListener("change", () => syncEngine("cleanup")); });
 $("stt-builtin-model").addEventListener("change", () => renderManage("stt"));
 $("cleanup-builtin-model").addEventListener("change", () => renderManage("cleanup"));
 

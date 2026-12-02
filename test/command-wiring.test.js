@@ -77,7 +77,7 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
     };
   }
   const commandsModule = withStubs(stubs, FRESH, () => require(indexPath));
-  return { commandsModule, pipeline, log, cfg, setState: (s) => { state = s; listeners.forEach((fn) => fn(s)); } };
+  return { commandsModule, pipeline, log, cfg, setState: (s) => { state = s; listeners.forEach((fn) => { fn(s); }); } };
 }
 
 test("init binds the configured hotkey and routes it to a command", async () => {

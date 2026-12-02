@@ -31,7 +31,7 @@ function terminal(wc, sid) {
     ipcMain.on(channel, listener);
     return listener;
   });
-  return { events, close() { channels.forEach((ch, i) => ipcMain.removeListener(ch, listeners[i])); } };
+  return { events, close() { channels.forEach((ch, i) => { ipcMain.removeListener(ch, listeners[i]); }); } };
 }
 
 app.whenReady().then(async () => {

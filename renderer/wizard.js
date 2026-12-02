@@ -41,10 +41,8 @@ steps.forEach(() => {
 
 function showStep(index) {
   stepIndex = Math.max(0, Math.min(steps.length - 1, index));
-  steps.forEach((step, i) => step.classList.toggle("active", i === stepIndex));
-  [...dots.children].forEach((dot, i) =>
-    dot.classList.toggle("active", i === stepIndex)
-  );
+  steps.forEach((step, i) => { step.classList.toggle("active", i === stepIndex); });
+  [...dots.children].forEach((dot, i) => { dot.classList.toggle("active", i === stepIndex); });
   renderStepText();
   $("back").hidden = stepIndex === 0;
   $("next").disabled = false;
@@ -303,7 +301,7 @@ export function renderSummary() {
 
 document
   .querySelectorAll("input[name=\"output-mode\"]")
-  .forEach((radio) => radio.addEventListener("change", renderSummary));
+  .forEach((radio) => { radio.addEventListener("change", renderSummary); });
 
 /* ---------- download records outlive their visible rows ---------- */
 const transfers = new Map();
