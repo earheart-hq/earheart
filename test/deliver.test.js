@@ -991,6 +991,33 @@ test("the refocus check moves on to Automation once Accessibility is on", async 
   assert.strictEqual(permissionCheckStatus({ granted: false, accessibility: true, automation: "error" }).cls, "status err");
 });
 
+// Each Settings refocus asks; an unanswered Automation prompt holds the probe
+// for up to 30 s, and every refocus in that time would start another osascript.
+test("refocus checks that overlap share one probe", async () => {
+  let release;
+  let probes = 0;
+  const p = {
+    accessibilityTrusted: () => true,
+    automationStatus: () => {
+      probes++;
+      return new Promise((resolve) => { release = resolve; });
+    },
+  };
+  const first = checkPastePermissions(p);
+  const second = checkPastePermissions(p);
+  release("granted");
+  assert.deepStrictEqual(await Promise.all([first, second]), [
+    { granted: true, accessibility: true, automation: "granted" },
+    { granted: true, accessibility: true, automation: "granted" },
+  ]);
+  assert.strictEqual(probes, 1);
+  // Once it has answered, the next refocus probes afresh.
+  const third = checkPastePermissions(p);
+  release("denied");
+  assert.strictEqual((await third).automation, "denied");
+  assert.strictEqual(probes, 2);
+});
+
 function fakeMarker(value = "") {
   return {
     value,
