@@ -96,7 +96,7 @@ function buildMenu(app) {
       // from dictation. While a command records, the same item finishes it.
       label: commands.isRecording() ? t("tray.finishVoiceCommand") : t("tray.voiceCommand"),
       enabled: state === "idle" || commands.isRecording(),
-      click: () => commands.begin(),
+      click: () => { commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`)); },
     },
     {
       label: t("tray.cancel"),

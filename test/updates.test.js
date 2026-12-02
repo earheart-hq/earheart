@@ -78,7 +78,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes
 
 function loadUpdates(
   t,
-  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false } = {}
+  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false, shell = {} } = {}
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -114,7 +114,7 @@ function loadUpdates(
           calls.notify.push(this.note);
         }
       },
-      shell: {},
+      shell,
     },
     [resolveFrom("./windows")]: {
       broadcast() {},
@@ -232,6 +232,29 @@ function asMacApp(t) {
   });
   return bundle;
 }
+
+// The tray and Settings fire startUpdate and forget it. Where the update can't
+// be installed in place (a packaged .deb here), it opens the releases page; a
+// browser that won't open is logged, never an unhandled rejection.
+test("opening the releases page that fails is logged, not an unhandled rejection", async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  preserveEnv(t, "APPIMAGE");
+  delete process.env.APPIMAGE;
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    shell: { openExternal: async () => { throw new Error("no browser"); } },
+  });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  ctx.updates.init();
+  assert.strictEqual(ctx.updates.getState().method, "open-releases");
+  ctx.updates.startUpdate();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepStrictEqual(unhandled, []);
+  assert.ok(ctx.logs.warn.some((line) => line.includes("no browser")), "the failure is logged");
+});
 
 // --- AC4: download and verify against a real file:// feed -----------------
 

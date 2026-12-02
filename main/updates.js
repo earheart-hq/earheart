@@ -535,7 +535,8 @@ function stopReminding() {
  */
 async function startUpdate() {
   if (state.method === "open-releases") {
-    shell.openExternal(feed.RELEASES_PAGE);
+    // Not awaited (callers fire and forget): a browser that won't open is logged.
+    shell.openExternal(feed.RELEASES_PAGE).catch((err) => logger.warn(`could not open the releases page: ${err?.message}`));
     hidePrompt(); // the browser has it from here
     return;
   }

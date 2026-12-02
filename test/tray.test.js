@@ -18,7 +18,7 @@ const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(trayP
 
 // Load the real tray.js + settings.js against fakes and init() the tray.
 // `menus` collects every menu template the tray builds, newest last.
-function loadTray(t, { historyEntries = [], stored, dock } = {}) {
+function loadTray(t, { historyEntries = [], stored, dock, commands } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-tray-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
@@ -70,6 +70,7 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
       error() {},
     },
   };
+  if (commands) stubs[resolveFrom("./commands")] = commands;
 
   // deliver.js too: it binds the electron stub (the clipboard the copy tests
   // read) when first loaded, so a cached copy would write to an earlier test's.
@@ -108,6 +109,24 @@ const MODES = [
 ];
 
 const customModel = { id: "custom-acme-foo", kind: "cleanup", label: "foo", custom: true };
+
+// The menu fires a voice command and forgets it: a start that fails (the card
+// window can't open) is logged, never an unhandled rejection.
+test("a voice command that fails to start from the tray is logged, not an unhandled rejection", async (t) => {
+  const commands = {
+    isRecording: () => false,
+    begin: async () => { throw new Error("card failed to open"); },
+  };
+  const { menus, warnings } = loadTray(t, { commands });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  item(menus.at(-1), "Voice command…").click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepStrictEqual(unhandled, []);
+  assert.ok(warnings.some((line) => line.includes("card failed to open")), "the failure is logged");
+});
 
 // #190: the radios used to save the settings object captured when the menu
 // was built, so a click wiped anything saved since without a tray rebuild.

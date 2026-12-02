@@ -31,6 +31,8 @@ function rig({
   transform = async () => OUTPUT,
   paste = async () => ({ method: "paste" }),
   startRecording,
+  // Called with every view after it is recorded (a window that throws).
+  onView = () => {},
 } = {}) {
   const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [] };
   const logger = {
@@ -54,7 +56,7 @@ function rig({
     cancelRecording: () => { calls.cancels++; },
     writeClipboard: async (text) => { calls.copied.push(text); },
     paste: (text, signal) => { calls.pasted.push(text); return paste(text, signal); },
-    onView: (view) => calls.views.push(view),
+    onView: (view) => { calls.views.push(view); onView(view); },
     logger,
   });
   return {
@@ -702,4 +704,26 @@ test("the command hotkey stops recording while selection capture is pending", as
   assert.strictEqual(r.last().phase, "transcribing", "context completion cannot restart recording");
   assert.strictEqual(r.calls.stops, 1);
   assert.strictEqual(r.calls.recordings.length, 1);
+});
+
+// The transform runs fire-and-forget (from the transcript, the capture or
+// Retry). A throw its own catch can't absorb (here the card's view update as
+// the failure is shown) must be logged, never an unhandled rejection.
+test("a transform whose failure can't be shown is logged, not an unhandled rejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const r = rig({
+      transform: async () => { throw new Error("service down"); },
+      onView: (view) => { if (view?.phase === "failed") throw new Error("card gone"); },
+    });
+    await r.session.begin();
+    r.speak();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(r.calls.logs.some((line) => line.includes("card gone")), "the failure is logged");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });

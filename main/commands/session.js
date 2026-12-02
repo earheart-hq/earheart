@@ -233,7 +233,7 @@ function createCommandSession(deps) {
     // A short take may already be transcribed. Generate only once both the
     // instruction and its selection/target are ready, without reviving a
     // cancelled or failed recording.
-    if (c.instruction !== null && !c.recordingFailed) runTransform(c);
+    if (c.instruction !== null && !c.recordingFailed) startTransform(c);
     else push();
     return { ok: true, id: c.id };
   }
@@ -266,8 +266,14 @@ function createCommandSession(deps) {
     c.recordingSid = null;
     c.instruction = instruction;
     // Keep the command busy even if STT wins the race with selection capture.
-    if (c.contextReady) runTransform(c);
+    if (c.contextReady) startTransform(c);
     else set({ phase: "transcribing" });
+  }
+
+  // Every caller fires and forgets. runTransform shows its own failures; one
+  // it can't (the card's update throwing) is logged, never left unhandled.
+  function startTransform(c) {
+    runTransform(c).catch((err) => log.warn(`command ${c.id}: transform could not finish: ${String(err?.message).slice(0, 200)}`));
   }
 
   async function runTransform(c) {
@@ -342,7 +348,7 @@ function createCommandSession(deps) {
   function retry(commandId) {
     const c = current(commandId);
     if (!c || c.instruction === null || (c.phase !== "failed" && c.phase !== "ready")) return { ok: false, stale: !c };
-    runTransform(c);
+    startTransform(c);
     return { ok: true };
   }
 

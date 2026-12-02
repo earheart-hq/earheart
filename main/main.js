@@ -70,7 +70,7 @@ function onSecondInstance(argv) {
     palette?.open();
   } else if (argv.includes("--command")) {
     // A voice command (#344) for desktops where global hotkeys are blocked.
-    commands.begin();
+    commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
   } else if (argv.includes("--correct-last")) {
     openLastCorrection();
   } else {
