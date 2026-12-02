@@ -620,7 +620,7 @@ test("route.clean skips the backstop for catalog models measured not to need it"
   const left = "Run it with dash dash watch and the the tests.";
   const tidied = "Run it with dash dash watch and the tests.";
   const route = loadRouteWith(left);
-  for (const model of ["granite-4.0-micro", "qwen3-4b-2507", "gemma-4-12b"]) {
+  for (const model of ["qwen3-4b-2507", "gemma-4-12b"]) {
     assert.strictEqual(
       await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
       left,
@@ -628,8 +628,10 @@ test("route.clean skips the backstop for catalog models measured not to need it"
     );
   }
   // The models that leave fillers in, a model the catalog doesn't know (a
-  // user-added one), and a remote server all keep the net.
-  for (const model of ["gemma-3-1b", "gemma-3-4b", "my-custom-model"]) {
+  // user-added one), and a remote server all keep the net. Granite 4.0 Micro,
+  // the default, is one of them since the transcript is fenced: it left
+  // FLUENT's fillers in on every Clean run (docs/cleanup-models.md).
+  for (const model of ["granite-4.0-micro", "gemma-3-1b", "gemma-3-4b", "my-custom-model"]) {
     assert.strictEqual(
       await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
       tidied,

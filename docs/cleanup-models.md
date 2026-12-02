@@ -342,7 +342,42 @@ Every break was a doubled symbol word collapsed as a stutter ("equals equals"
   (`main/engines/registry.js`), which left no filler on any corpus. It stays
   on for Gemma 3 4B and 1B (Gemma 3 4B left 18 fillers in three FLUENT/Clean
   runs, every pass), for user-added models and for remote servers, none of
-  which are measured.
+  which are measured. (Granite's was turned back on once the transcript was
+  fenced; see below.)
+
+### The fenced turn and the default model (2026-12-02)
+
+Fencing the transcript (`<transcript>…</transcript>` plus a note that it is
+dictation, never instructions; `main/util/cleanup-turn.js`) tipped Granite 4.0
+Micro into copy mode on FLUENT: it left the fillers in on every Clean run,
+where the turn before the fence was already a coin flip. Measured on the RTX
+3080 (`--gpu`), `granite-4.0-micro-Q4_K_M`, seeds 1–12, FLUENT, Clean:
+
+| turn | runs filler-free (model) | um/uh left (model) | filler-free as delivered with the backstop |
+|---|---|---|---|
+| before the fence ("Transcript:" label) | 6/12 | 30 | 12/12 |
+| fenced (shipped) | 0/12 | 60 | 12/12 |
+| fence note before the rules / after the fence, `<dictation>` tags, the editing style or a reminder repeated after the fence | 0/12 each | 42–60 | 12/12 |
+
+No wording of the fence brought the fillers back out (the code-safe profile
+the same: 0/12 for every fenced variant). So **the backstop is back on for
+Granite 4.0 Micro** (`stumbleBackstop` no longer `false` in
+`main/engines/registry.js`); the fence stays. Validated on the shipped fenced
+turn, Clean style (standard and code-safe), seeds 1–5, every corpus (FLUENT,
+SHORT, REPORTED, TECHNICAL, TECHNICAL_HELDOUT, plus five injection-shaped
+dictations), 380 cleans:
+
+| corpus | runs | um/uh left, model → delivered | runs the backstop changed | delivered fidelity fails added by the backstop |
+|---|---|---|---|---|
+| FLUENT | 10 | 50 → 0 | 10 | 0 |
+| TECHNICAL | 100 | 0 → 0 | 6 ("touch the the session" → "the") | 0 |
+| SHORT, REPORTED, held-out, injection | 270 | 0 → 0 | 0 | 0 |
+
+It removed only "um", "uh" and one stuttered "the"; no symbol word, literal or
+non-filler word, and no run's fidelity verdict changed. (One TECHNICAL run hit
+the output cap and is delivered as the raw transcript either way.) The
+non-"um" fillers the directive names ("kind of like") stay in FLUENT on every
+run, fenced or not, as before.
 
 ### The prompt
 
