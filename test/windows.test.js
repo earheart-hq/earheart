@@ -46,6 +46,9 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
         once: (event, handler) => {
           webContentsHandlers[event] = handler;
         },
+        removeListener: (event, handler) => {
+          if (webContentsHandlers[event] === handler) delete webContentsHandlers[event];
+        },
         setWindowOpenHandler: (handler) => {
           webContentsHandlers.windowOpen = handler;
         },
@@ -158,6 +161,7 @@ function loadWindows({
   nativeTheme = { shouldUseDarkColors: true },
   save = null,
   loadFails = false,
+  isPackaged = false,
 } = {}) {
   const calls = [];
   const warnings = [];
@@ -177,6 +181,7 @@ function loadWindows({
     return displays.reduce((best, a) => (dist(a) < dist(best) ? a : best));
   };
   const electron = {
+    app: { isPackaged },
     nativeTheme,
     BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
     dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
@@ -287,40 +292,114 @@ test("overlay renderer loss replays the exact error status after reload", () => 
   assert.deepStrictEqual(replay, ["send", "pipeline:status", status]);
 });
 
-test("a recreated overlay keeps the renderer-loss hook it was first given", () => {
-  // main.js passes the hook once; the pipeline recreates the overlay with no
-  // arguments (after a cancelled quit destroyed it), which used to drop it.
+// Audit L4: the reloading flag was cleared only by the reload's did-finish-load.
+// A reload that failed left it set, and from then on every error card was held
+// for a load that would never come.
+test("overlay renderer loss: a failed reload doesn't swallow later error cards", () => {
   const { windows, calls, webContentsHandlers } = loadWindows();
-  const first = windows.createOverlay({ onOverlayRendererGone: () => calls.push(["renderer-gone-callback"]) });
-  first.close();
-  windows.createOverlay();
+  windows.createOverlay({ onOverlayRendererGone: () => {} });
   webContentsHandlers["render-process-gone"]();
-  assert.strictEqual(countOf(calls, "renderer-gone-callback"), 1);
-});
+  webContentsHandlers["did-fail-load"]({}, -6, "ERR_FILE_NOT_FOUND", "file:///overlay.html", true);
+  assert.strictEqual(webContentsHandlers["did-finish-load"], undefined, "the finish listener is let go");
 
-test("a failed overlay reload stops holding error cards for a page that never came back", () => {
-  const status = { status: "error", detail: { message: "later failure" } };
-  const { windows, calls, webContentsHandlers } = loadWindows();
-  windows.createOverlay();
-  webContentsHandlers["render-process-gone"]();
-  webContentsHandlers["did-fail-load"]();
+  const status = { status: "error", detail: { message: "a later failure" } };
   windows.sendToOverlay("pipeline:status", status);
-  assert.deepStrictEqual(calls.filter(([name]) => name === "send").at(-1), ["send", "pipeline:status", status]);
+  const sent = calls.find(([name, channel]) => name === "send" && channel === "pipeline:status");
+  assert.deepStrictEqual(sent, ["send", "pipeline:status", status]);
 });
 
-test("an overlay renderer that keeps crashing is reloaded after a pause, not in a loop", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const { windows, calls, errors, webContentsHandlers } = loadWindows();
-  windows.createOverlay();
-  for (let i = 0; i < 10; i++) {
-    webContentsHandlers["render-process-gone"]();
-    webContentsHandlers["did-finish-load"]?.();
+// Audit L4: a renderer that keeps dying used to be reloaded at once, every
+// time, forever. The first crash still reloads at once; a crash soon after
+// waits (1 s, 2 s, 4 s), and past that the overlay stops reloading and says so.
+function crashLoopRig(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const rig = loadWindows();
+  rig.gaveUp = 0;
+  rig.windows.createOverlay({ onOverlayRendererGone() {}, onOverlayCrashLoop: () => rig.gaveUp++ });
+  rig.crash = () => {
+    rig.webContentsHandlers["render-process-gone"]();
+  };
+  rig.reloads = () => countOf(rig.calls, "reload");
+  rig.loaded = () => rig.webContentsHandlers["did-finish-load"]?.();
+  return rig;
+}
+
+test("overlay crash loop: later crashes in the window back off before reloading", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1, "the first crash reloads at once");
+  rig.loaded();
+  for (const [n, delay] of [[2, 1000], [3, 2000], [4, 4000]]) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} doesn't reload at once`);
+    t.mock.timers.tick(delay - 1);
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} waits ${delay} ms`);
+    t.mock.timers.tick(1);
+    assert.strictEqual(rig.reloads(), n, `crash ${n} reloads after ${delay} ms`);
+    rig.loaded();
   }
-  assert.strictEqual(countOf(calls, "reload"), 3, "a burst of three reloads at once");
-  assert.strictEqual(errors.filter((line) => /overlay renderer crashed/.test(line)).length, 1, "logged once");
-  // ...and then one more after the pause, so the card does come back.
-  t.mock.timers.tick(30 * 1000);
-  assert.strictEqual(countOf(calls, "reload"), 4);
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+test("overlay crash loop: past the limit it stops reloading, says so, and lets error cards through", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 4; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.reloads(), 4);
+  rig.crash();
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 4, "the fifth crash in a minute is not reloaded");
+  assert.strictEqual(rig.gaveUp, 1, "the crash-loop hook runs once");
+  const status = { status: "error", detail: { message: "a later failure" } };
+  rig.windows.sendToOverlay("pipeline:status", status);
+  assert.deepStrictEqual(
+    rig.calls.find(([name, channel]) => name === "send" && channel === "pipeline:status"),
+    ["send", "pipeline:status", status],
+    "no error card is held for a reload that won't come"
+  );
+});
+
+test("overlay crash loop: crashes spread beyond the window start the count again", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 6; i++) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), i + 1, `crash ${i + 1}, a minute after the last, reloads at once`);
+    rig.loaded();
+    t.mock.timers.tick(61_000);
+  }
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+test("overlay crash loop: a new dictation during the wait reloads now", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  rig.loaded();
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1);
+  rig.windows.createOverlay();
+  assert.strictEqual(rig.reloads(), 2, "the user asked for the overlay: no point waiting");
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 2, "the cancelled timer doesn't reload again");
+});
+
+test("overlay crash loop: after giving up, a new dictation gets a fresh overlay window", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 5; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.gaveUp, 1);
+  const before = countOf(rig.calls, "construct");
+  rig.windows.createOverlay();
+  assert.strictEqual(countOf(rig.calls, "construct"), before + 1, "the dead window is replaced");
+  assert.ok(names(rig.calls).includes("destroy"), "the dead window is destroyed");
+  // The fresh window gets a full budget, and the same hooks.
+  rig.crash();
+  assert.strictEqual(countOf(rig.calls, "reload"), 5, "its first crash reloads at once");
 });
 
 test("a window load cut off by a close is logged, not left as an unhandled rejection", async () => {
@@ -764,6 +843,25 @@ test("every window main creates is registered with the guard under its preload r
     roles.push(role);
   }
   assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
+});
+
+// DevTools in a packaged build would let anyone at the keyboard drive the
+// window's bridge (settings:get and the rest); in development they stay.
+test("app windows get DevTools in development only", () => {
+  for (const isPackaged of [false, true]) {
+    const { windows, calls } = loadWindows({ isPackaged });
+    windows.createOverlay();
+    windows.openSettings();
+    windows.openWizard();
+    windows.openCorrection({ id: "e1", text: "words" });
+    windows.createPaletteWindow();
+    windows.openCommand();
+    const constructs = calls.filter(([name]) => name === "construct");
+    assert.strictEqual(constructs.length, 6);
+    for (const [, options] of constructs) {
+      assert.strictEqual(options.webPreferences.devTools, !isPackaged, options.webPreferences.additionalArguments[0]);
+    }
+  }
 });
 
 test("the overlay keeps backgroundThrottling off; the forms keep their framed options", () => {

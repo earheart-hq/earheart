@@ -11,6 +11,8 @@ const core = require("../renderer/i18n");
 const catalogs = require("../renderer/locales");
 
 const RENDERER = path.join(__dirname, "..", "renderer");
+// Every window's page: each loads the i18n client and is scanned for copy.
+const PAGES = fs.readdirSync(RENDERER).filter((f) => f.endsWith(".html"));
 const SYNTH = ["en", "ro", "pt-BR"];
 
 test("resolveLocale: override, exact, parent and fallback", () => {
@@ -121,8 +123,8 @@ test("every locale file is registered in index.js and loaded by each page", () =
     const html = fs.readFileSync(path.join(RENDERER, "settings.html"), "utf8");
     assert.ok(!html.includes(`locales/${f}`), `${f} is a draft and must not be loaded by the pages`);
   }
-  for (const page of ["settings", "wizard", "overlay", "correction"]) {
-    const html = fs.readFileSync(path.join(RENDERER, `${page}.html`), "utf8");
+  for (const page of PAGES) {
+    const html = fs.readFileSync(path.join(RENDERER, page), "utf8");
     for (const f of files) assert.ok(html.includes(`src="locales/${f}"`), `${page}.html loads locales/${f}`);
     assert.ok(html.indexOf("i18n.js") < html.indexOf("i18n-client.js"));
   }
@@ -170,11 +172,57 @@ test("every key used by the code exists in English", () => {
     for (const m of src.matchAll(/data-i18n(?:-attr)?="(?:[a-z-]+:)?([\w.]+)"/g)) used.add(m[1]);
   };
   for (const dir of ["main", "renderer"]) {
-    for (const f of fs.readdirSync(path.join(__dirname, "..", dir))) {
-      if (/\.(js|html)$/.test(f)) scan(path.join(__dirname, "..", dir, f));
+    // Recursive: renderer/settings/*.js and main/*/ use keys too.
+    for (const f of fs.readdirSync(path.join(__dirname, "..", dir), { recursive: true })) {
+      if (/\.(js|html)$/.test(f) && !f.startsWith("locales")) scan(path.join(__dirname, "..", dir, f));
     }
   }
   for (const key of used) assert.ok(Object.hasOwn(catalogs.en, key), `used key ${key} missing from en`);
+});
+
+// ---- page coverage ----
+
+const { untranslated } = require("./helpers/html-text");
+// Visible strings that are not copy: the brand, key names, sample values and
+// parameter names. <code>/<kbd> content (commands, paths, keys) and text with
+// no letters ("—", "0:03", "→") are exempt by rule below.
+const NOT_COPY = new Set([
+  "Earheart", // the brand, alone
+  "Esc", // a key name (palette Close button; its accessible name is translated)
+  "https://api.example.com/v1", "llama3.2", // sample URL and model name
+  "{{clipboard}}", "{{date}}", "{{time}}", "{{timezone}}", // snippet tags, inserted literally
+  "top-p", "top-k", "min-p", // sampling parameter names
+]);
+
+test("every page's visible text goes through i18n (data-i18n / data-i18n-attr)", () => {
+  for (const page of PAGES) {
+    const html = fs.readFileSync(path.join(RENDERER, page), "utf8");
+    const exemptTags = new Set(["code", "kbd"]);
+    const missing = untranslated(html).filter(
+      (item) =>
+        /\p{L}/u.test(item.text) && !NOT_COPY.has(item.text) && !(item.kind === "text" && exemptTags.has(item.tag))
+    );
+    assert.deepEqual(
+      missing.map((m) => `${page}:${m.line} ${m.kind} ${JSON.stringify(m.text)}`),
+      [],
+      "tag it with data-i18n (text) or data-i18n-attr (attributes), with the key in locales/en.js"
+    );
+  }
+});
+
+test("the coverage scan sees text, attributes and mixed content", () => {
+  const found = untranslated(`<p>Hello <code>x</code> <span data-i18n="k">ok</span></p>
+    <input placeholder="Type" data-i18n-attr="title:k" title="t" /><b aria-label="Name">x</b><script>"no"</script>`);
+  assert.deepEqual(found.map((f) => `${f.kind}:${f.text}`), ["text:Hello", "text:x", "placeholder:Type", "aria-label:Name", "text:x"]);
+});
+
+test("data-i18n is only on elements without child elements (textContent would erase them)", () => {
+  for (const page of PAGES) {
+    const html = fs.readFileSync(path.join(RENDERER, page), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    for (const m of html.matchAll(/<([a-z][\w-]*)\b[^>]*\sdata-i18n="[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)) {
+      assert.ok(!/<[a-z]/i.test(m[2]), `${page}: <${m[1]} data-i18n> wraps markup: ${m[0].slice(0, 120)}`);
+    }
+  }
 });
 
 // ---- main controller ----

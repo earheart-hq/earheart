@@ -27,6 +27,28 @@ const read = (win, expr) =>
   ]);
 const saved = () => JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "settings.json"), "utf8"));
 
+// Re-apply the page's current locale (a rev just above main's, so main's next
+// change still wins) and list every marked element whose text or translated
+// attribute changed: text a script set and does not redraw on a language
+// change would be reset to its static default.
+const clobberProbe = `(async () => {
+  const state = await earheart.invoke("i18n:get");
+  const snap = () => [...document.querySelectorAll("[data-i18n], [data-i18n-attr]")].map((el) => {
+    const out = { el: el.id || el.dataset.i18n || el.tagName };
+    if (el.hasAttribute("data-i18n")) out.text = el.textContent;
+    for (const pair of (el.dataset.i18nAttr || "").split(";")) {
+      const attr = pair.split(":")[0].trim();
+      if (attr) out[attr] = el.getAttribute(attr);
+    }
+    return JSON.stringify(out);
+  });
+  const before = snap();
+  i18n.apply({ locale: state.locale, rev: state.rev + 0.5 });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const after = snap();
+  return before.flatMap((b, i) => (b === after[i] ? [] : [b + " -> " + after[i]]));
+})()`;
+
 async function checkI18n({ waitFor, check }) {
   i18n.bind({ settings, systemLanguages: () => ["de-DE"] });
   // Romanian is a draft that is not registered in the app: register it here,
@@ -44,6 +66,11 @@ async function checkI18n({ waitFor, check }) {
     for (const w of Object.values(wins)) {
       await waitFor(() => read(w, `typeof i18n === "object" && i18n.locale`), "i18n client did not start");
       await read(w, `EarheartLocales.ro = ${JSON.stringify(draftRo)}; window.__marker = "same page"; true`);
+    }
+    await waitFor(() => read(settingsWin, `typeof formReady !== "undefined" && formReady`), "Settings never finished loading");
+    for (const [name, w] of Object.entries(wins)) {
+      const clobbered = await read(w, clobberProbe);
+      check(`${name}: a language change keeps the text its scripts set (English)`, clobbered.length === 0, JSON.stringify(clobbered));
     }
     const langs = await Promise.all(Object.values(wins).map((w) => read(w, `document.documentElement.lang`)));
     check("every window starts in the same effective locale", langs.every((l) => l === "en"), JSON.stringify(langs));
@@ -66,6 +93,10 @@ async function checkI18n({ waitFor, check }) {
       `${wizard.getTitle()} / ${correction.getTitle()}`);
     check("no window reloaded and the unsaved draft survived", marker.every((m) => m === "same page") && draft === "unsaved draft",
       JSON.stringify({ marker, draft }));
+    for (const [name, w] of Object.entries(wins)) {
+      const clobbered = await read(w, clobberProbe);
+      check(`${name}: a language change keeps the text its scripts set (Romanian)`, clobbered.length === 0, JSON.stringify(clobbered));
+    }
     check("the language persists and dictation settings are untouched",
       saved().uiLanguage === "ro" && JSON.stringify(settings.get().stt) === sttBefore, JSON.stringify(saved().uiLanguage));
 

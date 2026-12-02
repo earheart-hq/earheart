@@ -46,7 +46,20 @@ test("serviceUrl appends the route to the path, before any query in the base", (
     serviceUrl("https://api.example.test/v1/?api-version=2024-10&key=a", "/chat/completions"),
     "https://api.example.test/v1/chat/completions?api-version=2024-10&key=a"
   );
-  assert.strictEqual(serviceUrl("https://api.example.test/v1#x", "/models"), "https://api.example.test/v1/models#x");
+});
+
+test("serviceUrl puts the route before a query the base carries", () => {
+  // Azure-style deployments take parameters in the query (?api-version=…).
+  assert.strictEqual(
+    serviceUrl("https://x.example.test/openai/v1/?api-version=2024-10-21", "/audio/transcriptions"),
+    "https://x.example.test/openai/v1/audio/transcriptions?api-version=2024-10-21"
+  );
+  assert.strictEqual(
+    serviceUrl("https://x.example.test/v1?a=1&b=2#ignored", "/models"),
+    "https://x.example.test/v1/models?a=1&b=2"
+  );
+  // A fragment never reaches the server; it is dropped, not kept after the route.
+  assert.strictEqual(serviceUrl("https://x.example.test/v1#frag", "/models"), "https://x.example.test/v1/models");
 });
 
 test("serviceUrl doesn't echo a query or fragment from an invalid base", () => {

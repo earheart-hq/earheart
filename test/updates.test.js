@@ -17,6 +17,7 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { EventEmitter } = require("node:events");
 const { withStubs } = require("./helpers/stub-modules");
 const childProcess = require("node:child_process");
 
@@ -56,7 +57,7 @@ function assetNameFor(platform) {
   return `Earheart-${LATEST}.AppImage`;
 }
 
-function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
+function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes.length } = {}) {
   const name = assetNameFor(process.platform);
   fs.writeFileSync(path.join(dir, name), bytes);
   fs.writeFileSync(
@@ -66,7 +67,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
       "files:",
       `  - url: ${name}`,
       `    sha512: ${sha}`,
-      `    size: ${bytes.length}`,
+      `    size: ${size}`,
       `path: ${name}`,
       `sha512: ${sha}`,
       "",
@@ -77,7 +78,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
 
 function loadUpdates(
   t,
-  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, verifyMacSignature, realFeedGate = false } = {}
+  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false } = {}
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -157,9 +158,13 @@ function loadUpdates(
 
   // updates.js destructures spawn/spawnSync at load, so the fakes stick.
   const { spawn, spawnSync } = childProcess;
+  // A child that starts (or, with spawnError, fails to: a missing or
+  // quarantined installer) on the next tick, as a real one reports it.
   childProcess.spawn = (...args) => {
     calls.spawn.push(args);
-    return { unref() {} };
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    process.nextTick(() => (spawnError ? child.emit("error", spawnError) : child.emit("spawn")));
+    return child;
   };
   childProcess.spawnSync = (...args) => {
     calls.spawnSync.push(args);
@@ -229,6 +234,20 @@ function asMacApp(t) {
 }
 
 // --- AC4: download and verify against a real file:// feed -----------------
+
+// A host that sends more than the feed's size is cut off at that size, before
+// it can fill the disk: never staged, even when the hash would match.
+test("a download larger than the feed's size fails and leaves nothing staged", async (t) => {
+  const ctx = loadUpdates(t, { feedOpts: { size: ASSET_BYTES.length - 1 } });
+  ctx.updates.init({});
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /larger than expected/);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
 
 test("a wrong sha512 fails with Checksum mismatch and leaves nothing staged", async (t) => {
   const ctx = loadUpdates(t, { feedOpts: { sha: sha512(Buffer.from("something else")) } });
@@ -627,6 +646,45 @@ test("installWindows runs the verified setup silently and quits", async (t) => {
   assert.deepStrictEqual(args, ["/S", "--force-run"]);
   assert.deepStrictEqual(opts, { detached: true, stdio: "ignore" });
   assert.strictEqual(ctx.calls.quit, 1);
+});
+
+// An installer that can't start (AV quarantined it, the file vanished) used to
+// surface as an uncaught 'error' after the app had already quit, un-updated.
+test("an installer that fails to start reports an error and doesn't quit", async (t) => {
+  overrideProcess(t, { platform: "win32" });
+  preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+  delete process.env.PORTABLE_EXECUTABLE_FILE;
+  const failed = Object.assign(new Error("spawn UNKNOWN"), { code: "UNKNOWN" });
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: failed });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  assert.strictEqual(ctx.calls.spawn.length, 1);
+  assert.strictEqual(ctx.calls.quit, 0);
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /spawn UNKNOWN/);
+});
+
+test("a relaunch script that fails to start reports an error and doesn't quit", POSIX, async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-appimage-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, "Earheart.AppImage");
+  fs.writeFileSync(target, "old");
+  preserveEnv(t, "APPIMAGE");
+  process.env.APPIMAGE = target;
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: new Error("spawn /bin/sh ENOENT") });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  assert.strictEqual(ctx.calls.quit, 0);
+  assert.strictEqual(ctx.updates.getState().status, "error");
+  assert.match(ctx.updates.getState().error, /ENOENT/);
 });
 
 // Stand-in for ditto: "extract" a bundle reporting `version`, or fail the

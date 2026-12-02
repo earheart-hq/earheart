@@ -68,6 +68,8 @@ async function loadMain(
     // (a key this app already holds is refused, as Electron does).
     bindCommandHotkey = false,
     loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
+    isPackaged = false,
+    deliver = {}, // overrides for main/output/deliver
   } = {}
 ) {
   const events = [];
@@ -81,6 +83,7 @@ async function loadMain(
   let pipelineSettingsChanged = 0;
   const updatesSettingsChanged = [];
   const notices = [];
+  const overlayOptions = []; // what main passed windows.createOverlay
   let permissionHandler = null;
   let stateListener = null;
   let captureListener = null;
@@ -117,6 +120,11 @@ async function loadMain(
           appHandlers[event] = handler;
         },
         whenReady: () => Promise.resolve(),
+        isPackaged,
+      },
+      Menu: {
+        buildFromTemplate: (template) => ({ template }),
+        setApplicationMenu: (menu) => events.push(`setApplicationMenu:${menu.template.map((m) => m.role).join(",")}`),
       },
       dialog: {
         showErrorBox: (title, content) => events.push(`errorBox:${title}:${content}`),
@@ -126,6 +134,8 @@ async function loadMain(
           setPermissionRequestHandler: (handler) => {
             permissionHandler = handler;
           },
+          setPermissionCheckHandler() {},
+          setDevicePermissionHandler() {},
           setSpellCheckerEnabled: (on) => events.push(`spellchecker:${on}`),
           setSpellCheckerLanguages: (langs) => events.push(`spellchecker-languages:${langs.length}`),
         },
@@ -184,7 +194,10 @@ async function loadMain(
         return win;
       },
       loadPalette: async () => {},
-      createOverlay: () => events.push("createOverlay"),
+      createOverlay: (opts) => {
+        overlayOptions.push(opts);
+        events.push("createOverlay");
+      },
       rejoinOverlayAfterWake: (reason, opts) => events.push(`rejoin:${reason}:${JSON.stringify(opts)}`),
       destroyOverlay: () => events.push("destroyOverlay"),
       openSettings: (opts) => events.push(opts?.section === "usage" ? "openUsage" : "openSettings"),
@@ -295,6 +308,9 @@ async function loadMain(
         return false;
       },
       repairPastePermissions: async () => {},
+      restorePending: () => false,
+      settlePendingRestore: async () => {},
+      ...deliver,
     },
     "./engines/host": {
       createHost: () => ({ request: async () => ({ stt: true, cleanup: true }), stop() {} }),
@@ -318,6 +334,7 @@ async function loadMain(
   await new Promise((resolve) => setImmediate(resolve));
   return {
     events,
+    overlayOptions,
     settingsCloseThen,
     appHandlers,
     shortcuts,
@@ -353,6 +370,19 @@ test("a second instance that loses the lock exits without starting the app", asy
   const { events, appHandlers } = await loadMain({ gotLock: false });
   assert.deepStrictEqual(events, ["requestSingleInstanceLock", "app.exit:0"]);
   assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+});
+
+// The default menu's View > Reload and Toggle DevTools stay reachable in a
+// packaged build (Alt shows the hidden menu bar): reload drops a correction
+// draft with no confirm. Development keeps the default menu.
+test("a packaged build replaces the default menu; development keeps it", async () => {
+  const packaged = await loadMain({ isPackaged: true });
+  const installed = packaged.events.filter((e) => e.startsWith("setApplicationMenu:"));
+  assert.strictEqual(installed.length, 1, packaged.events.join(", "));
+  assert.match(installed[0], /editMenu/);
+  assert.doesNotMatch(installed[0], /viewMenu/);
+  const dev = await loadMain();
+  assert.ok(!dev.events.some((e) => e.startsWith("setApplicationMenu:")));
 });
 
 test("the first instance forwards a second instance's --toggle and --pause", async () => {
@@ -394,6 +424,23 @@ test("a save cannot move a dictation hotkey onto the voice command hotkey's key"
   assert.strictEqual(results.pauseHotkey.ok, false);
   assert.match(results.pauseHotkey.error, /already used by the voice command hotkey/);
   assert.ok(shortcuts.has(PAUSE), "pause keeps its binding");
+});
+
+// Audit L4: an overlay renderer that keeps dying stops being reloaded, and
+// the user is told, with where the details are.
+test("an overlay crash loop raises a notice naming the log file", async () => {
+  const logPath = "/home/u/.config/Earheart/logs/earheart.log";
+  const { overlayOptions, notices } = await loadMain({ logPath });
+  assert.strictEqual(overlayOptions.length, 1);
+  assert.strictEqual(typeof overlayOptions[0].onOverlayRendererGone, "function");
+  const before = notices.length;
+  overlayOptions[0].onOverlayCrashLoop();
+  const [note] = notices.slice(before);
+  assert.strictEqual(note.title, "Earheart: the recording window keeps crashing");
+  assert.strictEqual(
+    note.body,
+    `Earheart stopped reloading it. Press the shortcut to try again. Details are in the log file:\n${logPath}`
+  );
 });
 
 test("a healthy launch registers both hotkeys and announces ready", async () => {
@@ -662,6 +709,54 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
   prevented = false;
   appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
   assert.strictEqual(prevented, false);
+});
+
+// Quitting inside a paste's 1 s restore window left the transcript on the
+// clipboard (and on X11 without a clipboard manager, no clipboard at all).
+test("quitting inside a paste's restore window puts the clipboard back first, then quits", async () => {
+  let pending = true;
+  let finish;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        events.push("deliver.settle");
+        pending = false;
+        return new Promise((resolve) => { finish = resolve; });
+      },
+    },
+  });
+  events.length = 0;
+  let prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
+  prevented = false;
+  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, false, "the second pass lets the quit through");
+});
+
+test("a clipboard restore that never settles holds the quit only briefly", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pending = true;
+  const { events, appHandlers } = await loadMain({
+    deliver: {
+      restorePending: () => pending,
+      settlePendingRestore: () => {
+        pending = false;
+        return new Promise(() => {});
+      },
+    },
+  });
+  events.length = 0;
+  appHandlers["before-quit"]({ preventDefault() {} });
+  assert.ok(!events.includes("app.quit"));
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
 });
 
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {

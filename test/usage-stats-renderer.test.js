@@ -90,6 +90,8 @@ function loadSection({ replies, confirmAnswer = true }) {
       },
     },
     confirmDialog: async () => confirmAnswer,
+    // The window's i18n client (renderer/i18n-client.js) in English.
+    i18n: { ...require("../renderer/i18n").createTranslator(), onChange: () => () => {} },
   };
   vm.runInNewContext(SOURCE, context);
   const el = (id) => nodes[id];

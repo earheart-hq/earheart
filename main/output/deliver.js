@@ -425,6 +425,11 @@ let restoring = Promise.resolve();
  * a paste has been consumed, and the keystroke has long been sent. Never
  * rejects.
  */
+/** True while a paste's restore is armed: quit settles it first (main.js). */
+function restorePending() {
+  return pendingRestore !== null;
+}
+
 async function settlePendingRestore() {
   if (pendingRestore) {
     const { timer, text, snap } = pendingRestore;
@@ -609,6 +614,7 @@ module.exports = {
   snapshotClipboard,
   restoreSnapshot,
   settlePendingRestore,
+  restorePending,
   forgetOwnPrimary,
   commandExists,
   isWayland,

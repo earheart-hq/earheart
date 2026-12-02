@@ -68,7 +68,7 @@ function wireHotkeyCapture(input, { apply, restore }) {
   function startCapture() {
     if (!input.classList.contains("capturing")) earheart.send("hotkeys:capture", true);
     input.classList.add("capturing");
-    input.value = "Press keys…";
+    input.value = i18n.t("hotkey.pressKeys");
   }
   function endCapture() {
     if (input.classList.contains("capturing")) earheart.send("hotkeys:capture", false);

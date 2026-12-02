@@ -11,6 +11,7 @@
 
 const path = require("node:path");
 const logger = require("../util/logger");
+const { emit } = require("../util/emit");
 
 // Default silence deadline: a request is rejected after this long with no
 // reply, no progress AND no heartbeat. Interim messages re-arm it (see
@@ -110,7 +111,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
     peeks.clear();
     // A fresh worker has nothing loaded; let callers reset their caches so the
     // next request re-loads the model instead of assuming it is still resident.
-    for (const fn of exitListeners) fn();
+    emit(exitListeners, [], logger, "engine exit");
   }
 
   function spawn() {

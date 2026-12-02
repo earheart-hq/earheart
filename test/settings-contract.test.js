@@ -206,7 +206,7 @@ test("history exposes the preserved original when cleanup changed it", () => {
   );
   assert.match(
     normalized,
-    /historyCopyButton\("Copy original", item\.raw, report\)/,
+    /historyCopyButton\(i18n\.t\("history\.copyOriginal"\), item\.raw, report\)/,
     "the original action must copy the preserved raw transcript"
   );
 });
@@ -907,7 +907,8 @@ test("Save names each limit it stored differently from what was typed", () => {
     };
     const sent = new Map(Object.values(elements).map((el) => [el, { value: el.value }]));
     for (const [id, value] of Object.entries(edited)) elements[id].value = value;
-    const context = { $: (id) => elements[id] };
+    // limitAdjustments formats its sentences through the page's i18n (English).
+    const context = { $: (id) => elements[id], i18n: require("../renderer/i18n").createTranslator() };
     require("node:vm").runInNewContext(
       `${extractFunction(js, "limitAdjustments")}; this.limitAdjustments = limitAdjustments;`,
       context
@@ -1072,7 +1073,8 @@ test("the Usage figures say the time saved is an estimate against the stated bas
   assert.match(usageView({ ...summary, readOnly: "newer" }).readOnly, /newer version/);
   // The markup labels the figure and discloses the baseline beside it.
   assert.match(html, /<dt[^>]*>Time saved \(estimate\)<\/dt>/);
-  assert.match(html, /Estimate: typing these words at <span id="usage-baseline">40<\/span> WPM, minus the time you spent speaking them\. Not measured\./);
+  // The sentence's text runs are tagged for translation around the live figure.
+  assert.match(html, /Estimate: typing these words at<\/span> <span id="usage-baseline">40<\/span> <span[^>]*>WPM, minus the time you spent speaking them\. Not measured\.<\/span>/);
 });
 
 test("snippets.js loads before settings.js, and the Snippets section sits between Cleanup and History (#334)", () => {

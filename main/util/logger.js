@@ -21,17 +21,31 @@ const MAX_BYTES = 5 * 1024 * 1024;
 // app.getPath("logs") is the platform's conventional logs location
 // (~/.config/<app>/logs on Linux, ~/Library/Logs/<app> on macOS,
 // %APPDATA%\<app>\logs on Windows). Fall back to userData, then cwd, so the
-// logger degrades gracefully if a path can't be resolved.
+// logger degrades gracefully if a path can't be resolved. `own`: the directory
+// is the app's, so its permissions are ours to set (never the cwd's).
 function resolveDir() {
   try {
     const { app } = require("electron");
     try {
-      return app.getPath("logs");
+      return { dir: app.getPath("logs"), own: true };
     } catch {
-      return app.getPath("userData");
+      return { dir: app.getPath("userData"), own: true };
     }
   } catch {
-    return process.cwd();
+    return { dir: process.cwd(), own: false };
+  }
+}
+
+// The log records paths, model and repo names, hotkeys and service error text,
+// so it is owner-only, like settings, history and recordings: 0700 for its
+// directory, 0600 for the file. A mode passed at creation covers new files;
+// this tightens what an earlier release created under the umask. Best effort.
+function ownerOnly(target, mode) {
+  if (process.platform === "win32") return;
+  try {
+    fs.chmodSync(target, mode);
+  } catch {
+    // Not there yet, or not ours to change: never block logging on it.
   }
 }
 
@@ -81,7 +95,7 @@ function write(level, args) {
   try {
     if (ready) {
       rotateIfLarge(logPath);
-      fs.appendFileSync(logPath, `${new Date().toISOString()} [${level}] ${body}\n`);
+      fs.appendFileSync(logPath, `${new Date().toISOString()} [${level}] ${body}\n`, { mode: 0o600 });
     }
   } catch {
     // Never let logging throw into the caller.
@@ -94,10 +108,13 @@ function write(level, args) {
 function init() {
   if (!ready) {
     try {
-      const dir = resolveDir();
-      fs.mkdirSync(dir, { recursive: true });
+      const { dir, own } = resolveDir();
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (own) ownerOnly(dir, 0o700);
       logPath = path.join(dir, "earheart.log");
       rotateIfLarge(logPath);
+      ownerOnly(logPath, 0o600);
+      ownerOnly(`${logPath}.1`, 0o600);
       ready = true;
     } catch (err) {
       console.warn(`[earheart] file logging unavailable: ${err.message}`);

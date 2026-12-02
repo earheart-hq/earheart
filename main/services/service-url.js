@@ -23,12 +23,11 @@ function serviceUrl(baseUrl, route) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Base URL must use http or https, got ${parsed.protocol}`);
   }
-  // The route goes on the path, ahead of any query or fragment the base
-  // carries (some providers take a key or an API version there).
-  const cut = base.search(/[?#]/);
-  const pathPart = cut === -1 ? base : base.slice(0, cut);
-  const suffix = cut === -1 ? "" : base.slice(cut);
-  return pathPart.replace(/\/+$/, "") + route + suffix;
+  // The route goes on the path, before any query the base carries (Azure-style
+  // ?api-version=…); a fragment never reaches the server, so it is dropped.
+  // Textual, not via URL serialisation, so a plain base comes back as typed.
+  const [, head, query = ""] = /** @type {RegExpMatchArray} */ (base.match(/^([^?#]*)(\?[^#]*)?/));
+  return head.replace(/\/+$/, "") + route + query;
 }
 
 // The origin (scheme, host and port) a base URL sends to, or null when it

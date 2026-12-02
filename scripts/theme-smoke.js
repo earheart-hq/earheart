@@ -88,7 +88,7 @@ async function checkFramedInk({ waitFor, check }) {
   await waitFor(() => wizard.isDestroyed() && correction.isDestroyed(), "wizard or correction did not close");
 }
 
-async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
+async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved }) {
   // As main.js does: the saved appearance drives themeSource from here on.
   settings.save({ ...settings.get(), appearance: "dark" });
   nativeTheme.themeSource = "dark";
@@ -135,7 +135,7 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose }) {
   // scroll position by a few dozen px with no theme involved), so the
   // baseline is taken after one, and the checks below isolate the re-theme.
   await run(`document.getElementById("save").click(); true`);
-  await waitFor(() => run(`document.getElementById("save-status").className === "status ok"`), "the settling Save never reported Saved", 500);
+  await waitForSaved(win, "the settling Save never reported Saved");
   // Let Chromium paint the result and apply any pending scroll anchoring.
   await run(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
   const before = await snapshot();

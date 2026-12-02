@@ -34,15 +34,8 @@ function showStep(index) {
   [...dots.children].forEach((dot, i) =>
     dot.classList.toggle("active", i === stepIndex)
   );
-  // The step-dot row is visual; this is what it says, for keyboard/AT users.
-  $("step-position").textContent = i18n.t("rt.stepPosition", { current: stepIndex + 1, total: steps.length });
+  renderStepText();
   $("back").hidden = stepIndex === 0;
-  $("next").textContent =
-    stepIndex === 0
-      ? "Get started"
-      : stepIndex === steps.length - 1
-        ? "Finish setup"
-        : "Next";
   $("next").disabled = false;
   if (steps[stepIndex].id === "step-mic" && !micLoaded) {
     micLoaded = true;
@@ -53,6 +46,18 @@ function showStep(index) {
   if (steps[stepIndex].id === "step-output") renderSummary();
   if (steps[stepIndex].id === "step-finish") enterDownloadStep();
   updateDownloadCopy();
+}
+
+// The step position and Next's label; updateDownloadCopy may refine Next.
+function renderStepText() {
+  // The step-dot row is visual; this is what it says, for keyboard/AT users.
+  $("step-position").textContent = i18n.t("rt.stepPosition", { current: stepIndex + 1, total: steps.length });
+  $("next").textContent =
+    stepIndex === 0
+      ? i18n.t("wizard.getStarted")
+      : stepIndex === steps.length - 1
+        ? i18n.t("wizard.finishSetup")
+        : i18n.t("wizard.next");
 }
 
 $("back").addEventListener("click", () => showStep(stepIndex - 1));
@@ -94,6 +99,8 @@ $("hotkey-clear").addEventListener("click", () => {
 
 /* ---------- microphone list ---------- */
 
+let micMissing = false; // the device list couldn't be read (mic-hint says so)
+
 async function loadMicrophones() {
   const select = $("mic-device");
   let selectionChanged = false;
@@ -124,13 +131,13 @@ async function loadMicrophones() {
         }
         const option = document.createElement("option");
         option.value = d.deviceId;
-        option.textContent = d.label || `Microphone ${select.length}`;
+        option.textContent = d.label || i18n.t("wizard.microphoneNumbered", { number: String(select.length) });
         select.appendChild(option);
       });
     if (!selectionChanged) select.value = current.audio.deviceId || "";
   } catch {
-    $("mic-hint").textContent =
-      "No microphone found (or access was denied). You can pick one later in Settings.";
+    micMissing = true;
+    $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
   }
 }
 
@@ -168,7 +175,7 @@ function syncCleanupNote() {
   const id = $("cleanup-builtin-model").value;
   const m = modelStatus.cleanup.find((x) => x.id === id);
   $("cleanup-builtin-note").textContent = m
-    ? m.installed ? `${m.note} · already downloaded` : m.note
+    ? m.installed ? i18n.t("wizard.modelNoteDownloaded", { note: m.note }) : m.note
     : "";
 }
 // Bound after the select exists.
@@ -253,44 +260,47 @@ function renderSummary() {
   const next = collect();
   const mic = $("mic-device");
   const speech = modelStatus.stt.find((m) => m.id === next.stt.builtin.model);
+  const outputLabel = {
+    clipboard: i18n.t("wizard.summaryClipboardOnly"),
+    "paste-copy": i18n.t("tray.output.pasteCopy"),
+  }[next.output.mode] || i18n.t("tray.output.paste");
+  // [label, value, accelerator?]
   const rows = [
-    ["Hotkey", next.hotkey],
-    ["Microphone", mic.selectedOptions[0]?.textContent || "System default"],
+    [i18n.t("wizard.summaryHotkey"), next.hotkey, true],
+    [i18n.t("wizard.microphone"), mic.selectedOptions[0]?.textContent || i18n.t("wizard.systemDefault")],
     [
-      "Other audio",
-      next.audio.duckOtherAudio ? `Lowered to ${next.audio.duckLevelPercent}% while recording` : "Left as is",
+      i18n.t("wizard.summaryOtherAudio"),
+      next.audio.duckOtherAudio
+        ? i18n.t("wizard.summaryLowered", { percent: String(next.audio.duckLevelPercent) })
+        : i18n.t("wizard.summaryLeftAsIs"),
     ],
-    ["Speech-to-text", `Built-in ${speech?.label || next.stt.builtin.model} (on this computer)`],
+    [i18n.t("settings.speechtotext"), i18n.t("wizard.summaryBuiltin", { model: speech?.label || next.stt.builtin.model })],
   ];
   if (!next.cleanup.enabled) {
-    rows.push(["Cleanup", "Off"]);
+    rows.push([i18n.t("settings.cleanup"), i18n.t("wizard.summaryOff")]);
   } else {
     const m = modelStatus.cleanup.find((x) => x.id === next.cleanup.builtin.model);
     const style = cleanupStyles.find((s) => s.id === next.cleanup.style);
+    const model = m ? m.label : "";
     rows.push([
-      "Cleanup",
-      `Built-in ${m ? m.label : ""} (on this computer)${style ? ` · ${style.label}` : ""}`,
+      i18n.t("settings.cleanup"),
+      style
+        ? i18n.t("wizard.summaryBuiltinStyle", { model, style: style.label })
+        : i18n.t("wizard.summaryBuiltin", { model }),
     ]);
   }
-  rows.push([
-    "Output",
-    next.output.mode === "clipboard"
-      ? "Clipboard only"
-      : next.output.mode === "paste-copy"
-        ? "Paste and keep on clipboard"
-        : "Paste into active app",
-  ]);
+  rows.push([i18n.t("wizard.summaryOutput"), outputLabel]);
 
   const summary = $("summary");
   summary.replaceChildren();
-  for (const [label, value] of rows) {
+  for (const [label, value, accel] of rows) {
     const row = document.createElement("div");
     const dt = document.createElement("dt");
     dt.textContent = label;
     const dd = document.createElement("dd");
     dd.textContent = value;
     // Accelerators are machine notation — mono here just like in Settings.
-    if (label === "Hotkey") dd.classList.add("accel");
+    if (accel) dd.classList.add("accel");
     row.append(dt, dd);
     summary.appendChild(row);
   }
@@ -339,48 +349,95 @@ function updateDownloadCopy() {
   if (!current || !modelStatus) return;
   const cfg = collect();
   const speech = transfer("stt", cfg.stt.builtin.model);
-  const size = (t) => Number.isFinite(t.total) ? ModelProgress.bytes(Math.max(0, t.total - t.received)) : "size unknown";
-  $("speech-download-hint").textContent = speech.phase === "ready" ? "Speech is already downloaded." : speech.phase === "downloading" ? "Speech downloading — " + ModelProgress.label(speech) + ". You can continue setup." : "Speech needs " + size(speech) + ". Download speech starts it now while you finish setup.";
-  if (stepIndex === 3) $("next").textContent = ["ready", "downloading"].includes(speech.phase) ? "Next" : "Download speech (" + size(speech) + ")";
+  const size = (t) => Number.isFinite(t.total) ? ModelProgress.bytes(Math.max(0, t.total - t.received)) : i18n.t("wizard.sizeUnknown");
+  $("speech-download-hint").textContent = speech.phase === "ready"
+    ? i18n.t("wizard.speechAlreadyDownloaded")
+    : speech.phase === "downloading"
+      ? i18n.t("wizard.speechDownloadingContinue", { progress: ModelProgress.label(speech) })
+      : i18n.t("wizard.speechNeeds", { size: size(speech) });
+  if (stepIndex === 3) {
+    $("next").textContent = ["ready", "downloading"].includes(speech.phase)
+      ? i18n.t("wizard.next")
+      : i18n.t("wizard.downloadSpeechSize", { size: size(speech) });
+  }
   if (stepIndex === 5) {
     const cleanup = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
-    $("next").textContent = cleanup && !["ready", "downloading"].includes(cleanup.phase) ? "Download cleanup (" + size(cleanup) + ")" : "Next";
-    $("download-cost").textContent = (speech.phase === "ready" ? "Speech ready." : speech.phase === "downloading" ? "Speech already downloading — " + ModelProgress.label(speech) + "." : "Speech still needs its download.") + " " + (cleanup && cleanup.phase !== "ready" ? "Optional cleanup needs " + size(cleanup) + "; it starts after speech is ready." : "No additional download needed.");
+    $("next").textContent = cleanup && !["ready", "downloading"].includes(cleanup.phase)
+      ? i18n.t("wizard.downloadCleanupSize", { size: size(cleanup) })
+      : i18n.t("wizard.next");
+    // Two whole sentences: where speech stands, then what cleanup adds.
+    $("download-cost").textContent = [
+      speech.phase === "ready"
+        ? i18n.t("wizard.costSpeechReady")
+        : speech.phase === "downloading"
+          ? i18n.t("wizard.costSpeechDownloading", { progress: ModelProgress.label(speech) })
+          : i18n.t("wizard.costSpeechNeeded"),
+      cleanup && cleanup.phase !== "ready"
+        ? i18n.t("wizard.costCleanupNeeds", { size: size(cleanup) })
+        : i18n.t("wizard.costNoMore"),
+    ].join(" ");
   }
   if (stepIndex !== steps.length - 1) return;
   $("next").disabled = finishing || (!speechReady() && !later);
-  $("next").textContent = speechReady() || later ? "Finish setup" : "Downloading speech…";
+  $("next").textContent = speechReady() || later ? i18n.t("wizard.finishSetup") : i18n.t("wizard.downloadingSpeech");
   const cleanupPhase = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model).phase : "ready";
-  $("finish-hint").textContent = speechReady() ? "Your setup will be saved. Click into any text field and press " + displayHotkey(current.hotkey) + " to speak." + (cleanupPhase !== "ready" ? (cleanupPhase === "downloading"
-      ? " Optional cleanup keeps downloading in the background; dictation works with raw transcripts until it is ready."
+  const cleanupNote = cleanupPhase === "ready"
+    ? ""
+    : cleanupPhase === "downloading"
+      ? i18n.t("wizard.finishCleanupDownloading")
       : cleanupNeedsRestart()
-        ? " Optional cleanup didn't finish downloading; Finish setup retries it in the background, and dictation works with raw transcripts until it is ready."
-        : " Optional cleanup is not downloaded; dictations use raw transcripts. Download or retry it in Settings → Cleanup.") : "") : later
-    ? "Dictation won't work until you download speech in Settings → Speech-to-text. Cleanup is optional; without it you get raw transcripts."
-    : speech.phase === "failed"
-      ? "Retry the speech download to enable dictation, or choose Download later and get speech in Settings."
-      : "Speech is downloading. Finish setup when it is ready; optional cleanup follows, and dictation works without cleanup.";
+        ? i18n.t("wizard.finishCleanupRetry")
+        : i18n.t("wizard.finishCleanupMissing");
+  $("finish-hint").textContent = speechReady()
+    ? [i18n.t("wizard.finishSaved", { hotkey: displayHotkey(current.hotkey) }), cleanupNote].filter(Boolean).join(" ")
+    : later
+      ? i18n.t("wizard.finishLater")
+      : speech.phase === "failed"
+        ? i18n.t("wizard.finishSpeechFailed")
+        : i18n.t("wizard.finishSpeechDownloading");
   const burden = neededModels(cfg).map((n) => transfer(n.kind, n.modelId)).filter((t) => t.burden);
   const known = burden.every((t) => Number.isFinite(t.total));
   const received = burden.reduce((n, t) => n + (t.phase === "ready" && t.total ? t.total : Math.min(t.received, t.total ?? t.received)), 0);
-  $("download-total").textContent = burden.length ? ModelProgress.bytes(received) + " of " + (known ? ModelProgress.bytes(burden.reduce((n, t) => n + t.total, 0)) : "an unknown total") : "Models already downloaded";
+  $("download-total").textContent = !burden.length
+    ? i18n.t("wizard.modelsAlreadyDownloaded")
+    : known
+      ? i18n.t("wizard.downloadTotal", {
+        received: ModelProgress.bytes(received),
+        total: ModelProgress.bytes(burden.reduce((n, t) => n + t.total, 0)),
+      })
+      : i18n.t("wizard.downloadTotalUnknown", { received: ModelProgress.bytes(received) });
   for (const [key, row] of dlRows) {
     const t = transfers.get(key);
-    const skipped = t.kind === "stt" ? "Not downloaded — dictation won't work until you download it in Settings" : "Not downloaded — optional; you'll get raw transcripts without it";
-    row.status.textContent = t.phase === "ready" ? "Ready ✓" : t.phase === "skipped" ? skipped : t.phase === "failed" ? t.error : t.phase === "downloading" ? ModelProgress.label(t) : t.kind === "cleanup" ? "Waiting for speech — optional" : "Waiting for download";
+    const skipped = t.kind === "stt" ? i18n.t("wizard.skippedSpeech") : i18n.t("wizard.skippedCleanup");
+    row.status.textContent = t.phase === "ready"
+      ? i18n.t("wizard.readyCheck")
+      : t.phase === "skipped"
+        ? skipped
+        : t.phase === "failed"
+          ? transferError(t)
+          : t.phase === "downloading"
+            ? ModelProgress.label(t)
+            : t.kind === "cleanup" ? i18n.t("wizard.waitingForSpeech") : i18n.t("wizard.waitingForDownload");
     row.status.className = "status" + (t.phase === "ready" ? " ok" : t.phase === "failed" ? " err" : "");
     row.fill.style.width = (t.phase === "ready" ? 100 : ModelProgress.fraction(t) * 100) + "%";
     row.retry.hidden = !["failed", "skipped"].includes(t.phase);
   }
 }
-function announceDownload(t, message) { $("dl-announce").textContent = (infoFor(t.kind, t.modelId)?.label || t.modelId) + ": " + message; }
+// A failed transfer's line: main's own error, or ours, formatted when shown.
+function transferError(t) {
+  return t.cancelled ? i18n.t("wizard.downloadCancelled") : t.error || i18n.t("wizard.downloadFailed");
+}
+function announceDownload(t, message) {
+  $("dl-announce").textContent = i18n.t("wizard.downloadAnnounce", { model: infoFor(t.kind, t.modelId)?.label || t.modelId, message });
+}
 function settleDownload(t, result) {
   if (t.phase === "skipped" || leaving || t.phase === "ready") return;
   if (result.error === "Already downloading") { t.owned = false; return; }
   t.phase = result.ok ? "ready" : "failed";
-  t.error = result.cancelled ? "Cancelled — retry when ready" : result.error || "Download failed";
+  t.cancelled = Boolean(result.cancelled);
+  t.error = result.cancelled ? "" : result.error || "";
   if (result.ok) { const info = infoFor(t.kind, t.modelId); if (info) info.installed = true; if (t.total) t.received = t.total; }
-  announceDownload(t, result.ok ? "Ready" : t.error);
+  announceDownload(t, result.ok ? i18n.t("wizard.ready") : transferError(t));
   updateDownloadCopy();
   maybeStartCleanup();
 }
@@ -636,3 +693,15 @@ async function bootWizard() {
   settingsChangesReady();
 }
 bootWizard();
+
+// A UI-language change (#349): data-i18n markup is already re-applied; redo
+// the text this script renders itself.
+i18n.onChange(() => {
+  if (!current || !modelStatus) return;
+  renderStepText();
+  updateDownloadCopy();
+  renderSummary();
+  syncCleanupNote();
+  if (micMissing) $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
+  if (steps[stepIndex].id === "step-mic") DuckingStatus.show($("duck-status"));
+});

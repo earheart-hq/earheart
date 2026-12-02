@@ -1,9 +1,13 @@
 const { guardIpc } = require("./ipc-guard");
+const { t } = require("./i18n");
 
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
+// Labels are catalog keys, formatted per query in the current UI language.
 const NAVIGATION = [
-  ["general", "General"], ["live", "Live preview"], ["stt", "Speech-to-text"],
-  ["cleanup", "Cleanup"], ["history", "History"], ["usage", "Usage"], ["advanced", "Advanced"],
+  { section: "general", labelKey: "settings.general" }, { section: "live", labelKey: "palette.nav.live" },
+  { section: "stt", labelKey: "settings.speechtotext" }, { section: "cleanup", labelKey: "settings.cleanup" },
+  { section: "history", labelKey: "settings.history" }, { section: "usage", labelKey: "settings.usage" },
+  { section: "advanced", labelKey: "settings.advanced" },
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");
@@ -21,7 +25,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
   }
   function open() {
     if (!pipeline.isPaletteIdle() || windows.isWizardOpen?.()) {
-      actions.notice?.("Finish the current dictation or setup before opening Commands.");
+      actions.notice?.(t("palette.busyNotice"));
       return false;
     }
     if (session) { if (session.ready) session.win.focus(); return true; }
@@ -54,40 +58,45 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     requireSender(sender);
     const query = checkedQuery(value);
     const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
-    const commands = NAVIGATION.map(([section, label]) => ({ id: `nav-${section}`, label, group: "Navigation", keywords: `${section} settings preferences` }));
+    const navigation = t("palette.group.navigation"), actionsGroup = t("palette.group.actions");
+    const commands = NAVIGATION.map(({ section, labelKey }) => ({ id: `nav-${section}`, label: t(labelKey), group: navigation, keywords: `${section} settings preferences` }));
     commands.push(
-      { id: "copy", label: "Copy last transcription", group: "Actions", disabled: !actions.lastTranscript() },
-      { id: "correct", label: "Correct last transcription", group: "Actions", disabled: !history.list()[0] },
-      { id: "updates", label: "Check for updates", group: "Actions" },
-      { id: "logs", label: "Open error log", group: "Actions" },
+      { id: "copy", label: t("tray.copyLast"), group: actionsGroup, disabled: !actions.lastTranscript() },
+      { id: "correct", label: t("palette.correctLast"), group: actionsGroup, disabled: !history.list()[0] },
+      { id: "updates", label: t("rt.checkForUpdates"), group: actionsGroup },
+      { id: "logs", label: t("settings.openLogs"), group: actionsGroup },
     );
     const items = commands.filter(c => terms.every(t => `${c.label} ${c.keywords || ""}`.toLocaleLowerCase().includes(t)));
     const enabled = settings.get().history.enabled;
     const page = enabled ? history.search({ query, limit: 8 }) : { entries: [], total: 0 };
-    items.push(...page.entries.map(entry => ({ id: "history", entryId: entry.id, label: entry.text.slice(0, 180), group: "History" })));
+    const historyGroup = t("palette.group.history");
+    items.push(...page.entries.map(entry => ({ id: "history", entryId: entry.id, label: entry.text.slice(0, 180), group: historyGroup })));
     // Always retain a route to the full, paged results and destructive controls.
-    items.push({ id: "history-search", label: "Open History", group: "History" });
-    return { items, total: page.total, notice: !enabled ? "History is disabled." : page.total ? `${page.total} saved dictations match. Showing up to 8.` : query ? "No saved dictations match." : "No saved dictations yet." };
+    items.push({ id: "history-search", label: t("palette.openHistory"), group: historyGroup });
+    const notice = !enabled ? t("palette.historyDisabled")
+      : page.total ? t("palette.matches", { count: page.total, shown: 8 })
+      : query ? t("palette.noMatches") : t("palette.noHistory");
+    return { items, total: page.total, notice };
   }
   async function execute(sender, request) {
     const current = requireSender(sender);
-    if (!pipeline.isPaletteIdle()) { close(); throw new Error("Finish the current dictation first."); }
-    if (!current.ready || current.executed) throw new Error("This command has already been accepted.");
+    if (!pipeline.isPaletteIdle()) { close(); throw new Error(t("palette.busyExecute")); }
+    if (!current.ready || current.executed) throw new Error(t("palette.alreadyAccepted"));
     if (!request || typeof request !== "object" || typeof request.id !== "string") throw new Error("Unknown command.");
     const query = checkedQuery(request.query);
-    const nav = NAVIGATION.find(([id]) => request.id === `nav-${id}`);
+    const nav = NAVIGATION.find(({ section }) => request.id === `nav-${section}`);
     let run;
-    if (nav) run = () => windows.openSettings({ section: nav[0] });
+    if (nav) run = () => windows.openSettings({ section: nav.section });
     else if (request.id === "history-search") run = () => windows.openSettings({ section: "history", query });
     else if (request.id === "history") {
       const entry = history.isValidId(request.entryId) && history.list().find(e => e.id === request.entryId);
-      if (!settings.get().history.enabled || !entry) throw new Error("This transcript is no longer in History.");
+      if (!settings.get().history.enabled || !entry) throw new Error(t("palette.entryGone"));
       run = () => windows.openSettings({ section: "history", query, entryId: entry.id });
     } else if (request.id === "copy") {
-      if (!actions.lastTranscript()) throw new Error("No transcription to copy.");
+      if (!actions.lastTranscript()) throw new Error(t("palette.nothingToCopy"));
       run = actions.copyLast;
     } else if (request.id === "correct") {
-      if (!history.list()[0]) throw new Error("No transcription to correct.");
+      if (!history.list()[0]) throw new Error(t("palette.nothingToCorrect"));
       run = actions.correctLast;
     } else if (request.id === "updates") run = actions.checkUpdates;
     else if (request.id === "logs") run = actions.openLog;
@@ -112,8 +121,8 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       catch (error) { return { ok: false, error: error.message }; }
     };
     ipcMain.handle("palette:open", answer(sender => {
-      if (!windows.paletteCaller(sender)) throw new Error("Open Commands from Settings.");
-      return open() ? { ok: true } : { ok: false, error: "Finish the current dictation before opening Commands." };
+      if (!windows.paletteCaller(sender)) throw new Error(t("palette.openFromSettings"));
+      return open() ? { ok: true } : { ok: false, error: t("palette.busy") };
     }));
     ipcMain.handle("palette:query", answer((sender, value) => ({ ok: true, ...query(sender, value) })));
     ipcMain.handle("palette:execute", answer(execute));

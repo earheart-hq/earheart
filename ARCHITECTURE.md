@@ -39,7 +39,11 @@ permission guard from `main/window-guard.js`.
 ```
 main/                 main process
   main.js             app lifecycle: wires everything below together
-  pipeline.js         dictation state machine (idle → recording → processing)
+  pipeline.js         dictation facade (idle → recording → processing)
+  dictation/          the pipeline in pieces: an explicit state machine
+                      (state.js), session, overlay bridge, take processing
+                      (STT → cleanup → deliver), failed-take retry,
+                      retranscription, cleanup readiness, idle eviction, IPC
   live-preview.js, chunked-decode.js   live transcript and utterance-at-a-time decoding
   ipc.js, ipc/        IPC handlers by domain: settings, models, history, runtime
   engines/            in-process STT + cleanup: model registry, downloads, worker hosts
@@ -70,7 +74,9 @@ test/                 node:test unit and contract tests
    `pipeline.toggle()`. The tray and `earheart --toggle` call the same path.
 2. **Record.** `main/pipeline.js` starts a session (a session id travels with
    every overlay message so late events from an old take are ignored) and
-   tells the overlay to record. The overlay captures audio with an
+   tells the overlay to record. Every move between dictation states goes
+   through the transition table in `main/dictation/state.js`; a stop the
+   overlay never answers is abandoned after 15 s. The overlay captures audio with an
    AudioWorklet (`renderer/recorder-worklet.js`), and sends 16 kHz WAV chunks
    while you speak (`audio:partial`) and the final WAV on stop
    (`audio:captured`).
@@ -109,7 +115,7 @@ role in its `ROLES` table; a missing or unknown role gets no channels.
 `test/ipc-contract.test.js` checks that each role's list matches exactly the
 channels that window's scripts use. Main-side handlers are registered by
 `main/ipc.js` (which delegates to `main/ipc/settings.js`, `models.js`,
-`history.js` and `runtime.js`), `main/pipeline.js` (recording and status),
+`history.js` and `runtime.js`), `main/dictation/ipc.js` (recording and status),
 `main/palette.js` and `main/commands/ipc.js`; the voice-command handlers also
 check that the sender is the command window.
 
@@ -126,7 +132,7 @@ goes to the platform's logs directory (`main/util/logger.js`).
 | `audio/` | `main/audio-store.js` | Kept recordings, AES-256-GCM, opt-in. |
 | `models/` | `main/engines/model-manager.js` | Downloaded models, checksum-verified. |
 | `updates/` | `main/updates.js` | Staged update downloads (`0700`). |
-| `stt-rtf.json` | `main/pipeline.js` | Measured decode speed, for progress estimates. |
+| `stt-rtf.json` | `main/dictation/transcribe.js` | Measured decode speed, for progress estimates. |
 
 `settings.get()` returns a copy, and only `settings.save()` changes anything.
 Form saves from Settings and the wizard go through `commitSettings` in

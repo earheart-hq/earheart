@@ -23,6 +23,7 @@ const {
   TRANSFORM_EMPTY_MESSAGE,
   transformError,
 } = require("../util/transform-turn");
+const { describeError } = require("../error-text");
 
 const BUSY = new Set(["capturing", "recording", "transcribing", "transforming", "applying"]);
 
@@ -49,8 +50,10 @@ function classify(err, { timedOut, timeoutMs }) {
   if (err?.code === "TRANSFORM_EMPTY" || message === TRANSFORM_EMPTY_MESSAGE) {
     return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
   }
-  if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message };
-  return { kind: "failed", message };
+  // Anything else is shown as keyed text (error-text.js); the raw message
+  // is for the log.
+  if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message: describeError(err) };
+  return { kind: "failed", message: describeError(err) };
 }
 
 /**
@@ -297,7 +300,9 @@ function createCommandSession(deps) {
       // interrupt the shared worker while this command is still active.
       if (!timedOut && signal.aborted) return;
       const { kind, message } = classify(err, { timedOut, timeoutMs });
-      log.warn(`command ${c.id}: transform failed (${kind})`);
+      // The card shows keyed text; the raw message (a service's or the
+      // engine's own words, never the selection or the instruction) is logged.
+      log.warn(`command ${c.id}: transform failed (${kind}): ${String(err?.message).slice(0, 200)}`);
       set({ phase: "failed", output: null, error: { kind, message } });
     }
   }

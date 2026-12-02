@@ -35,6 +35,8 @@ async function restartedCard() {
   });
   vm.runInNewContext(fs.readFileSync(require.resolve("../renderer/command.js"), "utf8"), {
     document: { getElementById: element },
+    // The card's i18n client (renderer/i18n-client.js), in English.
+    i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
     earheart: {
       on: (channel, fn) => { listeners[channel] = fn; },
       invoke: (channel, payload) => {
