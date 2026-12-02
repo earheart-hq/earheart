@@ -59,6 +59,7 @@ test("each check target runs the same command as its CI step", () => {
     "smoke",
     "engine-smoke",
     "overlay-smoke",
+    "overlay-crash-smoke",
     "settings-smoke",
     "test-stt",
     "lint-stt",

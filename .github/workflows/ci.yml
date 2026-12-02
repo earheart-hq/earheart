@@ -93,6 +93,17 @@ jobs:
       - name: Overlay capture sync
         if: runner.os != 'Linux'
         run: npx electron scripts/overlay-smoke.js --no-sandbox
+      # Kill the real overlay's renderer and verify the crash-loop guard
+      # (audit L4) on real Chromium events: one crash reloads at once, more
+      # within a minute wait 1/2/4 s, the fifth gives up with a notice, and the
+      # next dictation brings back an overlay that records.
+      # make overlay-crash-smoke
+      - name: Overlay crash recovery (headless)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx electron scripts/overlay-crash-smoke.js --no-sandbox
+      - name: Overlay crash recovery
+        if: runner.os != 'Linux'
+        run: npx electron scripts/overlay-crash-smoke.js --no-sandbox
       # Real OS key events (xdotool on Xvfb) through a real globalShortcut into
       # the double-tap recognizer: double tap, single tap, held-key auto-repeat.
       # make double-tap-check

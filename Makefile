@@ -54,6 +54,10 @@ double-tap-check: ## Drive a real global shortcut with xdotool key events (Linux
 overlay-smoke: ## Drive the overlay with a fake mic and check capture/UI sync
 	xvfb-run -a npx electron scripts/overlay-smoke.js --no-sandbox
 
+.PHONY: overlay-crash-smoke
+overlay-crash-smoke: ## Crash the overlay's renderer and check the reload backoff, give-up notice and recovery
+	xvfb-run -a npx electron scripts/overlay-crash-smoke.js --no-sandbox
+
 .PHONY: settings-smoke
 settings-smoke: ## Drive the settings window and check its UI, microphone picker, and live settings sync
 	xvfb-run -a npx electron scripts/settings-smoke.js --no-sandbox
