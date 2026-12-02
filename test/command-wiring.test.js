@@ -222,6 +222,25 @@ test("a command hotkey on a dictation hotkey is refused by name, in any spelling
   assert.strictEqual(t.commandsModule.getAccelerator(), "Ctrl+Alt+1");
 });
 
+test("a command hotkey on Enter binds, and its status warns while Enter-to-stop is on", () => {
+  const t = load({ commands: { hotkey: "Enter" } });
+  t.cfg.enterToStop = true;
+  t.commandsModule.init({ pipeline: t.pipeline });
+  const status = t.commandsModule.getHotkeyStatus();
+  assert.strictEqual(status.ok, true);
+  assert.strictEqual(status.accelerator, "Enter");
+  assert.match(status.warning, /Enter-to-stop is skipped/);
+  assert.ok(t.log.registered.has("Enter"));
+
+  // The setting changes without the key: each save re-applies, and the
+  // warning follows the setting.
+  t.cfg.enterToStop = false;
+  assert.strictEqual(t.commandsModule.applyHotkey("Enter").warning, undefined);
+  t.cfg.enterToStop = true;
+  assert.match(t.commandsModule.applyHotkey("Return").warning, /Enter-to-stop is skipped/);
+  assert.strictEqual(t.commandsModule.applyHotkey("Ctrl+Alt+1").warning, undefined);
+});
+
 test("the held command hotkey in another spelling is unchanged, not re-registered", () => {
   const t = load({ commands: { hotkey: "Ctrl+Alt+1" } });
   t.commandsModule.init({ pipeline: t.pipeline });
