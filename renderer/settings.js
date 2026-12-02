@@ -11,6 +11,7 @@ import {
   styleIndex, syncCleanupFields, takeMainOwned,
 } from "./forms/controls.js";
 import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
+import { HOTKEY_SLOTS, editableSettings, hotkeyFailures, hotkeySaveMessage } from "./forms/settings-form.js";
 import {
   baseline, cleanupStyles, current, defaults, formBaseline, keyStorage, keys, modelStatus,
   nextNavigation, platform, promptOffer, setBaseline, setCurrent, setFormBaseline, setKeyStorage,
@@ -348,14 +349,18 @@ async function loadMicrophones() {
   const listed = await listMicrophones(select, { document, mediaDevices: navigator.mediaDevices, t: i18n.t });
   // Keep the current choice if device discovery is unavailable.
   if (!listed) return;
-  // Settings says so when the saved device isn't connected; the wizard, a
-  // first pass through the choices, keeps it plainly "configured".
-  const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
-  if (configured) {
-    configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-    $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
+  try {
+    // Settings says so when the saved device isn't connected; the wizard, a
+    // first pass through the choices, keeps it plainly "configured".
+    const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
+    if (configured) {
+      configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
+      $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
+    }
+    onMicrophonesListed(listed.devices);
+  } catch {
+    // As with discovery itself: the picker keeps working without the report.
   }
-  onMicrophonesListed(listed.devices);
 }
 
 // ---- Automatic selection (#339) ----

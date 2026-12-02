@@ -1,6 +1,7 @@
 // Settings: setup wizard, error log, macOS permissions, navigation, and updates.
 
 import { $ } from "../forms/dom.js";
+import { unsavedEdits, withEdits } from "../forms/settings-form.js";
 import {
   baseline, current, formBaseline, formReady, keyStorage, modelStatus, nextNavigation, platform,
   savedSetup, setBaseline, setCurrent, setKeyStorage, setSavedSetup, settingsNavigation,

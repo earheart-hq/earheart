@@ -359,8 +359,9 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   settings/automation.js formatting by destination and spoken snippets
   settings/system.js     wizard handoff, error log, macOS permissions, navigation, updates
   settings/init.js       window bootstrap (bootSettings, run by settings.js)
-  forms/                 ES modules Settings and the wizard share (no bundler); the
-                         other helpers stay classic scripts the pages load first
+  forms/                 ES modules the Settings and wizard pages import (no bundler),
+                         and Node tests import too; the other helpers stay classic
+                         scripts the pages load first
   overlay.*, wizard.*    the recording overlay and the first-run wizard
   palette.*, command.*   the Commands and voice-command windows
   model-progress.js, model-save.js, runtime-stats.js, usage-stats.js, prompt-diff.js,

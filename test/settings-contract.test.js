@@ -771,10 +771,10 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
-// The message moved to renderer/settings-form.js (epic #427 L1), which takes
-// the result object, so these drive it through that table.
-test("a coupled hotkey rollback gets a neutral save banner", () => {
-  const { hotkeyFailures, hotkeySaveMessage } = require("../renderer/settings-form");
+// The message moved to renderer/forms/settings-form.js (epic #427 L1), which
+// takes the result object, so these drive it through that table.
+test("a coupled hotkey rollback gets a neutral save banner", async () => {
+  const { hotkeyFailures, hotkeySaveMessage } = await import("../renderer/forms/settings-form.js");
   const { t } = require("../renderer/i18n").createTranslator({ locale: "en" });
   const message = (hotkey, pauseHotkey, discardHotkey) =>
     hotkeySaveMessage(hotkeyFailures({ hotkey, pauseHotkey, discardHotkey }), t);
