@@ -299,8 +299,29 @@ app.whenReady().then(async () => {
         fallbackUi.detailScrollHeight <= fallbackUi.detailClientHeight &&
         fitsTwoLines(fallbackUi),
       `${JSON.stringify(fallbackUi.detailText)} ${fitDetail(fallbackUi)}`);
+    // A UI-language change mid-take re-applies the static markup; the status
+    // line and button names the overlay set must survive it.
+    const clobberProbe = `(async () => {
+      const state = await earheart.invoke("i18n:get").catch(() => ({ locale: i18n.locale, rev: 1e6 }));
+      const snap = () => [...document.querySelectorAll("[data-i18n], [data-i18n-attr]")].map((el) => JSON.stringify([
+        el.id, el.hasAttribute("data-i18n") ? el.textContent : null,
+        ...(el.dataset.i18nAttr || "").split(";").map((p) => p.split(":")[0].trim()).filter(Boolean).map((a) => el.getAttribute(a)),
+      ]));
+      const before = snap();
+      window.__probeRev = Math.max(window.__probeRev || 0, state.rev) + 0.5;
+      i18n.apply({ locale: state.locale, rev: window.__probeRev });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const after = snap();
+      return before.flatMap((b, i) => (b === after[i] ? [] : [b + " -> " + after[i]]));
+    })()`;
+    const recordingClobber = await win.webContents.executeJavaScript(clobberProbe, true);
+    check("a language change while recording keeps the status and button names", recordingClobber.length === 0,
+      JSON.stringify(recordingClobber));
     win.webContents.send("record:pause-toggle");
     await waitForStatus(win, "paused");
+    const pausedClobber = await win.webContents.executeJavaScript(clobberProbe, true);
+    check("a language change while paused keeps the status and button names", pausedClobber.length === 0,
+      JSON.stringify(pausedClobber));
     fallbackUi = await uiState();
     check("fallback notice remains visible while paused",
       fallbackUi.detailText.includes("using system default"), fallbackUi.detailText);

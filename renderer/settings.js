@@ -304,6 +304,8 @@ const DUCK_STATUS_REFRESH_MS = 2000;
 // The "Lower other audio while recording" status line, shared with the setup
 // wizard (renderer/ducking-status.js).
 const refreshDuckStatus = () => DuckingStatus.show($("duck-status"));
+// A language change resets the line to its static default: say it again.
+i18n.onChange(() => refreshDuckStatus());
 
 /* ---------- microphone list ---------- */
 

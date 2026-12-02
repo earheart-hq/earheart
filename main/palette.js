@@ -4,8 +4,9 @@ const { t } = require("./i18n");
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
 // Labels are catalog keys, formatted per query in the current UI language.
 const NAVIGATION = [
-  ["general", "settings.general"], ["live", "palette.nav.live"], ["stt", "settings.speechtotext"],
-  ["cleanup", "settings.cleanup"], ["history", "settings.history"], ["advanced", "settings.advanced"],
+  { section: "general", labelKey: "settings.general" }, { section: "live", labelKey: "palette.nav.live" },
+  { section: "stt", labelKey: "settings.speechtotext" }, { section: "cleanup", labelKey: "settings.cleanup" },
+  { section: "history", labelKey: "settings.history" }, { section: "advanced", labelKey: "settings.advanced" },
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");
@@ -57,7 +58,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     const query = checkedQuery(value);
     const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
     const navigation = t("palette.group.navigation"), actionsGroup = t("palette.group.actions");
-    const commands = NAVIGATION.map(([section, key]) => ({ id: `nav-${section}`, label: t(key), group: navigation, keywords: `${section} settings preferences` }));
+    const commands = NAVIGATION.map(({ section, labelKey }) => ({ id: `nav-${section}`, label: t(labelKey), group: navigation, keywords: `${section} settings preferences` }));
     commands.push(
       { id: "copy", label: t("tray.copyLast"), group: actionsGroup, disabled: !actions.lastTranscript() },
       { id: "correct", label: t("palette.correctLast"), group: actionsGroup, disabled: !history.list()[0] },
@@ -82,9 +83,9 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     if (!current.ready || current.executed) throw new Error(t("palette.alreadyAccepted"));
     if (!request || typeof request !== "object" || typeof request.id !== "string") throw new Error("Unknown command.");
     const query = checkedQuery(request.query);
-    const nav = NAVIGATION.find(([id]) => request.id === `nav-${id}`);
+    const nav = NAVIGATION.find(({ section }) => request.id === `nav-${section}`);
     let run;
-    if (nav) run = () => windows.openSettings({ section: nav[0] });
+    if (nav) run = () => windows.openSettings({ section: nav.section });
     else if (request.id === "history-search") run = () => windows.openSettings({ section: "history", query });
     else if (request.id === "history") {
       const entry = history.isValidId(request.entryId) && history.list().find(e => e.id === request.entryId);
