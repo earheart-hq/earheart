@@ -1066,7 +1066,7 @@
     "correction.undone": "Replacement undone. Already remembered spellings stay in your dictionary.",
     "correction.applyFirst": "Apply your spelling with Replace & remember or Replace only before copying.",
     "correction.closeFailed": "Could not close the editor",
-    "correction.copyFailed": "Could not copy: {message}. Your draft is still here.",
+    "correction.copyFailed": "Could not copy. {message} Your draft is still here.",
     "correction.pendingCancelled": "Pending replacement cancelled.",
     "correction.otherTranscript":
       "Another transcript cannot replace your active correction draft. Copy or close this draft first.",

@@ -1108,7 +1108,7 @@
     "correction.undone": "Înlocuirea a fost anulată. Scrierile deja reținute rămân în dicționarul tău.",
     "correction.applyFirst": "Aplică scrierea cu Înlocuiește și reține sau Doar înlocuiește înainte de a copia.",
     "correction.closeFailed": "Editorul nu a putut fi închis",
-    "correction.copyFailed": "Nu s-a putut copia: {message}. Ciorna ta este încă aici.",
+    "correction.copyFailed": "Nu s-a putut copia. {message} Ciorna ta este încă aici.",
     "correction.pendingCancelled": "Înlocuirea în așteptare a fost anulată.",
     "correction.otherTranscript":
       "Altă transcriere nu poate înlocui ciorna de corectare deschisă. Copiază sau închide mai întâi această ciornă.",
