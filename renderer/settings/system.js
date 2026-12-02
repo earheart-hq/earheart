@@ -1,5 +1,23 @@
 // Settings: setup wizard, error log, macOS permissions, navigation, and updates.
 
+import { $ } from "../forms/dom.js";
+import {
+  baseline, current, formBaseline, formReady, keyStorage, modelStatus, nextNavigation, platform,
+  savedSetup, setBaseline, setCurrent, setKeyStorage, setSavedSetup, settingsNavigation,
+} from "./state.js";
+import {
+  activateTab, adoptKeys, cleanSettings, collect, markClean, populate, renderKeyStorage,
+  renderMicPolicy, renderPromptOffer, renderStyleLabel, renderUrlWarnings, reportDirty,
+  showHotkeys, syncCleanupEnabled, syncStyleMode, updateVocabCount,
+} from "../settings.js";
+import {
+  invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine,
+} from "./models.js";
+import {
+  HISTORY_PAGE_SIZE, historyQuery, historyRender, renderHistory, setHistoryPage, setHistoryQuery,
+} from "./history.js";
+import { renderSnippets, snippetsList } from "./automation.js";
+
 /* ---------- setup wizard ---------- */
 
 $("open-wizard").addEventListener("click", () => {
@@ -73,16 +91,13 @@ window.addEventListener("focus", async () => {
   if (status) setAccessibilityStatus(status.text, status.cls);
 });
 
-// Saved setup uses committed settings, independently of unsaved form edits.
-let savedSetup = null;
-let formBaseline = new Map();
-let formReady = false;
-let pendingNavigation = null;
-function formSnapshot() {
+// A jump asked for before the form loaded, taken once it has.
+export let pendingNavigation = null;
+export function formSnapshot() {
   return new Map([...document.querySelectorAll("input, select, textarea")].map((el) =>
     [el, { value: el.value, checked: el.checked }]));
 }
-function renderSetupBanner() {
+export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
   const speech = modelStatus.stt.find((m) => m.id === savedSetup.stt.builtin?.model);
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
@@ -106,8 +121,8 @@ function renderSetupBanner() {
       : "";
 }
 i18n.onChange(renderSetupBanner);
-async function navigateSettings(destination) {
-  const navigationVersion = ++settingsNavigation;
+export async function navigateSettings(destination) {
+  const navigationVersion = nextNavigation();
   if (!formReady) { pendingNavigation = destination; return; }
   if (destination.fromWizard) {
     // The wizard saved: show what it saved, and keep every edit made here
@@ -131,17 +146,17 @@ async function navigateSettings(destination) {
       status.className = "status err";
       return;
     }
-    savedSetup = data.settings;
-    current = structuredClone(data.settings);
-    baseline = sharedBaseline(current);
+    setSavedSetup(data.settings);
+    setCurrent(structuredClone(data.settings));
+    setBaseline(sharedBaseline(current));
     adoptKeys(data);
-    keyStorage = data.keyStorage || keyStorage;
+    setKeyStorage(data.keyStorage || keyStorage);
     await refreshModels();
     populate();
     renderPromptOffer();
     // Disk as the wizard left it is the new "clean"; the edits go back on top.
     markClean();
-    current = withEdits(current, heldEdits);
+    setCurrent(withEdits(current, heldEdits));
     try {
       current.snippets = SnippetsLib.mergeSnippets(snippetBase, editedSnippets, current.snippets);
     } catch {
@@ -182,14 +197,14 @@ async function navigateSettings(destination) {
   }
   activateTab(destination.section, { focusSection: true });
   if (destination.section === "history" && typeof destination.query === "string") {
-    historyQuery = destination.query.slice(0, 200);
+    setHistoryQuery(destination.query.slice(0, 200));
     $("history-search").value = historyQuery;
-    historyPage = 0;
+    setHistoryPage(0);
     if (destination.entryId) {
       const page = await earheart.invoke("history:search", { query: historyQuery, limit: 50 });
       if (navigationVersion !== settingsNavigation) return;
       const index = page.ok ? page.entries.findIndex(item => item.id === destination.entryId) : -1;
-      if (index >= 0) historyPage = Math.floor(index / HISTORY_PAGE_SIZE);
+      if (index >= 0) setHistoryPage(Math.floor(index / HISTORY_PAGE_SIZE));
     }
     await renderHistory();
     if (navigationVersion !== settingsNavigation) return;
@@ -244,7 +259,7 @@ function renderUpdateNotes(entries) {
   box.hidden = !blocks.length;
 }
 
-function renderUpdateState(u) {
+export function renderUpdateState(u) {
   updateState = u;
   const action = $("update-action");
   const status = $("update-status");

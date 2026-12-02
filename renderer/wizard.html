@@ -295,6 +295,8 @@
     <script src="model-progress.js"></script>
     <script src="ducking-status.js"></script>
     <script src="mic-policy.js"></script>
-    <script src="wizard.js"></script>
+    <!-- The page itself: an ES module (deferred, so it runs after the classic
+         helpers above, whose globals it uses). -->
+    <script type="module" src="wizard.js"></script>
   </body>
 </html>

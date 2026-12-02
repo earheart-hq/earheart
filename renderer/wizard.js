@@ -2,19 +2,25 @@
 // whether to lower other audio while recording), speech-to-text, cleanup and
 // output; speech downloads while choices continue, with optional cleanup
 // following speech before saving and handing over to the settings window.
+//
+// An ES module (epic #427 M6): its state is its own, and what it shares with
+// Settings comes from renderer/forms/*.js. The shared helpers (i18n,
+// hotkey-capture.js, settings-sync.js, …) are classic scripts wizard.html
+// loads first, used here as the globals they define. The exports are read by
+// scripts/wizard-smoke.js through import("./wizard.js"), the same instance.
 
-let current = null; // settings object being edited
+import { $, loadedReply } from "./forms/dom.js";
+
+export let current = null; // settings object being edited
 // The shared fields as this window last saw them from main; sent with the
 // save (sharedBaseline in settings-sync.js).
-let baseline = null;
+export let baseline = null;
 let defaults = null;
 let platform = "linux";
 let micLoaded = false;
-let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
+export let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
 let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
 let finishing = false; // Finish setup's save is in flight
-
-const $ = (id) => document.getElementById(id);
 
 /* ---------- step navigation ---------- */
 
@@ -205,7 +211,7 @@ $("cleanup-style").addEventListener("input", renderStyleLabel);
 
 /* ---------- collect wizard choices into a settings object ---------- */
 
-function collect() {
+export function collect() {
   return {
     ...current,
     output: {
@@ -256,7 +262,7 @@ function duckLevel() {
 
 /* ---------- summary ---------- */
 
-function renderSummary() {
+export function renderSummary() {
   const next = collect();
   const mic = $("mic-device");
   const speech = modelStatus.stt.find((m) => m.id === next.stt.builtin.model);
@@ -324,8 +330,8 @@ function neededModels(cfg = collect()) {
     ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? [{ kind: "cleanup", modelId: cfg.cleanup.builtin.model }] : []),
   ];
 }
-function infoFor(kind, modelId) { return modelStatus?.[kind]?.find((m) => m.id === modelId); }
-function transfer(kind, modelId) {
+export function infoFor(kind, modelId) { return modelStatus?.[kind]?.find((m) => m.id === modelId); }
+export function transfer(kind, modelId) {
   const key = kind + ":" + modelId;
   if (!transfers.has(key)) {
     const info = infoFor(kind, modelId);
@@ -643,17 +649,11 @@ function showLoadFailure(err) {
   $("next").parentElement.prepend(message, retry);
 }
 
-// A reply that should carry `field` but is the guard's refusal, or nothing.
-function loadedReply(reply, field) {
-  if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw new Error(reply?.error || i18n.t("rt.noReply"));
-}
-
 async function bootWizard() {
   let data;
   try {
-    data = loadedReply(await earheart.invoke("settings:get"), "settings");
-    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt");
+    data = loadedReply(await earheart.invoke("settings:get"), "settings", i18n.t);
+    modelStatus = loadedReply(await earheart.invoke("models:status"), "stt", i18n.t);
   } catch (err) {
     showLoadFailure(err);
     return;
@@ -661,6 +661,7 @@ async function bootWizard() {
   current = data.settings;
   defaults = data.defaults;
   platform = data.platform;
+  setHotkeyPlatform(platform);
   showForPlatform(document, { platform, wayland: data.wayland });
   cleanupStyles = data.cleanupStyles || [];
   baseline = sharedBaseline(current);

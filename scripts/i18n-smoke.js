@@ -67,7 +67,7 @@ async function checkI18n({ waitFor, check }) {
       await waitFor(() => read(w, `typeof i18n === "object" && i18n.locale`), "i18n client did not start");
       await read(w, `EarheartLocales.ro = ${JSON.stringify(draftRo)}; window.__marker = "same page"; true`);
     }
-    await waitFor(() => read(settingsWin, `typeof formReady !== "undefined" && formReady`), "Settings never finished loading");
+    await waitFor(() => read(settingsWin, `import("./settings/state.js").then(({ formReady }) => formReady)`), "Settings never finished loading");
     for (const [name, w] of Object.entries(wins)) {
       const clobbered = await read(w, clobberProbe);
       check(`${name}: a language change keeps the text its scripts set (English)`, clobbered.length === 0, JSON.stringify(clobbered));

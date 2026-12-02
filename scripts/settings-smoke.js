@@ -421,7 +421,12 @@ app.whenReady().then(async () => {
     );
     // An untouched key field saves as "keep the saved key".
     // (The form's own request, without Save's model-download step.)
-    await js(`earheart.invoke("settings:save", { settings: collect(), baseline, clearKeys: clearedKeys() }).then(() => true)`);
+    await js(`(async () => {
+      const { collect, clearedKeys } = await import("./settings.js");
+      const { baseline } = await import("./settings/state.js");
+      await earheart.invoke("settings:save", { settings: collect(), baseline, clearKeys: clearedKeys() });
+      return true;
+    })()`);
     check("saving the form with an empty key field keeps the saved key", settings.get().stt.apiKey === smokeKey);
     const urlWarning = await js(`(() => {
       const url = document.getElementById("stt-url");
@@ -467,7 +472,8 @@ app.whenReady().then(async () => {
     );
     // A failure about an accelerator the field no longer holds (a rejected
     // save, since undone) stays hidden.
-    const staleRow = await js(`(() => {
+    const staleRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
       renderHotkeyStatus({
         hotkey: { ok: true },
         pauseHotkey: { ok: false, error: "stale pause failure", accelerator: "Alt+F12" },
@@ -481,7 +487,8 @@ app.whenReady().then(async () => {
     );
     // A bound voice command hotkey can carry a warning, shown without the
     // error styling.
-    const warningRow = await js(`(() => {
+    const warningRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
       renderHotkeyStatus({ hotkey: { ok: true }, commandsHotkey: { ok: true, warning: "Enter-to-stop is skipped" } });
       const row = document.getElementById("commands-hotkey-status");
       const seen = { text: row.textContent, err: row.classList.contains("err") };
@@ -496,7 +503,8 @@ app.whenReady().then(async () => {
     // A failed swap whose rollback also failed leaves the saved hotkey unbound:
     // the result names the attempted accelerator, the field shows the saved
     // one, and the error must still show (hotkeys.js marks it unbound).
-    const unboundRow = await js(`(() => {
+    const unboundRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
       renderHotkeyStatus({
         hotkey: { ok: false, unbound: true, error: "record hotkey is now unbound", accelerator: "Alt+F11" },
         pauseHotkey: { ok: true },
@@ -1822,7 +1830,9 @@ app.whenReady().then(async () => {
     });
     const reflected = await waitFor(
       () =>
-        js(`(() => {
+        js(`(async () => {
+          const { collect } = await import("./settings.js");
+          const { baseline } = await import("./settings/state.js");
           const mode = document.querySelector('input[name="output-mode"]:checked')?.value;
           const remind = document.getElementById("updates-remind").checked;
           return mode === "clipboard" && !remind
@@ -1895,7 +1905,8 @@ app.whenReady().then(async () => {
     const wizardReflected = await waitFor(
       () =>
         wizardForDefaults.webContents.executeJavaScript(
-          `(() => {
+          `(async () => {
+            const { collect, baseline } = await import("./wizard.js");
             const mode = document.querySelector('input[name="output-mode"]:checked')?.value;
             return mode === "paste-copy"
               ? JSON.stringify({
@@ -1989,7 +2000,8 @@ app.whenReady().then(async () => {
     // "Deliver as one line" (#68): the switch is what Save sends — read
     // through the page's own collect(), so the window stays open for the
     // checks after this one.
-    const singleLineSent = JSON.parse(await js(`(() => {
+    const singleLineSent = JSON.parse(await js(`(async () => {
+      const { collect } = await import("./settings.js");
       const box = document.getElementById("output-single-line");
       const before = box.checked;
       box.checked = !before;
@@ -2281,7 +2293,15 @@ app.whenReady().then(async () => {
     const withSavedKey = { ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } };
     await settings.sealKeys(withSavedKey);
     settings.save(withSavedKey);
-    await js(`earheart.invoke("settings:get").then((d) => { keys = d.keys; keyStorage = d.keyStorage; resetKeyFields(); return true; })`);
+    await js(`(async () => {
+      const { resetKeyFields } = await import("./settings.js");
+      const { setKeys, setKeyStorage } = await import("./settings/state.js");
+      const d = await earheart.invoke("settings:get");
+      setKeys(d.keys);
+      setKeyStorage(d.keyStorage);
+      resetKeyFields();
+      return true;
+    })()`);
     const shownSaved = await keyUi();
     check(
       "a saved key shows as set, with an empty field and a Remove button",
@@ -2338,7 +2358,8 @@ app.whenReady().then(async () => {
       try {
         // Keep the saved option the form restored, and hold the media
         // promises when the real control first receives focus.
-        const seeded = await run(`(() => {
+        const seeded = await run(`(async () => {
+          const page = await import("./settings.js");
           const select = document.getElementById("mic-device");
           if (${seedAlt}) {
             const alt = document.createElement("option");
@@ -2358,12 +2379,12 @@ app.whenReady().then(async () => {
             probe.calls.push("enumerateDevices");
             return ${JSON.stringify(hold)} === "enumerate" ? held("enumerate").then(() => devices) : Promise.resolve(devices);
           };
-          const load = loadMicrophones;
-          loadMicrophones = () => load().then(
+          select.focus();
+          // The first focus started the discovery; settle the probe with it.
+          page.micDiscovery.then(
             () => { probe.done = true; },
             (err) => { probe.error = String(err); probe.done = true; }
           );
-          select.focus();
           return select.value;
         })()`);
         const heldCall = hold === "permission" ? "getUserMedia" : "enumerateDevices";
@@ -2815,7 +2836,8 @@ app.whenReady().then(async () => {
             field.dispatchEvent(new Event("input", { bubbles: true }));
             document.getElementById("save").click();
           })()`);
-          const status = JSON.parse(await waitFor(() => run(`(() => {
+          const status = JSON.parse(await waitFor(() => run(`(async () => {
+            const { formDirty } = await import("./settings.js");
             const el = document.getElementById("save-status");
             return el.className === "status err" && JSON.stringify({ text: el.textContent, className: el.className, dirty: formDirty() });
           })()`), "a failed voice command hotkey never reported"));
@@ -2864,8 +2886,8 @@ app.whenReady().then(async () => {
         const second = await failing();
         await second.failWin.webContents.executeJavaScript(`setTimeout(() => document.querySelector("footer .load-retry").click()); true`, true);
         const retried = await waitFor(() => !second.failWin.isDestroyed() && second.failWin.webContents.executeJavaScript(
-          `typeof formReady !== "undefined" && formReady && !document.getElementById("save").disabled &&
-            !document.querySelector("main").inert && !document.querySelector("footer .load-retry")`, true),
+          `import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("save").disabled &&
+            !document.querySelector("main").inert && !document.querySelector("footer .load-retry"))`, true),
         "Retry never loaded Settings", 300).catch(() => false);
         check("Retry loads Settings once the failure is gone", retried === true);
         await clickClose(second.failWin, { discard: true });
@@ -3192,7 +3214,7 @@ app.whenReady().then(async () => {
           releaseSave();
           // Baseline advancement proves the renderer received the broadcast,
           // independently of the response, which is still held here.
-          await waitFor(() => run(`baseline.${field === "output" ? "outputMode" : "remind"} === ${JSON.stringify(sent)}`), "save broadcast did not advance the baseline");
+          await waitFor(() => run(`import("./settings/state.js").then(({ baseline }) => baseline.${field === "output" ? "outputMode" : "remind"} === ${JSON.stringify(sent)})`), "save broadcast did not advance the baseline");
           const broadcastValue = await readField();
           check(`${field}: save broadcast preserves a later edit and advances baseline`,
             broadcastValue === edited && readSaved() === sent,

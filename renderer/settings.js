@@ -1,26 +1,32 @@
-// Settings window renderer.
+// Settings window renderer: the index, hotkeys, microphone, the form's
+// populate/collect, and Save. An ES module (epic #427 M6), like the section
+// modules beside it in settings/; settings/init.js boots the page. The state
+// the sections share is in settings/state.js. The shared helpers (i18n,
+// hotkey-capture.js, settings-sync.js, …) are classic scripts settings.html
+// loads first, used here as the globals they define.
 
-let current = null; // settings object being edited
-// The shared fields as this window last saw them from main; sent with every
-// save (sharedBaseline in settings-sync.js).
-let baseline = null;
-let defaults = null;
-let platform = "linux";
-let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
-let keyStorage = null; // how main stores API keys (settings:get keyStorage)
-// Section → whether main holds an API key for it (settings:get keys). The key
-// itself never reaches this window: its field stays empty unless the user
-// types a new key, and an empty field saves as "keep the saved key".
-let keys = {};
+import { $ } from "./forms/dom.js";
+import {
+  baseline, cleanupStyles, current, defaults, formBaseline, keyStorage, keys, modelStatus,
+  nextNavigation, platform, promptOffer, setBaseline, setCurrent, setFormBaseline, setKeyStorage,
+  setKeys, setPromptOffer,
+} from "./settings/state.js";
+import {
+  engineValue, finishModelDownload, invokeSafe, modelDownloadKey, modelDownloads, refreshModels,
+  renderManage, selectEngine, syncEngine,
+} from "./settings/models.js";
+import { renderRecordingsStatus } from "./settings/history.js";
+import {
+  collectFormatting, renderFormatting, renderSnippets, snippetEditorDirty, snippetsList,
+} from "./settings/automation.js";
+import { formSnapshot } from "./settings/system.js";
+import { bootSettings } from "./settings/init.js";
+
 // Section → the server (URL origin) its saved key was saved for, and the
 // sections whose saved key the last save removed because their server
 // changed (main/ipc/settings.js withResolvedKeys).
 let keyServers = {};
 let droppedKeys = new Set();
-let formattingStyles = []; // [{ id, label, hint }] — destination formatting styles
-let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
-
-const $ = (id) => document.getElementById(id);
 
 /* ---------- section index ---------- */
 
@@ -77,14 +83,13 @@ syncRailTooltips();
 // While a click-initiated glide is in flight, the spy would highlight every
 // entry the scroll passes through; hold the chosen one until the scroll settles.
 let spyHeld = false;
-let settingsNavigation = 0;
 
 // `focus` keeps focus on the index button (arrow-key roving); `focusSection`
 // commits focus into the section itself (click/Enter activation) so the next
 // Tab continues from the jumped-to section instead of the top of the page —
 // all sections are always in the DOM now, so without this the index saves
 // keyboard users nothing.
-function activateTab(name, { focus = false, focusSection = false } = {}) {
+export function activateTab(name, { focus = false, focusSection = false } = {}) {
   markActiveTab(name);
   if (focus) tabButtons.find((t) => t.dataset.tab === name)?.focus();
   const section = panels.find((p) => p.id === `tab-${name}`);
@@ -155,7 +160,7 @@ panelHost.addEventListener("scrollend", () => {
 tabButtons.forEach((tab, i) => {
   // Click covers Enter/Space on the focused button too (native semantics).
   tab.addEventListener("click", () => {
-    settingsNavigation++;
+    nextNavigation();
     activateTab(tab.dataset.tab, { focusSection: true });
   });
   tab.addEventListener("keydown", (event) => {
@@ -168,7 +173,7 @@ tabButtons.forEach((tab, i) => {
     if (!step) return;
     event.preventDefault();
     const next = tabButtons[(i + step + tabButtons.length) % tabButtons.length];
-    settingsNavigation++;
+    nextNavigation();
     activateTab(next.dataset.tab, { focus: true });
   });
 });
@@ -282,7 +287,7 @@ i18n.onChange(renderCommandsEngine);
 // What this OS can do, from main (settings:get commandCapabilities).
 // The reasons are main's own text; only the framing here is translated.
 let lastCommandCapabilities = null;
-function renderCommandCapabilities(caps) {
+export function renderCommandCapabilities(caps) {
   if (!caps) return;
   lastCommandCapabilities = caps;
   const parts = [];
@@ -299,11 +304,11 @@ i18n.onChange(() => renderCommandCapabilities(lastCommandCapabilities));
 
 /* ---------- background audio ---------- */
 
-const DUCK_STATUS_REFRESH_MS = 2000;
+export const DUCK_STATUS_REFRESH_MS = 2000;
 
 // The "Lower other audio while recording" status line, shared with the setup
 // wizard (renderer/ducking-status.js).
-const refreshDuckStatus = () => DuckingStatus.show($("duck-status"));
+export const refreshDuckStatus = () => DuckingStatus.show($("duck-status"));
 // A language change resets the line to its static default: say it again.
 i18n.onChange(() => refreshDuckStatus());
 
@@ -388,6 +393,8 @@ async function loadMicrophones() {
 // controls to draw the preview. So a choice made while enumeration runs can't
 // be overwritten by it.
 let micDevices = [];
+// The discovery the first focus started (settings-smoke awaits it).
+export let micDiscovery = null;
 let micClasses = null; // { records, available } once the probe answered
 
 function showMicPolicy(audio) {
@@ -402,7 +409,7 @@ function onMicrophonesListed(devices) {
   renderMicPolicy();
 }
 
-function renderMicPolicy() {
+export function renderMicPolicy() {
   const auto = $("mic-mode").value === "auto";
   $("mic-auto-options").hidden = !auto;
   // The probe answered with nothing: say the toggles may be inert here.
@@ -432,13 +439,13 @@ function renderMicPolicy() {
 }
 i18n.onChange(renderMicPolicy);
 
-async function initMicrophonePolicy() {
+export async function initMicrophonePolicy() {
   // The native picker needs permission for device labels. Start discovery
   // once, when a microphone control receives keyboard or pointer focus.
   const focusListeners = new AbortController();
   const discover = () => {
     focusListeners.abort();
-    loadMicrophones();
+    micDiscovery = loadMicrophones();
   };
   for (const id of ["mic-mode", "mic-bluetooth", "mic-virtual", "mic-device"]) {
     $(id).addEventListener("focus", discover, { signal: focusListeners.signal });
@@ -464,7 +471,7 @@ function showOutputMode(output) {
 }
 
 // The hotkey fields show `current`'s accelerators; no control holds them.
-function showHotkeys() {
+export function showHotkeys() {
   hotkeyInput.value = displayHotkey(current.hotkey);
   pauseHotkeyInput.value = displayHotkey(current.pauseHotkey || "");
   discardHotkeyInput.value = displayHotkey(current.discardHotkey || "");
@@ -473,7 +480,7 @@ function showHotkeys() {
   commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
 }
 
-function populate() {
+export function populate() {
   showHotkeys();
   $("activation-mode").value = current.activationMode || "toggle";
   $("double-tap-window").value = current.doubleTapWindowMs ?? 500;
@@ -556,7 +563,7 @@ $("activation-mode").addEventListener("change", () => {
   $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
 });
 
-function collect() {
+export function collect() {
   return {
     ...current,
     hotkey: current.hotkey,
@@ -687,7 +694,7 @@ function collect() {
   };
 }
 
-function syncCleanupEnabled() {
+export function syncCleanupEnabled() {
   const on = $("cleanup-enabled").checked;
   const fields = $("cleanup-fields");
   fields.classList.toggle("disabled", !on);
@@ -746,7 +753,7 @@ function populateCleanupStyle() {
   syncStyleMode();
 }
 
-function renderStyleLabel() {
+export function renderStyleLabel() {
   const idx = parseInt($("cleanup-style").value, 10) || 0;
   const style = cleanupStyles[idx];
   if (!style) return;
@@ -761,7 +768,7 @@ function renderStyleLabel() {
 
 // Show only the active mode's controls; `hidden` also removes the inactive
 // ones from the tab order and accessibility tree.
-function syncStyleMode() {
+export function syncStyleMode() {
   const custom = styleMode() === "custom";
   $("cleanup-style-preset").hidden = custom;
   $("cleanup-style-custom").hidden = !custom;
@@ -822,8 +829,7 @@ $("cleanup-custom-from-preset").addEventListener("click", () => {
 // decided on (settings.cleanupPromptOffer). An untouched earlier default only
 // needs a yes or no; an edited prompt shows what the new default changes
 // against theirs, so they can see what they would gain or lose.
-let promptOffer = null;
-function renderPromptOffer() {
+export function renderPromptOffer() {
   const box = $("prompt-offer");
   box.hidden = !promptOffer;
   if (!promptOffer) return;
@@ -863,7 +869,7 @@ async function answerPromptOffer(decision) {
   formBaseline.set(field, { value: field.value, checked: field.checked });
   current.cleanup = { ...current.cleanup, systemPrompt: result.systemPrompt, promptOfferDecided: result.promptOfferDecided };
   if (wasClean) markClean();
-  promptOffer = null;
+  setPromptOffer(null);
   renderPromptOffer();
 }
 $("prompt-offer-use").addEventListener("click", () => answerPromptOffer("use"));
@@ -908,7 +914,7 @@ function collectVocabPacks() {
 
 // What the cleanup prompt will carry: the user's terms plus the pack terms that
 // fit under the prompt cap, against the dictionary's own limits.
-function updateVocabCount() {
+export function updateVocabCount() {
   const user = vocabularyTerms($("cleanup-dictionary").value.split("\n"));
   const total = mergePromptTerms(user, collectVocabPacks()).length;
   const problem = dictionaryProblem(user);
@@ -1063,7 +1069,7 @@ function announceSettingsChange(message) {
   }, 4000);
 }
 
-const settingsChangesReady = followSettingsChanges(applySettingsChange);
+export const settingsChangesReady = followSettingsChanges(applySettingsChange);
 
 /* ---------- save ---------- */
 
@@ -1099,7 +1105,7 @@ const keyCleared = (section) => $(`${section}-key-clear`).value === "1";
 
 // The sections whose saved key a save removes: chosen for removal, with no
 // new key typed instead (a typed key replaces the saved one anyway).
-function clearedKeys() {
+export function clearedKeys() {
   return KEY_SECTIONS.filter((section) => keyCleared(section) && !$(`${section}-key`).value.trim());
 }
 
@@ -1115,8 +1121,8 @@ function urlOrigin(url) {
 
 // Take main's answer on which keys are saved (settings:get, or a save's reply
 // with its `settings`), and which server each was saved for.
-function adoptKeys(data) {
-  keys = data.keys || {};
+export function adoptKeys(data) {
+  setKeys(data.keys || {});
   keyServers = Object.fromEntries(KEY_SECTIONS.map((section) => [section, urlOrigin(data.settings?.[section]?.baseUrl)]));
   droppedKeys = new Set(Array.isArray(data.droppedKeys) ? data.droppedKeys : []);
 }
@@ -1126,7 +1132,7 @@ function adoptKeys(data) {
 const movesServer = (section) => urlOrigin($(`${section}-url`).value) !== keyServers[section];
 
 // Each key field's placeholder, its "Remove saved key" button and its note.
-function renderKeyStorage() {
+export function renderKeyStorage() {
   for (const section of KEY_SECTIONS) {
     const field = $(`${section}-key`);
     const value = field.value.trim();
@@ -1145,7 +1151,7 @@ function renderKeyStorage() {
 }
 
 // Back to "nothing typed, nothing to remove": on open and after a save.
-function resetKeyFields(sections = KEY_SECTIONS) {
+export function resetKeyFields(sections = KEY_SECTIONS) {
   for (const section of sections) {
     $(`${section}-key`).value = "";
     $(`${section}-key-clear`).value = "";
@@ -1164,7 +1170,7 @@ for (const section of KEY_SECTIONS) {
 // Plain http:// to another machine sends the key, audio and transcripts
 // unencrypted. Allowed, since a server on the local network is a real setup,
 // but said under the field (renderer/url-safety.js).
-function renderUrlWarnings() {
+export function renderUrlWarnings() {
   for (const section of KEY_SECTIONS) {
     $(`${section}-url-warning`).hidden = !plainHttpToRemote($(`${section}-url`).value);
   }
@@ -1184,7 +1190,7 @@ i18n.onChange(renderKeyStorage);
 // rejected one would describe a combination that is no longer there. Two kinds
 // are shown regardless: a result without an accelerator (an older main), and an
 // `unbound` one — a failed restore left the saved hotkey itself unregistered.
-function renderHotkeyStatus(status) {
+export function renderHotkeyStatus(status) {
   const rows = [
     [$("commands-hotkey-status"), status?.commandsHotkey, current.commands?.hotkey],
     [$("hotkey-status"), status?.hotkey, current.hotkey],
@@ -1271,7 +1277,7 @@ async function downloadSelectedModels(save) {
   }
 }
 
-const saveButton = $("save");
+export const saveButton = $("save");
 // Set before Save's first await, so a second click (or a programmatic one)
 // can't start another save while a download or the commit is in flight.
 let saving = false;
@@ -1294,7 +1300,7 @@ let savedForm = null;
 function formState() {
   return JSON.stringify({ settings: collect(), clearKeys: clearedKeys() });
 }
-function clearStaleSaved() {
+export function clearStaleSaved() {
   const save = $("save-status");
   if (savedForm === null || save.className !== "status ok") return;
   if (formState() === savedForm) return;
@@ -1316,20 +1322,20 @@ $("close").addEventListener("click", () => earheart.invoke("settings:close"));
 let cleanForm = null;
 // The same moment as settings, for the edits held only in `current` (the
 // hotkeys) that a reload must carry over (navigateSettings).
-let cleanSettings = null;
+export let cleanSettings = null;
 function editableState() {
   return JSON.stringify({ settings: editableSettings(collect()), clearKeys: clearedKeys() });
 }
 // The form now matches disk: after the first load, a Save, or a change main
 // saved into a form that had no edits.
-function markClean() {
+export function markClean() {
   if (!current) return;
   cleanForm = editableState();
   cleanSettings = collect();
-  formBaseline = formSnapshot();
+  setFormBaseline(formSnapshot());
   reportDirty();
 }
-function formDirty() {
+export function formDirty() {
   if (!current || cleanForm === null) return false;
   try {
     return snippetEditorDirty() || editableState() !== cleanForm;
@@ -1342,7 +1348,7 @@ function formDirty() {
 // Main holds the window's close while this is true (main/windows.js
 // requestSettingsClose). Sent only when it changes.
 let reportedDirty = false;
-function reportDirty() {
+export function reportDirty() {
   const dirty = formDirty();
   if (dirty === reportedDirty) return;
   reportedDirty = dirty;
@@ -1446,7 +1452,7 @@ async function saveSettings() {
   save.className = "status";
   const previous = current;
   try {
-    current = next;
+    setCurrent(next);
     // The controls stay live during the round-trip: remember what was sent, so
     // an edit made meanwhile is never vouched for by "Saved".
     const sent = formSnapshot();
@@ -1457,7 +1463,7 @@ async function saveSettings() {
     // A refused or malformed reply ({ ok: false, error }) saved nothing: keep
     // `current` as it was.
     if (!result?.settings) {
-      current = previous;
+      setCurrent(previous);
       throw new Error(result?.error || i18n.t("rt.noReply"));
     }
     // The Hugging Face add-model fields aren't settings: a Find versions
@@ -1467,8 +1473,8 @@ async function saveSettings() {
     const editedWhileSaving = [...returned.keys()].some(
       (el) => !/-hf-/.test(el.id) && !unchanged(el)
     );
-    current = result.settings;
-    baseline = sharedBaseline(current);
+    setCurrent(result.settings);
+    setBaseline(sharedBaseline(current));
     ownSaveEcho = echoKey({
       dictionary: current.cleanup?.dictionary || [], aliases: current.cleanup?.aliases || [],
       snippets: current.snippets || [], output: current.output, updates: current.updates,
@@ -1476,7 +1482,7 @@ async function saveSettings() {
     // A typed key is in main now: empty its field (unless edited meanwhile)
     // so the key leaves this window, and show the new status.
     if (result.keys) adoptKeys(result);
-    if (result.keyStorage) keyStorage = result.keyStorage;
+    if (result.keyStorage) setKeyStorage(result.keyStorage);
     resetKeyFields(KEY_SECTIONS.filter((section) =>
       unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`))));
     renderSnippets();
@@ -1560,3 +1566,8 @@ async function saveSettings() {
   return false;
 }
 
+
+/* ---------- boot ---------- */
+
+// Last, so every section module above has wired its controls first.
+bootSettings();

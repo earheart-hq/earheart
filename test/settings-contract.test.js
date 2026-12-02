@@ -16,24 +16,21 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createOverlayVm } = require("./helpers/overlay-vm");
+const { pageModuleSource } = require("./helpers/page-scripts");
 
 const { DEFAULTS } = require("../main/settings");
 
 const RENDERER = path.join(__dirname, "..", "renderer");
 const html = fs.readFileSync(path.join(RENDERER, "settings.html"), "utf8");
-const js = [
-  "settings.js",
-  "settings/models.js",
-  "settings/history.js",
-  "settings/automation.js",
-  "settings/system.js",
-  "settings/init.js",
-].map((file) => fs.readFileSync(path.join(RENDERER, file), "utf8")).join("\n");
+// Each page's own code: its module entry (settings.js, wizard.js) and every
+// module it imports (settings/*.js, forms/*.js), so a new module is scanned
+// the moment a page imports it.
+const js = pageModuleSource("settings.html");
 const css = fs.readFileSync(path.join(RENDERER, "settings.css"), "utf8");
 const wizardCss = fs.readFileSync(path.join(RENDERER, "wizard.css"), "utf8");
 const tokensCss = fs.readFileSync(path.join(RENDERER, "tokens.css"), "utf8");
 const wizardHtml = fs.readFileSync(path.join(RENDERER, "wizard.html"), "utf8");
-const wizardJs = fs.readFileSync(path.join(RENDERER, "wizard.js"), "utf8");
+const wizardJs = pageModuleSource("wizard.html");
 
 const htmlIds = new Set([...html.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
 const htmlNames = new Set([...html.matchAll(/name="([a-z0-9-]+)"/g)].map((m) => m[1]));

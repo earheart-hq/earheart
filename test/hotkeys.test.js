@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { withStubs } = require("./helpers/stub-modules");
 const { prettyHotkey, registrationHint } = require("../main/util/hotkey-label");
-const { acceleratorFromEvent } = require("../renderer/hotkey-capture");
+const { acceleratorFromEvent, setHotkeyPlatform } = require("../renderer/hotkey-capture");
 
 const A = "CommandOrControl+Shift+Space";
 const B = "CommandOrControl+Alt+P";
@@ -1232,12 +1232,12 @@ test("a four-way rotation through correction never leaves record unbound", () =>
   assert.ok(!result.record.unbound, JSON.stringify(result.record));
 });
 
-// acceleratorFromEvent reads the page-global `platform` (classic-script
-// sharing in the renderer); tests provide it via global and reset after.
+// acceleratorFromEvent reads the platform the page set with setHotkeyPlatform
+// (from settings:get); tests set it and put back the default after.
 test("acceleratorFromEvent maps modifiers per platform and names keys", () => {
   const ev = (o) => ({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
   try {
-    global.platform = "linux";
+    setHotkeyPlatform("linux");
     assert.strictEqual(
       acceleratorFromEvent(ev({ key: "k", code: "KeyK", ctrlKey: true })),
       "CommandOrControl+K"
@@ -1286,7 +1286,7 @@ test("acceleratorFromEvent maps modifiers per platform and names keys", () => {
     );
     // macOS: physical Ctrl stays Ctrl (CommandOrControl would register Cmd),
     // and Meta is the Command key.
-    global.platform = "darwin";
+    setHotkeyPlatform("darwin");
     assert.strictEqual(
       acceleratorFromEvent(ev({ key: "k", code: "KeyK", ctrlKey: true })),
       "Control+K"
@@ -1319,7 +1319,7 @@ test("acceleratorFromEvent maps modifiers per platform and names keys", () => {
     );
     assert.strictEqual(acceleratorFromEvent(ev({ key: "1", code: "constructor", ctrlKey: true })), null);
   } finally {
-    delete global.platform;
+    setHotkeyPlatform("linux");
   }
 });
 
@@ -1358,39 +1358,37 @@ test("registrationHint points only at help that exists on the platform", () => {
 
 test("onboarding hotkey prose names the platform key and preserves edited shortcuts", () => {
   const { displayHotkey } = require("../renderer/hotkey-capture");
-  const previous = global.platform;
   try {
-    global.platform = "linux";
+    setHotkeyPlatform("linux");
     assert.strictEqual(displayHotkey("CommandOrControl+Shift+Space"), "Ctrl+Shift+Space");
-    global.platform = "darwin";
+    setHotkeyPlatform("darwin");
     assert.strictEqual(displayHotkey("CmdOrCtrl+Shift+Space"), "Cmd+Shift+Space");
     assert.strictEqual(displayHotkey("F8"), "F8");
     // Only this computer's key names, never Electron's cross-platform ones.
     assert.strictEqual(displayHotkey("CommandOrControl+Alt+D"), "Cmd+Option+D");
     assert.strictEqual(displayHotkey("Control+Shift+Space"), "Control+Shift+Space");
-    global.platform = "win32";
+    setHotkeyPlatform("win32");
     assert.strictEqual(displayHotkey("CommandOrControl+Alt+D"), "Ctrl+Alt+D");
     assert.strictEqual(displayHotkey("Super+Shift+Space"), "Win+Shift+Space");
-    global.platform = "linux";
+    setHotkeyPlatform("linux");
     assert.strictEqual(displayHotkey("Super+Alt+Plus"), "Super+Alt+Plus");
     assert.strictEqual(displayHotkey(""), "");
-  } finally { global.platform = previous; }
+  } finally { setHotkeyPlatform("linux"); }
 });
 
 test("Settings shows a hotkey exactly as notifications name it, on every OS", () => {
   const { displayHotkey } = require("../renderer/hotkey-capture");
-  const previous = global.platform;
   const samples = ["CommandOrControl+Shift+Space", "CmdOrCtrl+Alt+D", "Control+Option+F9", "Super+num5",
     "Meta+Shift+Up", "Command+AltGr+K", "Alt+numadd", "F8"];
   try {
     for (const os of ["linux", "darwin", "win32"]) {
-      global.platform = os;
+      setHotkeyPlatform(os);
       for (const accelerator of samples) {
         assert.strictEqual(displayHotkey(accelerator), prettyHotkey(accelerator, os), `${os}: ${accelerator}`);
         assert.doesNotMatch(displayHotkey(accelerator), /CommandOrControl|CmdOrCtrl/i);
       }
     }
-  } finally { global.platform = previous; }
+  } finally { setHotkeyPlatform("linux"); }
 });
 
 test("palette cannot take any configured slot, including idle discard", () => {

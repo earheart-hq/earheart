@@ -1,5 +1,9 @@
 // Settings: destination-aware formatting rules and spoken snippets.
 
+import { $ } from "../forms/dom.js";
+import { baseline, current, formattingStyles } from "./state.js";
+import { saveButton } from "../settings.js";
+
 /* ---------- formatting by destination (#336) ---------- */
 
 function formatStyleSelect(value, label) {
@@ -68,7 +72,7 @@ i18n.onChange(() => {
   for (const row of document.querySelectorAll("#format-rules .format-rule")) labelFormatRow(row);
 });
 
-function renderFormatting(formatting) {
+export function renderFormatting(formatting) {
   const select = $("format-default");
   select.replaceChildren(...formatStyleSelect(formatting?.defaultStyle, "").children);
   select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle) ? formatting.defaultStyle : "standard";
@@ -78,7 +82,7 @@ function renderFormatting(formatting) {
 
 // Rows → stored shape. Empty rows are skipped; main validates the rest
 // (exact host / app id, no duplicates) when it saves.
-function collectFormatting() {
+export function collectFormatting() {
   const rules = [...document.querySelectorAll("#format-rules .format-rule")]
     .map((row) => {
       const [type, value, style] = row.querySelectorAll("select, input");
@@ -102,7 +106,7 @@ $("format-add").addEventListener("click", () => {
 let snippetQuery = "";
 let snippetEditing = null; // null = closed, else { id: string|null } (null = a new snippet)
 
-const snippetsList = () => (Array.isArray(current?.snippets) ? current.snippets : []);
+export const snippetsList = () => (Array.isArray(current?.snippets) ? current.snippets : []);
 
 function snippetDraft() {
   return {
@@ -112,7 +116,7 @@ function snippetDraft() {
 }
 
 // Whether the open editor holds anything not yet applied to the list.
-function snippetEditorDirty() {
+export function snippetEditorDirty() {
   if (!snippetEditing) return false;
   const draft = snippetDraft();
   const saved = snippetsList().find((r) => r.id === snippetEditing.id);
@@ -126,7 +130,7 @@ function snippetMatches(record, query) {
   return [...record.triggers, record.content].some((t) => t.normalize("NFC").toLowerCase().includes(needle));
 }
 
-function renderSnippets() {
+export function renderSnippets() {
   const all = snippetsList();
   const shown = all.filter((r) => snippetMatches(r, snippetQuery));
   const list = $("snippet-list");
