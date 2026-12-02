@@ -91,21 +91,31 @@ const REMOTE_CHARS_PER_TOKEN = 3;
 // engine turns reasoning off (cleanupChatWrapperOptions); a server can't be
 // asked to, so it gets this much on top.
 const REMOTE_REASONING_TOKENS = 1024;
+// A model known to reason (a reply showed reasoning, or its server asked for
+// `max_completion_tokens`, which counts reasoning; main/services/token-cap.js)
+// gets this instead. 1024 is routinely spent on thinking alone, which ended
+// every such cleanup at the cap; OpenAI's guidance for its reasoning models is
+// to leave about 25,000 tokens for reasoning and output. Still a bound: a
+// model that loops stops here, not at the end of its context.
+const REMOTE_REASONING_MODEL_TOKENS = 25000;
 
 /**
  * The `max_tokens` a remote cleanup request sends: the built-in engine's cap
  * (cleanMaxTokens) for an estimate of the transcript's tokens, plus room for
- * reasoning. It bounds what a model that loops or answers the dictation can
- * generate; the reply itself is still checked (main/util/cleanup-output.js).
+ * reasoning, more of it for a model known to reason. It bounds what a model
+ * that loops or answers the dictation can generate; the reply itself is still
+ * checked (main/util/cleanup-output.js).
  * @param {string} transcript
  * @param {number} [outputRatio] the style's output ratio (cleanOutputTokens)
+ * @param {{reasoning?: boolean}} [opts] whether the model is known to reason
  * @returns {number}
  */
-function remoteCleanMaxTokens(transcript, outputRatio = 1) {
+function remoteCleanMaxTokens(transcript, outputRatio = 1, { reasoning = false } = {}) {
   const text = String(transcript || "");
   const words = (text.match(/\S+/g) || []).length;
   const estimate = Math.max(Math.ceil(words * TOKENS_PER_WORD), Math.ceil(text.length / REMOTE_CHARS_PER_TOKEN));
-  return cleanMaxTokens(estimate, outputRatio) + REMOTE_REASONING_TOKENS;
+  const reasoningRoom = reasoning ? REMOTE_REASONING_MODEL_TOKENS : REMOTE_REASONING_TOKENS;
+  return cleanMaxTokens(estimate, outputRatio) + reasoningRoom;
 }
 
 /**
@@ -262,5 +272,6 @@ module.exports = {
   cleanMaxTokens,
   remoteCleanMaxTokens,
   REMOTE_REASONING_TOKENS,
+  REMOTE_REASONING_MODEL_TOKENS,
   cleanBudgetMessage,
 };

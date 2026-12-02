@@ -224,3 +224,13 @@ test("remoteCleanMaxTokens: the built-in cap for a generous estimate, plus room 
   assert.ok(remoteCleanMaxTokens(long) > remoteCleanMaxTokens(said));
   assert.strictEqual(remoteCleanMaxTokens(""), CLEAN_CONTEXT_SLACK_TOKENS + REMOTE_REASONING_TOKENS);
 });
+
+test("remoteCleanMaxTokens: a model known to reason gets the larger reasoning allowance", () => {
+  const { remoteCleanMaxTokens, REMOTE_REASONING_MODEL_TOKENS } = require("../main/util/clean-budget");
+  const said = "please run the test suite again and tell me what failed";
+  assert.strictEqual(
+    remoteCleanMaxTokens(said, 1, { reasoning: true }),
+    cleanMaxTokens(19) + REMOTE_REASONING_MODEL_TOKENS
+  );
+  assert.strictEqual(remoteCleanMaxTokens(said, 2, { reasoning: false }), remoteCleanMaxTokens(said, 2));
+});

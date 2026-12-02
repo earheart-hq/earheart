@@ -8,7 +8,8 @@
 // empty one: half a rewrite pasted over a selection is worse than none.
 
 const { serviceUrl, authHeaders } = require("./service-url");
-const { requestJson } = require("./transport-error");
+const { requestCompletion } = require("./token-cap");
+const { REMOTE_REASONING_MODEL_TOKENS } = require("../util/clean-budget");
 const { stripThinking } = require("./cleanup");
 const {
   transformMessages,
@@ -29,20 +30,22 @@ async function transform({ instruction, selection = "" }, cfg, signal) {
   }
   const url = serviceUrl(cfg.baseUrl, "/chat/completions");
   const { system, user } = transformMessages({ instruction, selection });
-  const data = await requestJson(
+  // The user's output budget, plus the reasoning allowance once the model is
+  // known to reason (token-cap.js, which also picks the parameter's spelling).
+  const budget = transformMaxTokens(cfg.maxOutputTokens);
+  const data = await requestCompletion(
     url,
     {
-      method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders(cfg.apiKey) },
-      body: JSON.stringify({
+      body: {
         model: cfg.model,
         temperature: TRANSFORM_TEMPERATURE,
-        max_tokens: transformMaxTokens(cfg.maxOutputTokens),
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-      }),
+      },
+      cap: (reasoning) => budget + (reasoning ? REMOTE_REASONING_MODEL_TOKENS : 0),
     },
     { service: "Command service", timeoutMs: cfg.timeoutMs || 120000, signal }
   );

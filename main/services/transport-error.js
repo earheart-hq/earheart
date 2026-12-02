@@ -157,6 +157,39 @@ function statusError(service, status, headers) {
   return err;
 }
 
+// What a 400 says when the server won't take the generation cap as sent:
+// OpenAI's reasoning models ("Unsupported parameter: 'max_tokens' ... Use
+// 'max_completion_tokens' instead"), servers that only know one spelling
+// ("unknown field `max_completion_tokens`"), or a cap larger than the model's
+// context (vLLM names the parameter). Only the first few KB are read.
+const TOKEN_CAP_REFUSAL = /max_tokens|max_completion_tokens|unsupported[ _]parameter/i;
+const ERROR_PEEK_BYTES = 4096;
+
+/**
+ * Whether an error reply's body names the token-cap parameter. Never throws:
+ * an unreadable body (cut off, cancelled, past the deadline) is just "no".
+ * @param {Response} res
+ * @returns {Promise<boolean>}
+ */
+async function refusesTokenCap(res) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return false;
+  try {
+    const decoder = new TextDecoder();
+    let text = "";
+    while (text.length < ERROR_PEEK_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    return TOKEN_CAP_REFUSAL.test(text);
+  } catch {
+    return false;
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
 /**
  * One request to an OpenAI-compatible service, with its deadline covering the
  * reply's body too, and every failure in the plain copy above.
@@ -189,12 +222,20 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
     throw settled(err) || transportError(err, url, failure);
   }
   if (!res.ok) {
-    // The error body is never read; left unread it holds its connection until
-    // garbage collection. Released in the background: its outcome is moot.
+    // A 400 is read just far enough to tell whether it refused the token cap
+    // (services/token-cap.js); only that yes/no is kept, never the text.
+    const rejectsTokenCap = res.status === 400 && (await refusesTokenCap(res));
+    // A cancel or the deadline while that read ran wins over the 400.
+    const stopped = res.status === 400 ? settled(undefined) : null;
+    if (stopped) throw stopped;
+    // Any other error body is never read; left unread it holds its connection
+    // until garbage collection. Released in the background: its outcome is moot.
     Promise.resolve()
       .then(() => res.body?.cancel?.())
       .catch(() => {});
-    throw statusError(service, res.status, res.headers);
+    const err = statusError(service, res.status, res.headers);
+    if (rejectsTokenCap) Object.assign(err, { rejectsTokenCap: true });
+    throw err;
   }
   try {
     return await readJson(res, url, failure);

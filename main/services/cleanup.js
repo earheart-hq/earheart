@@ -7,7 +7,7 @@ const { cleanupError, remoteCleanMaxTokens } = require("../util/clean-budget");
 const { cleanupInstructions, fenceTranscript } = require("../util/cleanup-turn");
 const { checkCleanupOutput } = require("../util/cleanup-output");
 const { serviceUrl, authHeaders } = require("./service-url");
-const { requestJson } = require("./transport-error");
+const { requestCompletion } = require("./token-cap");
 
 const LEADING_BLOCK = /^\s*<think>[\s\S]*?<\/think>/i;
 const CLOSER = /<\/think>/gi;
@@ -54,23 +54,23 @@ async function clean(transcript, cfg, signal) {
   // sampling profile and the output ratio; remoteSamplingBody emits only the
   // portable fields. The transcript goes fenced, with the same note the
   // built-in turn carries (main/util/cleanup-turn.js), and the cap is the
-  // built-in one plus room for reasoning (remoteCleanMaxTokens).
+  // built-in one plus room for reasoning (remoteCleanMaxTokens; how it is sent,
+  // and how much reasoning room, is token-cap.js's).
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
 
-  const data = await requestJson(
+  const data = await requestCompletion(
     url,
     {
-      method: "POST",
       headers,
-      body: JSON.stringify({
+      body: {
         model: cfg.model,
         ...remoteSamplingBody(sampling),
-        max_tokens: remoteCleanMaxTokens(transcript, outputRatio),
         messages: [
           { role: "system", content: cleanupInstructions(systemPrompt) },
           { role: "user", content: fenceTranscript(transcript) },
         ],
-      }),
+      },
+      cap: (reasoning) => remoteCleanMaxTokens(transcript, outputRatio, { reasoning }),
     },
     { service: "Cleanup service", timeoutMs: cfg.timeoutMs || 120000, signal }
   );
