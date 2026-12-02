@@ -7,6 +7,11 @@
 
 import { $ } from "./forms/dom.js";
 import {
+  checkOutputMode, num, numInRange, outputModeChanged, showStyleLabel, sliderStyle, sliderStyleId,
+  styleIndex, syncCleanupFields, takeMainOwned,
+} from "./forms/controls.js";
+import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
+import {
   baseline, cleanupStyles, current, defaults, formBaseline, keyStorage, keys, modelStatus,
   nextNavigation, platform, promptOffer, setBaseline, setCurrent, setFormBaseline, setKeyStorage,
   setKeys, setPromptOffer,
@@ -321,7 +326,7 @@ const RECORD_SOUND_PREVIEW_GAP_MS = 300;
 $("record-sound-test").addEventListener("click", () => {
   let ctx = null;
   try {
-    const percent = numInRange("record-sound-volume", defaults?.audio?.recordSoundVolumePercent ?? 60);
+    const percent = numInRange($("record-sound-volume"), defaults?.audio?.recordSoundVolumePercent ?? 60);
     ctx = new AudioContext();
     const volume = percent / 100;
     ctx.resume().catch(() => {});
@@ -335,55 +340,22 @@ $("record-sound-test").addEventListener("click", () => {
   }
 });
 
-// Saving from any section must preserve the configured device, even before
-// the user opens the microphone picker or grants microphone access.
-function showSavedMicrophone(deviceId) {
-  const select = $("mic-device");
-  if (deviceId && !select.querySelector(`option[value="${CSS.escape(deviceId)}"]`)) {
-    const saved = document.createElement("option");
-    saved.value = deviceId;
-    saved.textContent = i18n.t("rt.configuredMicrophone");
-    select.appendChild(saved);
-  }
-  select.value = deviceId || "";
-}
-
+// The picker itself is shared with the wizard (forms/microphones.js). Saving
+// from any section must preserve the configured device, even before the user
+// opens the picker or grants microphone access: populate() shows it first.
 async function loadMicrophones() {
   const select = $("mic-device");
-  const status = $("mic-device-status");
-  try {
-    // Ask for permission once so device labels are populated.
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop());
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const microphones = devices.filter(
-      (d) => d.kind === "audioinput" && d.deviceId !== "default"
-    );
-    microphones.forEach((d) => {
-      const existing = select.querySelector(`option[value="${CSS.escape(d.deviceId)}"]`);
-      if (existing) {
-        existing.textContent = d.label || existing.textContent;
-        return;
-      }
-      const option = document.createElement("option");
-      option.value = d.deviceId;
-      option.textContent = d.label || i18n.t("rt.microphoneNumbered", { n: String(select.length) });
-      select.appendChild(option);
-    });
-    if (
-      current.audio.deviceId &&
-      !microphones.some((d) => d.deviceId === current.audio.deviceId)
-    ) {
-      const configured = select.querySelector(`option[value="${CSS.escape(current.audio.deviceId)}"]`);
-      if (configured) {
-        configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-        status.textContent = i18n.t("rt.savedMicrophoneNotFound");
-      }
-    }
-    if (typeof onMicrophonesListed === "function") onMicrophonesListed(devices);
-  } catch {
-    // Keep the current choice if device discovery is unavailable.
+  const listed = await listMicrophones(select, { document, mediaDevices: navigator.mediaDevices, t: i18n.t });
+  // Keep the current choice if device discovery is unavailable.
+  if (!listed) return;
+  // Settings says so when the saved device isn't connected; the wizard, a
+  // first pass through the choices, keeps it plainly "configured".
+  const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
+  if (configured) {
+    configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
+    $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
   }
+  onMicrophonesListed(listed.devices);
 }
 
 // ---- Automatic selection (#339) ----
@@ -463,11 +435,7 @@ export async function initMicrophonePolicy() {
 /* ---------- populate / collect ---------- */
 
 function showOutputMode(output) {
-  const mode = displayedOutputMode(output);
-  (
-    document.querySelector(`input[name="output-mode"][value="${mode}"]`) ||
-    document.querySelector('input[name="output-mode"][value="paste"]')
-  ).checked = true;
+  checkOutputMode(document, displayedOutputMode(output));
 }
 
 // The hotkey fields show `current`'s accelerators; no control holds them.
@@ -537,7 +505,7 @@ export function populate() {
   $("updates-remind").checked = current.updates?.remind !== false;
   $("max-seconds").value = current.audio.maxRecordingSeconds;
   $("duck-other-audio").checked = current.audio.duckOtherAudio === true;
-  showSavedMicrophone(current.audio.deviceId);
+  showSavedMicrophone($("mic-device"), current.audio.deviceId, { document, t: i18n.t });
   showMicPolicy(current.audio);
   $("duck-level").value = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;
   $("record-sounds").checked = current.audio.recordSounds === true;
@@ -650,21 +618,21 @@ export function collect() {
       // on their own, and a tiny or negative cap ends every dictation at once.
       maxRecordingSeconds: Math.round(
         numInRange(
-          "max-seconds",
+          $("max-seconds"),
           current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds
         )
       ),
       duckOtherAudio: $("duck-other-audio").checked,
       duckLevelPercent: Math.round(
         numInRange(
-          "duck-level",
+          $("duck-level"),
           current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent
         )
       ),
       recordSounds: $("record-sounds").checked,
       recordSoundVolumePercent: Math.round(
         numInRange(
-          "record-sound-volume",
+          $("record-sound-volume"),
           current.audio?.recordSoundVolumePercent ?? defaults.audio.recordSoundVolumePercent
         )
       ),
@@ -672,7 +640,7 @@ export function collect() {
     engines: {
       ...current.engines,
       // 0 (or blank) = never unload; otherwise the idle window in minutes.
-      idleUnloadMinutes: Math.round(numInRange("idle-unload", 0)),
+      idleUnloadMinutes: Math.round(numInRange($("idle-unload"), 0)),
     },
     history: {
       ...current.history,
@@ -682,27 +650,20 @@ export function collect() {
     recordings: {
       ...current.recordings,
       keep: $("recordings-keep").checked,
-      maxAgeDays: Math.round(numInRange("recordings-days", current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)),
-      maxMegabytes: Math.round(numInRange("recordings-mb", current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)),
+      maxAgeDays: Math.round(numInRange($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)),
+      maxMegabytes: Math.round(numInRange($("recordings-mb"), current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)),
     },
     // Usage counts (#347): the switch and the time-saved typing baseline.
     usage: {
       ...current.usage,
       enabled: $("usage-enabled").checked,
-      typingWpm: Math.round(numInRange("typing-wpm", current.usage?.typingWpm ?? defaults.usage.typingWpm)),
+      typingWpm: Math.round(numInRange($("typing-wpm"), current.usage?.typingWpm ?? defaults.usage.typingWpm)),
     },
   };
 }
 
 export function syncCleanupEnabled() {
-  const on = $("cleanup-enabled").checked;
-  const fields = $("cleanup-fields");
-  fields.classList.toggle("disabled", !on);
-  // The .disabled class dims and sets pointer-events:none, which blocks the
-  // mouse but leaves the controls in the tab order; `inert` also removes them
-  // from keyboard focus and the accessibility tree so the visual and real
-  // interactivity match.
-  fields.inert = !on;
+  syncCleanupFields($("cleanup-enabled"), $("cleanup-fields"));
 }
 $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
 
@@ -738,10 +699,7 @@ function populateCleanupStyle() {
   const c = current.cleanup;
   setStyleMode(c.style === "custom" ? "custom" : "preset");
 
-  let idx = cleanupStyles.findIndex((s) => s.id === c.style);
-  if (idx < 0) idx = cleanupStyles.findIndex((s) => s.id === "clean");
-  if (idx < 0) idx = 0;
-  $("cleanup-style").value = String(idx);
+  $("cleanup-style").value = String(styleIndex(cleanupStyles, c.style));
 
   const custom = c.custom || {};
   $("cleanup-temperature").value = custom.temperature ?? "";
@@ -754,13 +712,11 @@ function populateCleanupStyle() {
 }
 
 export function renderStyleLabel() {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const style = cleanupStyles[idx];
+  const style = showStyleLabel(cleanupStyles, $("cleanup-style"), {
+    label: $("cleanup-style-label"),
+    hint: $("cleanup-style-hint"),
+  });
   if (!style) return;
-  $("cleanup-style-label").textContent = style.label;
-  $("cleanup-style-hint").textContent = style.hint;
-  // Without this the slider announces bare "0/1/2" to screen readers.
-  $("cleanup-style").setAttribute("aria-valuetext", `${style.label} — ${style.hint}`);
   // The custom pane's seed button tracks the slider's last position, which
   // persists while the preset pane is hidden.
   $("cleanup-custom-from-preset").textContent = i18n.t("rt.startFromPresetLabel", { label: style.label });
@@ -774,33 +730,18 @@ export function syncStyleMode() {
   $("cleanup-style-custom").hidden = !custom;
 }
 
-// Clamp a parsed number into [min, max], falling back when the field is blank
-// or unparseable so a stray entry never writes NaN into settings.
-function num(id, min, max, fallback) {
-  const v = parseFloat($(id).value);
-  if (!Number.isFinite(v)) return fallback;
-  return Math.min(max, Math.max(min, v));
-}
-
-// num() bounded by the field's own min/max attributes, so the markup stays the
-// one place each range is written down.
-function numInRange(id, fallback) {
-  return num(id, Number($(id).min), Number($(id).max), fallback);
-}
-
 function collectCleanupStyle() {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const style = styleMode() === "custom" ? "custom" : cleanupStyles[idx]?.id || "clean";
+  const style = styleMode() === "custom" ? "custom" : sliderStyleId(cleanupStyles, $("cleanup-style"));
   // A blanked field falls back to its saved value, not a neutral constant —
   // clearing a box must never silently change behaviour on save.
   const cur = current.cleanup.custom || {};
   return {
     style,
     custom: {
-      temperature: num("cleanup-temperature", 0, 2, cur.temperature ?? 0.2),
-      topP: num("cleanup-top-p", 0, 1, cur.topP ?? 1),
-      topK: Math.round(num("cleanup-top-k", 0, 200, cur.topK ?? 0)),
-      minP: num("cleanup-min-p", 0, 1, cur.minP ?? 0),
+      temperature: num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2),
+      topP: num($("cleanup-top-p"), 0, 1, cur.topP ?? 1),
+      topK: Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0)),
+      minP: num($("cleanup-min-p"), 0, 1, cur.minP ?? 0),
     },
   };
 }
@@ -813,8 +754,7 @@ document
 // Seed the custom fields from the preset the slider points at, so tweaking
 // can start from a known-good profile instead of whatever was last saved.
 $("cleanup-custom-from-preset").addEventListener("click", () => {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const sampling = cleanupStyles[idx]?.sampling;
+  const sampling = sliderStyle(cleanupStyles, $("cleanup-style"))?.sampling;
   if (!sampling) return;
   $("cleanup-temperature").value = sampling.temperature;
   $("cleanup-top-p").value = sampling.topP;
@@ -997,17 +937,8 @@ function applySettingsChange({ previous, current: saved }) {
       // Surfaces as an error on Save.
     }
   }
-  current.overlay = saved.overlay;
-  current.customModels = saved.customModels;
-  current.updates = {
-    ...current.updates,
-    skippedVersion: saved.updates.skippedVersion,
-    lastSeenVersion: saved.updates.lastSeenVersion,
-  };
-  if (
-    previous.output.mode !== saved.output.mode ||
-    previous.output.restoreClipboard !== saved.output.restoreClipboard
-  ) {
+  takeMainOwned(current, saved);
+  if (outputModeChanged(previous, saved)) {
     const shownBefore = document.querySelector('input[name="output-mode"]:checked')?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);

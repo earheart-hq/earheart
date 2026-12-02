@@ -1,0 +1,95 @@
+// Form controls Settings and the wizard both read and draw the same way
+// (epic #427 M7): number fields, the output-mode radios, the cleanup style
+// slider and the cleanup on/off switch, and the settings only main writes.
+// Each function takes the elements it works on, so the unit tests can hand
+// it stand-ins.
+
+/* ---------- number fields ---------- */
+
+/** The field's number clamped into [min, max]; `fallback` when the field is
+ * blank or unparseable, so a stray entry never writes NaN into settings. */
+export function num(input, min, max, fallback) {
+  const v = parseFloat(input.value);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(max, Math.max(min, v));
+}
+
+/** num() bounded by the field's own min/max attributes, so the markup stays
+ * the one place each range is written down (main clamps to the same). */
+export function numInRange(input, fallback) {
+  return num(input, Number(input.min), Number(input.max), fallback);
+}
+
+/* ---------- output mode ---------- */
+
+/** Check the output-mode radio for `mode` (displayedOutputMode's answer), or
+ * plain paste for a mode the form has no radio for. */
+export function checkOutputMode(root, mode) {
+  (
+    root.querySelector(`input[name="output-mode"][value="${mode}"]`) ||
+    root.querySelector('input[name="output-mode"][value="paste"]')
+  ).checked = true;
+}
+
+/** Whether a settings:changed moved the output mode, legacy flag included. */
+export function outputModeChanged(previous, saved) {
+  return (
+    previous.output.mode !== saved.output.mode ||
+    previous.output.restoreClipboard !== saved.output.restoreClipboard
+  );
+}
+
+/* ---------- settings only main writes ---------- */
+
+/** Take the fields main keeps itself (main/ipc/settings.js withMainOwned) from
+ * a settings:changed: a form carries them along but never edits them. */
+export function takeMainOwned(current, saved) {
+  current.overlay = saved.overlay;
+  current.customModels = saved.customModels;
+  current.updates = {
+    ...current.updates,
+    skippedVersion: saved.updates.skippedVersion,
+    lastSeenVersion: saved.updates.lastSeenVersion,
+  };
+}
+
+/* ---------- cleanup ---------- */
+
+/** Dim the cleanup fields while cleanup is off. The .disabled class dims and
+ * sets pointer-events:none, which blocks the mouse but leaves the controls in
+ * the tab order; `inert` also removes them from keyboard focus and the
+ * accessibility tree, so the visual and real interactivity match. */
+export function syncCleanupFields(toggle, fields) {
+  const on = toggle.checked;
+  fields.classList.toggle("disabled", !on);
+  fields.inert = !on;
+}
+
+/** The slider stop for a saved cleanup style: its own, else "clean", else the
+ * first. A "custom" style has no stop. */
+export function styleIndex(styles, id) {
+  let idx = styles.findIndex((s) => s.id === id);
+  if (idx < 0) idx = styles.findIndex((s) => s.id === "clean");
+  return Math.max(idx, 0);
+}
+
+/** The style the slider points at, or undefined. */
+export function sliderStyle(styles, slider) {
+  return styles[parseInt(slider.value, 10) || 0];
+}
+
+/** The id a save stores for the slider's position. */
+export function sliderStyleId(styles, slider) {
+  return sliderStyle(styles, slider)?.id || "clean";
+}
+
+/** Name the slider's stop beside it, and to screen readers, which would
+ * otherwise announce a bare "0/1/2". Returns the style shown, if any. */
+export function showStyleLabel(styles, slider, { label, hint }) {
+  const style = sliderStyle(styles, slider);
+  if (!style) return undefined;
+  label.textContent = style.label;
+  hint.textContent = style.hint;
+  slider.setAttribute("aria-valuetext", `${style.label} — ${style.hint}`);
+  return style;
+}

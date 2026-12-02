@@ -811,7 +811,6 @@
     "wizard.getStarted": "Get started",
     "wizard.next": "Next",
     "wizard.finishSetup": "Finish setup",
-    "wizard.microphoneNumbered": "Microphone {number}",
     "wizard.noMicrophone": "No microphone found (or access was denied). You can pick one later in Settings.",
     "wizard.modelNoteDownloaded": "{note} · already downloaded",
     "wizard.summaryHotkey": "Hotkey",

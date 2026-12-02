@@ -280,7 +280,13 @@ test("hotkey-capture.js loads before each page's own script", () => {
 function extractFunction(source, name) {
   const declaration = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(source);
   assert.ok(declaration, `${name} function must exist`);
-  const bodyStart = source.indexOf("{", declaration.index + declaration[0].length - 1);
+  // Past the parameter list first: a destructured parameter has braces too.
+  let paramsEnd = declaration.index + declaration[0].length - 1;
+  for (let parens = 0; ; paramsEnd++) {
+    if (source[paramsEnd] === "(") parens++;
+    else if (source[paramsEnd] === ")" && --parens === 0) break;
+  }
+  const bodyStart = source.indexOf("{", paramsEnd);
   let depth = 0;
   for (let i = bodyStart; i < source.length; i++) {
     if (source[i] === "{") depth++;
@@ -292,11 +298,14 @@ function extractFunction(source, name) {
 }
 // settings.js collect() and the helpers it calls, ready to run in a vm context
 // that supplies $, current, document and cleanupStyles. One list, so a helper
-// collect() gains is added once.
+// collect() gains is added once. num, numInRange, sliderStyle and
+// sliderStyleId are the forms/controls.js ones the wizard reads with too.
 function settingsCollectSource() {
   return [
     extractFunction(js, "num"),
     extractFunction(js, "numInRange"),
+    extractFunction(js, "sliderStyle"),
+    extractFunction(js, "sliderStyleId"),
     extractFunction(js, "styleMode"),
     extractFunction(js, "collectCleanupStyle"),
     extractFunction(js, "engineValue"),
@@ -489,10 +498,23 @@ function microphonePage(source, page) {
       },
     },
   };
+  // The picker both pages share (forms/microphones.js), and the form
+  // controls the wizard's collect/finish read (forms/controls.js).
+  require("node:vm").runInNewContext(
+    ["optionFor", "showSavedMicrophone", "listMicrophones", "missingSavedMicrophone", "num", "numInRange",
+      "sliderStyle", "sliderStyleId", "checkOutputMode"].map((name) => extractFunction(source, name)).join("\n"),
+    context
+  );
   const loadFunction = `(${extractFunction(source, "loadMicrophones")})`;
   const load = require("node:vm").runInNewContext(loadFunction, context);
   if (page === "settings") {
-    require("node:vm").runInNewContext(`(${extractFunction(source, "showSavedMicrophone")})(current.audio.deviceId)`, context);
+    // Settings' automatic-selection preview, which the listed devices feed,
+    // is not under test here.
+    context.onMicrophonesListed = () => {};
+    require("node:vm").runInNewContext(
+      "showSavedMicrophone($(\"mic-device\"), current.audio.deviceId, { document, t: i18n.t })",
+      context
+    );
     const settingsFunctions = settingsCollectSource();
     const radios = { stt: "builtin", cleanup: "builtin", "cleanup-style-mode": "custom" };
     context.document.querySelector = (selector) => {

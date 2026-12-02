@@ -10,6 +10,11 @@
 // scripts/wizard-smoke.js through import("./wizard.js"), the same instance.
 
 import { $, loadedReply } from "./forms/dom.js";
+import {
+  checkOutputMode, numInRange, outputModeChanged, showStyleLabel, sliderStyleId, styleIndex,
+  syncCleanupFields, takeMainOwned,
+} from "./forms/controls.js";
+import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
 export let current = null; // settings object being edited
 // The shared fields as this window last saw them from main; sent with the
@@ -107,41 +112,14 @@ $("hotkey-clear").addEventListener("click", () => {
 
 let micMissing = false; // the device list couldn't be read (mic-hint says so)
 
+// The picker is shared with Settings (forms/microphones.js).
 async function loadMicrophones() {
   const select = $("mic-device");
-  let selectionChanged = false;
-  select.addEventListener("change", () => {
-    selectionChanged = true;
-  });
   // Preserve the saved device before permission or enumeration can finish, so
   // saving the wizard cannot silently replace it with the system default.
-  if (current.audio.deviceId) {
-    const saved = document.createElement("option");
-    saved.value = current.audio.deviceId;
-    saved.textContent = i18n.t("rt.configuredMicrophone");
-    select.appendChild(saved);
-    select.value = current.audio.deviceId;
-  }
-  try {
-    // Ask for permission once so device labels are populated.
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop());
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    devices
-      .filter((d) => d.kind === "audioinput" && d.deviceId !== "default")
-      .forEach((d) => {
-        const existing = [...select.options].find((option) => option.value === d.deviceId);
-        if (existing) {
-          existing.textContent = d.label || existing.textContent;
-          return;
-        }
-        const option = document.createElement("option");
-        option.value = d.deviceId;
-        option.textContent = d.label || i18n.t("wizard.microphoneNumbered", { number: String(select.length) });
-        select.appendChild(option);
-      });
-    if (!selectionChanged) select.value = current.audio.deviceId || "";
-  } catch {
+  showSavedMicrophone(select, current.audio.deviceId, { document, t: i18n.t });
+  const listed = await listMicrophones(select, { document, mediaDevices: navigator.mediaDevices, t: i18n.t });
+  if (!listed) {
     micMissing = true;
     $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
   }
@@ -155,10 +133,7 @@ async function loadMicrophones() {
 // remote config already exists in settings (collect() spreads it through).
 
 function syncCleanupEnabled() {
-  const on = $("cleanup-enabled").checked;
-  const fields = $("cleanup-fields");
-  fields.classList.toggle("disabled", !on);
-  fields.inert = !on;
+  syncCleanupFields($("cleanup-enabled"), $("cleanup-fields"));
   reconcileCleanup();
 }
 
@@ -190,21 +165,15 @@ function syncCleanupNote() {
 // raw "custom" sampling stays in Settings. A migrated/custom config just starts
 // the slider at the default and leaves cleanup.custom untouched via collect().
 function populateCleanupStyle() {
-  let idx = cleanupStyles.findIndex((s) => s.id === current.cleanup.style);
-  if (idx < 0) idx = cleanupStyles.findIndex((s) => s.id === "clean");
-  if (idx < 0) idx = 0;
-  $("cleanup-style").value = String(idx);
+  $("cleanup-style").value = String(styleIndex(cleanupStyles, current.cleanup.style));
   renderStyleLabel();
 }
 
 function renderStyleLabel() {
-  const idx = parseInt($("cleanup-style").value, 10) || 0;
-  const style = cleanupStyles[idx];
-  if (!style) return;
-  $("cleanup-style-label").textContent = style.label;
-  $("cleanup-style-hint").textContent = style.hint;
-  // Without this the slider announces bare "0/1/2" to screen readers.
-  $("cleanup-style").setAttribute("aria-valuetext", `${style.label} — ${style.hint}`);
+  showStyleLabel(cleanupStyles, $("cleanup-style"), {
+    label: $("cleanup-style-label"),
+    hint: $("cleanup-style-hint"),
+  });
 }
 
 $("cleanup-style").addEventListener("input", renderStyleLabel);
@@ -234,7 +203,7 @@ export function collect() {
         ...current.cleanup.builtin,
         model: $("cleanup-builtin-model").value,
       },
-      style: cleanupStyles[parseInt($("cleanup-style").value, 10) || 0]?.id || "clean",
+      style: sliderStyleId(cleanupStyles, $("cleanup-style")),
     },
     audio: {
       ...current.audio,
@@ -249,15 +218,11 @@ export function collect() {
   };
 }
 
-// The lowered level as Settings reads it: clamped to the field's own min/max
-// (the same 0–80 main enforces), and a blank or invalid entry keeps the value
-// already saved rather than silently changing it.
+// The lowered level, read as Settings reads it (forms/controls.js): clamped
+// to the field's own min/max (the same 0–80 main enforces), and a blank or
+// invalid entry keeps the value already saved rather than silently changing it.
 function duckLevel() {
-  const input = $("duck-level");
-  const value = Number(input.value);
-  const fallback = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;
-  if (input.value.trim() === "" || !Number.isFinite(value)) return fallback;
-  return Math.round(Math.min(Number(input.max), Math.max(Number(input.min), value)));
+  return Math.round(numInRange($("duck-level"), current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent));
 }
 
 /* ---------- summary ---------- */
@@ -536,20 +501,15 @@ function applySettingsChange({ previous, current: saved }) {
     current.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
     baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
   }
-  current.overlay = saved.overlay;
-  current.customModels = saved.customModels;
+  takeMainOwned(current, saved);
+  // The wizard has no update controls, so it carries all of main's `updates`
+  // (Settings keeps its own form's autoCheck and remind instead).
   current.updates = { ...saved.updates };
   baseline.remind = saved.updates.remind !== false;
-  if (
-    previous.output.mode !== saved.output.mode ||
-    previous.output.restoreClipboard !== saved.output.restoreClipboard
-  ) {
+  if (outputModeChanged(previous, saved)) {
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
-    const radio = document.querySelector(
-      `input[name="output-mode"][value="${displayedOutputMode(saved.output)}"]`
-    );
     const shownBefore = document.querySelector('input[name="output-mode"]:checked')?.value;
-    if (radio) radio.checked = true;
+    checkOutputMode(document, displayedOutputMode(saved.output));
     baseline.outputMode = sharedBaseline(saved).outputMode;
     renderSummary();
     if (shownBefore !== displayedOutputMode(saved.output)) {
@@ -604,10 +564,7 @@ async function finish() {
   baseline = sharedBaseline(current);
   // Main may have kept its own output mode (a tray change the wizard hadn't
   // seen yet); show what was actually saved.
-  const savedRadio = document.querySelector(
-    `input[name="output-mode"][value="${displayedOutputMode(current.output)}"]`
-  );
-  if (savedRadio) savedRadio.checked = true;
+  checkOutputMode(document, displayedOutputMode(current.output));
   if (!result.hotkey.ok) {
     // Stay in the wizard so the user can pick a combination that registers.
     status.textContent = "";
@@ -674,9 +631,7 @@ async function bootWizard() {
   $("mic-bluetooth").checked = current.audio.micIncludeBluetooth !== false;
   $("mic-virtual").checked = current.audio.micIncludeVirtual !== false;
   $("duck-level").value = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;
-  document.querySelector(
-    `input[name="output-mode"][value="${displayedOutputMode(current.output)}"]`
-  ).checked = true;
+  checkOutputMode(document, displayedOutputMode(current.output));
 
   populateCleanupModels();
   populateCleanupStyle();
