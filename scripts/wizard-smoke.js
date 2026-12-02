@@ -5,7 +5,7 @@ const engines = require("../main/engines");
 const settings = require("../main/settings");
 const { waitForLoad } = require("./wait-for-load");
 
-async function checkWizard({ waitFor, check, setDuckingStatus }) {
+async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus }) {
   const original = { download: engines.download, isInstalled: engines.isInstalled };
   const installed = new Set();
   const active = new Map();
@@ -49,6 +49,48 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
   const key = "stt:" + speech;
   const cleanupKey = "cleanup:" + cleanup;
   try {
+    // A failed startup load leaves the wizard inert with a Retry, never a form
+    // that looks usable but does nothing; Retry loads again in place.
+    const { ipcMain } = require("electron");
+    const realGet = invokeHandlers.get("settings:get");
+    ipcMain.removeHandler("settings:get");
+    ipcMain.handle("settings:get", () => { throw new Error("smoke: settings unavailable"); });
+    let failed;
+    try {
+      win = windows.openWizard(); await waitForLoad(win.webContents);
+      failed = JSON.parse(await until(`(() => {
+        const alert = document.querySelector(".status.err[role=alert]");
+        return alert && JSON.stringify({
+          message: alert.textContent,
+          inert: document.querySelector("main").inert,
+          next: document.getElementById("next").disabled,
+          back: document.getElementById("back").disabled,
+          retry: [...document.getElementById("next").parentElement.querySelectorAll("button")].some((b) => !b.id && b.textContent === "Retry"),
+        });
+      })()`, "a failed settings:get did not show the load failure"));
+    } finally {
+      ipcMain.removeHandler("settings:get");
+      ipcMain.handle("settings:get", realGet);
+    }
+    check("a failed startup load makes the wizard inert with Next disabled and offers Retry",
+      failed.message.startsWith("Couldn't load setup:") && failed.message.includes("smoke: settings unavailable") &&
+        failed.inert && failed.next && failed.back && failed.retry, JSON.stringify(failed));
+    check("the failed load left the wizard without settings", await js('import("./wizard.js").then(({ current }) => current === null)'));
+    await js('[...document.getElementById("next").parentElement.querySelectorAll("button")].find((b) => !b.id && b.textContent === "Retry").click(); undefined');
+    await until('import("./wizard.js").then(({ modelStatus, current }) => !!modelStatus && !!current)', "Retry did not load the wizard");
+    const booted = JSON.parse(await js(`JSON.stringify({
+      alert: !!document.querySelector(".status.err[role=alert]"),
+      inert: document.querySelector("main").inert,
+      next: document.getElementById("next").disabled,
+      step: [...document.querySelectorAll(".step")].findIndex((el) => el.classList.contains("active")),
+      hotkey: document.getElementById("hotkey").value,
+    })`));
+    check("Retry after a failed load boots the wizard normally",
+      !booted.alert && !booted.inert && !booted.next && booted.step === 0 && booted.hotkey !== "", JSON.stringify(booted));
+    await click("next");
+    check("Next works after Retry", await until('[...document.querySelectorAll(".step")].findIndex((el) => el.classList.contains("active")) === 1', "Next did not advance after Retry"));
+    await close();
+
     // "Lower other audio while recording" on the microphone step (#365): the
     // saved choice is shown, an unavailable system says so without blocking
     // setup, and what is chosen here is what Finish saves (checked below).
