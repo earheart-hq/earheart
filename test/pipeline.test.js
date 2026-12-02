@@ -3403,8 +3403,10 @@ test("pipeline: a retranscription expands snippets exactly as a dictation does (
 
 // #427 L2: the take reads settings through peek(), a deeply frozen snapshot.
 // Nothing on its path (snippets, cleanup, aliases, History, usage, the cleanup
-// warm-up) may write to what it read: a dropped write or a
-// TypeError swallowed into a warning would change what the user gets.
+// warm-up) may change what it read. This catches an in-place array or object
+// mutator (push, sort, …), which throws on a frozen value even in sloppy mode
+// and would surface as a failure or a swallowed warning; a plain property
+// assignment in sloppy-mode code is dropped silently and is not caught here.
 test("pipeline: a whole take runs on frozen settings without writing to them", async () => {
   const seen = [];
   const rig = dictationRig({
