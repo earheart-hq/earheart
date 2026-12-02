@@ -575,6 +575,29 @@ test("chunked decode: a merged piece reaches the worker with its long pause shor
   assert.ok(Math.abs(w.inputs[0] - 8.5) < 0.1, `decoded ${w.inputs[0]} s, expected 8.5`);
 });
 
+test("chunked decode: a take at another sample rate is cut, squeezed and re-encoded at its own rate", async () => {
+  // Every producer in the app writes 16 kHz, but nothing enforces it: a 48 kHz
+  // take was planned at 48 kHz and then squeezed and re-encoded as if it were
+  // 16 kHz, so the worker heard it three times too slow (#427 audit 04 N4).
+  const rate = 48000;
+  const samples = new Int16Array(26 * rate);
+  for (const [from, to] of [[0, 5], [10, 10.5], [15.5, 26]]) {
+    for (let i = from * rate; i < to * rate; i++) samples[i] = i % 2 ? 8000 : -8000;
+  }
+  const w = fakeWorker();
+  const rates = [];
+  await transcribeChunked(encodeWav(samples, rate), {
+    runTranscribe: async (piece, opts) => {
+      rates.push(piece.readUInt32LE(24));
+      return w.runTranscribe(piece, opts);
+    },
+  });
+  // The same plan as the 16 kHz take in the test above: 8.5 s squeezed first.
+  assert.strictEqual(w.inputs.length, 2, `inputs ${w.inputs}`);
+  assert.ok(Math.abs(w.inputs[0] - 8.5) < 0.1, `decoded ${w.inputs[0]} s, expected 8.5`);
+  assert.deepStrictEqual(rates, [rate, rate]);
+});
+
 test("chunked decode: a merged piece that decodes empty is retried padded from its squeezed audio", async () => {
   // The padded retry is a worker input like any other: built from what the
   // decoder saw (8.5 s), not from the 13 s raw range.

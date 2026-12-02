@@ -337,6 +337,20 @@ test("cleanup worker: a GPU load failure retries once on a CPU-only runtime", as
 const words = (count, word = "term") => Array.from({ length: count }, (_, i) => `${word}${i}`).join("\n");
 const budgeted = (modelPath) => ({ modelPath, contextSize: 4096, transcriptTokens: 203, cpuOnly: true });
 
+test("cleanup worker: a clean cancelled during its cold load stops before sizing the context", async () => {
+  // The load itself can't be interrupted, but growing the context for a turn
+  // nobody wants any more is wasted seconds (#427 audit 04 L7).
+  const loadGate = deferred();
+  const w = worker({ loadGate });
+  const reply = w.send("clean", { model: budgeted("A"), operationId: 3, transcript: "x", systemPrompt: words(6900) });
+  await drain();
+  await w.send("cancel-clean", { operationId: 3 });
+  loadGate.resolve();
+  const cancelled = await reply;
+  assert.equal(cancelled.code, "CLEANUP_CANCELLED");
+  assert.deepEqual(w.contextEvents, ["context:A:4096"], "no context grown for the cancelled turn");
+});
+
 test("cleanup worker: a token-dense dictionary grows the context instead of refusing a short turn", async () => {
   const w = worker();
   // ~6,900 instruction tokens: the issue's 256-term dictionary on Qwen3 4B.

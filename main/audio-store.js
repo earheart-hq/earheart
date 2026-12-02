@@ -506,7 +506,15 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
       } catch {
         // Reported as none; the next write or prune logs the cause.
       }
-      const key = status.secure ? await loadKey() : { error: "insecure" };
+      let key = { error: "insecure" };
+      if (status.secure) {
+        try {
+          key = await loadKey();
+        } catch {
+          // The key check lists the folder too; unlistable, it can't say.
+          key = { error: "none" };
+        }
+      }
       return {
         secure: status.secure,
         reason,

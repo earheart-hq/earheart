@@ -40,6 +40,15 @@ test("serviceUrl preserves base paths and removes trailing slashes", () => {
   );
 });
 
+test("serviceUrl appends the route to the path, before any query in the base", () => {
+  // Some providers take the key or an API version as a query parameter.
+  assert.strictEqual(
+    serviceUrl("https://api.example.test/v1/?api-version=2024-10&key=a", "/chat/completions"),
+    "https://api.example.test/v1/chat/completions?api-version=2024-10&key=a"
+  );
+  assert.strictEqual(serviceUrl("https://api.example.test/v1#x", "/models"), "https://api.example.test/v1/models#x");
+});
+
 test("serviceUrl doesn't echo a query or fragment from an invalid base", () => {
   // A key pasted into the URL would otherwise reach the overlay and the log.
   assert.throws(

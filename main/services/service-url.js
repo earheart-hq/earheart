@@ -23,7 +23,12 @@ function serviceUrl(baseUrl, route) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Base URL must use http or https, got ${parsed.protocol}`);
   }
-  return base.replace(/\/+$/, "") + route;
+  // The route goes on the path, ahead of any query or fragment the base
+  // carries (some providers take a key or an API version there).
+  const cut = base.search(/[?#]/);
+  const pathPart = cut === -1 ? base : base.slice(0, cut);
+  const suffix = cut === -1 ? "" : base.slice(cut);
+  return pathPart.replace(/\/+$/, "") + route + suffix;
 }
 
 // The origin (scheme, host and port) a base URL sends to, or null when it

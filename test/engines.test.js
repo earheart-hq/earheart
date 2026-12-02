@@ -187,6 +187,35 @@ test("registry drops custom models whose paths could leave the model directory",
   }
 });
 
+test("registry drops custom models without a downloadable file list", () => {
+  // A hand-edited settings.json row without `files` used to be registered and
+  // then throw from every model listing (isInstalled's files.every).
+  const good = {
+    kind: "cleanup",
+    id: "custom-good",
+    files: [{ name: "model.gguf", url: "https://example.invalid/model.gguf" }],
+    gguf: { file: "model.gguf" },
+  };
+  const bad = [
+    { ...good, id: "custom-no-files", files: undefined },
+    { ...good, id: "custom-files-object", files: { name: "model.gguf" } },
+    { ...good, id: "custom-empty-files", files: [] },
+    { ...good, id: "custom-null-file", files: [null] },
+    { ...good, id: "custom-no-url", files: [{ name: "model.gguf" }] },
+    { ...good, id: "custom-http", files: [{ name: "model.gguf", url: "http://example.invalid/model.gguf" }] },
+  ];
+  try {
+    registry.setCustomModels([good, ...bad]);
+    assert.deepStrictEqual(
+      registry.listModels("cleanup").filter((m) => m.id.startsWith("custom")).map((m) => m.id),
+      ["custom-good"]
+    );
+    for (const m of registry.listModels("cleanup")) manager.isInstalled(os.tmpdir(), m);
+  } finally {
+    registry.setCustomModels([]);
+  }
+});
+
 test("exactly one cleanup model is marked default, and it is Granite 4.0 Micro", () => {
   const defaults = registry.listModels("cleanup").filter((m) => m.default);
   assert.strictEqual(defaults.length, 1);

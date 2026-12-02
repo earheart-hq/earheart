@@ -491,6 +491,9 @@ function transcriptTokens(transcript) {
 async function clean({ model, operationId, transcript, systemPrompt, sampling, outputRatio }, emitProgress) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    // A load can't be interrupted, but sizing the context for a turn that was
+    // cancelled meanwhile would be wasted work.
+    if (signal.aborted) throw cancelledError();
     await fitCleanupContext(model, systemPrompt, outputRatio);
     if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
@@ -563,6 +566,7 @@ async function fitTransformContext(turnTokens, maxTokens) {
 async function transform({ model, operationId, turn, maxTokens, sampling }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     let turnTokens;
     try {
       turnTokens = llamaModel.tokenize(turn).length;
@@ -592,6 +596,7 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
 async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     // Sized as clean() will size it, so the primed state survives to the turn.
     if (systemPrompt !== undefined) await fitCleanupContext(model, systemPrompt, outputRatio);
     if (signal.aborted) throw cancelledError();

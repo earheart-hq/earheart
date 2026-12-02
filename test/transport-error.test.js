@@ -205,6 +205,24 @@ test("requestJson: a status error from a fake reply without headers has no Retry
   assert.strictEqual(err.retryAfterMs, undefined);
 });
 
+test("requestJson: an error status cancels the unread body so the connection is let go", async (t) => {
+  // Unread, the body keeps its socket until garbage collection.
+  let cancelled = 0;
+  withFetch(t, async () => ({
+    ok: false,
+    status: 500,
+    headers: new Headers(),
+    body: { cancel: async () => { cancelled++; } },
+  }));
+  const err = await requestJson("https://api.example.test/v1/x", POST, opts).catch((e) => e);
+  assert.strictEqual(err.status, 500);
+  assert.strictEqual(cancelled, 1);
+  // A cancel that fails is not the error the caller hears about.
+  withFetch(t, async () => ({ ok: false, status: 503, body: { cancel: async () => { throw new Error("locked"); } } }));
+  const err2 = await requestJson("https://api.example.test/v1/x", POST, opts).catch((e) => e);
+  assert.strictEqual(err2.status, 503);
+});
+
 test("parseRetryAfter reads delta-seconds and HTTP-dates, and ignores anything else", () => {
   const now = Date.parse("2026-12-01T10:00:00Z");
   assert.strictEqual(parseRetryAfter("0", now), 0);
