@@ -817,7 +817,10 @@ test("linux autostart path honours XDG_CONFIG_HOME", () => {
     process.env.XDG_CONFIG_HOME = "/tmp/cfg";
     // Build the expected path with path.join so the separator matches the host
     // OS — the test runs on Windows CI too, where join uses backslashes.
-    assert.strictEqual(autostart.linuxAutostartPath(), path.join("/tmp/cfg", "autostart", "earheart.desktop"));
+    assert.strictEqual(
+      autostart.linuxAutostartPath(),
+      path.join("/tmp/cfg", "autostart", "dev.cleanunicorn.earheart.desktop")
+    );
   } finally {
     if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = saved;

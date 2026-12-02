@@ -305,17 +305,26 @@ test("releases ship SHA256SUMS and build provenance from the publish job only", 
 
 // Electron 45 binds global shortcuts on GNOME/KDE Wayland through the
 // GlobalShortcuts portal, which identifies the app by its desktop file name:
-// it must name the .desktop file the Linux packages install, or GNOME denies
-// every bind without telling the app.
-test("package.json desktopName names the .desktop file the Linux packages install", () => {
+// it must be a reverse-DNS id and name the .desktop file the Linux packages
+// install, or GNOME 50 denies every bind without telling the app.
+test("package.json desktopName is the reverse-DNS appId and names the .desktop file the Linux packages install", () => {
   const pkg = JSON.parse(readText("package.json"));
   const builder = readText("electron-builder.yml");
-  // electron-builder names the deb's desktop file after the executable, which
-  // defaults to package.json's name, unless linux.executableName overrides it
-  // or linux.syncDesktopName renames it after desktopName.
+  const appId = builder.match(/^appId: (\S+)$/m)?.[1];
+  assert.match(appId ?? "", /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){2,}$/i, "reverse-DNS");
+  assert.strictEqual(pkg.desktopName, `${appId}.desktop`);
+  // linux.syncDesktopName names the installed entry after desktopName (by
+  // default electron-builder names it after the executable). The executable
+  // keeps package.json's name: `earheart` on PATH, the entry's Icon and the
+  // deb's `earheart --stats` action.
+  assert.match(builder, /^linux:\n(?: {2}.*\n|\n)*? {2}syncDesktopName: true$/m);
   assert.doesNotMatch(builder, /^\s*executableName:/m);
-  assert.doesNotMatch(builder, /^\s*syncDesktopName:/m);
-  assert.strictEqual(pkg.desktopName, `${pkg.name}.desktop`);
-  // The window's app_id / WM_CLASS follows desktopName; the entry must agree.
-  assert.match(builder, /^\s*StartupWMClass: earheart$/m);
+  // The window's app_id / WM_CLASS follows desktopName, and so does the
+  // entry's StartupWMClass unless something overrides it.
+  assert.doesNotMatch(builder, /^\s*StartupWMClass:/m);
+  // The autostart entry (main/autostart.js) uses the same name.
+  assert.match(
+    readText("main", "autostart.js"),
+    new RegExp(`LINUX_DESKTOP_FILE = "${pkg.desktopName.replace(/\./g, "\\.")}"`)
+  );
 });

@@ -17,7 +17,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 
-const LINUX_DESKTOP_FILE = "earheart.desktop";
+// The app's desktop id (package.json desktopName, the entry the Linux
+// packages install). Releases before it was a reverse-DNS id wrote the
+// autostart entry as earheart.desktop; migrateLinuxEntry() moves that one.
+const LINUX_DESKTOP_FILE = "dev.cleanunicorn.earheart.desktop";
+const LEGACY_LINUX_DESKTOP_FILE = "earheart.desktop";
 
 // Arguments the login item launches with, so login lands in the tray (not a
 // window). Shared by the set and get calls below: on Windows
@@ -64,9 +68,44 @@ function linuxDesktopEntry(command = linuxLaunchCommand()) {
   ].join("\n");
 }
 
-function linuxAutostartPath() {
+function linuxAutostartPath(name = LINUX_DESKTOP_FILE) {
   const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-  return path.join(configHome, "autostart", LINUX_DESKTOP_FILE);
+  return path.join(configHome, "autostart", name);
+}
+
+const legacyAutostartPath = () => linuxAutostartPath(LEGACY_LINUX_DESKTOP_FILE);
+
+function unlinkIfPresent(file) {
+  try {
+    fs.unlinkSync(file);
+  } catch (err) {
+    // Already absent is success — nothing to remove.
+    if (err.code !== "ENOENT") throw err;
+  }
+}
+
+// Move an entry an earlier release wrote under the legacy name to the current
+// one, as it is: a user's "off" (Hidden=true, X-GNOME-Autostart-enabled=false)
+// is an edit inside it and must survive. Beside an entry under the current
+// name the legacy one is only removed, or Earheart would start twice at login
+// (and the second, a --hidden relaunch, would open Settings). Idempotent; runs
+// before the state is read or written. Never throws: a legacy entry left in
+// place still launches, and linuxIsEnabled() still reads it.
+// → "none" | "renamed" | "removed" | "failed"
+function migrateLinuxEntry({ platform = process.platform } = {}) {
+  if (platform !== "linux") return "none";
+  const legacy = legacyAutostartPath();
+  try {
+    if (!fs.existsSync(legacy)) return "none";
+    if (fs.existsSync(linuxAutostartPath())) {
+      fs.unlinkSync(legacy);
+      return "removed";
+    }
+    fs.renameSync(legacy, linuxAutostartPath());
+    return "renamed";
+  } catch {
+    return "failed";
+  }
 }
 
 // Whether an XDG autostart entry will actually launch. Desktop tools turn one
@@ -90,13 +129,17 @@ function linuxEntryEnabled(text) {
   return true;
 }
 
+// The entry under the current name, else one a failed migration left under
+// the legacy name: either launches at login.
 function linuxIsEnabled(read = (file) => fs.readFileSync(file, "utf8")) {
-  try {
-    return linuxEntryEnabled(read(linuxAutostartPath()));
-  } catch (err) {
-    if (err.code === "ENOENT") return false;
-    throw err;
+  for (const file of [linuxAutostartPath(), legacyAutostartPath()]) {
+    try {
+      return linuxEntryEnabled(read(file));
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
   }
+  return false;
 }
 
 function applyLinux(enabled) {
@@ -105,13 +148,10 @@ function applyLinux(enabled) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, linuxDesktopEntry());
   } else {
-    try {
-      fs.unlinkSync(file);
-    } catch (err) {
-      // Already absent is success — nothing to remove.
-      if (err.code !== "ENOENT") throw err;
-    }
+    unlinkIfPresent(file);
   }
+  // One entry, under the current name, whichever way the setting went.
+  unlinkIfPresent(legacyAutostartPath());
 }
 
 // Set whether Earheart launches at login. Idempotent. Called when the user
@@ -119,6 +159,7 @@ function applyLinux(enabled) {
 // choice made in the OS.
 function apply(enabled) {
   if (process.platform === "linux") {
+    migrateLinuxEntry();
     applyLinux(enabled);
     return;
   }
@@ -159,7 +200,10 @@ function wasOpenedAtLogin({ platform = process.platform, getSettings = () => app
 // Whether autostart is currently registered with the OS. Used as the source of
 // truth so the settings UI reflects reality even if it drifted.
 function isEnabled() {
-  if (process.platform === "linux") return linuxIsEnabled();
+  if (process.platform === "linux") {
+    migrateLinuxEntry();
+    return linuxIsEnabled();
+  }
   return loginItemEnabled(app.getLoginItemSettings({ args: LOGIN_ITEM_ARGS }));
 }
 
@@ -182,6 +226,7 @@ module.exports = {
   reconcile,
   linuxEntryEnabled,
   linuxIsEnabled,
+  migrateLinuxEntry,
   wasOpenedAtLogin,
   // Exported for unit tests (pure, no Electron).
   loginItemEnabled,

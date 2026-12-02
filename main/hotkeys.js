@@ -3,10 +3,12 @@
 // Electron's globalShortcut grabs keys directly on Windows, macOS and
 // Linux/X11. Wayland allows no direct grabs; there Electron (45+) binds
 // through the org.freedesktop.portal.GlobalShortcuts portal, which knows the
-// app by package.json's desktopName (earheart.desktop, the entry the .deb
-// installs). GNOME asks the user to approve the keys once; KDE binds silently.
-// A bind the portal refuses (no matching installed .desktop file, the prompt
-// declined) can still report success here. Where the portal is missing or
+// app by package.json's desktopName (dev.cleanunicorn.earheart.desktop, the
+// reverse-DNS appId and the entry the .deb installs; GNOME 50 refuses binds
+// for an id that isn't reverse-DNS). GNOME asks the user to approve the keys
+// once per app id, so users of releases that used earheart.desktop are asked
+// again once; KDE binds silently. A bind the portal refuses (no matching
+// installed .desktop file, the prompt declined) can still report success here. Where the portal is missing or
 // refuses (Sway, an AppImage with no installed entry), bind a system shortcut to
 // `earheart --toggle` (and `earheart --pause`, `earheart --discard`) instead —
 // the second instance forwards the action to the running app and exits (see
