@@ -274,21 +274,28 @@ $("commands-hotkey-clear").addEventListener("click", () => {
 function renderCommandsEngine() {
   const remote = $("commands-engine").value === "remote";
   $("commands-remote").hidden = !remote;
-  $("commands-engine-hint").textContent = remote
-    ? ""
-    : "Runs on this computer with the Cleanup model, so nothing leaves it. Download the model in Cleanup.";
+  $("commands-engine-hint").textContent = remote ? "" : i18n.t("rt.commandsLocalHint");
 }
 $("commands-engine").addEventListener("change", renderCommandsEngine);
+i18n.onChange(renderCommandsEngine);
 
 // What this OS can do, from main (settings:get commandCapabilities).
+// The reasons are main's own text; only the framing here is translated.
+let lastCommandCapabilities = null;
 function renderCommandCapabilities(caps) {
   if (!caps) return;
+  lastCommandCapabilities = caps;
   const parts = [];
-  if (!caps.capture?.ok) parts.push(`Reading a selection isn't available: ${caps.capture?.reason || "unsupported"}.`);
-  if (!caps.apply?.ok) parts.push(`${caps.apply?.reason || "Replacing the selection isn't available."}`);
-  if (platform !== "darwin") parts.push("Password fields can't be detected on this system: don't run a command with one focused.");
+  if (!caps.capture?.ok) {
+    parts.push(caps.capture?.reason
+      ? i18n.t("rt.commandsCaptureUnavailable", { reason: caps.capture.reason })
+      : i18n.t("rt.commandsCaptureUnsupported"));
+  }
+  if (!caps.apply?.ok) parts.push(caps.apply?.reason || i18n.t("rt.commandsApplyUnavailable"));
+  if (platform !== "darwin") parts.push(i18n.t("rt.commandsPasswordWarning"));
   $("commands-capabilities").textContent = parts.join(" ");
 }
+i18n.onChange(() => renderCommandCapabilities(lastCommandCapabilities));
 
 /* ---------- background audio ---------- */
 
@@ -353,7 +360,7 @@ async function loadMicrophones() {
       }
       const option = document.createElement("option");
       option.value = d.deviceId;
-      option.textContent = d.label || `Microphone ${select.length}`;
+      option.textContent = d.label || i18n.t("rt.microphoneNumbered", { n: String(select.length) });
       select.appendChild(option);
     });
     if (
@@ -363,8 +370,7 @@ async function loadMicrophones() {
       const configured = select.querySelector(`option[value="${CSS.escape(current.audio.deviceId)}"]`);
       if (configured) {
         configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-        status.textContent =
-          "Saved microphone not found. Dictation can temporarily use the system default; this selection stays saved.";
+        status.textContent = i18n.t("rt.savedMicrophoneNotFound");
       }
     }
     if (typeof onMicrophonesListed === "function") onMicrophonesListed(devices);
@@ -405,7 +411,7 @@ function renderMicPolicy() {
     return;
   }
   if (!micDevices.some((d) => d.label)) {
-    status.textContent = "Currently: decided when you start dictating.";
+    status.textContent = i18n.t("rt.micCurrentlyUndecided");
     return;
   }
   const picked = resolveMicrophone({
@@ -417,9 +423,12 @@ function renderMicPolicy() {
     records: micClasses?.records || [],
   });
   status.textContent = picked.notice
-    ? `Currently: ${picked.notice.replace(/^./, (c) => c.toLowerCase())}.`
-    : `Currently: ${picked.label || "system default"}.`;
+    ? i18n.t("rt.micCurrently", { name: picked.notice.replace(/^./, (c) => c.toLocaleLowerCase(i18n.locale)) })
+    : picked.label
+      ? i18n.t("rt.micCurrently", { name: picked.label })
+      : i18n.t("rt.micCurrentlySystemDefault");
 }
+i18n.onChange(renderMicPolicy);
 
 async function initMicrophonePolicy() {
   // The native picker needs permission for device labels. Start discovery
@@ -817,10 +826,8 @@ function renderPromptOffer() {
   box.hidden = !promptOffer;
   if (!promptOffer) return;
   const custom = promptOffer.kind === "custom";
-  $("prompt-offer-text").textContent = custom
-    ? "It is tuned for code dictation. You've edited yours, so it wasn't changed — here is what the new default changes:"
-    : "It is tuned for code dictation: a spoken symbol said twice, like “dot dot slash”, becomes code (../) instead of being dropped as a stutter. Yours is the previous default.";
-  $("prompt-offer-keep").textContent = custom ? "Keep mine" : "Keep the previous one";
+  $("prompt-offer-text").textContent = custom ? i18n.t("rt.promptOfferCustom") : i18n.t("rt.promptOfferDefault");
+  $("prompt-offer-keep").textContent = custom ? i18n.t("rt.promptOfferKeepMine") : i18n.t("rt.promptOfferKeepPrevious");
   const diff = $("prompt-offer-diff");
   diff.hidden = !custom;
   diff.replaceChildren();
@@ -830,18 +837,19 @@ function renderPromptOffer() {
       const row = document.createElement("span");
       row.className = d.op;
       row.textContent = d.op === "skip"
-        ? `  … ${d.count} unchanged line${d.count === 1 ? "" : "s"}`
+        ? `  … ${i18n.t("rt.unchangedLines", { count: d.count })}`
         : marks[d.op] + d.line;
       diff.append(row);
     }
   }
 }
+i18n.onChange(renderPromptOffer);
 
 async function answerPromptOffer(decision) {
   $("prompt-offer-status").textContent = "";
   const result = await earheart.invoke("cleanup:prompt-offer", { decision });
   if (!result?.ok) {
-    $("prompt-offer-status").textContent = `Couldn't save that: ${result?.error || "unknown error"}`;
+    $("prompt-offer-status").textContent = i18n.t("rt.couldntSaveThat", { error: result?.error || i18n.t("rt.unknownError") });
     return;
   }
   // Saved by main already, so the field and its unsaved-changes baseline both
@@ -873,11 +881,24 @@ function renderVocabPacks(enabled) {
     input.value = pack.id;
     input.checked = on.has(pack.id);
     input.addEventListener("change", updateVocabCount);
-    label.append(input, ` ${pack.label} (${Math.min(pack.terms.length, PACK_TERMS_MAX)} terms)`);
+    label.append(input, vocabPackText(pack));
     box.append(label);
   }
   updateVocabCount();
 }
+
+function vocabPackText(pack) {
+  return ` ${i18n.t("rt.vocabPackLabel", { label: pack.label, count: Math.min(pack.terms.length, PACK_TERMS_MAX) })}`;
+}
+
+// Relabel in place: the checkboxes themselves are tracked for unsaved edits.
+i18n.onChange(() => {
+  for (const input of $("vocab-packs").querySelectorAll("input")) {
+    const pack = VOCAB_PACKS.find((p) => p.id === input.value);
+    if (pack && input.nextSibling) input.nextSibling.textContent = vocabPackText(pack);
+  }
+  updateVocabCount();
+});
 
 function collectVocabPacks() {
   return [...$("vocab-packs").querySelectorAll("input:checked")].map((input) => input.value);
@@ -889,9 +910,9 @@ function updateVocabCount() {
   const user = vocabularyTerms($("cleanup-dictionary").value.split("\n"));
   const total = mergePromptTerms(user, collectVocabPacks()).length;
   const problem = dictionaryProblem(user);
-  $("vocab-count").textContent = problem ||
-    `${user.length} of ${VOCAB_LIMITS.terms} terms in your list; ${total} in the cleanup prompt` +
-    ` (up to ${PROMPT_TERMS_MAX}).`;
+  $("vocab-count").textContent = problem || i18n.t("rt.vocabCount", {
+    count: user.length, limit: VOCAB_LIMITS.terms, total, max: PROMPT_TERMS_MAX,
+  });
   $("vocab-count").classList.toggle("err", Boolean(problem));
 }
 $("cleanup-dictionary").addEventListener("input", updateVocabCount);
@@ -926,7 +947,7 @@ function applySettingsChange({ previous, current: saved }) {
     if (focused) field.setSelectionRange(...caret);
     current.cleanup.dictionary = merged;
     baseline.dictionary = [...saved.dictionary];
-    flipped.push("Dictionary updated with saved spellings.");
+    flipped.push(i18n.t("rt.dictionaryUpdatedElsewhere"));
   }
   if (Array.isArray(saved.aliases) && JSON.stringify(previous.aliases) !== JSON.stringify(saved.aliases)) {
     // Another window (the correction window) added aliases. Append the ones
@@ -948,7 +969,7 @@ function applySettingsChange({ previous, current: saved }) {
       const text = formatAliases(added);
       field.value = field.value.trim() ? `${field.value.replace(/\n+$/, "")}\n${text}` : text;
       if (focused) field.setSelectionRange(...caret);
-      flipped.push("Always replace updated with saved aliases.");
+      flipped.push(i18n.t("rt.aliasesUpdatedElsewhere"));
     }
     const parsed = collectAliases();
     current.cleanup.aliases = Array.isArray(parsed) ? mergeAliases(baseline.aliases, parsed, saved.aliases) : saved.aliases;
@@ -963,7 +984,7 @@ function applySettingsChange({ previous, current: saved }) {
       current.snippets = SnippetsLib.mergeSnippets(baseline.snippets, snippetsList(), saved.snippets);
       baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
       renderSnippets();
-      flipped.push("Snippets updated with saved changes.");
+      flipped.push(i18n.t("rt.snippetsUpdatedElsewhere"));
     } catch {
       // Surfaces as an error on Save.
     }
@@ -995,7 +1016,7 @@ function applySettingsChange({ previous, current: saved }) {
     const preserveEdit = !unchangedSinceSave($("updates-remind"));
     if (!preserveEdit && $("updates-remind").checked !== remind) {
       flipped.push(
-        remind ? "Update reminders turned on elsewhere." : "Update reminders turned off from the update prompt."
+        remind ? i18n.t("rt.remindersOnElsewhere") : i18n.t("rt.remindersOffFromPrompt")
       );
     }
     if (!preserveEdit) $("updates-remind").checked = remind;
@@ -1054,18 +1075,18 @@ const settingsChangesReady = followSettingsChanges(applySettingsChange);
 function keyStorageNote(section, value) {
   if (!keyStorage) return "";
   if (keyStorage.unreadable?.includes(section) && !value) {
-    return "Your saved key couldn't be decrypted — the system keyring may be locked or was reset. Enter the key again.";
+    return i18n.t("rt.keyUnreadable");
   }
   if (keyStorage.unencrypted?.includes(section) && !value) return i18n.t("settings.keyNotEncrypted");
   if (keyStorage.secure) {
-    if (platform === "darwin") return "Saved encrypted with your macOS Keychain.";
-    if (platform === "win32") return "Saved encrypted with your Windows account.";
-    return "Saved encrypted with your system keyring.";
+    if (platform === "darwin") return i18n.t("rt.keyEncryptedMac");
+    if (platform === "win32") return i18n.t("rt.keyEncryptedWindows");
+    return i18n.t("rt.keyEncryptedKeyring");
   }
   if (platform === "linux") {
-    return "Saved unencrypted: no system keyring (such as GNOME Keyring or KWallet) is available. The settings file is readable only by your user account. Set up a keyring and restart Earheart to encrypt the key.";
+    return i18n.t("rt.keyUnencryptedLinux");
   }
-  return "Saved unencrypted: your system's secure storage isn't available. The settings file is readable only by your user account.";
+  return i18n.t("rt.keyUnencrypted");
 }
 
 const KEY_SECTIONS = ["stt", "cleanup", "commands"];
@@ -1183,25 +1204,26 @@ function renderHotkeyStatus(status) {
 // Without this a typed 9999 would quietly become 240.
 function limitAdjustments(saved, sent) {
   const fields = [
-    { id: "max-seconds", label: "Max dictation length", unit: "s", value: saved.audio?.maxRecordingSeconds },
-    { id: "idle-unload", label: "Idle unload", unit: "min", value: saved.engines?.idleUnloadMinutes },
-    { id: "recordings-days", label: "Delete recordings after", unit: "days", value: saved.recordings?.maxAgeDays },
-    { id: "recordings-mb", label: "Keep at most", unit: "MB", value: saved.recordings?.maxMegabytes },
-    { id: "typing-wpm", label: "Typing speed", unit: "WPM", value: saved.usage?.typingWpm },
+    { id: "max-seconds", labelKey: "rt.limitMaxSeconds", value: saved.audio?.maxRecordingSeconds },
+    { id: "idle-unload", labelKey: "rt.limitIdleUnload", value: saved.engines?.idleUnloadMinutes },
+    { id: "recordings-days", labelKey: "rt.limitRecordingsDays", value: saved.recordings?.maxAgeDays },
+    { id: "recordings-mb", labelKey: "rt.limitRecordingsMb", value: saved.recordings?.maxMegabytes },
+    { id: "typing-wpm", labelKey: "rt.limitTypingWpm", value: saved.usage?.typingWpm },
   ];
   return fields
     .filter(({ id, value }) => {
       const typed = sent.get($(id)).value.trim();
       return typed !== "" && Number(typed) !== value;
     })
-    .map(({ id, label, unit, value }) => `${label} set to ${value} ${unit} (allowed ${$(id).min}–${$(id).max})`);
+    // Values as typed into the fields: no digit grouping.
+    .map(({ id, labelKey, value }) => i18n.t(labelKey, { value: String(value), min: $(id).min, max: $(id).max }));
 }
 
 // Start (or join) one model's download for Save, through the same row state a
 // Download click uses, and resolve with its outcome.
 async function saveDownload(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
-  if (!modelDownloads.has(key)) modelDownloads.set(key, { fraction: 0, message: "Downloading…" });
+  if (!modelDownloads.has(key)) modelDownloads.set(key, { fraction: 0, message: i18n.t("rt.downloadingEllipsis") });
   renderManage(kind);
   $(`${kind}-model-manage`).scrollIntoView({ block: "nearest" });
   try {
@@ -1229,12 +1251,16 @@ async function downloadSelectedModels(save) {
     const [needed] = ModelSave.missing(next, modelStatus);
     if (!needed) return next;
     const key = modelDownloadKey(needed.kind, needed.modelId);
-    if (finished.has(key)) throw new Error(`${needed.label}: downloaded, but still not available`);
+    if (finished.has(key)) throw new Error(i18n.t("rt.modelStillUnavailable", { label: needed.label }));
     save.textContent = i18n.t("rt.downloadingLabelBeforeSaving", { label: needed.label });
     save.className = "status";
     const result = await saveDownload(needed.kind, needed.modelId);
     if (!result?.ok) {
-      throw new Error(`${needed.label}: ${result?.cancelled ? "Download cancelled" : result?.error || "Download failed"}`);
+      throw new Error(result?.cancelled
+        ? i18n.t("rt.modelDownloadCancelled", { label: needed.label })
+        : result?.error
+          ? i18n.t("rt.modelDownloadError", { label: needed.label, error: result.error })
+          : i18n.t("rt.modelDownloadFailed", { label: needed.label }));
     }
     finished.add(key);
   }
@@ -1386,7 +1412,7 @@ async function saveSettings() {
   save.textContent = i18n.t("rt.saving");
   save.className = "status";
   if (snippetEditorDirty()) {
-    save.textContent = "Not saved — add or cancel the snippet you're editing first.";
+    save.textContent = i18n.t("rt.notSavedSnippetOpen");
     save.className = "status err";
     saveButton.disabled = false;
     return;
@@ -1487,15 +1513,19 @@ async function saveSettings() {
       // Save never closes the window (#298): a window that vanished on its own
       // read as a crash. "Saved" stays until the form is edited again; Close
       // dismisses the window.
-      const saved = adjusted.length ? `Saved — ${adjusted.join("; ")}` : "Saved";
+      // Whole sentences per case: a translated "Saved" is never spliced into
+      // another message.
+      const adjustments = adjusted.join("; ");
       if (editedWhileSaving) {
         // What was sent is saved; the edits since are not. Say so, and take no
         // snapshot that would vouch for them.
-        save.textContent = i18n.t("rt.savedChangesMadeWhileSaving", { saved });
+        save.textContent = adjusted.length
+          ? i18n.t("rt.savedAdjustedEditedWhileSaving", { adjustments })
+          : i18n.t("rt.savedEditedWhileSaving");
         save.className = "status";
         savedForm = null;
       } else {
-        save.textContent = saved;
+        save.textContent = adjusted.length ? i18n.t("rt.savedAdjusted", { adjustments }) : i18n.t("rt.saved");
         save.className = "status ok";
         savedForm = formState();
       }

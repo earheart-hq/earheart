@@ -124,6 +124,23 @@ app.whenReady().then(async () => {
     check("markup in them stays inert", await run(`!document.querySelector("pre img, pre b, pre i, pre u") && window.__pwned === undefined`));
     check("a local command shows no remote-service notice", await run('document.getElementById("remote-note").hidden'));
     check("Apply and Copy are offered once there is a valid result", await run('!document.getElementById("apply").hidden && !document.getElementById("apply").disabled && !document.getElementById("copy").hidden'));
+    // The card loads the i18n client: a locale change retexts the static copy
+    // and redraws what the card set itself (title, phase), without losing the
+    // result. The draft Romanian catalog is registered in this page only.
+    const retexted = JSON.parse(await run(`(() => {
+      EarheartLocales.ro = ${JSON.stringify(require("../renderer/locales/ro.js"))};
+      i18n.apply({ locale: "ro", rev: 1e9 });
+      const text = (id) => document.getElementById(id).textContent;
+      const out = { lang: document.documentElement.lang, title: text("title"), phase: text("phase"),
+        apply: text("apply"), output: text("output") };
+      i18n.apply({ locale: "en", rev: 1e9 + 1 });
+      out.back = text("title");
+      return JSON.stringify(out);
+    })()`));
+    check("the card follows the UI language and redraws its own text",
+      retexted.lang === "ro" && retexted.title === "Rescrie selecția" && retexted.phase === "Verifică rezultatul înainte de a-l folosi" &&
+        retexted.apply === "Înlocuiește selecția" && retexted.output === OUTPUT && retexted.back === "Rewrite selection",
+      JSON.stringify(retexted));
 
     // ---- 3: copy, then drifted apply, then a good apply ----
     await run('document.getElementById("copy").click()');

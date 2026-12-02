@@ -17,6 +17,11 @@
 // Chromium's aliases for "whatever the OS routes to". They are not devices.
 const PSEUDO_DEVICE_IDS = ["default", "communications"];
 
+// The window's i18n client, or main's controller under Node (tests).
+function micPolicyI18n() {
+  return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
+}
+
 function isPseudoDevice(device) {
   return PSEUDO_DEVICE_IDS.includes(device?.deviceId);
 }
@@ -125,10 +130,10 @@ function resolveMicrophone(input = {}) {
     // The preferred class is absent: a Bluetooth-only or virtual-only machine
     // must still record. The system default is the one choice the OS vouches
     // for; say so.
-    const why = classified.every((d) => excludedByPreference(d, prefs) === "bluetooth")
-      ? "Only Bluetooth microphones found"
-      : "No eligible microphone found";
-    return { deviceId: "", source: "fallback", notice: `${why} — using system default` };
+    const notice = classified.every((d) => excludedByPreference(d, prefs) === "bluetooth")
+      ? micPolicyI18n().t("mic.onlyBluetooth")
+      : micPolicyI18n().t("mic.noEligible");
+    return { deviceId: "", source: "fallback", notice };
   }
   const osDefault = osDefaultDevice(devices, classified);
   if (osDefault && eligible.includes(osDefault)) {

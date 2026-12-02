@@ -316,7 +316,12 @@ const DONE_TITLE_KEY = {
   "clipboard-changed": "overlay.done.clipboardChanged",
 };
 
+// What setStatus last put on the card, so a language change can put it back
+// (i18n-client resets the marked status line and keys to their defaults).
+let shownStatus = null;
+
 function setStatus(status, title, detail) {
+  shownStatus = { status, title, detail };
   card.dataset.status = status;
   document.getElementById("raw-reason").hidden = true;
   takeActions.hidden = true;
@@ -1679,12 +1684,25 @@ earheart.on("updates:prompt", (payload) => {
 });
 
 // A language change repaints what is on the card in place: the settled
-// pipeline status and the update prompt. An active capture keeps running and
-// its status line is refreshed by its next state change.
+// pipeline status, an active capture's status line and keys, and the update
+// prompt. The capture itself keeps running untouched. Anything that can't be
+// re-derived is put back as it was (the static defaults just replaced it).
 i18n.onChange(() => {
-  if (lastPipelineStatus && card.dataset.status === lastPipelineStatus.status) onPipelineStatus(lastPipelineStatus);
+  repaintStatus();
   if (updatePrompt) renderUpdatePrompt();
 });
+
+function repaintStatus() {
+  // Nothing set yet: the static defaults the client just applied are right.
+  if (!shownStatus) return;
+  const status = card.dataset.status;
+  if (lastPipelineStatus && status === lastPipelineStatus.status) onPipelineStatus(lastPipelineStatus);
+  else if (status === "starting") setStatus("starting", tr("overlay.startingMic"), shownStatus.detail);
+  else if (status === "recording" && recording) setStatus("recording", listeningTitle(recording), shownStatus.detail);
+  else if (status === "paused" && recording) {
+    setStatus("paused", tr("overlay.paused"), recording.microphoneNotice || tr("overlay.pressPlay"));
+  } else setStatus(shownStatus.status, shownStatus.title, shownStatus.detail);
+}
 
 updateNow.addEventListener("click", () => {
   const action = actionFor(updatePrompt || {});

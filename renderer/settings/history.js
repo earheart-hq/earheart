@@ -21,7 +21,7 @@ function historyCopyButton(label, value, report) {
       if (!result.ok) throw new Error(result.error);
       button.textContent = i18n.t("rt.copied");
       setTimeout(() => (button.textContent = label), 1200);
-    } catch (err) { report(`Could not copy: ${err.message}`); }
+    } catch (err) { report(i18n.t("history.copyFailed", { message: err.message })); }
   });
   return button;
 }
@@ -101,7 +101,7 @@ async function renderHistoryPage(request) {
 
   if (!res?.ok) {
     pager.hidden = true;
-    historyNotice(`Could not search History: ${res?.error || "unknown error"}`);
+    historyNotice(i18n.t("history.searchFailed", { error: res?.error || i18n.t("rt.unknownError") }));
     restoreHistoryFocus(list, focus);
     return;
   }
@@ -112,7 +112,7 @@ async function renderHistoryPage(request) {
   pager.hidden = pages <= 1;
 
   if (res.total === 0) {
-    historyNotice(res.all === 0 || !query.trim() ? "No transcriptions yet." : `No transcriptions match “${query.trim()}”.`);
+    historyNotice(res.all === 0 || !query.trim() ? i18n.t("history.empty") : i18n.t("history.noMatch", { query: query.trim() }));
     restoreHistoryFocus(list, focus);
     return;
   }
@@ -143,7 +143,7 @@ async function renderHistoryPage(request) {
     const report = (message) => { feedback.textContent = message; };
     const actions = document.createElement("span");
     actions.className = "actions";
-    actions.append(historyCopyButton("Copy", item.text, report));
+    actions.append(historyCopyButton(i18n.t("history.copy"), item.text, report));
     const correct = document.createElement("button");
     correct.textContent = i18n.t("rt.correct");
     correct.addEventListener("click", async () => {
@@ -155,7 +155,7 @@ async function renderHistoryPage(request) {
     });
     actions.append(correct);
     if (item.cleaned && typeof item.raw === "string" && item.raw !== item.text) {
-      const copyOriginal = historyCopyButton("Copy original", item.raw, report);
+      const copyOriginal = historyCopyButton(i18n.t("history.copyOriginal"), item.raw, report);
       copyOriginal.title = i18n.t("rt.copyTheTranscriptBeforeCleanup");
       actions.append(copyOriginal);
     }
@@ -179,7 +179,7 @@ async function renderHistoryPage(request) {
       more.setAttribute("aria-expanded", "false");
       more.addEventListener("click", () => {
         const open = li.classList.toggle("expanded");
-        more.textContent = open ? "Show less" : "Show more";
+        more.textContent = open ? i18n.t("history.showLess") : i18n.t("rt.showMore");
         more.setAttribute("aria-expanded", String(open));
       });
       actions.prepend(more);
@@ -214,12 +214,12 @@ function releasePlayer() {
 // What a failed recording action tells the user, by the error main returned.
 function recordingError(code) {
   switch (code) {
-    case "missing": return "This recording is no longer kept.";
-    case "unreadable": return "This recording can't be read: it is damaged, or the key that protects it isn't available. You can delete it.";
-    case "insecure": return "Recordings can't be read without the system keyring.";
-    case "busy": return "Another retranscription is still running. Try again when it finishes.";
-    case "dictating": return "Finish the current dictation, then try again.";
-    default: return `Something went wrong (${code}).`;
+    case "missing": return i18n.t("history.recordingMissing");
+    case "unreadable": return i18n.t("history.recordingUnreadable");
+    case "insecure": return i18n.t("history.recordingInsecure");
+    case "busy": return i18n.t("history.retranscribeBusy");
+    case "dictating": return i18n.t("history.finishDictation");
+    default: return i18n.t("history.somethingWentWrong", { code });
   }
 }
 
@@ -248,14 +248,14 @@ function recordingButtons(item, li, report) {
     // Another Play, a delete or a clear came first, or the card was redrawn
     // away while this loaded: it isn't wanted any more.
     if (ticket !== playGeneration || !li.isConnected) return;
-    if (!res?.ok) return report(recordingError(res?.error || "unknown error"));
+    if (!res?.ok) return report(recordingError(res?.error || i18n.t("rt.unknownError")));
     const url = URL.createObjectURL(new Blob([res.wav], { type: "audio/wav" }));
     const audio = document.createElement("audio");
     audio.className = "player";
     audio.controls = true; // play, pause and seek
     audio.preload = "auto";
     audio.src = url;
-    audio.setAttribute("aria-label", "Recording of this transcription");
+    audio.setAttribute("aria-label", i18n.t("history.recordingLabel"));
     audio.addEventListener("error", () => {
       if (activePlayer?.audio === audio) { releasePlayer(); report(recordingError("unreadable")); }
     });
@@ -282,7 +282,7 @@ function recordingButtons(item, li, report) {
     if (res?.ok || res?.cancelled) return;
     report(res?.error === "missing" || res?.error === "unreadable" || res?.error === "insecure"
       ? recordingError(res.error)
-      : `Couldn't save the file (${res?.error || "unknown error"}). Choose another folder and try again.`);
+      : i18n.t("history.exportFailed", { error: res?.error || i18n.t("rt.unknownError") }));
   });
 
   const again = document.createElement("button");
@@ -304,11 +304,11 @@ function recordingButtons(item, li, report) {
     if (!res?.ok && !res?.retry) {
       again.disabled = false;
       again.textContent = i18n.t("rt.retranscribe");
-      report(recordingError(res?.error || "unknown error"));
+      report(recordingError(res?.error || i18n.t("rt.unknownError")));
     } else if (res?.ok === false) {
       again.disabled = false;
       again.textContent = i18n.t("rt.retranscribe");
-      report(`Couldn't save the retranscription (${res.error}).`);
+      report(i18n.t("history.retranscribeSaveFailed", { error: res.error }));
     }
   });
   return [play, exportButton, again];
@@ -323,15 +323,15 @@ function retryBlock(item, report) {
   box.className = "retry";
   const head = document.createElement("div");
   head.className = "retry-head";
-  const when = retry.at ? new Date(retry.at).toLocaleString() : "";
+  const when = retry.at ? new Date(retry.at).toLocaleString(i18n.locale) : "";
   if (retry.status === "done") {
     head.textContent = `${i18n.t("rt.retranscribedWhen", { when })}${retry.cleaned ? i18n.t("rt.tagCleaned") : ""}${retry.incomplete ? i18n.t("rt.tagIncomplete") : ""}`;
     const text = document.createElement("div");
     text.className = "retry-text";
-    text.textContent = retry.text || "(no speech found)";
+    text.textContent = retry.text || i18n.t("history.noSpeech");
     box.append(head, text);
     if (retry.text) {
-      const copy = historyCopyButton("Copy retranscription", retry.text, report);
+      const copy = historyCopyButton(i18n.t("history.copyRetranscription"), retry.text, report);
       copy.classList.add("retry-copy");
       box.append(copy);
     }
@@ -339,7 +339,7 @@ function retryBlock(item, report) {
     head.textContent = i18n.t("rt.retranscriptionWhenWasCancelledBy", { when });
     box.append(head);
   } else {
-    head.textContent = `Retranscription ${when} failed: ${retry.error || "unknown error"}`;
+    head.textContent = i18n.t("history.retranscribeFailed", { when, error: retry.error || i18n.t("rt.unknownError") });
     box.append(head);
   }
   return box;
@@ -375,25 +375,25 @@ async function renderRecordingsStatus() {
   // Fail closed: no secure storage, no turning it on (main refuses too).
   keep.disabled = !status.secure && !keep.checked;
   const reasons = [];
-  if (!status.secure) reasons.push(status.reason || "Secure storage isn't available, so recordings can't be kept.");
-  else if (!historyOn) reasons.push("Turn on History to keep recordings: each one is kept with its transcription.");
+  if (!status.secure) reasons.push(status.reason || i18n.t("history.recordingsInsecure"));
+  else if (!historyOn) reasons.push(i18n.t("history.recordingsNeedHistory"));
   reason.textContent = reasons.join(" ");
   reason.hidden = reasons.length === 0;
 
   $("recordings-usage").textContent = status.count
-    ? `${status.count} recording${status.count === 1 ? "" : "s"} · ${formatMegabytes(status.bytes)}`
-    : "No recordings kept";
+    ? i18n.t("history.recordingsUsage", { count: status.count, size: formatMegabytes(status.bytes) })
+    : i18n.t("history.noRecordings");
   $("recordings-clear").disabled = status.count === 0 && status.key !== "lost" && status.key !== "locked";
 
   const problems = [];
-  if (status.key === "locked") problems.push("Kept recordings can't be read: the system keyring that protects them is locked or was replaced. Unlock it, then restart Earheart to play them again; otherwise delete them to keep new ones.");
-  if (status.key === "lost") problems.push("The key for kept recordings is missing, so they can't be read. Delete all recordings to start keeping new ones.");
+  if (status.key === "locked") problems.push(i18n.t("history.keyLocked"));
+  if (status.key === "lost") problems.push(i18n.t("history.keyLost"));
   if (status.lastError && !["insecure", "locked", "lost"].includes(status.lastError.code)) {
     problems.push(status.lastError.code === "too-large"
-      ? "The last recording was bigger than the size limit, so it wasn't kept. Its transcription is in History."
+      ? i18n.t("history.lastTooLarge")
       : status.lastError.code === "over-limit"
-        ? "The last recording wasn't kept: older recordings over the size limit couldn't be deleted (something may be holding them open). Its transcription is in History."
-        : `The last recording couldn't be kept (${status.lastError.code}). Check free disk space; its transcription is in History.`);
+        ? i18n.t("history.lastOverLimit")
+        : i18n.t("history.lastNotKept", { code: status.lastError.code }));
   }
   const line = $("recordings-status");
   line.textContent = problems.join(" ");
@@ -401,7 +401,7 @@ async function renderRecordingsStatus() {
 }
 
 $("recordings-clear").addEventListener("click", async () => {
-  const question = "Delete all kept recordings? Transcriptions stay in History. This can't be undone.";
+  const question = i18n.t("history.clearRecordingsQuestion");
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
   releasePlayer();
   let res;
@@ -433,8 +433,8 @@ function historyDeleteButton(item, report) {
     report("");
     // Its kept recording goes with it (main/ipc.js history:delete): say so.
     const question = item.audio
-      ? "Delete this transcription and its kept recording? This can't be undone."
-      : "Delete this transcription? This can't be undone.";
+      ? i18n.t("history.deleteWithRecordingQuestion")
+      : i18n.t("history.deleteQuestion");
     if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
     // Deleted mid-playback: stop and release it before the audio goes.
     if (activePlayer?.id === item.id) releasePlayer();
@@ -448,7 +448,7 @@ function historyDeleteButton(item, report) {
     }
     if (res?.ok) {
       if (res.audioError) {
-        historyNoticeAfterDelete(`Deleted. Its recording couldn't be deleted yet (${res.audioError}); Earheart will try again.`);
+        historyNoticeAfterDelete(i18n.t("history.deletedRecordingKept", { error: res.audioError }));
       }
       renderHistory();
       return;
@@ -457,7 +457,7 @@ function historyDeleteButton(item, report) {
     // The card stays: so does the focus.
     if (document.activeElement === document.body) button.focus({ preventScroll: true });
     historyHeldFocus = null;
-    report(historyEntryDeleteError(res?.error || "unknown error"));
+    report(historyEntryDeleteError(res?.error || i18n.t("rt.unknownError")));
   });
   return button;
 }
@@ -487,25 +487,20 @@ $("history-older").addEventListener("click", () => {
 // the reason it failed: a file held open (Windows, an antivirus scan, a
 // backup) can be changed once it's let go; a refused write (permissions, a
 // locked file attribute) can't until that's fixed.
-function historyFileAdvice(code) {
-  return code === "EBUSY"
-    ? "Close anything that might be using the history file, such as a backup or antivirus scan, and try again."
-    : "Check that you can change files in Earheart's settings folder, then try again.";
-}
-
+// Whole sentences per reason, so a translation never splices fragments.
 function historyClearError(code) {
-  return `Couldn't delete the saved transcriptions, so they're still on this computer (${code}). ${historyFileAdvice(code)}`;
+  return code === "EBUSY" ? i18n.t("history.clearFailedBusy", { code }) : i18n.t("history.clearFailed", { code });
 }
 
 function historyEntryDeleteError(code) {
-  return `Couldn't delete this transcription, so it's still on this computer (${code}). ${historyFileAdvice(code)}`;
+  return code === "EBUSY" ? i18n.t("history.deleteFailedBusy", { code }) : i18n.t("history.deleteFailed", { code });
 }
 
 $("history-clear").addEventListener("click", async () => {
   // Unlike a removed model, cleared history is gone for good — gate it the
   // same way model removal already is. Every kept recording goes with it
   // (main/ipc.js history:clear), so the question says so.
-  const question = "Clear all saved transcriptions and any kept recordings? This can't be undone.";
+  const question = i18n.t("history.clearQuestion");
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
   const res = await invokeSafe("history:clear");
   // A failed delete left the transcripts on disk: say so, and keep showing
@@ -530,6 +525,12 @@ $("history-clear").addEventListener("click", async () => {
 // retranscription, a recording kept, pruned or deleted): stay on the page.
 earheart.on("history:changed", (change) => {
   if (!change?.updated) historyPage = 0;
+  renderHistory();
+  renderRecordingsStatus();
+});
+
+// A language change redraws the cards and the Keep recordings card in it.
+i18n.onChange(() => {
   renderHistory();
   renderRecordingsStatus();
 });

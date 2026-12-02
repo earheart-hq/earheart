@@ -83,7 +83,7 @@
              every state change without the timer's chatter. -->
         <div id="status" aria-live="polite" aria-atomic="true">
           <span id="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Starting mic…</span>
+          <span id="status-text" data-i18n="overlay.startingMic">Starting mic…</span>
         </div>
         <!-- The live waveform is the proof of hearing: your voice drawn as it
              lands, newest at the right edge, carried left. Outside recording it
@@ -109,7 +109,7 @@
         <!-- Pause holds the dictation: capture and timer freeze, and pressing
              it again resumes the same dictation. While paused it shows the
              resume (play) glyph. -->
-        <button id="pause" title="Pause" aria-label="Pause" aria-pressed="false" disabled>
+        <button id="pause" title="Pause" aria-label="Pause" aria-pressed="false" disabled data-i18n-attr="title:overlay.pause; aria-label:overlay.pause">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-pause" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"></rect><rect x="5" y="3" width="5" height="18" rx="1"></rect></svg>
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-resume" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg>
         </button>
@@ -119,7 +119,7 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
         </button>
         <!-- Discard: a plain X — cancel the dictation, nothing gets typed. -->
-        <button id="cancel" title="Discard — nothing is typed" aria-label="Discard dictation">
+        <button id="cancel" title="Discard — nothing is typed" aria-label="Discard dictation" data-i18n-attr="title:overlay.discardTitle; aria-label:overlay.discardLabel">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
         </button>
       </div>

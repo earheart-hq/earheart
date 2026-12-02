@@ -47,7 +47,9 @@ async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled =
       return channel === "correction:get" ? { text, cleanupEnabled } : { ok: true, cleanupEnabled };
     },
   };
-  vm.runInNewContext(script, { document, earheart: bridge });
+  // The window's i18n client (renderer/i18n-client.js), in English.
+  const i18n = { t: require("../renderer/i18n").createTranslator().t, locale: "en", onChange: () => () => {} };
+  vm.runInNewContext(script, { document, earheart: bridge, i18n });
   await settle();
   const transcript = nodes.get("transcript");
   const spelling = nodes.get("spelling");

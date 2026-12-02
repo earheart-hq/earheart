@@ -23,8 +23,10 @@ document.addEventListener("compositionend", () => { composing = false; });
 function updateActions() {
   const selected = selection && selection.text === transcript.value && selection.end > selection.start;
   $("selection-hint").textContent = selected
-    ? `Selected: “${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}”. Press Tab to correct its spelling.`
-    : "Select text, then press Tab to correct it. You can also edit the transcript directly.";
+    ? i18n.t("correction.selectedHint", {
+      text: `${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}`,
+    })
+    : i18n.t("correction.selectionHint");
   $("replace").disabled = busy || !selected || !spelling.value.trim();
   $("remember").disabled = $("replace").disabled;
   $("copy").disabled = busy || !ready || !transcript.value.trim();
@@ -81,22 +83,24 @@ async function replace(remember) {
       const heard = chosen.text.slice(chosen.start, chosen.end).trim();
       const result = await earheart.invoke("correction:remember", always ? { spelling: replacement, heard } : { spelling: replacement });
       if (!result.ok) throw new Error(result.error);
-      $("dictionary-note").textContent = always
-        ? `“${heard}” will become “${replacement}” in future dictations. Manage aliases in Settings → Cleanup → Always replace.`
+      showNote(always
+        ? () => i18n.t("correction.aliasNote", { heard, replacement })
         : result.cleanupEnabled
-          ? "Remembered spellings guide future cleanup. Manage them in Settings → Dictionary."
-          : "Cleanup is off. This spelling is saved, but will only guide future dictations when cleanup is enabled.";
+          ? () => i18n.t("correction.rememberedNote")
+          : () => i18n.t("correction.savedCleanupOff"));
     }
     transcript.value = chosen.text.slice(0, chosen.start) + replacement + chosen.text.slice(chosen.end);
     if (transcript.value !== chosen.text) replacements.push({ before: chosen.text, after: transcript.value, start: chosen.start, end: chosen.end });
     selection = null;
     spelling.value = "";
     $("always-replace").checked = false;
-    $("status").textContent = remember ? `Replaced and remembered “${replacement}”.` : "Replaced this occurrence.";
+    $("status").textContent = remember
+      ? i18n.t("correction.replacedRemembered", { replacement })
+      : i18n.t("correction.replacedOnce");
     transcript.focus();
     transcript.setSelectionRange(chosen.start + replacement.length, chosen.start + replacement.length);
   } catch (err) {
-    $("status").textContent = `${err.message} Your draft is still here; you can use Replace only.`;
+    $("status").textContent = i18n.t("correction.replaceFailed", { message: err.message });
   } finally {
     busy = false;
     updateActions();
@@ -115,7 +119,7 @@ $("undo").addEventListener("click", () => {
   transcript.value = previous.before;
   selection = null;
   spelling.value = "";
-  $("status").textContent = "Replacement undone. Already remembered spellings stay in your dictionary.";
+  $("status").textContent = i18n.t("correction.undone");
   transcript.focus();
   transcript.setSelectionRange(previous.start, previous.end);
   updateActions();
@@ -128,7 +132,7 @@ spelling.addEventListener("keydown", (event) => {
 async function copy() {
   if ($("copy").disabled) return;
   if (pendingSpelling()) {
-    $("status").textContent = "Apply your spelling with Replace & remember or Replace only before copying.";
+    $("status").textContent = i18n.t("correction.applyFirst");
     $("remember").focus();
     return;
   }
@@ -138,9 +142,9 @@ async function copy() {
     const result = await earheart.invoke("transcript:copy", transcript.value);
     if (!result.ok) throw new Error(result.error);
     const closed = await earheart.invoke("correction:close", { copied: true });
-    if (closed?.ok === false) throw new Error(closed.error || "Could not close the editor");
+    if (closed?.ok === false) throw new Error(closed.error || i18n.t("correction.closeFailed"));
   } catch (err) {
-    $("status").textContent = `Could not copy: ${err.message}. Your draft is still here.`;
+    $("status").textContent = i18n.t("correction.copyFailed", { message: err.message });
   } finally {
     busy = false;
     updateActions();
@@ -159,14 +163,25 @@ document.addEventListener("keydown", (event) => {
       spelling.value = "";
       transcript.focus();
       transcript.setSelectionRange(start, start);
-      $("status").textContent = "Pending replacement cancelled.";
+      $("status").textContent = i18n.t("correction.pendingCancelled");
       updateActions();
     } else earheart.invoke("correction:close");
   }
 });
 earheart.on("correction:notice", (notice) => {
   const message = typeof notice === "string" ? notice : notice?.message;
-  $("status").textContent = typeof message === "string" ? message : "Another transcript cannot replace your active correction draft. Copy or close this draft first.";
+  $("status").textContent = typeof message === "string" ? message : i18n.t("correction.otherTranscript");
+});
+// The dictionary note and the selection hint follow a language change; a
+// status line already shown keeps its language until the next one.
+let noteText = null;
+function showNote(text) {
+  noteText = text;
+  $("dictionary-note").textContent = text();
+}
+i18n.onChange(() => {
+  updateActions();
+  if (noteText) $("dictionary-note").textContent = noteText();
 });
 updateActions();
 (async () => {
@@ -175,12 +190,10 @@ updateActions();
     transcript.value = data.text || "";
     original = transcript.value;
     ready = true;
-    $("dictionary-note").textContent = data.cleanupEnabled
-      ? "Remember spellings to guide future cleanup, or tick Always replace for an exact rule. No model retraining."
-      : "Cleanup is off. Remembered spellings take effect when cleanup is enabled; Always replace works either way.";
-    if (!data.text) $("status").textContent = "No saved transcript yet. Enable History and finish a dictation first.";
+    showNote(data.cleanupEnabled ? () => i18n.t("correction.introNote") : () => i18n.t("correction.introNoteOff"));
+    if (!data.text) $("status").textContent = i18n.t("correction.empty");
     updateActions();
     transcript.focus();
     transcript.setSelectionRange(0, 0);
-  } catch (err) { $("status").textContent = `Could not open transcript: ${err.message}`; }
+  } catch (err) { $("status").textContent = i18n.t("correction.openFailed", { message: err.message }); }
 })();
