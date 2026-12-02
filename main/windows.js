@@ -353,8 +353,13 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   loadPage(overlayWindow, "overlay", "overlay.html");
   const win = overlayWindow;
+  // The listeners of this window's reload in progress. A renderer that dies
+  // mid-reload reports neither the reload's finish nor its failure, so the
+  // next death lets go of them before they fire on some later load.
+  let dropReloadListeners = () => {};
   win.webContents.on("render-process-gone", () => {
     if (win !== overlayWindow) return; // a replaced window's last gasp
+    dropReloadListeners();
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
     // can report the loss through sendToOverlay(), but the old renderer is
@@ -402,6 +407,10 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       if (!alive(win) || win !== overlayWindow) return;
       win.webContents.once("did-finish-load", loaded);
       win.webContents.once("did-fail-load", failed);
+      dropReloadListeners = () => {
+        win.webContents.removeListener("did-finish-load", loaded);
+        win.webContents.removeListener("did-fail-load", failed);
+      };
       win.webContents.reload();
     };
     if (crashes === 1) {
