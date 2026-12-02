@@ -176,7 +176,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     check("Finish saves the lower-other-audio choice and level",
       settings.get().audio.duckOtherAudio === true && settings.get().audio.duckLevelPercent === 35, JSON.stringify(settings.get().audio));
     check("closing wizard retains optional transfer", active.has(cleanupKey));
-    const handoff = externalSettings = windows.openSettings();
+    const handoff = windows.openSettings();
+    externalSettings = handoff;
     const form = (code) => handoff.webContents.executeJavaScript(code, true);
     await waitFor(() => form('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "saved banner did not initialize");
     check("saved banner teaches committed hotkey without asking to save again", await form('import("./settings/state.js").then(({ savedSetup }) => document.getElementById("wizard-saved-message").textContent.includes(displayHotkey(savedSetup.hotkey)) && document.getElementById("wizard-saved-message").textContent.includes("saved"))'));
@@ -245,7 +246,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     check("Download later disarms queued cleanup", !active.has(cleanupKey) && starts.every((s) => s === key));
     await click("next");
     await waitFor(() => win.isDestroyed(), "Finish after Download later did not close wizard");
-    const missingForm = externalSettings = windows.openSettings();
+    const missingForm = windows.openSettings();
+    externalSettings = missingForm;
     await waitFor(() => missingForm.webContents.executeJavaScript('import("./settings/state.js").then(({ formReady }) => formReady && document.getElementById("wizard-banner-title").textContent === "Setup saved.")', true), "missing speech banner promised readiness");
     check("saved setup with missing speech explains required download", await missingForm.webContents.executeJavaScript('document.getElementById("wizard-saved-message").textContent.includes("Download speech")', true));
 
@@ -295,7 +297,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     // The retry fails while Settings is still loading, before it can hear
     // models:done: the saved-setup banner and the row still report it.
     active.get(cleanupKey).fail();
-    const retryForm = externalSettings = windows.openSettings();
+    const retryForm = windows.openSettings();
+    externalSettings = retryForm;
     const retryJs = (code) => retryForm.webContents.executeJavaScript(code, true);
     await waitFor(() => retryJs('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "handoff banner did not initialize");
     // The raw transfer error is for the log; windows show its code's translated text (error-text.js).
@@ -310,7 +313,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     // Use a real Settings renderer because contextBridge is immutable.
     discardAndCloseSettings();
     await new Promise((resolve) => setImmediate(resolve));
-    const sw = externalSettings = windows.openSettings(); await waitForLoad(sw.webContents);
+    const sw = windows.openSettings();
+    externalSettings = sw; await waitForLoad(sw.webContents);
     await sw.webContents.executeJavaScript(`earheart.invoke("models:download", { kind: "stt", modelId: ${JSON.stringify(speech)} }); undefined`, true);
     await waitFor(() => active.get(key), "external speech did not start");
     await open();
@@ -327,7 +331,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     installed.add(key); installed.add(cleanupKey);
     discardAndCloseSettings();
     await waitFor(() => sw.isDestroyed(), "Settings did not close before concurrent-save check");
-    const editor = externalSettings = windows.openSettings();
+    const editor = windows.openSettings();
+    externalSettings = editor;
     await waitForLoad(editor.webContents);
     const edit = (code) => editor.webContents.executeJavaScript(code, true);
     await waitFor(() => edit('import("./settings/state.js").then(({ formReady }) => formReady)'), "concurrent-save Settings did not initialize");

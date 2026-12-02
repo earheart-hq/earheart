@@ -1016,5 +1016,8 @@
     "command.actionFailed": "Nu a funcționat. Încearcă din nou.",
   };
   if (typeof module !== "undefined" && module.exports) module.exports = catalog;
-  else (root.EarheartLocales = root.EarheartLocales || {}).ro = catalog;
+  else {
+    root.EarheartLocales = root.EarheartLocales || {};
+    root.EarheartLocales.ro = catalog;
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

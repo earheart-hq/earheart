@@ -147,7 +147,7 @@ function createCommandSession(deps) {
     if (cmd) teardown(cmd);
     const config = deps.getConfig();
     /** @type {Command} */
-    const c = (cmd = {
+    const c = {
       id: ++id,
       phase: "capturing",
       config,
@@ -164,7 +164,8 @@ function createCommandSession(deps) {
       contextReady: false,
       abort: new AbortController(),
       run: 0,
-    });
+    };
+    cmd = c;
     push();
     const { signal } = c.abort;
 

@@ -39,7 +39,6 @@
       "style": {
       },
       "suspicious": {
-        "noAssignInExpressions": "off", // 23 in 15 files
         "useIterableCallbackReturn": "off" // 23 in 10 files
       }
     }

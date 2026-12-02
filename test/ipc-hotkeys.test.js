@@ -443,7 +443,8 @@ function fakeSender() {
   return {
     listeners,
     on(name, fn) {
-      (listeners[name] ||= []).push(fn);
+      listeners[name] ||= [];
+      listeners[name].push(fn);
     },
     emit(name) {
       for (const fn of listeners[name] || []) fn();

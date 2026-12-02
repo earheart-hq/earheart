@@ -628,7 +628,10 @@ test("chunked decode: every worker input stays under the cap, whatever the dicta
   // Seeded fuzz over the shapes the dictation handling deals in: fragments,
   // clicks, short words, long pauses, and a broken snapshot's salvage edges.
   let seed = 7;
-  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed / 2 ** 31;
+  };
   const maxSec = 8;
   for (let run = 0; run < 60; run++) {
     const loud = [];
@@ -801,7 +804,10 @@ const gc = vm.runInNewContext("gc");
 // noise with 0.3-1.5 s of near-silence between them.
 function burstyPcm(seconds, seed = 7) {
   let s = seed;
-  const rand = () => (s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32;
+  const rand = () => {
+    s = (s * 1103515245 + 12345) >>> 0;
+    return s / 2 ** 32;
+  };
   const pcm = new Int16Array(Math.round(seconds * SR));
   let i = 0;
   while (i < pcm.length) {

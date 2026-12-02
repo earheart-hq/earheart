@@ -1446,7 +1446,12 @@ test("ducking init(): starts the volume tool at launch and hands the call timeou
       [from("electron")]: { app: { getPath: () => dir }, ipcMain: { handle: (ch, fn) => (handlers[ch] = fromAllowedWindow(ch, fn)) } },
       [from("../settings")]: { peek: () => Object.freeze({ audio: Object.freeze({ duckOtherAudio: true, duckLevelPercent: 20 }) }) },
       [from("../util/logger")]: { warn() {}, info() {} },
-      [from("./backends")]: { candidates: (platform, run, opts) => ((options = opts), [backend]) },
+      [from("./backends")]: {
+        candidates: (platform, run, opts) => {
+          options = opts;
+          return [backend];
+        },
+      },
     },
     [indexPath],
     () => require(indexPath)

@@ -1048,5 +1048,8 @@
     "command.actionFailed": "That didn't work. Try again.",
   };
   if (typeof module !== "undefined" && module.exports) module.exports = catalog;
-  else (root.EarheartLocales = root.EarheartLocales || {}).en = catalog;
+  else {
+    root.EarheartLocales = root.EarheartLocales || {};
+    root.EarheartLocales.en = catalog;
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

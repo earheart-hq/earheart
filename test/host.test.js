@@ -155,7 +155,8 @@ test("host: a timeout retires the wedged worker so later requests reach a fresh 
   await assert.rejects(sibling, (err) => err.code === "ENGINE_EXITED");
   assert.strictEqual(host.busy(), false);
 
-  const fresh = (currentChild = createFakeChild());
+  const fresh = createFakeChild();
+  currentChild = fresh;
   const next = host.request("clean", {});
   assert.strictEqual(fresh.sent.length, 1, "the next request forks a successor");
   fresh.emit("message", { id: fresh.sent[0].id, ok: true, result: "from fresh" });
@@ -332,7 +333,8 @@ test("host: a retired worker can't clobber its successor", async () => {
   host.stop(); // idle eviction; the fake kill() leaves `a` able to emit
   assert.strictEqual(exits, 1);
 
-  const b = (currentChild = createFakeChild());
+  const b = createFakeChild();
+  currentChild = b;
   const second = host.request("transcribe", {});
   assert.strictEqual(b.sent.length, 1, "the request went to the successor");
 

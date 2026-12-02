@@ -170,8 +170,9 @@ function sha256File(file) {
   const hash = createHash("sha256");
   const fd = fs.openSync(file, "r");
   const buf = Buffer.allocUnsafe(8 << 20);
-  let n;
-  while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
+  for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) {
+    hash.update(buf.subarray(0, n));
+  }
   fs.closeSync(fd);
   return hash.digest("hex");
 }
@@ -443,7 +444,8 @@ function collectPasses(cpu, opts) {
       if (r.manifest.backend !== "cpu") continue;
       const w = r.summary["fluent/clean"].wallMs;
       const load = metrics.classifyPass({ ...r.manifest, runLoads: r.runLoads });
-      (passes[r.manifest.id] ||= []).push({
+      passes[r.manifest.id] ||= [];
+      passes[r.manifest.id].push({
         label: src.label,
         locked: src.locked,
         maxLoad: load.maxLoad,

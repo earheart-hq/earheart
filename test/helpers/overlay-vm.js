@@ -25,7 +25,8 @@ function inert() {
       if (prop === Symbol.toPrimitive) return () => 0;
       if (prop === "then") return undefined;
       if (prop in store) return store[prop];
-      return (store[prop] = inert());
+      store[prop] = inert();
+      return store[prop];
     },
     set(target, prop, value) {
       store[prop] = value;

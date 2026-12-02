@@ -29,13 +29,16 @@ function declaredRoles() {
   let role = null;
   let kind = null;
   for (const line of block[1].split("\n")) {
-    let m;
-    if ((m = /^ {2}([a-z]+): \{$/.exec(line))) {
-      role = roles[m[1]] = { LISTEN: [], SEND: [], INVOKE: [] };
-    } else if ((m = /^ {4}(listen|send|invoke):( never;)?$/.exec(line))) {
-      kind = m[1].toUpperCase();
-    } else if ((m = /^ {6}\| "([^"]+)";?$/.exec(line))) {
-      role[kind].push(m[1]);
+    const roleLine = /^ {2}([a-z]+): \{$/.exec(line);
+    const kindLine = /^ {4}(listen|send|invoke):( never;)?$/.exec(line);
+    const channelLine = /^ {6}\| "([^"]+)";?$/.exec(line);
+    if (roleLine) {
+      role = { LISTEN: [], SEND: [], INVOKE: [] };
+      roles[roleLine[1]] = role;
+    } else if (kindLine) {
+      kind = kindLine[1].toUpperCase();
+    } else if (channelLine) {
+      role[kind].push(channelLine[1]);
     } else {
       assert.match(line, /^ {2}\};$|^$/, `bridge.d.ts: unexpected line in EarheartRoles: ${JSON.stringify(line)}`);
     }

@@ -244,12 +244,17 @@ const SnippetsLib = (() => {
   // One pass over the original text, so inserted text is never re-read.
   function renderSnippet(content, context = {}) {
     if (typeof content !== "string" || !content.includes("{{")) return content;
+    // The clock is read once, on the first time tag, so they all agree.
     let when = null;
+    const parts = () => {
+      when ??= zoneParts(context.now ?? new Date(), context.timeZone);
+      return when;
+    };
     const values = {
       clipboard: () => String(context.clipboard ?? "").slice(0, CLIPBOARD_MAX),
-      date: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).date,
-      time: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).time,
-      timezone: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).timezone,
+      date: () => parts().date,
+      time: () => parts().time,
+      timezone: () => parts().timezone,
     };
     return content.replace(TAG_PATTERN, (whole, name) => {
       const tag = name.trim().toLowerCase();

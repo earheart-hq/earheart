@@ -32,8 +32,7 @@ function untranslated(html) {
   const stack = [];
   const lineAt = (i) => html.slice(0, i).split("\n").length;
   const re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+)/gi;
-  let m;
-  while ((m = re.exec(html))) {
+  for (let m = re.exec(html); m; m = re.exec(html)) {
     const [whole, close, open, attrSrc, text] = m;
     if (close) {
       const tag = close.toLowerCase();

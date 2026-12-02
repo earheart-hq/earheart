@@ -16,7 +16,8 @@ async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled =
   const dirty = [];
   const notices = {};
   const document = { activeElement: null, listeners: {}, addEventListener(type, fn) {
-    (this.listeners[type] ||= []).push(fn);
+    this.listeners[type] ||= [];
+    this.listeners[type].push(fn);
   }, getElementById(id) {
     assert.ok(nodes.has(id), `control ${id} exists in correction.html`);
     return nodes.get(id);

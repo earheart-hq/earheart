@@ -41,7 +41,10 @@ const gc = global.gc || (() => {});
 // array would set the process's peak RSS before anything is measured.
 function syntheticTake(seconds, seed = 1) {
   let s = seed;
-  const rand = () => ((s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  const rand = () => {
+    s = (s * 1103515245 + 12345) >>> 0;
+    return s / 2 ** 32;
+  };
   const frames = Math.round(seconds * SAMPLE_RATE);
   const wav = Buffer.from(new ArrayBuffer(44 + frames * 2));
   encodeWav(new Int16Array(0), SAMPLE_RATE).copy(wav, 0, 0, 44);

@@ -357,7 +357,11 @@ function decodeTokensPerSecond(genTokens, firstTokenMs, endMs, firstBatch = 1) {
 // score}) into one summary per corpus/style.
 function summarizeRuns(runs) {
   const groups = {};
-  for (const r of runs) (groups[`${r.corpus}/${r.style}`] ||= []).push(r);
+  for (const r of runs) {
+    const key = `${r.corpus}/${r.style}`;
+    groups[key] ||= [];
+    groups[key].push(r);
+  }
   const out = {};
   for (const [key, rs] of Object.entries(groups)) {
     const sum = (f) => rs.reduce((n, r) => n + f(r), 0);

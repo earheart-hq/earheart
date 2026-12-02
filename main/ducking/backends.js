@@ -472,8 +472,7 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
     proc.stdout.on("data", (chunk) => {
       if (child !== proc) return;
       buf += chunk;
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
+      for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         let msg;

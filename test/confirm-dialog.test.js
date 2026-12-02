@@ -65,7 +65,10 @@ function fakeDom() {
         el.parent = null;
       },
       setAttribute(name, value) { el.attrs[name] = value; },
-      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      addEventListener(type, fn) {
+        listeners[type] ||= [];
+        listeners[type].push(fn);
+      },
       dispatch(type, event = {}) {
         for (const fn of [...(listeners[type] || [])]) fn({ target: el, ...event });
       },
