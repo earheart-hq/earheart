@@ -6,6 +6,7 @@
 const { app, safeStorage } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const { writeFileAtomic } = require("./util/atomic-write");
 const path = require("node:path");
 const registry = require("./engines/registry");
 const logger = require("./util/logger");
@@ -637,32 +638,12 @@ function writeFile(merged, unreadable = unreadableSecrets) {
     unreadable,
   });
   const file = settingsPath();
-  const tmp = `${file}.${process.pid}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  try {
-    // A leftover temp file (crash of an earlier process with this pid) would
-    // keep its old mode, since `mode` applies only on creation.
-    fs.rmSync(tmp, { force: true });
-    const fd = fs.openSync(tmp, "w", 0o600);
-    try {
-      fs.writeFileSync(fd, JSON.stringify(disk, null, 2));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(tmp, file);
-    for (const section of unencrypted) {
-      if (!unencryptedSecrets.includes(section)) logger.warn(`the ${section} API key is saved unencrypted`);
-    }
-    unencryptedSecrets = unencrypted;
-  } catch (err) {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      // The write may have failed before the temp file was created.
-    }
-    throw err;
+  writeFileAtomic(file, JSON.stringify(disk, null, 2));
+  for (const section of unencrypted) {
+    if (!unencryptedSecrets.includes(section)) logger.warn(`the ${section} API key is saved unencrypted`);
   }
+  unencryptedSecrets = unencrypted;
 }
 
 // Merge `next` onto the defaults and write it atomically. Throws when the
@@ -749,9 +730,6 @@ function notifyChanged(previous) {
   }
 }
 
-// True until settings are saved for the first time. Used to show the setup
-// wizard exactly once: both finishing and skipping the wizard persist the
-// settings file.
 // The output mode delivery actually performs. Legacy files expressed "paste &
 // keep on clipboard" as paste mode with clipboard restore off, which behaves
 // as paste-copy (main/output/deliver.js restores only for paste + restore).
@@ -761,6 +739,9 @@ function effectiveOutputMode(output) {
   return output.mode === "paste" && !output.restoreClipboard ? "paste-copy" : output.mode;
 }
 
+// True until settings are saved for the first time. Used to show the setup
+// wizard exactly once: both finishing and skipping the wizard persist the
+// settings file.
 function isFirstRun() {
   return !fs.existsSync(settingsPath());
 }

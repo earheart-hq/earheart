@@ -6,7 +6,8 @@ const { t } = require("./i18n");
 const NAVIGATION = [
   { section: "general", labelKey: "settings.general" }, { section: "live", labelKey: "palette.nav.live" },
   { section: "stt", labelKey: "settings.speechtotext" }, { section: "cleanup", labelKey: "settings.cleanup" },
-  { section: "history", labelKey: "settings.history" }, { section: "advanced", labelKey: "settings.advanced" },
+  { section: "history", labelKey: "settings.history" }, { section: "usage", labelKey: "settings.usage" },
+  { section: "advanced", labelKey: "settings.advanced" },
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");
@@ -121,7 +122,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     };
     ipcMain.handle("palette:open", answer(sender => {
       if (!windows.paletteCaller(sender)) throw new Error(t("palette.openFromSettings"));
-      return { ok: open(), error: t("palette.busy") };
+      return open() ? { ok: true } : { ok: false, error: t("palette.busy") };
     }));
     ipcMain.handle("palette:query", answer((sender, value) => ({ ok: true, ...query(sender, value) })));
     ipcMain.handle("palette:execute", answer(execute));

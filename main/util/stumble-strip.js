@@ -104,6 +104,8 @@ const CAP = "\u0001"; // marks a sentence that lost its opening word
  */
 function stripFillers(text) {
   if (typeof text !== "string" || text === "") return text;
+  // The markers are in-band: text that already holds one is left as it is.
+  if (text.includes(CUT) || text.includes(CAP)) return text;
 
   let hit = false;
   const strippable = fillerFilter(text);

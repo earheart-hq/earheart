@@ -385,6 +385,15 @@ function customModelPathSegments(m) {
   ].filter((s) => s !== undefined && s !== null);
 }
 
+// Every file named and fetched over https (what Hugging Face discovery saves).
+function downloadableFiles(files) {
+  return (
+    Array.isArray(files) &&
+    files.length > 0 &&
+    files.every((f) => f && typeof f.name === "string" && typeof f.url === "string" && f.url.startsWith("https://"))
+  );
+}
+
 function setCustomModels(list) {
   customModels = [];
   if (!Array.isArray(list)) return;
@@ -397,6 +406,12 @@ function setCustomModels(list) {
       // The log, not just the console: a dropped model must leave a trace in
       // earheart.log (#204). Before logger.init() it is console-only, as before.
       logger.warn(`ignoring custom model with an invalid path segment: ${m.id}`);
+      continue;
+    }
+    // Listing and readiness walk `files`, and a download fetches each url, so
+    // a row without a usable file list would throw from every model listing.
+    if (!downloadableFiles(m.files)) {
+      logger.warn(`ignoring custom model without a downloadable file list: ${m.id}`);
       continue;
     }
     customModels.push(m);

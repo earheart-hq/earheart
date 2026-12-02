@@ -78,7 +78,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes
 
 function loadUpdates(
   t,
-  { stored, isPackaged = false, dictation = "recording", feedOpts, spawnSyncImpl, spawnError, verifyMacSignature, realFeedGate = false } = {}
+  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false } = {}
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -90,7 +90,7 @@ function loadUpdates(
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
   const assetName = writeFeed(feedDir, feedOpts);
 
-  const calls = { spawn: [], spawnSync: [], quit: 0, verify: [], notify: [] };
+  const calls = { spawn: [], spawnSync: [], exec: [], quit: 0, verify: [], notify: [] };
   const logs = { warn: [], error: [] };
   const feedUrl = pathToFileURL(feedDir).href;
   const stubs = {
@@ -125,6 +125,14 @@ function loadUpdates(
       openSettings() {},
     },
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => dictation },
+    // The macOS install runs ditto and xattr through here, off the main
+    // thread (#427 audit 01 L13); spawnSync is still recorded to prove it.
+    [resolveFrom("./util/exec-file")]: {
+      async execFileAsync(cmd, args, options) {
+        calls.exec.push([cmd, args, options]);
+        return execImpl ? execImpl(cmd, args, options) : "";
+      },
+    },
     [resolveFrom("./util/mac-signature")]: {
       async verifyMacSignature(bundle) {
         calls.verify.push(bundle);
@@ -160,7 +168,7 @@ function loadUpdates(
   };
   childProcess.spawnSync = (...args) => {
     calls.spawnSync.push(args);
-    return spawnSyncImpl ? spawnSyncImpl(...args) : { status: 0 };
+    return { status: 0 };
   };
   let updates;
   try {
@@ -679,32 +687,37 @@ test("a relaunch script that fails to start reports an error and doesn't quit", 
   assert.match(ctx.updates.getState().error, /ENOENT/);
 });
 
-// Stand-in for ditto: "extract" a bundle reporting `version`, or fail.
+// Stand-in for ditto: "extract" a bundle reporting `version`, or fail the
+// way execFileAsync does (its message is the tool's stderr).
 function fakeDitto({ version = LATEST, status = 0 } = {}) {
-  return (cmd, args) => {
-    if (cmd !== "/usr/bin/ditto") return { status: 0 };
-    if (status !== 0) return { status, stderr: "boom" };
+  return async (cmd, args) => {
+    if (cmd !== "/usr/bin/ditto") return "";
+    if (status !== 0) throw new Error("boom");
     const contents = path.join(args[2], "Earheart.app", "Contents");
     fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true });
     fs.writeFileSync(
       path.join(contents, "Info.plist"),
       `<key>CFBundleShortVersionString</key>\n<string>${version}</string>`
     );
-    return { status: 0 };
+    return "";
   };
 }
 
 test("installMac swaps in the extracted bundle through the swap script", async (t) => {
   const bundle = asMacApp(t);
-  const ctx = loadUpdates(t, { isPackaged: true, spawnSyncImpl: fakeDitto() });
+  const ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto() });
   ctx.updates.init({});
   await download(ctx.updates);
 
   await ctx.updates.installNow();
 
   assert.strictEqual(ctx.updates.getState().error, null);
-  assert.strictEqual(ctx.calls.spawnSync[0][0], "/usr/bin/ditto");
-  assert.deepStrictEqual(ctx.calls.spawnSync[0][1], ["-xk", ctx.staged, path.join(ctx.stagingDir, "staging")]);
+  assert.strictEqual(ctx.calls.exec[0][0], "/usr/bin/ditto");
+  assert.deepStrictEqual(ctx.calls.exec[0][1], ["-xk", ctx.staged, path.join(ctx.stagingDir, "staging")]);
+  // Minutes, not execFileAsync's 10 s default: a 200 MB bundle on a slow disk.
+  assert.ok(ctx.calls.exec[0][2].timeout >= 60 * 1000);
+  // Nothing blocks the main process while the archive is extracted.
+  assert.deepStrictEqual(ctx.calls.spawnSync, []);
   assert.strictEqual(ctx.calls.spawn.length, 1);
   const [cmd, args] = ctx.calls.spawn[0];
   const script = path.join(ctx.stagingDir, "swap.sh");
@@ -729,7 +742,7 @@ for (const [name, ditto, error] of [
 ]) {
   test(`installMac stops without swapping on ${name}`, async (t) => {
     asMacApp(t);
-    const ctx = loadUpdates(t, { isPackaged: true, spawnSyncImpl: fakeDitto(ditto) });
+    const ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto(ditto) });
     ctx.updates.init({});
     await download(ctx.updates);
 
@@ -750,7 +763,7 @@ test("installMac aborts without swapping when the signature check fails", async 
   const bundle = asMacApp(t);
   const ctx = loadUpdates(t, {
     isPackaged: true,
-    spawnSyncImpl: fakeDitto(),
+    execImpl: fakeDitto(),
     verifyMacSignature: async () => {
       throw new Error("The downloaded update isn't signed by Earheart's developer, so it was not installed");
     },
@@ -766,7 +779,7 @@ test("installMac aborts without swapping when the signature check fails", async 
   assert.deepStrictEqual(ctx.calls.verify, [path.join(ctx.stagingDir, "staging", "Earheart.app")]);
   // Only the extraction ran: no codesign --sign, no xattr, no swap, no quit.
   assert.deepStrictEqual(
-    ctx.calls.spawnSync.map(([cmd]) => cmd),
+    ctx.calls.exec.map(([cmd]) => cmd),
     ["/usr/bin/ditto"]
   );
   assert.strictEqual(ctx.calls.spawn.length, 0);

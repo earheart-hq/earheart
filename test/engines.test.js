@@ -187,6 +187,35 @@ test("registry drops custom models whose paths could leave the model directory",
   }
 });
 
+test("registry drops custom models without a downloadable file list", () => {
+  // A hand-edited settings.json row without `files` used to be registered and
+  // then throw from every model listing (isInstalled's files.every).
+  const good = {
+    kind: "cleanup",
+    id: "custom-good",
+    files: [{ name: "model.gguf", url: "https://example.invalid/model.gguf" }],
+    gguf: { file: "model.gguf" },
+  };
+  const bad = [
+    { ...good, id: "custom-no-files", files: undefined },
+    { ...good, id: "custom-files-object", files: { name: "model.gguf" } },
+    { ...good, id: "custom-empty-files", files: [] },
+    { ...good, id: "custom-null-file", files: [null] },
+    { ...good, id: "custom-no-url", files: [{ name: "model.gguf" }] },
+    { ...good, id: "custom-http", files: [{ name: "model.gguf", url: "http://example.invalid/model.gguf" }] },
+  ];
+  try {
+    registry.setCustomModels([good, ...bad]);
+    assert.deepStrictEqual(
+      registry.listModels("cleanup").filter((m) => m.id.startsWith("custom")).map((m) => m.id),
+      ["custom-good"]
+    );
+    for (const m of registry.listModels("cleanup")) manager.isInstalled(os.tmpdir(), m);
+  } finally {
+    registry.setCustomModels([]);
+  }
+});
+
 test("exactly one cleanup model is marked default, and it is Granite 4.0 Micro", () => {
   const defaults = registry.listModels("cleanup").filter((m) => m.default);
   assert.strictEqual(defaults.length, 1);
@@ -2190,6 +2219,66 @@ test("engine worker: load-stt routes on the declared family and never guesses Wh
   } finally {
     worker.restore();
   }
+});
+
+test("engine worker: a transcribe meant for another model is refused, not decoded on the resident one", async () => {
+  // Two overlapping loads (a Settings test during a dictation) can leave the
+  // worker holding B when A's transcribe arrives; the id on the request lets
+  // it refuse instead of answering with the wrong model (#427 audit 04 L2).
+  const decoded = [];
+  const worker = loadWorkerWith({
+    OfflineRecognizer: class {
+      createStream() {
+        return { acceptWaveform() {} };
+      }
+      decode() {
+        decoded.push(true);
+      }
+      getResult() {
+        return { text: "words" };
+      }
+    },
+  });
+  const { encodeWav } = require("../main/util/wav");
+  const wav = encodeWav(new Int16Array(1600));
+  const sherpa = { encoder: "e", decoder: "d", joiner: "j", tokens: "t" };
+  try {
+    assert.strictEqual((await worker.send({ id: 1, type: "load-stt", dir: "/m", sherpa, modelId: "B" })).ok, true);
+    const wrong = await worker.send({ id: 2, type: "transcribe", wav, modelId: "A" });
+    assert.strictEqual(wrong.ok, false);
+    assert.strictEqual(wrong.code, "STT_MODEL_MISMATCH");
+    assert.strictEqual(decoded.length, 0, "nothing was decoded on the wrong model");
+    const right = await worker.send({ id: 3, type: "transcribe", wav, modelId: "B" });
+    assert.strictEqual(right.result.text, "words");
+    // A caller that names no model (scripts) gets whatever is resident, as before.
+    assert.strictEqual((await worker.send({ id: 4, type: "transcribe", wav })).ok, true);
+  } finally {
+    worker.restore();
+  }
+});
+
+test("engines.transcribe names its model and reloads it once when another load got in first", async () => {
+  const requests = [];
+  let mismatches = 1;
+  const facade = loadFacadeWith({
+    host: fakeHost(async (type, args) => {
+      requests.push({ type, modelId: args.modelId });
+      if (type === "load-stt") return { ready: true };
+      if (type === "transcribe" && mismatches-- > 0) {
+        throw Object.assign(new Error("another speech model is loaded"), { code: "STT_MODEL_MISMATCH" });
+      }
+      return { text: "ok" };
+    }),
+    manager: installedManager(),
+  });
+  const id = registry.DEFAULT_STT_MODEL;
+  assert.strictEqual(await facade.transcribe(Buffer.from("wav"), { builtin: { model: id }, language: "" }), "ok");
+  assert.deepStrictEqual(requests, [
+    { type: "load-stt", modelId: id },
+    { type: "transcribe", modelId: id },
+    { type: "load-stt", modelId: id },
+    { type: "transcribe", modelId: id },
+  ]);
 });
 
 test("engines cleanup snapshots each selected model and cancellation reaches a cold worker", async () => {

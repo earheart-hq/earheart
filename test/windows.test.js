@@ -25,7 +25,7 @@ const WINDOWS = require.resolve("../main/windows");
 // A BrowserWindow that records every call as [name, ...args], so a test can
 // assert not just that something happened but where it happened relative to
 // everything else. Geometry answers are fixed: nothing here depends on layout.
-function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} } = {}) {
+function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {}, loadFails = false } = {}) {
   // Tracks the NSWindow's all-Spaces collection-behaviour bit, so a test can
   // clear it after creation to stand in for the bit being lost at runtime.
   // refuseRejoin stands in for the other failure the production warn
@@ -73,6 +73,10 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} 
     }
     loadFile(file, options) {
       calls.push(["loadFile", file, options]);
+      // Electron rejects with ERR_ABORTED when a load is cut off by a close
+      // or another navigation.
+      if (loadFails) return Promise.reject(Object.assign(new Error("ERR_ABORTED (-3) loading"), { code: "ERR_ABORTED" }));
+      return Promise.resolve();
     }
     setBounds(bounds) {
       calls.push(["setBounds", bounds]);
@@ -155,10 +159,13 @@ function loadWindows({
   confirm = () => 0,
   init = true,
   nativeTheme = { shouldUseDarkColors: true },
+  save = null,
+  loadFails = false,
   isPackaged = false,
 } = {}) {
   const calls = [];
   const warnings = [];
+  const errors = [];
   const infos = [];
   const webContentsHandlers = {};
   const ipc = {};
@@ -176,7 +183,7 @@ function loadWindows({
   const electron = {
     app: { isPackaged },
     nativeTheme,
-    BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers }),
+    BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
     dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
     ipcMain: {
       on: (channel, handler) => {
@@ -193,10 +200,14 @@ function loadWindows({
   Module._load = function (request, ...rest) {
     if (request === "electron") return electron;
     if (request === "./settings") {
-      return { get: () => stored, save: (next) => saved.push(next) };
+      return { get: () => stored, save: save || ((next) => saved.push(next)) };
     }
     if (request === "./util/logger") {
-      return { info: (msg) => infos.push(msg), warn: (msg) => warnings.push(msg), error: () => {} };
+      return {
+        info: (msg) => infos.push(msg),
+        warn: (...args) => warnings.push(args.join(" ")),
+        error: (...args) => errors.push(args.join(" ")),
+      };
     }
     return realLoad.call(this, request, ...rest);
   };
@@ -204,7 +215,7 @@ function loadWindows({
   try {
     const windows = require(WINDOWS);
     if (init) windows.init(); // the overlay's handlers, as main.js registers them
-    return { windows, calls, warnings, infos, webContentsHandlers, ipc, saved, displays };
+    return { windows, calls, warnings, errors, infos, webContentsHandlers, ipc, saved, displays };
   } finally {
     Module._load = realLoad;
     delete require.cache[WINDOWS];
@@ -389,6 +400,37 @@ test("overlay crash loop: after giving up, a new dictation gets a fresh overlay 
   // The fresh window gets a full budget, and the same hooks.
   rig.crash();
   assert.strictEqual(countOf(rig.calls, "reload"), 5, "its first crash reloads at once");
+});
+
+test("a window load cut off by a close is logged, not left as an unhandled rejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const { windows, warnings } = loadWindows({ loadFails: true });
+    windows.createOverlay();
+    windows.openSettings();
+    windows.openCorrection({ text: "x" });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(warnings.filter((line) => /ERR_ABORTED/.test(line)).length >= 3, warnings.join("\n"));
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("a drag-end whose settings save fails is logged instead of throwing out of the IPC listener", () => {
+  const { windows, ipc, warnings } = loadWindows({
+    save: () => {
+      throw new Error("EACCES: permission denied");
+    },
+  });
+  windows.createOverlay();
+  ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
+  ipc["overlay:drag"]({}, { x: 10, y: 10 });
+  assert.doesNotThrow(() => ipc["overlay:drag-end"]());
+  assert.ok(warnings.some((line) => /EACCES/.test(line)));
 });
 
 // --- The guarantees that predate the Spaces fix -----------------------------

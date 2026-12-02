@@ -235,6 +235,9 @@ test("a paste that throws leaves the result on screen", async () => {
 for (const [name, failure, kind] of [
   ["a result cut off at the length limit", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "truncated"],
   ["an empty result", () => { throw new Error(TRANSFORM_EMPTY_MESSAGE); }, "empty"],
+  // Classified by code, whatever the wording (#427 audit 01 L12).
+  ["a cut-off result reworded", () => { throw Object.assign(new Error("cut off"), { code: "TRANSFORM_TRUNCATED" }); }, "truncated"],
+  ["an empty result reworded", () => { throw Object.assign(new Error("nothing"), { code: "TRANSFORM_EMPTY" }); }, "empty"],
   ["a blank result from a client that didn't check", () => "   \n ", "empty"],
   ["a remote service error", () => { throw Object.assign(new Error("Command service error 500"), { status: 500 }); }, "failed"],
   ["a remote service timeout", () => { throw Object.assign(new Error("Command service didn't answer within 120 s"), { code: "SERVICE_TIMEOUT" }); }, "timeout"],

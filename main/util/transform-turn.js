@@ -30,10 +30,20 @@ const MAX_INSTRUCTION_CHARS = 4000;
 const TRANSFORM_CONTEXT_SLACK_TOKENS = 64;
 const TRANSFORM_TEMPERATURE = 0.4;
 
-// These reach the user verbatim and are matched by the session to classify a
-// failure that crossed the worker boundary as a bare message.
+// These reach the user verbatim. The session classifies a failure by the
+// error's code (transformError), which the engine worker carries across the
+// process boundary; the messages are only a fallback for an uncoded error.
 const TRANSFORM_TRUNCATED_MESSAGE = "The result reached its length limit before it was finished";
 const TRANSFORM_EMPTY_MESSAGE = "The model returned no text";
+const TRANSFORM_MESSAGES = {
+  TRANSFORM_TRUNCATED: TRANSFORM_TRUNCATED_MESSAGE,
+  TRANSFORM_EMPTY: TRANSFORM_EMPTY_MESSAGE,
+};
+
+/** @param {"TRANSFORM_TRUNCATED" | "TRANSFORM_EMPTY"} code */
+function transformError(code) {
+  return Object.assign(new Error(TRANSFORM_MESSAGES[code]), { code });
+}
 
 function pickNonce(texts, random = crypto.randomBytes) {
   for (let attempt = 0; attempt < 16; attempt++) {
@@ -119,17 +129,24 @@ function transformContextNeed(promptTokens, maxTokens) {
   return promptTokens + maxTokens + TRANSFORM_CONTEXT_SLACK_TOKENS;
 }
 
+// The command output budget's range; settings-schema.js clamps the saved
+// value with the same one.
+const TRANSFORM_MAX_TOKENS = { min: 64, max: 8192, fallback: 1024 };
+
 /** The user's output budget, clamped; a non-number takes the default. */
 function transformMaxTokens(value) {
-  return Number.isFinite(value) ? Math.round(Math.min(8192, Math.max(64, value))) : 1024;
+  const { min, max, fallback } = TRANSFORM_MAX_TOKENS;
+  return Number.isFinite(value) ? Math.round(Math.min(max, Math.max(min, value))) : fallback;
 }
 
 module.exports = {
   MAX_SELECTION_CHARS,
   MAX_INSTRUCTION_CHARS,
   TRANSFORM_TEMPERATURE,
+  TRANSFORM_MAX_TOKENS,
   TRANSFORM_TRUNCATED_MESSAGE,
   TRANSFORM_EMPTY_MESSAGE,
+  transformError,
   pickNonce,
   transformParts,
   transformTurn,

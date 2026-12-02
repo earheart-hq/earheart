@@ -304,6 +304,14 @@ test("diffLines marks what the new default removes and adds, in order", () => {
 
 /* ---------------- stumble stripping ---------------- */
 
+test("stripFillers leaves text alone when it already holds its in-band marker characters", () => {
+  // U+0000 / U+0001 stand in for a cut filler and a lost capital while it
+  // works; one already in the text would be read as a cut (#427 audit 04 N6).
+  for (const text of ["keep\u0000this, um, text", "a\u0001b um c"]) {
+    assert.strictEqual(stripFillers(text), text);
+  }
+});
+
 test("stripFillers removes um/uh fillers and the punctuation fencing them", () => {
   // The model's job, done unreliably by small models: what survives its output.
   assert.strictEqual(

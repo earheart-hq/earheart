@@ -1,5 +1,6 @@
 """Exercise the real multipart endpoints without loading a speech engine."""
 
+import asyncio
 import inspect
 import io
 import json
@@ -226,8 +227,9 @@ def test_low_rate_audio_is_bounded_by_projected_output(client, recognizer, monke
         # 8 kHz -> 16 kHz: source, np.interp's float64 sample conversion,
         # two float64 timelines, float64 result, and float32 output are live.
         (100, 8000, 1, 6000),
-        # 48 kHz -> 16 kHz exercises downsample frame rounding.
-        (300, 48000, 1, 8000),
+        # 48 kHz -> 16 kHz exercises downsample frame rounding, and adds the
+        # low-passed float32 copy the interpolation reads.
+        (300, 48000, 1, 9200),
         # Same-rate stereo never enters the resampler, but downmix temporarily
         # retains the decoded two-channel source.
         (100, 16000, 2, 1200),
@@ -301,11 +303,59 @@ def test_audio_is_mono_float32_at_16khz(client, recognizer, rate, channels):
     np.testing.assert_allclose(actual, expected, atol=1e-7)
 
 
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_downsampling_filters_out_what_16khz_cannot_hold(rate):
+    # Without a low-pass first, a 10 kHz tone folds back into the speech band
+    # (to 6 kHz from 48 kHz) at full strength.
+    t = np.arange(rate) / rate
+    tone = (0.5 * np.sin(2 * np.pi * 10000 * t)).astype(np.float32)
+    out = server.resample_linear(tone, rate, 16000)
+    assert out.dtype == np.float32
+    rms = float(np.sqrt(np.mean(out[400:-400] ** 2)))
+    assert rms < 0.01 * float(np.sqrt(np.mean(tone**2)))
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_downsampling_keeps_speech_band_tones(rate):
+    t = np.arange(rate) / rate
+    tone = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+    out = server.resample_linear(tone, rate, 16000)
+    rms = float(np.sqrt(np.mean(out[400:-400] ** 2)))
+    assert rms == pytest.approx(float(np.sqrt(np.mean(tone**2))), rel=0.02)
+
+
+@pytest.mark.parametrize("frames", [2, 10, 400])
+def test_downsampling_a_clip_shorter_than_the_filter_keeps_its_length_and_level(frames):
+    clip = np.full(frames, 0.25, dtype=np.float32)
+    out = server.resample_linear(clip, 48000, 16000)
+    assert out.shape == (server.resampled_frame_count(frames, 48000, 16000),)
+    np.testing.assert_allclose(out, 0.25, atol=1e-6)
+
+
 def test_resampling_keeps_a_nonempty_tiny_clip():
     waveform = np.array([0.25], dtype=np.float32)
     actual = server.resample_linear(waveform, 48000, 16000)
     assert actual.dtype == np.float32
     np.testing.assert_array_equal(actual, waveform)
+
+
+def test_model_loads_off_the_event_loop(loader, recognizer, monkeypatch):
+    # A first run downloads gigabytes; on the event loop that left signals and
+    # shutdown unanswered until it finished.
+    on_loop = []
+
+    def load(config):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return recognizer
+
+    loader.side_effect = load
+    with TestClient(server.create_app(), base_url=BASE_URL):
+        pass
+    assert on_loop == [False]
 
 
 def test_shipped_limits_are_pinned():

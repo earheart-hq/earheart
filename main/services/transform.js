@@ -14,8 +14,7 @@ const {
   transformMessages,
   transformMaxTokens,
   TRANSFORM_TEMPERATURE,
-  TRANSFORM_TRUNCATED_MESSAGE,
-  TRANSFORM_EMPTY_MESSAGE,
+  transformError,
 } = require("../util/transform-turn");
 
 /**
@@ -48,11 +47,11 @@ async function transform({ instruction, selection = "" }, cfg, signal) {
     { service: "Command service", timeoutMs: cfg.timeoutMs || 120000, signal }
   );
   const choice = data.choices?.[0];
-  if (choice?.finish_reason === "length") throw new Error(TRANSFORM_TRUNCATED_MESSAGE);
+  if (choice?.finish_reason === "length") throw transformError("TRANSFORM_TRUNCATED");
   const content = choice?.message?.content;
   if (typeof content !== "string") throw new Error("Command service returned no message content");
   const text = stripThinking(content, { preserveWhitespace: true, source: `${instruction}\n${selection}` });
-  if (!text.trim()) throw new Error(TRANSFORM_EMPTY_MESSAGE);
+  if (!text.trim()) throw transformError("TRANSFORM_EMPTY");
   return text;
 }
 

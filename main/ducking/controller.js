@@ -418,8 +418,9 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   };
 }
 
-// A JSON file written atomically (temp + rename), for the restore marker.
+// A JSON file written atomically (util/atomic-write.js), for the restore marker.
 function createFileStore(file, fs = require("node:fs")) {
+  const { writeFileAtomic } = require("../util/atomic-write");
   return {
     load() {
       try {
@@ -431,9 +432,7 @@ function createFileStore(file, fs = require("node:fs")) {
       }
     },
     save(entry) {
-      const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(entry));
-      fs.renameSync(tmp, file);
+      writeFileAtomic(file, JSON.stringify(entry), { fs });
     },
     clear() {
       fs.rmSync(file, { force: true });

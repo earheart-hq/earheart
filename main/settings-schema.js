@@ -14,6 +14,7 @@ const { normalizeAliases } = require("../renderer/aliases");
 const i18nCore = require("../renderer/i18n");
 const { normalizePackIds } = require("../renderer/vocab-packs");
 const { normalizeSnippets } = require("../renderer/snippets");
+const { TRANSFORM_MAX_TOKENS } = require("./util/transform-turn");
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -167,7 +168,7 @@ function migrate(stored, ctx) {
 const NUMBERS = {
   doubleTapWindowMs: { min: 250, max: 1000 },
   "commands.timeoutMs": { min: 5000, max: 600000 },
-  "commands.maxOutputTokens": { min: 64, max: 8192 },
+  "commands.maxOutputTokens": { min: TRANSFORM_MAX_TOKENS.min, max: TRANSFORM_MAX_TOKENS.max },
   "output.pasteDelayMs": { min: 0, max: 5000 },
   // Remote requests for a take up to the 3600 s cap can legitimately be slow.
   "stt.timeoutMs": { min: 5000, max: 3600000 },

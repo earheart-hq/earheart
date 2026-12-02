@@ -12,7 +12,7 @@ const { resolveCleanup } = require("../cleanup-styles");
 const { cleanContextFor, cleanTranscriptBudget } = require("../util/clean-budget");
 const { cleanupTurnPrefix } = require("../util/cleanup-turn");
 const { checkCleanupOutput } = require("../util/cleanup-output");
-const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, TRANSFORM_EMPTY_MESSAGE } = require("../util/transform-turn");
+const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, transformError } = require("../util/transform-turn");
 const { unsupportedSttFamily } = require("../services/hf-models");
 
 // STT and cleanup each get their own worker process so they run in parallel and
@@ -220,10 +220,19 @@ async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   // is structured-cloned across. A few seconds of PCM16 is small enough that
   // the one extra copy is negligible.
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const reply = await sttHost.request("transcribe", {
-    wav: ab,
-    language: cfg.language || "",
-  });
+  const modelId = cfg.builtin.model;
+  const send = () => sttHost.request("transcribe", { wav: ab, language: cfg.language || "", modelId });
+  let reply;
+  try {
+    reply = await send();
+  } catch (err) {
+    // Another caller's load replaced the model between our load and this
+    // request (see the worker's transcribe): load ours again and retry once.
+    if (err?.code !== "STT_MODEL_MISMATCH") throw err;
+    if (loadedStt === modelId) loadedStt = null;
+    await ensureStt(modelId);
+    reply = await send();
+  }
   // The worker replies { text, decodeMs }; tolerate a bare string so test
   // fakes (and any older worker) keep working.
   const text = reply && typeof reply === "object" ? reply.text : reply;
@@ -406,7 +415,7 @@ async function transform({ instruction, selection = "" }, cfg, signal, { cleanup
   try {
     const text = await pending;
     if (signal?.aborted) throw new Error("aborted");
-    if (typeof text !== "string" || text.trim().length === 0) throw new Error(TRANSFORM_EMPTY_MESSAGE);
+    if (typeof text !== "string" || text.trim().length === 0) throw transformError("TRANSFORM_EMPTY");
     return text;
   } finally {
     signal?.removeEventListener("abort", abort);

@@ -34,7 +34,7 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const { pipeline: streamPipeline } = require("node:stream/promises");
 const { Readable, Transform } = require("node:stream");
 
@@ -50,6 +50,7 @@ const dictation = require("./pipeline");
 const logger = require("./util/logger");
 const { createNotifier } = require("./setup-notices");
 const { verifyMacSignature } = require("./util/mac-signature");
+const { execFileAsync } = require("./util/exec-file");
 
 const CHECK_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -813,6 +814,9 @@ fi
 open "$OLD"
 `;
 
+// Generous: execFileAsync's 10 s default would read a slow disk as a failure.
+const EXTRACT_TIMEOUT_MS = 5 * 60 * 1000;
+
 async function installMac(zipPath) {
   const bundle = path.resolve(process.execPath, "..", "..", "..");
   if (!bundle.endsWith(".app")) {
@@ -829,9 +833,12 @@ async function installMac(zipPath) {
   const staging = path.join(path.dirname(zipPath), "staging");
   fs.rmSync(staging, { recursive: true, force: true });
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
-  const ditto = spawnSync("/usr/bin/ditto", ["-xk", zipPath, staging]);
-  if (ditto.status !== 0) {
-    throw new Error(`Could not extract the update: ${ditto.stderr || ditto.status}`);
+  // Asynchronous, like the signature check: extracting a ~200 MB bundle takes
+  // seconds, and a synchronous spawn froze hotkeys, the tray and IPC for them.
+  try {
+    await execFileAsync("/usr/bin/ditto", ["-xk", zipPath, staging], { timeout: EXTRACT_TIMEOUT_MS });
+  } catch (err) {
+    throw new Error(`Could not extract the update: ${err.message}`);
   }
   const newBundle = path.join(staging, path.basename(bundle));
   if (!fs.existsSync(path.join(newBundle, "Contents", "MacOS"))) {
@@ -853,7 +860,9 @@ async function installMac(zipPath) {
 
   // Our own download carries no quarantine flag (Electron doesn't opt into
   // LSFileQuarantineEnabled), but stripping it here costs nothing.
-  spawnSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle]);
+  await execFileAsync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle], { timeout: EXTRACT_TIMEOUT_MS }).catch(
+    () => {}
+  );
 
   await runDetachedScript(path.dirname(zipPath), "swap.sh", MAC_SWAP_SCRIPT, [bundle, newBundle]);
   app.quit();
