@@ -3,6 +3,7 @@
 const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
 const { guardIpc } = require("../ipc-guard");
 const { serviceOrigin } = require("../services/service-url");
+const { enqueueCommit } = require("./commit-queue");
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -428,8 +429,10 @@ function registerSettingsIpc(deps, hooks) {
 
   // Encrypt the keys a commit will save before it runs (safeStorage is
   // async-only): commitSettings itself stays synchronous from reading the
-  // live settings to the save and any hotkey rollback, so no other save can
-  // interleave. Also retries a saved key that failed to encrypt earlier.
+  // live settings to the save and any hotkey rollback. Both run inside one
+  // queued commit (enqueueCommit), so a later request never commits ahead of
+  // one still waiting on the keyring. Also retries a saved key that failed to
+  // encrypt earlier.
   const sealCommitKeys = async (request) => {
     const { next, clearKeys } = parseCommitRequest(request);
     await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
@@ -442,10 +445,14 @@ function registerSettingsIpc(deps, hooks) {
 
   ipcMain.handle(
     "settings:save",
-    wrap(async (_event, request) => {
-      await sealCommitKeys(request);
-      return commitSettings(request).response;
-    }, describeSaveFailure)
+    wrap(
+      (_event, request) =>
+        enqueueCommit(async () => {
+          await sealCommitKeys(request);
+          return commitSettings(request).response;
+        }),
+      describeSaveFailure
+    )
   );
 
   // Whether the Settings page has a change still to apply (waiting on its
@@ -466,15 +473,19 @@ function registerSettingsIpc(deps, hooks) {
   // hotkey can't be registered, the wizard stays open to let them fix it.
   ipcMain.handle(
     "wizard:complete",
-    wrap(async (_event, request) => {
-      await sealCommitKeys(request);
-      const { response, hotkeyResults } = commitSettings(request, { wizard: true });
-      if (hotkeyResults.hotkey.ok) {
-        windows.openSettings({ fromWizard: true });
-        windows.closeWizard();
-      }
-      return response;
-    }, describeSaveFailure)
+    wrap(
+      (_event, request) =>
+        enqueueCommit(async () => {
+          await sealCommitKeys(request);
+          const { response, hotkeyResults } = commitSettings(request, { wizard: true });
+          if (hotkeyResults.hotkey.ok) {
+            windows.openSettings({ fromWizard: true });
+            windows.closeWizard();
+          }
+          return response;
+        }),
+      describeSaveFailure
+    )
   );
 
   // Settings → System → Help: re-run the setup wizard on demand. The wizard
@@ -494,12 +505,16 @@ function registerSettingsIpc(deps, hooks) {
   // A failed write is answered like a failed save, and the wizard stays open.
   ipcMain.handle(
     "wizard:skip",
-    wrap(() => {
-      const saved = settings.save(settings.get());
-      windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
-      windows.closeWizard();
-      return withoutSecrets(saved);
-    }, describeSaveFailure)
+    wrap(
+      () =>
+        enqueueCommit(() => {
+          const saved = settings.save(settings.get());
+          windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
+          windows.closeWizard();
+          return withoutSecrets(saved);
+        }),
+      describeSaveFailure
+    )
   );
 
   // The user's answer to the new-default-prompt offer: "use" switches to the
@@ -508,17 +523,19 @@ function registerSettingsIpc(deps, hooks) {
   // answer holds even if they close Settings without saving.
   ipcMain.handle(
     "cleanup:prompt-offer",
-    wrap(async (_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
+    wrap((_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
       if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
-      const cfg = settings.get();
-      const offer = settings.cleanupPromptOffer(cfg);
-      /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
-      const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
-      if (!offer) return answer(cfg.cleanup);
-      const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
-      if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
-      const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
-      return answer(saved.cleanup);
+      return enqueueCommit(() => {
+        const cfg = settings.get();
+        const offer = settings.cleanupPromptOffer(cfg);
+        /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
+        const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
+        if (!offer) return answer(cfg.cleanup);
+        const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
+        if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
+        const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
+        return answer(saved.cleanup);
+      });
     })
   );
 }
