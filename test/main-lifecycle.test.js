@@ -68,6 +68,7 @@ async function loadMain({
   bindCommandHotkey = false,
   loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
   isPackaged = false,
+  chromiumSwitches = [], // what app.commandLine.hasSwitch() reports
   deliver = {}, // overrides for main/output/deliver
 } = {}) {
   const events = [];
@@ -119,6 +120,7 @@ async function loadMain({
         },
         whenReady: () => Promise.resolve(),
         isPackaged,
+        commandLine: { hasSwitch: (name) => chromiumSwitches.includes(name) },
       },
       Menu: {
         buildFromTemplate: (template) => ({ template }),
@@ -391,6 +393,25 @@ test("a second instance that loses the lock exits without starting the app", asy
   const { events, appHandlers } = await loadMain({ gotLock: false });
   assert.deepStrictEqual(events, ["requestSingleInstanceLock", "app.exit:0"]);
   assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+});
+
+// Debugging switches are for development: a release exits before it takes
+// the single-instance lock or opens anything.
+test("a packaged build started with a debugging switch exits at once; development runs", async () => {
+  for (const launch of [
+    { argv: ["--remote-debugging-port=9333"] },
+    { argv: ["--hidden", "--", "--remote-debugging-pipe"] },
+    { argv: ["--inspect"] },
+    { chromiumSwitches: ["remote-debugging-port"] },
+  ]) {
+    const { events, appHandlers } = await loadMain({ isPackaged: true, ...launch });
+    assert.deepStrictEqual(events, ["app.exit:1"], JSON.stringify(launch));
+    assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+  }
+  const dev = await loadMain({ argv: ["--remote-debugging-port=9333"] });
+  assert.ok(dev.events.includes("tray.init"), "npm start keeps its debugging switches");
+  const plain = await loadMain({ isPackaged: true, argv: ["--hidden"] });
+  assert.ok(plain.events.includes("tray.init"));
 });
 
 // The default menu's View > Reload and Toggle DevTools stay reachable in a

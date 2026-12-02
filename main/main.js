@@ -2,6 +2,16 @@
 // between the hotkey, tray, windows and the dictation pipeline.
 
 const { app, dialog, session, Menu, Notification, powerMonitor, ipcMain } = require("electron");
+const { debugSwitchIn } = require("./util/debug-switches");
+
+// A release never runs with a debugger attached (main/util/debug-switches.js):
+// exit before the single-instance lock, a window or anything else exists.
+// Development and the smokes run unpackaged and keep the switches.
+const debugSwitch = app.isPackaged ? debugSwitchIn({ commandLine: app.commandLine }) : null;
+if (debugSwitch) {
+  console.error(`[earheart] --${debugSwitch} is not supported in a release build`);
+  app.exit(1);
+}
 const settings = require("./settings");
 const history = require("./history");
 const recordings = require("./recordings");
@@ -48,7 +58,7 @@ const startPalette = process.argv.includes("--palette");
 // desktops where the global-shortcuts portal is missing or refuses the bind
 // (see main/hotkeys.js): add a system keyboard shortcut that runs
 // `earheart --toggle`.
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = !debugSwitch && app.requestSingleInstanceLock();
 // Startup awaits settings.init() (the keyring may take a while), so a second
 // instance can arrive before the pipeline, windows and hotkeys are wired. Its
 // request (the latest, if several) waits until startup is done.
@@ -611,7 +621,9 @@ function main() {
 
 // Last, so every module-level binding above (doubleTap, the notifiers) is
 // initialized before startup can reach it.
-if (!gotLock) {
+if (debugSwitch) {
+  // Exiting (top of file): nothing to wire.
+} else if (!gotLock) {
   app.exit(0);
 } else {
   app.on("second-instance", (_event, argv) => {
