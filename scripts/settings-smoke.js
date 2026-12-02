@@ -3088,38 +3088,6 @@ app.whenReady().then(async () => {
         settings.save({ ...after, pauseHotkey: "" });
       }
 
-      // A quit or update install with a change still pending (epic #427 M2,
-      // under live apply): requestSettingsClose holds it, the page sends the
-      // change, then the window closes and the held quit goes on. Nothing is
-      // asked, and a Settings with nothing pending holds nothing.
-      {
-        const { saveWin, run } = await openSaveWindow();
-        check(
-          "a quit with nothing pending in Settings is not held",
-          windows.requestSettingsClose({ onClosed: () => {} }) === true && !saveWin.isDestroyed()
-        );
-        await run(`(() => {
-          const field = document.getElementById("max-seconds");
-          field.value = String(Number(field.value) === 600 ? 590 : 600);
-          field.dispatchEvent(new Event("input", { bubbles: true }));
-        })()`);
-        const typed = Number(await run(`document.getElementById("max-seconds").value`));
-        await sleep(100); // settings:dirty reaches main; the typing pause (800 ms) has not passed
-        let closedAfter = null;
-        const held = windows.requestSettingsClose({
-          onClosed: () => {
-            closedAfter = savedJson().audio.maxRecordingSeconds;
-          },
-        });
-        await waitFor(() => saveWin.isDestroyed(), "a held quit never closed Settings", 300);
-        await waitFor(() => closedAfter !== null, "the held quit never went on");
-        check(
-          "a quit with a change pending is held until Settings sends it, then closes it",
-          held === false && closedAfter === typed && savedJson().audio.maxRecordingSeconds === typed,
-          JSON.stringify({ held, typed, closedAfter })
-        );
-      }
-
       // Hold the first settings:save's answer and answer saves in arrival
       // order, so a check can act while a save is in flight. Each save is
       // handled when it arrives, as main does: the IPC guard refuses a sender
@@ -3152,6 +3120,61 @@ app.whenReady().then(async () => {
           },
         };
       };
+
+      // A quit or update install with a change still pending (epic #427 M2,
+      // under live apply): requestSettingsClose holds it, the page sends the
+      // change, then the window closes and the held quit goes on. Nothing is
+      // asked, and a Settings with nothing pending holds nothing.
+      //
+      // No wall-clock race with the typing pause: main is asked only once
+      // the page has said a change is pending (settings:dirty, observed), and
+      // every settings:save answer is held until the check releases it, so
+      // the change is still pending when the quit asks whether or not the
+      // pause has fired by then.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        check(
+          "a quit with nothing pending in Settings is not held",
+          windows.requestSettingsClose({ onClosed: () => {} }) === true && !saveWin.isDestroyed()
+        );
+        const hold = holdFirstSave();
+        let dirtyReported = false;
+        const onDirty = (event, dirty) => {
+          if (event.sender === saveWin.webContents && dirty === true) dirtyReported = true;
+        };
+        ipcMain.on("settings:dirty", onDirty);
+        try {
+          await run(`(() => {
+            const field = document.getElementById("max-seconds");
+            field.value = String(Number(field.value) === 600 ? 590 : 600);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          })()`);
+          const typed = Number(await run(`document.getElementById("max-seconds").value`));
+          await waitFor(() => Promise.resolve(dirtyReported), "Settings never reported its change pending", 1000);
+          let closedAfter = null;
+          const held = windows.requestSettingsClose({
+            onClosed: () => {
+              closedAfter = savedJson().audio.maxRecordingSeconds;
+            },
+          });
+          // The quit's flush reaches main (or the pause's save already has);
+          // its answer is held, so Settings must still be open.
+          await waitFor(() => Promise.resolve(hold.calls() >= 1), "the held quit never sent the change");
+          const heldOpen = !saveWin.isDestroyed() && closedAfter === null;
+          hold.release();
+          await waitFor(() => saveWin.isDestroyed(), "a held quit never closed Settings", 1000);
+          await waitFor(() => closedAfter !== null, "the held quit never went on");
+          check(
+            "a quit with a change pending is held until Settings sends it, then closes it",
+            held === false && heldOpen && closedAfter === typed && savedJson().audio.maxRecordingSeconds === typed,
+            JSON.stringify({ held, heldOpen, typed, closedAfter })
+          );
+        } finally {
+          ipcMain.removeListener("settings:dirty", onDirty);
+          hold.release();
+          hold.restore();
+        }
+      }
 
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
