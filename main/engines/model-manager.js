@@ -290,7 +290,21 @@ function resumedResponseIsCompatible(res, partial, file) {
 }
 
 function httpError(file, res) {
-  return new Error(`Download failed for ${file.name}: HTTP ${res.status}`);
+  return guard.downloadError("DOWNLOAD_HTTP", `Download failed for ${file.name}: HTTP ${res.status}`, {
+    status: res.status,
+  });
+}
+
+// The request for a file. A rejection before any response (offline, DNS, a
+// refused connection) is DOWNLOAD_UNREACHABLE; a cancel or the idle
+// watchdog's abort is passed through untouched, for the caller to tell apart.
+async function request(file, init) {
+  try {
+    return await httpFetch(file.url, init);
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    throw guard.downloadError("DOWNLOAD_UNREACHABLE", `Download failed for ${file.name}: ${err?.message}`, {}, err);
+  }
 }
 
 async function installPart(paths, dest) {
@@ -299,7 +313,7 @@ async function installPart(paths, dest) {
 }
 
 async function fetchFull(file, signal) {
-  const res = await httpFetch(file.url, { signal });
+  const res = await request(file, { signal });
   if (res.status !== 200 || !res.body) throw httpError(file, res);
   return res;
 }
@@ -328,7 +342,7 @@ async function openResumableFetch(paths, file, partial, signal) {
   const headers = { Range: `bytes=${partial.size}-` };
   const validator = ifRangeValue(partial.metadata);
   if (validator) headers["If-Range"] = validator;
-  const res = await httpFetch(file.url, { headers, signal });
+  const res = await request(file, { headers, signal });
 
   if (res.status === 206 && resumedResponseIsCompatible(res, partial, file)) {
     return { res, offset: partial.size };
@@ -363,6 +377,19 @@ function announcedTotal(res, offset) {
   return Number(length); // 0 is a real size: an empty file
 }
 
+// A response body's chunks, a failure to read them (the connection lost
+// mid-transfer) coded DOWNLOAD_UNREACHABLE. Only the read side: a write
+// failure (ENOSPC) or an oversize body keeps its own error, and a cancel or
+// the idle watchdog's abort passes through.
+async function* bodyChunks(file, body, signal) {
+  try {
+    for await (const chunk of Readable.fromWeb(body)) yield chunk;
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw guard.downloadError("DOWNLOAD_UNREACHABLE", `Download failed for ${file.name}: ${err?.message}`, {}, err);
+  }
+}
+
 // Stream the response into the .part file (appending at a non-zero offset),
 // then check the whole file's size and checksum. `hash` already holds the
 // partial's prefix; a full response starts it over. Bad bytes are discarded.
@@ -389,7 +416,7 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   let streamed = 0;
   try {
     await pipeline(
-      Readable.fromWeb(res.body),
+      bodyChunks(file, res.body, signal),
       makeMeter(
         (n) => {
           onChunk();
@@ -405,13 +432,13 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   } catch (err) {
     if (!err?.oversize) throw err;
     await discardPartial(paths);
-    throw new Error(`Size mismatch for ${file.name}`);
+    throw guard.downloadError("DOWNLOAD_CHECKSUM", `Size mismatch for ${file.name}`);
   }
 
   const actualSize = (await fsp.stat(paths.part)).size;
   if (actualSize !== expected) {
     await discardPartial(paths);
-    throw new Error(`Size mismatch for ${file.name}`);
+    throw guard.downloadError("DOWNLOAD_CHECKSUM", `Size mismatch for ${file.name}`);
   }
   signal?.throwIfAborted();
   if (
@@ -419,7 +446,7 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
     (file.gitBlobSha1 && (await gitBlobSha1Of(paths.part, signal)) !== file.gitBlobSha1)
   ) {
     await discardPartial(paths);
-    throw new Error(`Checksum mismatch for ${file.name}`);
+    throw guard.downloadError("DOWNLOAD_CHECKSUM", `Checksum mismatch for ${file.name}`);
   }
   signal?.throwIfAborted();
 }

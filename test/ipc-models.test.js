@@ -19,6 +19,8 @@ const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const hfModels = require("../main/services/hf-models");
 const catalogs = require("../renderer/locales");
+const i18n = require("../main/i18n");
+const { downloadError } = require("../main/util/download-guard");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
 
@@ -997,14 +999,14 @@ test("a join request with nothing in flight starts the download like a plain req
     engines: {
       download: async (kind, id) => {
         transfers.push(`${kind}:${id}`);
-        throw new Error("checksum mismatch");
+        throw downloadError("DOWNLOAD_CHECKSUM", "Checksum mismatch for encoder.int8.onnx");
       },
     },
   });
 
   const result = await handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3", join: true });
 
-  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: catalogs.en["error.generic"] });
+  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: catalogs.en["error.downloadChecksum"] });
   assert.deepStrictEqual(transfers, ["stt:parakeet-tdt-0.6b-v3"]);
 });
 
@@ -1017,7 +1019,7 @@ test("models:status keeps a model's last download failure until a new transfer s
   const { handlers } = loadIpcHandlers({}, {
     engines: {
       download: () => {
-        if (outcome === "fail") return Promise.reject(new Error("offline"));
+        if (outcome === "fail") return Promise.reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for m.gguf: fetch failed"));
         if (outcome === "hold") return new Promise((resolve) => { hold = resolve; });
         return Promise.resolve();
       },
@@ -1028,7 +1030,7 @@ test("models:status keeps a model's last download failure until a new transfer s
     (await handlers["models:status"]()).cleanup.find((m) => m.id === key.modelId);
 
   await handlers["models:download"]({}, key);
-  assert.strictEqual((await statusOf()).error, catalogs.en["error.generic"]);
+  assert.strictEqual((await statusOf()).error, catalogs.en["error.downloadUnreachable"]);
 
   outcome = "hold";
   const running = handlers["models:download"]({}, key);
@@ -1078,13 +1080,15 @@ test("a failed download is reported as an error, not a cancellation, and can be 
   const { handlers, broadcasts } = loadIpcHandlers({}, {
     engines: {
       download: async () => {
-        if (fail) throw new Error("HTTP 503");
+        if (fail) throw downloadError("DOWNLOAD_HTTP", "Download failed for m.gguf: HTTP 503", { status: 503 });
       },
     },
   });
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
 
-  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: catalogs.en["error.generic"] });
+  assert.deepStrictEqual(await handlers["models:download"]({}, key), {
+    ok: false, cancelled: false, error: i18n.t("error.downloadHttp", { status: "503" }),
+  });
   fail = false;
   // The failed transfer left no entry behind, so a retry isn't "Already downloading".
   assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: true });
@@ -1468,4 +1472,28 @@ test("authored, user-facing refusals still reach the window as written", async (
   const badUrl = await handlers["models:list-remote"]({}, { baseUrl: "" });
   assert.match(badUrl.error, /Base URL is required/);
   assert.deepStrictEqual(warnings, [], "nothing was hidden, so nothing extra is logged");
+});
+
+// Coded Hugging Face failures (hf-models.js) reach Settings as their specific,
+// translated text; the raw message, which can quote a foreign error, is logged.
+test("Hugging Face lookup failures reach the window as their specific, translated text", async () => {
+  const answering = (status) => async () => ({ ok: false, status, json: async () => ({}) });
+  const offline = async () => {
+    throw new Error("getaddrinfo ENOTFOUND huggingface.co");
+  };
+  for (const [fetchImpl, expected] of [
+    [answering(401), catalogs.en["error.hfGated"]],
+    [answering(404), catalogs.en["error.hfNotFound"]],
+    [answering(429), catalogs.en["error.hfRateLimited"]],
+    [answering(502), i18n.t("error.hfHttp", { status: "502" })],
+    [offline, i18n.t("error.serviceUnreachable", { host: "huggingface.co" })],
+  ]) {
+    const failure = await hfModels.listGgufQuants({ owner: "o", repo: "r" }, fetchImpl).catch((e) => e);
+    const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+      hf: { listGgufQuants: async () => { throw failure; } },
+    });
+    const result = await handlers["models:hf-variants"]({}, { kind: "cleanup", url: "o/r" });
+    assert.deepStrictEqual(result, { ok: false, error: expected }, failure.message);
+    assert.ok(warnings.some((w) => String(w).includes(failure.message)), "the raw message is logged");
+  }
 });

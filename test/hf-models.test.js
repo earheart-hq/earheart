@@ -990,3 +990,36 @@ test("the builders refuse a variant whose files share a name", () => {
   ];
   assert.throws(() => buildCleanupModel("o/r", { label: "X", totalBytes: 2, files }), /same name/);
 });
+
+// Each Hugging Face failure carries a code (or a transport key) that
+// main/error-text.js words in the UI language; the raw message is for the log.
+test("Hugging Face failures are coded so a window shows specific, translated text", async () => {
+  const { describeError } = require("../main/error-text");
+  const { t } = require("../main/i18n");
+  for (const [status, code, text] of [
+    [401, "HF_GATED", t("error.hfGated")],
+    [403, "HF_GATED", t("error.hfGated")],
+    [404, "HF_NOT_FOUND", t("error.hfNotFound")],
+    [429, "HF_RATE_LIMITED", t("error.hfRateLimited")],
+    [503, "HF_HTTP", t("error.hfHttp", { status: "503" })],
+  ]) {
+    const fetchImpl = stubFetch([["/api/models/", { status, body: {} }]]);
+    const err = await listGgufQuants({ owner: "u", repo: "r" }, fetchImpl).catch((e) => e);
+    assert.strictEqual(err.code, code, String(status));
+    assert.strictEqual(describeError(err), text, String(status));
+  }
+  const gated = stubFetch([["/api/models/", { body: { sha: "c".repeat(40), gated: "manual" } }]]);
+  const gatedErr = await listGgufQuants({ owner: "u", repo: "r" }, gated).catch((e) => e);
+  assert.strictEqual(gatedErr.code, "HF_GATED");
+  assert.strictEqual(describeError(gatedErr), t("error.hfGated"));
+
+  // Unreachable: the error quotes the foreign message, which stays in the log.
+  const SECRET = "sk-secret ECONNRESET /home/someone";
+  const unreachable = async () => {
+    throw new Error(SECRET);
+  };
+  const offline = await listGgufQuants({ owner: "u", repo: "r" }, unreachable).catch((e) => e);
+  assert.strictEqual(offline.code, "SERVICE_UNREACHABLE");
+  assert.strictEqual(describeError(offline), t("error.serviceUnreachable", { host: "huggingface.co" }));
+  assert.ok(!describeError(offline).includes("sk-secret"));
+});
