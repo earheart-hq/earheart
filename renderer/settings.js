@@ -53,7 +53,14 @@ import {
   syncEngine,
 } from "./settings/models.js";
 import { renderRecordingsStatus } from "./settings/history.js";
-import { collectFormatting, renderFormatting, renderSnippets, snippetsList } from "./settings/automation.js";
+import {
+  collectFormatting,
+  foldSnippetDraft,
+  renderFormatting,
+  renderSnippets,
+  snippetEditorDirty,
+  snippetsList,
+} from "./settings/automation.js";
 import { formSnapshot } from "./settings/system.js";
 import { bootSettings } from "./settings/init.js";
 
@@ -1482,30 +1489,50 @@ export function markClean() {
 // The timer that clears a passing message ("Saved"); errors stay until the
 // next save settles them.
 let saveStatusTimer;
+/** @type {{ text: string, kind: "" | "ok" | "err", retry: boolean }} */
+let saveStatus = { text: "", kind: "", retry: false };
 /** @param {string} text @param {"" | "ok" | "err"} [kind] @param {{ retry?: boolean }} [options] */
 function setSaveStatus(text, kind = "", { retry = false } = {}) {
-  const line = $("save-status");
   clearTimeout(saveStatusTimer);
+  saveStatus = { text, kind, retry };
+  renderSaveLine();
+  if (kind === "ok") {
+    saveStatusTimer = setTimeout(() => {
+      if (saveStatus.text !== text) return;
+      saveStatus = { text: "", kind: "", retry: false };
+      renderSaveLine();
+    }, 4000);
+  }
+}
+
+// The header line: the last save's outcome, except that while a snippet
+// draft is open (not yet added) it says the draft isn't saved, unless a save
+// failed, which still shows with its Retry.
+export function renderSaveLine() {
+  const line = $("save-status");
+  const draft = saveStatus.kind !== "err" && snippetEditorDirty();
+  const text = draft ? i18n.t("settings.snippetDraftUnsaved") : saveStatus.text;
+  const kind = draft ? "draft" : saveStatus.kind;
   // Retry is offered only beside the refusal it retries.
-  $("save-retry").hidden = !retry;
+  $("save-retry").hidden = draft || !saveStatus.retry;
   line.textContent = text;
   // One line in the header; a longer reason is still there in full on hover
   // and to a screen reader.
   line.title = text;
   line.className = `status save-line${kind ? ` ${kind}` : ""}`;
-  if (kind === "ok") {
-    saveStatusTimer = setTimeout(() => {
-      if (line.textContent === text) line.textContent = "";
-    }, 4000);
-  }
 }
+i18n.onChange(renderSaveLine);
 
 // A change not yet sent (waiting on its pause, or queued behind a save), or
 // a save in flight. Main holds a quit or an update install while this is
 // true and asks the page to send it first (settings:close-request).
 function changePending() {
   return (
-    Boolean(saveTimer) || saving || saveQueued || (formReady && (formSignature() !== lastSent || urlEditWithheld()))
+    Boolean(saveTimer) ||
+    snippetEditorDirty() ||
+    saving ||
+    saveQueued ||
+    (formReady && (formSignature() !== lastSent || urlEditWithheld()))
   );
 }
 // Sent only when it changes.
@@ -1564,8 +1591,15 @@ export const saveQueuedBehind = () => saving && saveQueued;
 // the wizard takes over, and when main holds a quit or an install.
 export async function flushSaves() {
   finishUrlEdits();
-  if (saveTimer || (formReady && formSignature() !== lastSent)) requestSave();
-  while (saving || saveQueued) await new Promise((resolve) => setTimeout(resolve, 25));
+  const settle = async () => {
+    if (saveTimer || (formReady && formSignature() !== lastSent)) requestSave();
+    while (saving || saveQueued) await new Promise((resolve) => setTimeout(resolve, 25));
+  };
+  await settle();
+  // An open snippet draft, once no save in flight can replace the list under
+  // it: a complete one goes with one more save, an incomplete one is dropped.
+  if (foldSnippetDraft()) await settle();
+  else reportPending();
 }
 
 // Run fn once no save is in flight: a save replaces `current` wholesale, so
@@ -1758,6 +1792,8 @@ function sendBeforeClosing() {
   // A base URL still being edited goes as typed. Not blurred: that would
   // start a save of its own beside this one.
   urlEditing.clear();
+  // A complete snippet draft goes with it; an incomplete one is dropped.
+  foldSnippetDraft();
   const signature = formSignature();
   if (signature === null || signature === lastSent) return;
   const next = collect();

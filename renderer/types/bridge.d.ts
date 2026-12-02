@@ -68,7 +68,7 @@ interface EarheartRoles {
       | "settings:changed"
       | "usage:changed"
       | "settings:close-request";
-    send: "hotkeys:capture" | "settings:dirty";
+    send: "hotkeys:capture" | "settings:dirty" | "settings:draft-dropped";
     invoke:
       | "palette:open"
       | "i18n:get"

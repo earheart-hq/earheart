@@ -2,7 +2,7 @@
 
 import { $ } from "../forms/dom.js";
 import { baseline, current, formattingStyles } from "./state.js";
-import { formChanged, whenSaved } from "../settings.js";
+import { formChanged, renderSaveLine, whenSaved } from "../settings.js";
 
 /* ---------- formatting by destination (#336) ---------- */
 
@@ -106,9 +106,15 @@ $("format-add").addEventListener("click", () => {
 // The list lives in current.snippets and is saved with everything else;
 // "Add/Update snippet" validates one edit at once (the same rules main applies
 // on Save) so a mistake is named where it is made. The editor holds a draft
-// until then, and Save refuses while a draft is unapplied.
+// until then; the header says so while it does. If Settings closes (or is
+// flushed for a quit, an update install or the wizard) with a draft open, a
+// complete one is saved with the rest and an incomplete one is dropped and
+// logged (foldSnippetDraft).
 let snippetQuery = "";
-let snippetEditing = null; // null = closed, else { id: string|null } (null = a new snippet)
+// null = closed, else { id, newId }: the snippet edited (null = a new one),
+// and the id a new one gets when it is added.
+/** @type {{ id: string | null, newId: string } | null} */
+let snippetEditing = null;
 
 export const snippetsList = () => (Array.isArray(current?.snippets) ? current.snippets : []);
 
@@ -190,7 +196,7 @@ function showSnippetError(message) {
 }
 
 function openSnippetEditor(record) {
-  snippetEditing = { id: record ? record.id : null };
+  snippetEditing = { id: record ? record.id : null, newId: SnippetsLib.newSnippetId() };
   $("snippet-triggers").value = record ? record.triggers.join("\n") : "";
   $("snippet-content").value = record ? record.content : "";
   labelSnippetEditor();
@@ -199,6 +205,7 @@ function openSnippetEditor(record) {
   showSnippetError("");
   renderSnippetPreview();
   renderSnippets();
+  renderSaveLine();
   $("snippet-triggers").focus();
 }
 
@@ -222,6 +229,38 @@ function closeSnippetEditor() {
   $("snippet-editor").hidden = true;
   showSnippetError("");
   renderSnippets();
+  renderSaveLine();
+}
+
+// The list with the open draft applied, validated as Add/Update does: throws
+// the refusal when the draft can't be saved.
+function listWithDraft() {
+  const list = snippetsList();
+  const draft = snippetDraft();
+  const existing = list.find((r) => r.id === snippetEditing.id);
+  const record = { id: existing ? existing.id : snippetEditing.newId, ...draft };
+  const next = existing ? list.map((r) => (r.id === existing.id ? record : r)) : [...list, record];
+  return SnippetsLib.validateSnippets(next, { trusted: baseline?.snippets });
+}
+
+// Settings is going away with the snippet editor open: a complete draft
+// (every required field filled, and valid) joins the list, to be saved with
+// the rest; anything else is dropped, and main logs that it was (never what
+// it held). Either way the editor closes. Returns whether the list changed.
+// Called with no save in flight, or as the window unloads (whose save is the
+// last thing it sends).
+export function foldSnippetDraft() {
+  if (!snippetEditorDirty()) return false;
+  let next = null;
+  try {
+    next = listWithDraft();
+  } catch {
+    // Incomplete or refused: there is nothing to save.
+  }
+  if (next) current.snippets = next;
+  else earheart.send("settings:draft-dropped");
+  closeSnippetEditor();
+  return Boolean(next);
 }
 
 // The list is replaced wholesale by a save in flight (current = the saved
@@ -232,7 +271,10 @@ $("snippet-search").addEventListener("input", (event) => {
   snippetQuery = /** @type {HTMLInputElement} */ (event.target).value;
   renderSnippets();
 });
-for (const id of ["snippet-triggers", "snippet-content"]) $(id).addEventListener("input", renderSnippetPreview);
+for (const id of ["snippet-triggers", "snippet-content"]) {
+  $(id).addEventListener("input", renderSnippetPreview);
+  $(id).addEventListener("input", renderSaveLine);
+}
 for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-snippet-tag]"))) {
   button.addEventListener("click", () => {
     const field = $("snippet-content");
@@ -245,13 +287,8 @@ for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.quer
 $("snippet-apply").addEventListener("click", () =>
   whenSaved(() => {
     if (!snippetEditing) return;
-    const list = snippetsList();
-    const draft = snippetDraft();
-    const existing = list.find((r) => r.id === snippetEditing.id);
-    const record = { id: existing ? existing.id : SnippetsLib.newSnippetId(), ...draft };
-    const next = existing ? list.map((r) => (r.id === existing.id ? record : r)) : [...list, record];
     try {
-      current.snippets = SnippetsLib.validateSnippets(next, { trusted: baseline?.snippets });
+      current.snippets = listWithDraft();
     } catch (err) {
       showSnippetError(err.message);
       return;

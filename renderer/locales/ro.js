@@ -739,6 +739,7 @@
       "Curățarea este oprită, așa că stilul, dicționarul și formatarea sunt în pauză. Înlocuirile permanente și fragmentele se aplică în continuare.",
     "settings.wordsCleanupOn": "Activează curățarea",
     "settings.promptOfferKeep": "Păstrează-l pe al meu",
+    "settings.snippetDraftUnsaved": "Ciorna fragmentului nu este salvată încă — adaug-o ca să o păstrezi",
     "settings.savedSnippets": "Fragmente salvate",
     "settings.snippetsHint":
       "Spune o expresie declanșatoare ca să inserezi textul salvat exact cum e scris. Potrivirea ignoră majusculele și cere cuvinte întregi; câștigă declanșatorul mai lung.",

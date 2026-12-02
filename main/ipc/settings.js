@@ -453,6 +453,14 @@ function registerSettingsIpc(deps, hooks) {
   // to land first (main/windows.js requestSettingsClose).
   ipcMain.on("settings:dirty", (event, dirty) => windows.setSettingsDirty(event.sender, dirty));
 
+  // Settings closed (or was flushed for a quit, an update install or the
+  // wizard) with a snippet draft open that couldn't be saved: a required
+  // field empty, or one the snippet rules refuse. Logged as a fact only; the
+  // draft's text never reaches the log.
+  ipcMain.on("settings:draft-dropped", () =>
+    logger.warn("Settings closed with an unfinished snippet draft; it was not saved")
+  );
+
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.

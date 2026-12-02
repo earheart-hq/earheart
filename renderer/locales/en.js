@@ -738,6 +738,7 @@
       "Cleanup is off, so style, dictionary and formatting are paused. Always replace and snippets still apply.",
     "settings.wordsCleanupOn": "Turn on cleanup",
     "settings.promptOfferKeep": "Keep mine",
+    "settings.snippetDraftUnsaved": "Snippet draft not saved yet — add it to keep it",
     "settings.savedSnippets": "Saved snippets",
     "settings.snippetsHint":
       "Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.",

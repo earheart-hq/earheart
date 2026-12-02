@@ -3849,6 +3849,129 @@ app.whenReady().then(async () => {
         settings.save({ ...settings.get(), snippets: beforeEdit.snippets });
       }
 
+      // An open snippet draft isn't lost when Settings goes away. While it is
+      // open the header says it isn't saved yet, through unrelated saves. A
+      // complete draft (every required field filled, and valid) is saved with
+      // the rest when the window closes, or when a quit holds it; an
+      // incomplete one is dropped, and main logs the drop (not the text).
+      {
+        const beforeDrafts = settings.get();
+        const logger = require("../main/util/logger");
+        const realWarn = logger.warn;
+        const warnings = [];
+        logger.warn = (...args) => {
+          warnings.push(args.join(" "));
+          return realWarn(...args);
+        };
+        const draft = (run, triggers, content) =>
+          run(`(() => {
+            const set = (id, value) => {
+              const el = document.getElementById(id);
+              el.value = value;
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            document.getElementById("snippet-new").click();
+            set("snippet-triggers", ${JSON.stringify(triggers)});
+            set("snippet-content", ${JSON.stringify(content)});
+            return true;
+          })()`);
+        const headerText = (run) => run(`document.getElementById("save-status").textContent`);
+        const DRAFT_NOTE = "Snippet draft not saved yet — add it to keep it";
+        const hasTrigger = (trigger) => (savedJson().snippets || []).some((r) => r.triggers.includes(trigger));
+        try {
+          // Closed with a complete draft, after an unrelated save.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            await draft(run, "draft on close", "Saved when the window closes");
+            const shown = await headerText(run);
+            await run(`(() => {
+              const field = document.getElementById("max-seconds");
+              const value = Number(field.value);
+              field.value = String(value === Number(field.max) ? value - 1 : value + 1);
+              field.dispatchEvent(new Event("change", { bubbles: true }));
+              return true;
+            })()`);
+            const sentMax = Number(await run(`document.getElementById("max-seconds").value`));
+            await waitFor(
+              () => Promise.resolve(savedJson().audio.maxRecordingSeconds === sentMax),
+              "the unrelated change beside a snippet draft was never saved",
+              1000
+            );
+            await waitFor(
+              () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+              "the save beside a snippet draft never settled"
+            );
+            const afterSave = await headerText(run);
+            check(
+              "while a snippet draft is open the header says it isn't saved yet, through an unrelated save",
+              shown === DRAFT_NOTE && afterSave === DRAFT_NOTE && !hasTrigger("draft on close"),
+              JSON.stringify({ shown, afterSave })
+            );
+            await clickClose(saveWin);
+            await waitFor(
+              () => Promise.resolve(hasTrigger("draft on close")),
+              "a complete snippet draft was lost when Settings closed",
+              300
+            );
+            check("closing Settings saves a complete snippet draft with the rest", hasTrigger("draft on close"));
+          }
+          // Closed with an incomplete draft: dropped, and the drop logged.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            const before = warnings.length;
+            await draft(run, "half a draft", "");
+            await clickClose(saveWin);
+            await waitFor(
+              () => Promise.resolve(warnings.length > before),
+              "dropping an incomplete snippet draft was never logged",
+              300
+            );
+            const logged = warnings.slice(before);
+            check(
+              "closing Settings drops an incomplete snippet draft and logs the drop, not its text",
+              !hasTrigger("half a draft") &&
+                logged.some((line) => /unfinished snippet draft/.test(line)) &&
+                logged.every((line) => !line.includes("half a draft")),
+              JSON.stringify(logged)
+            );
+          }
+          // A quit with only a complete draft open: held until it is saved.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            let dirtyReported = false;
+            const onDirty = (event, dirty) => {
+              if (event.sender === saveWin.webContents && dirty === true) dirtyReported = true;
+            };
+            ipcMain.on("settings:dirty", onDirty);
+            try {
+              await draft(run, "draft on quit", "Saved when a quit holds Settings");
+              await waitFor(
+                () => Promise.resolve(dirtyReported),
+                "an open snippet draft was never reported pending",
+                1000
+              );
+              let closedWith = null;
+              const held = windows.requestSettingsClose({
+                onClosed: () => {
+                  closedWith = hasTrigger("draft on quit");
+                },
+              });
+              await waitFor(() => Promise.resolve(closedWith !== null), "the held quit never went on", 1000);
+              check(
+                "a quit with a complete snippet draft open is held until the draft is saved",
+                held === false && closedWith === true && saveWin.isDestroyed(),
+                JSON.stringify({ held, closedWith })
+              );
+            } finally {
+              ipcMain.removeListener("settings:dirty", onDirty);
+            }
+          }
+        } finally {
+          logger.warn = realWarn;
+          settings.save({ ...settings.get(), snippets: beforeDrafts.snippets });
+        }
+      }
+
       // An edit made while the save is in flight is not in what was saved:
       // Save must say so instead of "Saved", and disk keeps the sent value.
       // Cover a plain field and a limit that the response used to overwrite.

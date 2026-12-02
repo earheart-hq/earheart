@@ -143,7 +143,10 @@ every change live (debounced) and reports whether one is still pending
 (`settings:dirty`); a quit or an update install is then held while the page
 sends it, and closed without it if the page doesn't finish within 10 s
 (`requestSettingsClose` in `main/windows.js`). Closing the window itself sends
-a pending change as the page unloads.
+a pending change as the page unloads. An open snippet draft counts as pending:
+a complete one is saved with the rest, an incomplete one is dropped and main
+logs that it was (`settings:draft-dropped`). A base URL is applied mid-typing
+only while it stays on the saved server, so a pause can't drop its API key.
 
 ## Network
 

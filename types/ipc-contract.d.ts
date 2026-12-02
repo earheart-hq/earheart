@@ -455,6 +455,7 @@ interface IpcSendContract {
   "overlay:pointer": IpcNone;
   "hotkeys:capture": { payload: boolean };
   "settings:dirty": { payload: boolean };
+  "settings:draft-dropped": IpcNone;
   "correction:dirty": { payload: boolean };
 }
 

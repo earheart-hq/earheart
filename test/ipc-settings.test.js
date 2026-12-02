@@ -37,6 +37,7 @@ async function loadIpc(
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-ipc-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   const handlers = {};
+  const listeners = {};
   const calls = {
     warnings: [],
     broadcasts: [],
@@ -53,7 +54,9 @@ async function loadIpc(
         handle: (channel, fn) => {
           handlers[channel] = fromAllowedWindow(channel, fn);
         },
-        on() {},
+        on: (channel, fn) => {
+          listeners[channel] = fromAllowedWindow(channel, fn);
+        },
       },
       shell: {},
       safeStorage,
@@ -142,6 +145,7 @@ async function loadIpc(
   await settings.init();
   return {
     handlers,
+    listeners,
     settings,
     calls,
     history,
@@ -1213,3 +1217,13 @@ for (const code of ["EACCES", "ENOSPC"]) {
     );
   });
 }
+
+// Settings drops a snippet draft it can't save when it closes (or flushes for
+// a quit, an install or the wizard), and tells main so the drop is logged.
+// The log says that it happened, never what the draft held.
+test("a dropped snippet draft is logged without its text", async (t) => {
+  const { listeners, calls } = await loadIpc(t);
+  assert.strictEqual(typeof listeners["settings:draft-dropped"], "function");
+  listeners["settings:draft-dropped"]({}, "my secret draft text");
+  assert.deepStrictEqual(calls.warnings, ["Settings closed with an unfinished snippet draft; it was not saved"]);
+});
