@@ -138,10 +138,25 @@ function containsSpeech(samples, sampleRate) {
 // main/chunked-decode.js to skip a take with nothing to hear.
 //
 // 50 ms windows resolve a syllable (~250 ms); STEADY_SPREAD is how far the
-// loud windows may sit above the quiet ones (90th vs 10th percentile) and
-// still be one steady sound — 6 dB, where a voice swings 20 dB or more.
+// loud windows may sit above the quiet ones (STEADY_LOUD_Q vs 10th
+// percentile) and still be one steady sound — 6 dB, where a voice swings 20 dB
+// or more. Synthetic fan, pink, brown and hum noise peaks at 1.8x over a 12 s
+// take; FLEURS speech at -30/-40 dB under noise as loud as the voice mostly
+// clears 2x at the 99th percentile and not at the 90th, so the loud end is
+// read near the top. It is never one of the top STEADY_MIN_LOUD windows,
+// though: a key click lights one or two, a word (MIN_SOUND_SEC in
+// main/chunked-decode.js) at least three.
 const STEADY_WINDOW_SEC = 0.05;
 const STEADY_SPREAD = 2;
+const STEADY_LOUD_Q = 0.99;
+const STEADY_MIN_LOUD = 3;
+// Dead air: about 3 LSB of 16-bit audio. Deliberately far below SILENCE_RMS.
+// A -40 dB voice (the probe's own floor is 2x SILENCE_RMS = 0.003) sits
+// wholly under SILENCE_RMS and was dropped as background; the spread, not an
+// absolute level, is what tells it from a steady room. Windows under this are
+// left out of the spread, so a mic that starts in digital silence and then
+// hisses steadily still reads as one steady sound.
+const DEAD_AIR_RMS = 0.0001;
 
 function steadyBackground(samples, sampleRate) {
   const size = Math.max(1, Math.floor(STEADY_WINDOW_SEC * sampleRate));
@@ -150,15 +165,11 @@ function steadyBackground(samples, sampleRate) {
     series.push(rms(samples, start, start + size));
   }
   if (!series.length && samples.length) series.push(rms(samples, 0, samples.length));
-  if (!series.length) return true;
-  const sorted = series.sort((a, b) => a - b);
-  const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-  const loud = at(0.9);
-  if (loud < SILENCE_RMS) return true; // dead air
-  // Dead air under the quiet windows is still quiet: measure the spread from
-  // the silence level up, so a take that is part digital silence, part steady
-  // hiss doesn't read as "moving".
-  return loud < Math.max(SILENCE_RMS, at(0.1)) * STEADY_SPREAD;
+  const live = series.filter((x) => x >= DEAD_AIR_RMS).sort((a, b) => a - b);
+  if (!live.length) return true; // dead air
+  const loudIndex = Math.max(0, Math.min(Math.floor(STEADY_LOUD_Q * live.length), live.length - STEADY_MIN_LOUD));
+  const quiet = live[Math.floor(0.1 * live.length)];
+  return live[loudIndex] < quiet * STEADY_SPREAD;
 }
 
 // The verdict that ships with a chunk on `audio:partial`. Only a committed
