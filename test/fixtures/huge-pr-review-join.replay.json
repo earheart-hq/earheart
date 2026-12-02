@@ -4,7 +4,7 @@
     {
       "name": "without a live-preview snapshot",
       "options": {},
-      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this Huge PR is doing well."
+      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this huge PR is doing well."
     },
     {
       "name": "with the live chunk committed at 5.2 s",
@@ -18,7 +18,7 @@
         ],
         "salvageText": "Okay. Can you do another review? I need to make sure this"
       },
-      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this Huge PR is doing well."
+      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this huge PR is doing well."
     },
     {
       "name": "with the live chunk committed at 5.0 s",
@@ -32,7 +32,7 @@
         ],
         "salvageText": "Okay. Can you do another review? I need to make sure this"
       },
-      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this Huge PR is doing well."
+      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this huge PR is doing well."
     },
     {
       "name": "with the live chunk committed at 5.12 s",
@@ -46,7 +46,7 @@
         ],
         "salvageText": "Okay. Can you do another review? I need to make sure this"
       },
-      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this Huge PR is doing well."
+      "expected": "Okay. Uh can you do another review? 'Cause I need to make sure this huge PR is doing well."
     }
   ],
   "decodes": {

@@ -34,7 +34,7 @@ const {
   squeezeFromMerged,
   QUIET_RMS,
 } = require("./util/split-silence");
-const { joinText } = require("./util/join-text");
+const { joinAll } = require("./util/join-text");
 // The overlay loads renderer/speech-probe.js as a plain <script>
 // (renderer/overlay.html); its CommonJS export guard lets the main process
 // apply the same speech verdict.
@@ -303,6 +303,7 @@ function shortfall(chunkText, under) {
   );
 }
 
+// The texts to join, in recording order (see joinAll).
 function assemble(pieces, owners) {
   const standsIn = new Set();
   const under = new Map();
@@ -319,16 +320,16 @@ function assemble(pieces, owners) {
       for (const p of list) p.salvaged = true;
     }
   }
-  let text = "";
+  const parts = [];
   pieces.forEach((p, i) => {
     const c = owners[i];
     if (c && standsIn.has(c)) {
-      if (i === 0 || owners[i - 1] !== c) text = joinText(text, c.text);
+      if (i === 0 || owners[i - 1] !== c) parts.push(c.text);
     } else if (!isGap(p)) {
-      text = joinText(text, p.text);
+      parts.push(p.text);
     }
   });
-  return text;
+  return parts.filter(Boolean);
 }
 
 /**
@@ -380,6 +381,8 @@ function assemble(pieces, owners) {
  * @param {string} [deps.prefixText]
  * @param {{from: number, to: number, text: string}[]} [deps.salvageChunks]
  * @param {string} [deps.salvageText]
+ * @param {string[]} [deps.terms] the user's vocabulary: a capital at a join
+ *   is kept for these words (util/join-text.js)
  * @param {() => boolean} [deps.stale] true once the session was cancelled
  * @param {(ms: number) => void} [deps.onDecodeMs] each piece's worker decode time
  * @param {{warn: Function}} [deps.log]
@@ -400,6 +403,7 @@ async function transcribeChunked(
     prefixText = "",
     salvageChunks = [],
     salvageText = "",
+    terms = [],
     stale = () => false,
     onDecodeMs,
     log,
@@ -560,18 +564,20 @@ async function transcribeChunked(
   }
 
   const owners = salvageOwners(pieces, plan.chunks);
-  let decoded = assemble(pieces, owners);
-  if (!decoded && pieces.some((p) => p.unconfirmed)) {
+  let parts = assemble(pieces, owners);
+  if (!parts.length && pieces.some((p) => p.unconfirmed)) {
     // Speech heard and no text anywhere: that is not an empty dictation.
     for (const p of pieces.filter((q) => q.unconfirmed)) {
       Object.assign(p, { ok: false, code: "EMPTY_SPEECH", error: "speech decoded to no text" });
     }
     firstError = firstError || emptySpeechError();
-    decoded = assemble(pieces, owners);
+    parts = assemble(pieces, owners);
   }
   const partial = pieces.some((p, i) => !p.ok || (p.unconfirmed && !owners[i]));
-  const recovered = partial && !decoded ? salvageText : decoded;
-  const text = joinText(prefixText, recovered);
+  const recovered = partial && !parts.length ? [salvageText] : parts;
+  // One join over the whole take, so the rule for a capital at a join sees
+  // every other place the word is written.
+  const text = joinAll([prefixText, ...recovered], { terms });
   if (partial && !text) throw firstError;
   return { text, partial, pieces };
 }
@@ -633,12 +639,12 @@ async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECOND
   if (cuts.length && take.frameCount - cuts.at(-1) < REMOTE_MIN_PIECE_SEC * take.sampleRate) cuts.pop();
   if (!cuts.length) return { text: await send(wav), partial: false };
   const edges = [0, ...cuts, take.frameCount];
-  let text = "";
+  const texts = [];
   for (let i = 1; i < edges.length; i++) {
     if (stale()) return { text: "", partial: false, stale: true };
-    text = joinText(text, await send(wavSlice(wav, edges[i - 1], edges[i])));
+    texts.push(await send(wavSlice(wav, edges[i - 1], edges[i])));
   }
-  return { text, partial: false };
+  return { text: joinAll(texts), partial: false };
 }
 
 module.exports = { transcribeChunked, transcribeRemote, MAX_DECODE_SECONDS, REMOTE_MAX_SECONDS, EVERY_PAUSE };

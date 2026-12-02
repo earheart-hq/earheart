@@ -38,7 +38,7 @@
 //   isCurrent(sid) -> true iff sid is the active, still-recording session
 
 const { wavSampleFrames } = require("./util/wav");
-const { joinText } = require("./util/join-text");
+const { joinText, vocabularyTerms } = require("./util/join-text");
 
 // Words compared for content only: two decodes of the same audio agree on the
 // words but not always on their capitalization or punctuation.
@@ -172,7 +172,8 @@ function createLivePreview({
   }
 
   function pushRaw() {
-    sendToOverlay("pipeline:partial", { kind: "raw", text: joinText(committedRaw, liveRaw) });
+    const terms = vocabularyTerms(getSettings().cleanup);
+    sendToOverlay("pipeline:partial", { kind: "raw", text: joinText(committedRaw, liveRaw, { terms }) });
   }
 
   // The committed transcript a cleanup pass would clean. Trimmed so it compares
@@ -220,7 +221,7 @@ function createLivePreview({
         // keeping any painted words the chunk's boundary stopped short of, so
         // the preview only ever grows.
         lastSeq = seq;
-        committedRaw = joinText(committedRaw, text);
+        committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
         liveRaw = residualTail(liveRaw, text);
         // Contiguous coverage only: the chunk must start exactly where decoded
         // coverage ends. Anything else (an earlier final dropped or failed, an
@@ -290,7 +291,7 @@ function createLivePreview({
         // for a later full decode, once per final sequence.
         if (text && seq > lastSeq && Number.isInteger(fromSample) && fromSample >= 0 && frames > 0) {
           lastSeq = seq;
-          committedRaw = joinText(committedRaw, text);
+          committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
           committedChunks.push({ from: fromSample, to: fromSample + frames, text });
           liveRaw = residualTail(liveRaw, text);
           if (display) pushRaw();

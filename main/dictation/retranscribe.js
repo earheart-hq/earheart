@@ -12,6 +12,7 @@ const logger = require("../util/logger");
 const { withRetry } = require("../util/retry");
 const { cancelledError } = require("../util/cancelled");
 const { transcribeChunked } = require("../chunked-decode");
+const { vocabularyTerms } = require("../util/join-text");
 const { expandTranscript } = require("../text-expansions");
 const { transcribeRemoteTake } = require("./transcribe");
 const { cleanupAvailability, cleanupLimits } = require("./cleanup-readiness");
@@ -19,7 +20,7 @@ const { withAliases, snippetContext } = require("./process-take");
 
 // STT for a History retranscription: the configured engine, whole take, no
 // overlay — this isn't a dictation, so it shows no card and no progress bar.
-async function transcribeKept(wav, sttCfg, signal) {
+async function transcribeKept(wav, sttCfg, signal, terms = []) {
   const stale = () => signal.aborted;
   if (sttCfg.engine !== "builtin") {
     const result = await transcribeRemoteTake(wav, sttCfg, signal, stale);
@@ -31,6 +32,7 @@ async function transcribeKept(wav, sttCfg, signal) {
     runTranscribe: (piece, opts) => route.transcribe(piece, sttCfg, signal, opts),
     restartStt: engines.restartStt,
     stale,
+    terms,
     log: logger,
   });
   if (result.stale) throw cancelledError("cancelled");
@@ -78,7 +80,10 @@ async function cleanKept(raw, settingsCfg, signal) {
 function createRetranscription({ isIdle, onSettled }) {
   const retranscriber = recordings.createRetranscriber({
     read: (id) => recordings.getStore().read(id),
-    transcribe: (wav, signal) => transcribeKept(wav, settings.get().stt, signal),
+    transcribe: (wav, signal) => {
+      const cfg = settings.get();
+      return transcribeKept(wav, cfg.stt, signal, vocabularyTerms(cfg.cleanup));
+    },
     clean: (raw, signal) => cleanKept(raw, settings.get(), signal),
     setRetry: (id, retry) => history.setRetry(id, retry),
     canStart: () => isIdle(),

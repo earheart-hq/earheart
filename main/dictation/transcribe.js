@@ -81,9 +81,10 @@ function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
 // The builtin decode goes through chunked-decode.js (why: see there). If the
 // worker dies part-way, every word already decoded — the committed text, the
 // finished pieces, and a broken snapshot's chunks for the ranges that failed —
-// comes back with `partial: true` instead of an error. Resolves to
-// { text, partial }.
-async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
+// comes back with `partial: true` instead of an error. `terms` is the user's
+// vocabulary, whose capitals a join between pieces keeps (util/join-text.js).
+// Resolves to { text, partial }.
+async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, terms = []) {
   const rtf = sttCfg.engine === "builtin" ? getSttRtf() : null;
   const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, rtf ? assembly : null);
   if (rtf) {
@@ -148,6 +149,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
       prefixText,
       salvageChunks,
       salvageText,
+      terms,
       stale,
       onDecodeMs: (ms) => {
         decodeMs = (decodeMs || 0) + ms;
