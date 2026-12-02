@@ -3430,6 +3430,27 @@ app.whenReady().then(async () => {
                 settings.get()[section].baseUrl === url,
               JSON.stringify({ focused, lostAt: seen[0], baseUrl: settings.get()[section].baseUrl })
             );
+            // The window losing focus (switching apps to copy an address)
+            // blurs the field without leaving it: still mid-edit.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("http://12");
+            const stillActive = await run(`(() => {
+              const field = document.getElementById(${JSON.stringify(id)});
+              field.dispatchEvent(new FocusEvent("blur"));
+              field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+              return document.activeElement === field;
+            })()`);
+            await pause();
+            const keptOnDeactivate =
+              settings.get()[section].apiKey === `sk-smoke-${section}` && settings.get()[section].baseUrl === url;
+            await typeValue(url);
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `the window losing focus mid-edit doesn't apply a half-typed ${section} base URL`,
+              stillActive && keptOnDeactivate && settings.get()[section].apiKey === `sk-smoke-${section}`,
+              JSON.stringify({ stillActive, keptOnDeactivate, baseUrl: settings.get()[section].baseUrl })
+            );
             // Another server: held while typing, applied (and the key dropped)
             // once the field is left.
             await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
@@ -3447,6 +3468,30 @@ app.whenReady().then(async () => {
               `pointing ${section} at another server drops its key once the field is left`,
               heldWhileTyping && settings.get()[section].apiKey === "",
               JSON.stringify({ heldWhileTyping, key: Boolean(settings.get()[section].apiKey) })
+            );
+            // A change (Enter) ends the edit too, without leaving the field;
+            // typing on from there is held again.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("https://second.example/v1");
+            await run(
+              `document.getElementById(${JSON.stringify(id)}).dispatchEvent(new Event("change", { bubbles: true })); true`
+            );
+            await waitFor(
+              () => Promise.resolve(settings.get()[section].baseUrl === "https://second.example/v1"),
+              `a change in the ${section} base URL field never applied it`,
+              1000
+            );
+            await settle();
+            await typeValue("http://1");
+            await pause();
+            const heldAfterChange = settings.get()[section].baseUrl;
+            await typeValue("https://second.example/v1");
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `a change applies the ${section} base URL in place, and later typing is held again`,
+              heldAfterChange === "https://second.example/v1",
+              JSON.stringify({ heldAfterChange })
             );
           }
         } finally {

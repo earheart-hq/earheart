@@ -1347,15 +1347,26 @@ export function renderUrlWarnings() {
   }
 }
 
-// The service sections whose base URL field is being edited (focused). Live
-// apply sends a base URL mid-edit only while it stays on the saved server
+// The service sections whose base URL field is being edited. Live apply
+// sends a base URL mid-edit only while it stays on the saved server
 // (baseUrlToApply), so a pause halfway through retyping an address doesn't
-// move the section and drop its saved key; leaving the field applies it.
+// move the section and drop its saved key. The edit ends when the field is
+// left or changed (Enter): then it applies. The window losing focus (switching
+// apps to copy an address) blurs the field too, but leaves it the active
+// element: that is still mid-edit. Typing in it again starts a new edit.
 // Registered before the live-apply listeners below, so a blur is seen first.
 const urlEditing = new Set();
 for (const section of KEY_SECTIONS) {
-  $(`${section}-url`).addEventListener("focus", () => urlEditing.add(section));
-  $(`${section}-url`).addEventListener("blur", () => urlEditing.delete(section));
+  const field = $(`${section}-url`);
+  const editing = () => {
+    if (document.activeElement === field) urlEditing.add(section);
+  };
+  field.addEventListener("focus", editing);
+  field.addEventListener("input", editing);
+  field.addEventListener("blur", () => {
+    if (document.activeElement !== field) urlEditing.delete(section);
+  });
+  field.addEventListener("change", () => urlEditing.delete(section));
 }
 
 /** @param {KeySection} section */
