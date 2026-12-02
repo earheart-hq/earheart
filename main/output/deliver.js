@@ -38,6 +38,7 @@ const { t } = require("../i18n");
 const fs = require("node:fs");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
+const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
 const { terminalKind, x11Identity, macSecureInputActive } = require("../util/focus-target");
 const {
   accessibilityTrusted, automationStatus, resetMacPermission,
@@ -233,7 +234,7 @@ async function simulatePaste(signal, targetApp, target = {}) {
     // signal lets Cancel kill the waiting child instead of leaving it to fire
     // Cmd+V into whatever is focused once the dialog is finally answered.
     const out = await execFileAsync(
-      "osascript",
+      OSASCRIPT,
       [...PASTE_SCRIPT, String(process.pid), macRestoreTarget(targetApp)],
       { timeout: OSASCRIPT_TIMEOUT_MS, signal }
     );
@@ -241,12 +242,11 @@ async function simulatePaste(signal, targetApp, target = {}) {
     return outcome === "lost" || outcome === "restored" ? outcome : "pasted";
   } else if (process.platform === "win32") {
     if (signal?.aborted) throw abortedError();
-    await execFileAsync("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-    ], { signal });
+    await execFileAsync(
+      powershellPath(),
+      powershellArgs("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')"),
+      { signal }
+    );
   } else {
     await simulatePasteLinux(signal, { terminal: target.kind === "terminal" });
   }

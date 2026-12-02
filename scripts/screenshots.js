@@ -158,6 +158,7 @@ async function main() {
   const autostart = require(path.join(ROOT, "main", "autostart.js"));
   autostart.isEnabled = () => false;
   autostart.apply = () => {};
+  autostart.reconcile = () => false;
   // As main.js wires them: the overlay's resize (the update card grows the
   // window) and custom models from the settings.
   windows.init();

@@ -19,7 +19,7 @@ function fakeClipboard(initial = { text: "USER-CLIPBOARD", other: "image-bytes" 
   };
 }
 
-function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs = 60 } = {}) {
+function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs = 60, lateCopyMs = 50 } = {}) {
   const calls = { copy: 0, restores: 0, snapshots: 0 };
   const fakePlatform = {
     captureSupport: () => ({ ok: true }),
@@ -42,9 +42,10 @@ function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs
     restore: async (snap) => { calls.restores++; for (const k of Object.keys(clipboard.state)) delete clipboard.state[k]; Object.assign(clipboard.state, snap); },
     platform: fakePlatform,
     copyTimeoutMs,
+    lateCopyMs,
     modifierWaitMs: 10,
   });
-  return { capture: (signal) => capture.capture(signal), clipboard, calls };
+  return { capture: (signal) => capture.capture(signal), settle: () => capture.settle(), clipboard, calls };
 }
 
 const unchanged = (r) => assert.deepStrictEqual(r.clipboard.state, { text: "USER-CLIPBOARD", other: "image-bytes" });
@@ -266,5 +267,89 @@ test("a rejected capture does not strand later clipboard captures", async () => 
   const second = r.capture();
   await assert.rejects(first, /native probe failed/);
   assert.deepStrictEqual(await second, { ok: true, text: "selection" });
+  unchanged(r);
+});
+
+// --- a copy that arrives after the deadline (#427 L6) --------------------------
+// Fake timers: the poll's sleeps and the deadline (Date) are mocked;
+// setImmediate is not, so the promise chain between ticks can be flushed.
+
+const flush = async () => { for (let i = 0; i < 5; i++) await tick(); };
+async function advance(t, ms, step = 25) {
+  for (let left = ms; left > 0; left -= step) {
+    await flush();
+    t.mock.timers.tick(Math.min(step, left));
+  }
+  await flush();
+}
+
+test("a copy answered after the deadline is undone, and is never the next capture's selection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let copies = 0;
+  const r = rig({
+    copyTimeoutMs: 700,
+    lateCopyMs: 2000,
+    // The slow app: the first Copy gets no answer in time; the second one is
+    // answered 200 ms after it is sent.
+    copies: (clipboard) => {
+      if (++copies === 2) setTimeout(() => { clipboard.state.text = "fresh selection"; delete clipboard.state.other; }, 200);
+    },
+  });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  unchanged(r);
+
+  // A new command starts at once, and the first Copy's answer lands while
+  // the new one would be polling.
+  const second = r.capture();
+  await advance(t, 100);
+  assert.strictEqual(r.calls.copy, 1, "the new Copy waits while the old one may still be answered");
+  r.clipboard.state.text = "late selection";
+  delete r.clipboard.state.other;
+  await advance(t, 600);
+  assert.deepStrictEqual(await second, { ok: true, text: "fresh selection" }, "not the first capture's late copy");
+  unchanged(r);
+});
+
+test("with no late copy, the watch ends on its own and leaves the clipboard alone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig({ copyTimeoutMs: 700, lateCopyMs: 2000, copies: undefined });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  await advance(t, 2100);
+  unchanged(r);
+  assert.strictEqual(r.calls.restores, 1, "restored once, at the deadline");
+  // The watch is over: a later copy by the user stays.
+  r.clipboard.state.text = "the user's copy";
+  await advance(t, 100);
+  assert.strictEqual(r.clipboard.state.text, "the user's copy");
+});
+
+test("settle() ends the watch before Earheart writes the clipboard itself", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig({ copyTimeoutMs: 700, lateCopyMs: 2000, copies: undefined });
+  const first = r.capture();
+  await advance(t, 800);
+  assert.strictEqual((await first).reason, "empty");
+  r.settle(); // the card's Copy, or Apply's paste
+  r.clipboard.state.text = "command result";
+  await advance(t, 200);
+  assert.strictEqual(r.clipboard.state.text, "command result", "our own write is not undone");
+});
+
+test("Windows: an empty read while the app holds the clipboard open is not the answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig({
+    copyTimeoutMs: 700,
+    copies: (clipboard) => {
+      clipboard.state.text = ""; // OpenClipboard held by the copying app
+      setTimeout(() => { clipboard.state.text = "words"; }, 300);
+    },
+  });
+  const pending = r.capture();
+  await advance(t, 400);
+  assert.deepStrictEqual(await pending, { ok: true, text: "words" });
   unchanged(r);
 });

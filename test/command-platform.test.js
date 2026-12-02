@@ -10,6 +10,7 @@ const assert = require("node:assert");
 // default helpers, which load Electron. Stub Electron so it loads under plain node.
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { decodeArgs, toolName } = require("./helpers/powershell");
 const platformPath = require.resolve("../main/commands/platform");
 const deliverPath = require.resolve("../main/output/deliver");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(deliverPath)] });
@@ -23,7 +24,7 @@ function make({ platform = "linux", wayland = false, tools = ["xdotool"], answer
   const calls = [];
   const exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
-    const key = `${cmd} ${args.join(" ")}`;
+    const key = `${toolName(cmd)} ${decodeArgs(args).join(" ")}`;
     for (const [pattern, answer] of Object.entries(answers)) {
       if (key.includes(pattern)) {
         if (answer instanceof Error) throw answer;
@@ -128,4 +129,53 @@ test("on Linux, where modifiers can't be queried, a short wait stands in", async
   assert.strictEqual(await p.waitForModifiersReleased(), true);
   assert.ok(Date.now() - started >= 200);
   assert.deepStrictEqual(calls, []);
+});
+
+// #427 L3: in AppleScript, integer & text is a list ({4242, "|", "TextEdit"},
+// printed "4242, |, TextEdit"), which would put "4242, " in the id and
+// ", TextEdit" on the card. The pid is made text before the join. What
+// osascript prints can only be checked on a Mac; this pins the script.
+test("macOS fingerprint script makes the pid text before joining it", async () => {
+  const { MAC_FINGERPRINT_SCRIPT } = require("../main/commands/platform");
+  assert.match(MAC_FINGERPRINT_SCRIPT, /\(\(unix id of first application process whose frontmost is true\) as text\) & "\|" & \(name of/);
+  const { p, calls } = make({ platform: "darwin", answers: { "as text": "4242|Visual Studio Code\n" } });
+  assert.deepStrictEqual(await p.fingerprint(), { id: "mac:4242", label: "Visual Studio Code" });
+  assert.deepStrictEqual(calls[0].args, ["-e", MAC_FINGERPRINT_SCRIPT]);
+});
+
+// #427 N2 + L4: the OS's own tools by absolute path, and every multi-line or
+// quoted PowerShell script encoded, never squeezed through -Command argv.
+test("Windows and macOS tools run by absolute path; PowerShell scripts reach it intact", async () => {
+  const win = make({ platform: "win32", answers: { GetForegroundWindow: "394566|8120|notepad\n", GetAsyncKeyState: "released\n" } });
+  await win.p.fingerprint();
+  await win.p.waitForModifiersReleased(500);
+  await win.p.sendCopy();
+  assert.strictEqual(win.calls.length, 3);
+  for (const { cmd, args } of win.calls) {
+    assert.match(cmd, /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);
+    assert.deepStrictEqual(args.slice(0, 2), ["-NoProfile", "-NonInteractive"]);
+    assert.ok(!args.includes("-ExecutionPolicy"));
+    const i = args.indexOf("-Command");
+    if (i >= 0) assert.doesNotMatch(args[i + 1], /[\r\n"]/, "-Command only carries a plain one-liner");
+    else assert.strictEqual(args[2], "-EncodedCommand");
+  }
+  const [fingerprintCall, modifierCall] = win.calls;
+  for (const call of [fingerprintCall, modifierCall]) {
+    assert.strictEqual(call.args[2], "-EncodedCommand", "multi-line scripts are encoded");
+    assert.match(decodeArgs(call.args)[3], /\n/);
+  }
+  assert.match(decodeArgs(fingerprintCall.args)[3], /\[DllImport\("user32\.dll"\)\] public static extern IntPtr GetForegroundWindow\(\)/, "quotes survive");
+  assert.match(decodeArgs(modifierCall.args)[3], /AddMilliseconds\(500\)/);
+
+  const mac = make({ platform: "darwin", answers: { "as text": "1|A\n", modifierFlags: "released\n", IsSecureEventInputEnabled: "open\n" } });
+  await mac.p.fingerprint();
+  await mac.p.waitForModifiersReleased(100);
+  await mac.p.sendCopy();
+  await mac.p.secureInputActive();
+  assert.deepStrictEqual(mac.calls.map((c) => c.cmd), Array(4).fill("/usr/bin/osascript"));
+
+  // Linux tools differ by distribution, so they stay on PATH.
+  const x11 = make({ answers: { getactivewindow: "5\n" } });
+  await x11.p.sendCopy();
+  assert.strictEqual(x11.calls[0].cmd, "xdotool");
 });

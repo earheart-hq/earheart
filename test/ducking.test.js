@@ -794,9 +794,9 @@ test("wpctl backend: device identity is id plus node name; a reused id or a vani
 });
 
 test("osascript: builders pass the level through argv and parsers read volume, mute and missing value", () => {
-  assert.deepStrictEqual(b.osa.get(), ["osascript", ["-e", "get volume settings"]]);
+  assert.deepStrictEqual(b.osa.get(), ["/usr/bin/osascript", ["-e", "get volume settings"]]);
   const [cmd, args] = b.osa.set(16);
-  assert.strictEqual(cmd, "osascript");
+  assert.strictEqual(cmd, "/usr/bin/osascript");
   assert.strictEqual(args.at(-1), "16");
   assert.ok(!args.slice(0, -1).join(" ").includes("16"), "the value is not spliced into the script");
   assert.deepStrictEqual(b.osa.devices(), ["system_profiler", ["SPAudioDataType", "-json"]]);
@@ -882,7 +882,7 @@ test("macOS backend + controller: with twin outputs nothing is lowered, the stat
 function fakeMacTools({ cost = { system_profiler: 0, osascript: 0 } } = {}) {
   const tools = { def: "Speakers", volumes: { Speakers: 50, AirPods: 70 }, calls: [], setAt: null, t0: Date.now() };
   tools.run = async (cmd, args) => {
-    const delay = cost[cmd] || 0;
+    const delay = cost[cmd.split("/").pop()] || 0;
     if (cmd === "system_profiler") {
       tools.calls.push("system_profiler");
       const def = tools.def; // what the profile sees is the default when it starts
@@ -945,8 +945,9 @@ test("macOS backend + controller: a switch between the restore's read and its se
 
 test("PowerShell: fixed encoded helper script; requests are validated JSON lines, never script", () => {
   const [cmd, args] = b.WIN_HELPER;
-  assert.strictEqual(cmd, "powershell.exe");
-  assert.deepStrictEqual(args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"]);
+  assert.match(cmd, /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i, "by absolute path");
+  // No -ExecutionPolicy Bypass: it does not apply to a command string (N3).
+  assert.deepStrictEqual(args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-EncodedCommand"]);
   assert.strictEqual(Buffer.from(args.at(-1), "base64").toString("utf16le"), b.WIN_SCRIPT);
   const id = "{0.0.0.00000000}.{c3a1f2e4-1111-2222-3333-444455556666}";
   assert.deepStrictEqual(JSON.parse(b.winRequest(7, "set", id, 0.16)), { id: 7, op: "set", device: id, level: 0.16 });

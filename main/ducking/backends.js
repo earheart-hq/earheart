@@ -53,6 +53,8 @@
 //
 // The pure builders and parsers are exported for the unit tests.
 
+const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
+
 const PACTL_NORM = 65536; // PA_VOLUME_NORM: 100%
 
 // --- pactl ------------------------------------------------------------------
@@ -195,10 +197,10 @@ function createWpctlBackend(run) {
 // --- macOS --------------------------------------------------------------------
 
 const osa = {
-  get: () => ["osascript", ["-e", "get volume settings"]],
+  get: () => [OSASCRIPT, ["-e", "get volume settings"]],
   // The level travels as argv, never spliced into the script text.
   set: (volume) => [
-    "osascript",
+    OSASCRIPT,
     ["-e", "on run argv", "-e", "set volume output volume (item 1 of argv as integer)", "-e", "end run", String(volume)],
   ],
   // Which device is the default output. osascript can't say, and only ever
@@ -395,12 +397,12 @@ while ($true) {
 // refused before it reaches PowerShell.
 const WIN_DEVICE_ID = /^[A-Za-z0-9{}.\-#_\\?&]{1,256}$/;
 
-const winEncoded = Buffer.from(WIN_SCRIPT, "utf16le").toString("base64");
-
-const WIN_HELPER = [
-  "powershell.exe",
-  ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", winEncoded],
-];
+// Encoded by main/util/system-tools.js, and without -ExecutionPolicy Bypass:
+// the script is a command string, not a .ps1 file, so execution policy never
+// applies to it (the other PowerShell calls never had the flag), a Group
+// Policy setting would outrank it anyway, and it only made a hidden, encoded
+// helper look more like malware.
+const WIN_HELPER = [powershellPath(), powershellArgs(WIN_SCRIPT)];
 
 // One request line for the helper, validated: nothing else reaches PowerShell.
 function winRequest(id, op, device, level) {

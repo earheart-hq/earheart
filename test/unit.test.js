@@ -831,6 +831,39 @@ test("linux autostart path honours XDG_CONFIG_HOME", () => {
   }
 });
 
+// #427 L1: a launch used to write the login item from the saved setting every
+// time, undoing a user's "off" in Task Manager, System Settings or GNOME Tweaks.
+test("launch refreshes the login item only while it is on both in Settings and in the OS", () => {
+  const run = (wanted, osEnabled) => {
+    const writes = [];
+    const wrote = autostart.reconcile(wanted, { enabled: () => osEnabled, write: (v) => writes.push(v) });
+    return { wrote, writes };
+  };
+  assert.deepStrictEqual(run(true, true), { wrote: true, writes: [true] }, "refresh the path (a moved AppImage)");
+  assert.deepStrictEqual(run(true, false), { wrote: false, writes: [] }, "turned off in the OS: stays off");
+  assert.deepStrictEqual(run(false, true), { wrote: false, writes: [] }, "added in the OS: stays on");
+  assert.deepStrictEqual(run(false, false), { wrote: false, writes: [] });
+  // The OS is asked only when the setting is on.
+  assert.strictEqual(autostart.reconcile(false, { enabled: () => { throw new Error("must not be asked"); }, write: () => {} }), false);
+});
+
+test("linux autostart entry turned off by a desktop tool reads as off", () => {
+  const ours = autostart.linuxDesktopEntry('"/opt/Earheart.AppImage" --hidden');
+  assert.strictEqual(autostart.linuxEntryEnabled(ours), true);
+  // GNOME Tweaks flips the GNOME key; the XDG spec's own switch is Hidden.
+  assert.strictEqual(autostart.linuxEntryEnabled(ours.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")), false);
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=true\n`), false);
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=false\n`), true);
+  // Only the [Desktop Entry] group counts.
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}[Desktop Action x]\nHidden=true\n`), true);
+
+  const missing = () => { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); };
+  assert.strictEqual(autostart.linuxIsEnabled(missing), false);
+  assert.strictEqual(autostart.linuxIsEnabled(() => `${ours}Hidden=true\n`), false);
+  assert.strictEqual(autostart.linuxIsEnabled(() => ours), true);
+  assert.throws(() => autostart.linuxIsEnabled(() => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); }), /EACCES/);
+});
+
 /* ---------------- two-layer transcript reconcile ---------------- */
 
 test("reconcileTranscript shows freshly-spoken words as the faint tail", () => {

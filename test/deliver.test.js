@@ -8,6 +8,7 @@ const assert = require("node:assert");
 const Module = require("node:module");
 const fs = require("node:fs");
 const path = require("node:path");
+const { toolName } = require("./helpers/powershell");
 const {
   explainMacPasteError,
   fixPastePermissions,
@@ -65,7 +66,7 @@ const isProbe = (cmd, args) =>
 // follows Chromium on Linux: every text write is copied into it, and only
 // selection.clear() clears it.
 function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "", respond = null }) {
-  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], args: [], opts: [], probes: [], logs: [], typeReads: [] };
+  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], paths: [], args: [], opts: [], probes: [], logs: [], typeReads: [] };
   const electron = {
     ClipboardItem,
     clipboard: {
@@ -116,13 +117,16 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
     app: { isPackaged: false, getVersion: () => "0.0.0", getPath: () => "/nonexistent" },
   };
   const childProcess = {
-    execFile: (cmd, args, opts, cb) => {
+    execFile: (file, args, opts, cb) => {
+      // Matched by name; `paths` keeps what was actually run.
+      const cmd = toolName(file);
       // What has the keyboard is asked before a paste (the X11 window, macOS
       // Secure Input); those probes are kept apart, so execs/args/opts list
       // the keystroke tool runs alone.
       if (isProbe(cmd, args)) state.probes.push([cmd, ...args]);
       else {
         state.execs.push(cmd);
+        state.paths.push(file);
         state.args.push(args);
         state.opts.push(opts);
       }
@@ -236,6 +240,7 @@ test("trusted paste drives the keystroke", async (t) => {
   const result = await deliver("hi", { mode: "paste-copy", pasteDelayMs: 0 });
   assert.strictEqual(result.method, "paste-copy");
   assert.deepStrictEqual(state.execs, ["osascript"]);
+  assert.deepStrictEqual(state.paths, ["/usr/bin/osascript"], "by absolute path, never from PATH");
   assert.strictEqual(state.prompts, 0);
 });
 
@@ -1283,6 +1288,10 @@ for (const [platform, setup, tool] of [
     const index = state.args.findIndex((args, i) => state.execs[i] === tool && (args[0] === "key" || args.some((a) => /SendWait/.test(a))));
     assert.ok(index >= 0, state.execs.join(","));
     assert.strictEqual(state.opts[index]?.signal, controller.signal);
+    if (platform === "win32") {
+      // By absolute path, never a powershell.exe found on PATH or in the cwd.
+      assert.match(state.paths[index], /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);
+    }
   });
 }
 

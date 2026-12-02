@@ -15,12 +15,23 @@
 //   - Only the hostname leaves this module. The full URL, the page title and
 //     the document are never returned, logged or stored; error paths log the
 //     failure kind, not tool output (which can contain the URL).
+//   - A query is never killed at the dictation's deadline: the first one to a
+//     browser can be waiting on macOS's Automation dialog, and killing it
+//     would take the dialog down and raise it again on the next dictation.
+//     The dictation stops waiting after DETECT_TIMEOUT_MS; the query runs on
+//     (up to QUERY_TIMEOUT_MS) and, while it does, the same query is not
+//     started again; that dictation goes without the answer.
 
 const { execFileAsync } = require("./util/exec-file");
+const { OSASCRIPT } = require("./util/system-tools");
 const { normalizeHost } = require("./formatting-profiles");
 const logger = require("./util/logger");
 
+// How long a dictation waits for each answer.
 const DETECT_TIMEOUT_MS = 700;
+// How long a query may run before it is killed: long enough to answer the
+// Automation dialog (as deliver.js gives osascript for the paste).
+const QUERY_TIMEOUT_MS = 30000;
 
 const FRONTMOST_SCRIPT =
   'tell application "System Events" to get {bundle identifier, name} of first application process whose frontmost is true';
@@ -61,40 +72,65 @@ function parseFrontmost(out) {
   return id ? { id, name } : null;
 }
 
-// Host of the page in the front window's active tab, or null.
-async function browserHost(exec, bundleId, tabTerm) {
-  // `application id` addresses the already-running frontmost app; no name
-  // lookup, no launch.
-  const script = `tell application id "${bundleId}" to get URL of ${tabTerm} of front window`;
-  const out = await exec("osascript", ["-e", script], { timeout: DETECT_TIMEOUT_MS });
-  return normalizeHost(String(out || "").trim()) || null;
-}
+// The script that asks a browser for its front tab's URL. `application id`
+// addresses the already-running frontmost app; no name lookup, no launch.
+const browserScript = (bundleId, tabTerm) => `tell application id "${bundleId}" to get URL of ${tabTerm} of front window`;
 
-async function detectMac(exec) {
-  let app = null;
-  try {
-    app = parseFrontmost(await exec("osascript", ["-e", FRONTMOST_SCRIPT], { timeout: DETECT_TIMEOUT_MS }));
-  } catch (err) {
-    logger.warn(`destination detection unavailable: app (${err?.killed ? "timeout" : "error"})`);
-    return UNAVAILABLE;
-  }
-  if (!app) return UNAVAILABLE;
-  const tabTerm = BROWSERS.get(app.id.toLowerCase());
-  let host = null;
-  if (tabTerm) {
-    try {
-      host = await browserHost(exec, app.id, tabTerm);
-    } catch (err) {
-      // Typically Automation not granted for this browser. Not an error for
-      // the user: dictation continues on the application rule or default.
-      logger.warn(`destination detection unavailable: browser host (${err?.killed ? "timeout" : "denied or no window"})`);
-    }
-  }
-  return { supported: true, app: { id: app.id, name: app.name }, host };
-}
+// Thrown when the dictation stopped waiting, or the query is still running
+// for an earlier dictation; the query itself is left alone.
+const NOT_YET = Object.freeze({ notYet: true });
 
 // → { supported, app: { id, name } | null, host: string | null }
-function createContextDetector({ platform = process.platform, exec = execFileAsync, timeoutMs = DETECT_TIMEOUT_MS * 3 } = {}) {
+function createContextDetector({
+  platform = process.platform,
+  exec = execFileAsync,
+  timeoutMs = DETECT_TIMEOUT_MS * 3,
+  answerMs = DETECT_TIMEOUT_MS,
+} = {}) {
+  // Queries still running, by key: at most one osascript per question.
+  const running = new Map();
+
+  // Run `script` unless the same query is still running; wait up to answerMs
+  // for its output. Rejects NOT_YET when the dictation can't have the answer.
+  function ask(key, script) {
+    if (running.has(key)) return Promise.reject(NOT_YET);
+    const query = exec(OSASCRIPT, ["-e", script], { timeout: QUERY_TIMEOUT_MS });
+    running.set(key, query);
+    query.then(() => {}, () => {}).finally(() => running.delete(key));
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(NOT_YET), answerMs);
+    });
+    return Promise.race([query, late]).finally(() => clearTimeout(timer));
+  }
+
+  const failureKind = (err, other) => (err === NOT_YET ? "still waiting" : err?.killed ? "timeout" : other);
+
+  async function detectMac() {
+    let app = null;
+    try {
+      app = parseFrontmost(await ask("frontmost", FRONTMOST_SCRIPT));
+    } catch (err) {
+      logger.warn(`destination detection unavailable: app (${failureKind(err, "error")})`);
+      return UNAVAILABLE;
+    }
+    if (!app) return UNAVAILABLE;
+    const tabTerm = BROWSERS.get(app.id.toLowerCase());
+    let host = null;
+    if (tabTerm) {
+      try {
+        const out = await ask(`browser:${app.id.toLowerCase()}`, browserScript(app.id, tabTerm));
+        host = normalizeHost(String(out || "").trim()) || null;
+      } catch (err) {
+        // Typically Automation not granted (or not yet answered) for this
+        // browser. Not an error for the user: dictation continues on the
+        // application rule or default.
+        logger.warn(`destination detection unavailable: browser host (${failureKind(err, "denied or no window")})`);
+      }
+    }
+    return { supported: true, app: { id: app.id, name: app.name }, host };
+  }
+
   return {
     // False where there is nothing to detect (not macOS): the pipeline then
     // settles the take's formatting at once, without waiting a tick.
@@ -102,11 +138,11 @@ function createContextDetector({ platform = process.platform, exec = execFileAsy
     detect() {
       if (platform !== "darwin") return Promise.resolve(UNAVAILABLE);
       return withTimeout(
-        detectMac(exec).catch(() => UNAVAILABLE),
+        detectMac().catch(() => UNAVAILABLE),
         timeoutMs
       );
     },
   };
 }
 
-module.exports = { createContextDetector, BROWSERS, DETECT_TIMEOUT_MS, UNAVAILABLE };
+module.exports = { createContextDetector, BROWSERS, DETECT_TIMEOUT_MS, QUERY_TIMEOUT_MS, UNAVAILABLE };

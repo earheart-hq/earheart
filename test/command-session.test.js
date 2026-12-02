@@ -32,7 +32,7 @@ function rig({
   paste = async () => ({ method: "paste" }),
   startRecording,
 } = {}) {
-  const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [] };
+  const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [], order: [] };
   const logger = {
     info: (...a) => calls.logs.push(a.join(" ")),
     warn: (...a) => calls.logs.push(a.join(" ")),
@@ -46,14 +46,14 @@ function rig({
   };
   const session = createCommandSession({
     getConfig: () => ({ engine: "builtin", timeoutMs: 5000, allowApply: true, ...config }),
-    selection: { capture: (signal) => selection(signal) },
+    selection: { capture: (signal) => selection(signal), settle: () => calls.order.push("settle") },
     platform,
     transform: (request, signal) => { calls.transform.push(request); return transform(request, signal); },
     startRecording: startRecording || ((h) => { handlers = h; calls.recordings.push(h); return ++nextSid; }),
     stopRecording: () => { calls.stops++; },
     cancelRecording: () => { calls.cancels++; },
-    writeClipboard: async (text) => { calls.copied.push(text); },
-    paste: (text, signal) => { calls.pasted.push(text); return paste(text, signal); },
+    writeClipboard: async (text) => { calls.copied.push(text); calls.order.push("write"); },
+    paste: (text, signal) => { calls.pasted.push(text); calls.order.push("paste"); return paste(text, signal); },
     onView: (view) => calls.views.push(view),
     logger,
   });
@@ -136,6 +136,18 @@ test("Apply pastes the result — never the instruction — and finishes", async
   assert.deepStrictEqual(r.calls.pasted, [OUTPUT]);
   assert.ok(!r.calls.pasted.includes(INSTRUCTION));
   assert.strictEqual(r.last().phase, "applied");
+});
+
+// A capture that gave up on a slow app's Copy undoes the late answer for a
+// moment (selection.js); Earheart's own clipboard writes must end that first.
+test("Copy and Apply end the selection's late-copy watch before writing the clipboard", async () => {
+  const r = rig();
+  const id = await toReady(r);
+  await r.session.copy(id);
+  assert.deepStrictEqual(r.calls.order, ["settle", "write"]);
+  r.calls.order.length = 0;
+  await r.session.apply(id);
+  assert.deepStrictEqual(r.calls.order.slice(-2), ["settle", "paste"]);
 });
 
 test("Apply is refused when the focused window is no longer the one the selection came from", async () => {
