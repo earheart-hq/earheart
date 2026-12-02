@@ -11,9 +11,23 @@ const refused = (message) => Object.assign(new Error(message), { code: "REQUEST_
 /** @param {import("../ipc-guard").IpcDeps} deps */
 function registerHistoryIpc(deps, hooks) {
   const {
-    ipcMain: rawIpcMain, app, dialog, BrowserWindow, settings, history, recordings,
-    windows, i18n, tray, deliver, deliverText, logger,
-    rememberVocabulary, rememberAlias, normalizeAliases, wrap,
+    ipcMain: rawIpcMain,
+    app,
+    dialog,
+    BrowserWindow,
+    settings,
+    history,
+    recordings,
+    windows,
+    i18n,
+    tray,
+    deliver,
+    deliverText,
+    logger,
+    rememberVocabulary,
+    rememberAlias,
+    normalizeAliases,
+    wrap,
   } = deps;
   const {
     canCorrect = () => true,
@@ -24,74 +38,88 @@ function registerHistoryIpc(deps, hooks) {
   } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
 
-  ipcMain.handle("correction:open", wrap((event, entry) => {
-    if (!canCorrect()) throw refused("Finish the current dictation before correcting a transcript.");
-    // Resolve against saved history by entry id, not renderer-supplied text.
-    const found = history.isValidId(entry?.id) && history.list().find((item) => item.id === entry.id);
-    if (!found) throw refused("This transcript is no longer in History.");
-    windows.openCorrection(found);
-    return { ok: true };
-  }));
+  ipcMain.handle(
+    "correction:open",
+    wrap((_event, entry) => {
+      if (!canCorrect()) throw refused("Finish the current dictation before correcting a transcript.");
+      // Resolve against saved history by entry id, not renderer-supplied text.
+      const found = history.isValidId(entry?.id) && history.list().find((item) => item.id === entry.id);
+      if (!found) throw refused("This transcript is no longer in History.");
+      windows.openCorrection(found);
+      return { ok: true };
+    })
+  );
 
   ipcMain.handle("correction:get", () => ({
-    text: windows.getCorrectionText(), cleanupEnabled: settings.get().cleanup.enabled,
+    text: windows.getCorrectionText(),
+    cleanupEnabled: settings.get().cleanup.enabled,
   }));
 
   // { spelling, heard? }: the spelling joins the dictionary; with `heard`
   // (the selected words, "Always replace" checked) it also becomes that
   // phrase's alias (#335). Both are checked before either is saved, so a
   // conflicting alias saves nothing. A bare string is the spelling alone.
-  ipcMain.handle("correction:remember", wrap((event, request) => {
-    const { spelling, heard } = typeof request === "string" ? { spelling: request } : (isPlainObject(request) ? request : {});
-    if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
-    const cfg = settings.get();
-    const { dictionary: terms, aliases: savedAliases } = cfg.cleanup;
-    let dictionary;
-    let aliases;
-    try {
-      // Pure checks whose every throw is a translated refusal (a spelling too
-      // long, an alias another term owns); a failed save below is not.
-      dictionary = rememberVocabulary(terms, spelling);
-      aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
-    } catch (err) {
-      throw refused(err.message);
-    }
-    settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
-    return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
-  }));
+  ipcMain.handle(
+    "correction:remember",
+    wrap((_event, request) => {
+      const { spelling, heard } =
+        typeof request === "string" ? { spelling: request } : isPlainObject(request) ? request : {};
+      if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
+      const cfg = settings.get();
+      const { dictionary: terms, aliases: savedAliases } = cfg.cleanup;
+      let dictionary;
+      let aliases;
+      try {
+        // Pure checks whose every throw is a translated refusal (a spelling too
+        // long, an alias another term owns); a failed save below is not.
+        dictionary = rememberVocabulary(terms, spelling);
+        aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
+      } catch (err) {
+        throw refused(err.message);
+      }
+      settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
+      return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
+    })
+  );
 
-  ipcMain.handle("transcript:copy", wrap(async (event, text) => {
-    if (!canCopy()) throw refused("Wait for the current dictation to finish processing before copying a transcript.");
-    if (typeof text !== "string" || !text.trim() || text.length > 1000000) {
-      throw refused("The corrected prompt must contain text and be at most 1 million characters.");
-    }
-    // Settle any pending paste restoration so it cannot undo this explicit copy.
-    await deliver.deliver(deliverText(text, settings.get().output), { mode: "clipboard" });
-    windows.setCorrectionDirty(event.sender, false);
-    return { ok: true };
-  }));
+  ipcMain.handle(
+    "transcript:copy",
+    wrap(async (event, text) => {
+      if (!canCopy()) throw refused("Wait for the current dictation to finish processing before copying a transcript.");
+      if (typeof text !== "string" || !text.trim() || text.length > 1000000) {
+        throw refused("The corrected prompt must contain text and be at most 1 million characters.");
+      }
+      // Settle any pending paste restoration so it cannot undo this explicit copy.
+      await deliver.deliver(deliverText(text, settings.get().output), { mode: "clipboard" });
+      windows.setCorrectionDirty(event.sender, false);
+      return { ok: true };
+    })
+  );
 
   ipcMain.on("correction:dirty", (event, dirty) => windows.setCorrectionDirty(event.sender, dirty));
   ipcMain.handle("correction:close", () => windows.closeCorrection());
 
   // One page of History matching a query: { ok: true, entries, total,
   // offset, limit, all }. history.search bounds the query and page size.
-  ipcMain.handle("history:search", wrap(async (event, request) => {
-    if (request !== undefined && (request === null || typeof request !== "object")) {
-      throw new TypeError("The History search request is malformed.");
-    }
-    const page = history.search(request);
-    let audio = {};
-    try {
-      audio = await recordings.getStore().availability(page.entries.map((entry) => entry.id));
-    } catch (err) {
-      logger.warn("could not check kept recordings:", err.message);
-    }
-    const entries = page.entries.map((entry) => (audio[entry.id] ? { ...entry, audio: audio[entry.id] } : entry));
-    return { ok: true, ...page, entries };
-  }));
+  ipcMain.handle(
+    "history:search",
+    wrap(async (_event, request) => {
+      if (request !== undefined && (request === null || typeof request !== "object")) {
+        throw new TypeError("The History search request is malformed.");
+      }
+      const page = history.search(request);
+      let audio = {};
+      try {
+        audio = await recordings.getStore().availability(page.entries.map((entry) => entry.id));
+      } catch (err) {
+        logger.warn("could not check kept recordings:", err.message);
+      }
+      const entries = page.entries.map((entry) => (audio[entry.id] ? { ...entry, audio: audio[entry.id] } : entry));
+      return { ok: true, ...page, entries };
+    })
+  );
 
-  ipcMain.handle("history:delete", (event, id) => {
+  ipcMain.handle("history:delete", (_event, id) => {
     if (!history.isValidId(id)) return { ok: false, error: "EINVAL" };
     const result = history.remove(id);
     if (result.ok && result.removed) {
@@ -115,8 +143,9 @@ function registerHistoryIpc(deps, hooks) {
 
   /* ---- Kept recordings (#343) ---- */
 
-  ipcMain.handle("history:audio-get", (event, id) => {
-    if (!history.isValidId(id) || !history.list().some((entry) => entry.id === id)) return { ok: false, error: "missing" };
+  ipcMain.handle("history:audio-get", (_event, id) => {
+    if (!history.isValidId(id) || !history.list().some((entry) => entry.id === id))
+      return { ok: false, error: "missing" };
     return recordings.getStore().read(id);
   });
 
@@ -126,7 +155,9 @@ function registerHistoryIpc(deps, hooks) {
     if (!entry) return { ok: false, error: "missing" };
     const audio = await recordings.getStore().read(id);
     if (!audio.ok) return audio;
-    const stamp = String(entry.at || new Date().toISOString()).slice(0, 19).replace(/[:T]/g, "-");
+    const stamp = String(entry.at || new Date().toISOString())
+      .slice(0, 19)
+      .replace(/[:T]/g, "-");
     const choice = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
       title: i18n.t("export.title"),
       defaultPath: path.join(app.getPath("downloads"), `earheart-${stamp}.wav`),
@@ -136,7 +167,7 @@ function registerHistoryIpc(deps, hooks) {
     return recordings.exportWav(audio.wav, choice.filePath);
   });
 
-  ipcMain.handle("history:retranscribe", async (event, id) => {
+  ipcMain.handle("history:retranscribe", async (_event, id) => {
     if (!history.isValidId(id)) return { ok: false, error: "missing" };
     return retranscribe(id);
   });

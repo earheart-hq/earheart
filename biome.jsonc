@@ -6,113 +6,101 @@
     "useIgnoreFile": true
   },
   "files": {
+    "includes": ["**", "!**/node_modules", "!**/dist", "!stt-server", "!docs/videos", "!.claude"]
+  },
+  // Matches the hand-written style: 2-space indent, double quotes,
+  // semicolons, trailing commas where ES5 allows them, and 120 columns (the
+  // width nearly every line already kept to). Code and stylesheets only:
+  // the pages' markup is matched literally by contract tests and its text
+  // nodes are whitespace-sensitive; docs, workflows and data JSON keep their
+  // own layout. page-ids.d.ts is generated (scripts/gen-page-ids.js), and a
+  // test compares it with the generator's output byte for byte.
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120,
     "includes": [
       "**",
-      "!**/node_modules",
-      "!**/dist",
-      "!stt-server",
-      "!docs/videos",
-      "!.claude"
+      "!**/*.html",
+      "!**/*.md",
+      "!**/*.yml",
+      "!**/*.yaml",
+      "!**/*.json",
+      "!renderer/types/page-ids.d.ts"
     ]
   },
-  // Off until one dedicated reformat commit, so turning it on does not
-  // collide with in-flight work across many files.
-  "formatter": {
-    "enabled": false
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "es5",
+      "arrowParentheses": "always"
+    }
   },
   "assist": {
     "enabled": false
   },
-  // Baseline: the recommended set, minus every rule the existing code breaks.
-  // Each "off" below is a follow-up (fix the code, then delete the line), not
-  // a style decision. Rules broken across many files are off everywhere; rules
-  // broken in a few places are off only for those files (see "overrides").
+  // The recommended set, everywhere. The few exceptions are scoped to the
+  // files that need them (see "overrides"), each with its reason; a single
+  // deliberate use elsewhere carries a biome-ignore comment instead.
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "correctness": {
-        "noUnusedFunctionParameters": "off", // 122 in 37 files
-        "noUnusedVariables": "off" // 18 in 9 files
-      },
-      "complexity": {
-        "useOptionalChain": "off", // 64 in 29 files
-        "useArrowFunction": "off" // 7 in 7 files
-      },
-      "style": {
-        "useTemplate": "off", // 66 in 21 files
-        "useConst": "off" // 15 in 9 files
-      },
-      "suspicious": {
-        "noAssignInExpressions": "off", // 23 in 15 files
-        "useIterableCallbackReturn": "off" // 23 in 10 files
-      }
+      // Recommended reports this one as info, which --error-on-warnings
+      // lets through; the concatenations were rewritten, so hold the line.
+      "style": { "useTemplate": "error" }
     }
   },
   "overrides": [
     {
-      // Markup a11y findings in the renderer pages: 84 across 6 files.
-      "includes": ["renderer/**/*.html"],
+      // Native checkboxes styled as switches (role="switch"): the browser
+      // exposes their checked state, so a static aria-checked would only go
+      // stale.
+      "includes": ["renderer/settings.html"],
+      "linter": { "rules": { "a11y": { "useAriaPropsForRole": "off" } } }
+    },
+    {
+      // Scrollable <pre> boxes take tabindex="0" so the keyboard can scroll
+      // them, with an aria-label naming them. Giving them a role instead
+      // changes what screen readers announce: a separate a11y decision.
+      "includes": ["renderer/settings.html", "renderer/command.html"],
       "linter": {
         "rules": {
-          "a11y": {
-            "useButtonType": "off",
-            "useAriaPropsForRole": "off",
-            "useAriaPropsSupportedByRole": "off",
-            "noNoninteractiveTabindex": "off",
-            "useSemanticElements": "off",
-            "noLabelWithoutControl": "off"
-          }
+          "a11y": { "noNoninteractiveTabindex": "off", "useAriaPropsSupportedByRole": "off" }
         }
       }
     },
     {
-      // Stylesheet findings: 24 across 3 files.
+      // role="group"/"list"/"region" on divs the scripts fill and the
+      // stylesheet lays out; <fieldset>/<ul>/<section> bring their own
+      // default styling, so the swap is a restyle, not a lint fix.
+      "includes": ["renderer/settings.html"],
+      "linter": { "rules": { "a11y": { "useSemanticElements": "off" } } }
+    },
+    {
+      // The stylesheets order rules by component, and the cascade depends on
+      // that order: moving a rule to satisfy this changes which one wins.
       "includes": ["renderer/**/*.css"],
-      "linter": {
-        "rules": {
-          "style": { "noDescendingSpecificity": "off" },
-          "complexity": { "noImportantStyles": "off" }
-        }
-      }
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
     },
     {
       // These strip control characters from text on purpose.
-      "includes": [
-        "main/engines/registry.js",
-        "renderer/aliases.js",
-        "renderer/snippets.js",
-        "renderer/vocabulary.js"
-      ],
+      "includes": ["main/engines/registry.js", "renderer/aliases.js", "renderer/snippets.js", "renderer/vocabulary.js"],
       "linter": {
         "rules": { "suspicious": { "noControlCharactersInRegex": "off" } }
       }
     },
     {
-      // One needless escape; left alone while other work edits this file.
-      "includes": ["main/util/stumble-strip.js"],
-      "linter": {
-        "rules": { "complexity": { "noUselessEscapeInRegex": "off" } }
-      }
-    },
-    {
       // Contract tests match workflow and source text literally: `${{ ... }}`
       // strings, `[^]` any-character classes and aligned spaces are intended.
-      "includes": ["test/**", "scripts/overlay-smoke.js"],
+      "includes": ["test/**"],
       "linter": {
         "rules": {
           "correctness": { "noEmptyCharacterClassInRegex": "off" },
-          "complexity": {
-            "noAdjacentSpacesInRegex": "off",
-            "noCommaOperator": "off",
-            "noUselessLoneBlockStatements": "off",
-            "noUselessTernary": "off"
-          },
-          "suspicious": {
-            "noTemplateCurlyInString": "off",
-            "noPrototypeBuiltins": "off"
-          },
-          "performance": { "noAccumulatingSpread": "off" }
+          "complexity": { "noAdjacentSpacesInRegex": "off" },
+          "suspicious": { "noTemplateCurlyInString": "off" }
         }
       }
     }

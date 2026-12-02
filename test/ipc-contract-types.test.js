@@ -65,21 +65,21 @@ const keys = (entries) => [...entries.keys()].sort();
 test("every invoke channel in main/ipc-roles.js has a contract entry, and only those", () => {
   assert.deepStrictEqual(
     keys(contractEntries("IpcInvokeContract")),
-    union(Object.values(ROLES).map((role) => role.INVOKE)),
+    union(Object.values(ROLES).map((role) => role.INVOKE))
   );
 });
 
 test("every send channel in main/ipc-roles.js has a contract entry, and only those", () => {
   assert.deepStrictEqual(
     keys(contractEntries("IpcSendContract")),
-    union(Object.values(ROLES).map((role) => role.SEND)),
+    union(Object.values(ROLES).map((role) => role.SEND))
   );
 });
 
 test("every main → page push preload.js lets a page listen to has a contract entry, and only those", () => {
   assert.deepStrictEqual(
     keys(contractEntries("IpcEventContract")),
-    union(Object.values(preloadRoles()).map((role) => role.LISTEN)),
+    union(Object.values(preloadRoles()).map((role) => role.LISTEN))
   );
 });
 
@@ -92,7 +92,7 @@ test("a payload main accepts left out is optional in the contract, and one it re
     assert.strictEqual(
       declared,
       check(undefined) ? "optional" : "required",
-      `${channel}: the contract's payload should match main/ipc-payloads.js`,
+      `${channel}: the contract's payload should match main/ipc-payloads.js`
     );
   }
 });

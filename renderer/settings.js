@@ -7,23 +7,56 @@
 
 import { $ } from "./forms/dom.js";
 import {
-  checkOutputMode, num, numInRange, outputModeChanged, showStyleLabel, sliderStyle, sliderStyleId,
-  styleIndex, syncCleanupFields, takeMainOwned,
+  checkOutputMode,
+  num,
+  numInRange,
+  outputModeChanged,
+  showStyleLabel,
+  sliderStyle,
+  sliderStyleId,
+  styleIndex,
+  syncCleanupFields,
+  takeMainOwned,
 } from "./forms/controls.js";
 import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
 import { HOTKEY_SLOTS, editableSettings, hotkeyFailures, hotkeySaveMessage } from "./forms/settings-form.js";
 import {
-  baseline, cleanupStyles, current, defaults, formBaseline, keyStorage, keys, modelStatus,
-  nextNavigation, platform, promptOffer, setBaseline, setCurrent, setFormBaseline, setKeyStorage,
-  setKeys, setPromptOffer,
+  baseline,
+  cleanupStyles,
+  current,
+  defaults,
+  formBaseline,
+  keyStorage,
+  keys,
+  modelStatus,
+  nextNavigation,
+  platform,
+  promptOffer,
+  setBaseline,
+  setCurrent,
+  setFormBaseline,
+  setKeyStorage,
+  setKeys,
+  setPromptOffer,
 } from "./settings/state.js";
 import {
-  engineValue, finishModelDownload, invokeSafe, modelDownloadKey, modelDownloads, refreshModels,
-  renderManage, selectEngine, syncEngine,
+  engineValue,
+  finishModelDownload,
+  invokeSafe,
+  modelDownloadKey,
+  modelDownloads,
+  refreshModels,
+  renderManage,
+  selectEngine,
+  syncEngine,
 } from "./settings/models.js";
 import { renderRecordingsStatus } from "./settings/history.js";
 import {
-  collectFormatting, renderFormatting, renderSnippets, snippetEditorDirty, snippetsList,
+  collectFormatting,
+  renderFormatting,
+  renderSnippets,
+  snippetEditorDirty,
+  snippetsList,
 } from "./settings/automation.js";
 import { formSnapshot } from "./settings/system.js";
 import { bootSettings } from "./settings/init.js";
@@ -135,8 +168,7 @@ const sectionName = (panel) => panel.id.replace(/^tab-/, "");
 function spySections() {
   if (spyHeld) return;
   const fromTop = panelHost.scrollTop;
-  const atEnd =
-    fromTop + panelHost.clientHeight >= panelHost.scrollHeight - 4;
+  const atEnd = fromTop + panelHost.clientHeight >= panelHost.scrollHeight - 4;
   let name = panels[0] ? sectionName(panels[0]) : null;
   if (atEnd) {
     name = sectionName(panels[panels.length - 1]);
@@ -235,10 +267,16 @@ $("discard-hotkey-clear").addEventListener("click", () => {
 
 const paletteHotkeyInput = $("palette-hotkey");
 wireHotkeyCapture(paletteHotkeyInput, {
-  apply: accelerator => { current.paletteHotkey = accelerator; paletteHotkeyInput.value = displayHotkey(accelerator); },
+  apply: (accelerator) => {
+    current.paletteHotkey = accelerator;
+    paletteHotkeyInput.value = displayHotkey(accelerator);
+  },
   restore: () => current?.paletteHotkey || "",
 });
-$("palette-hotkey-clear").addEventListener("click", () => { current.paletteHotkey = ""; paletteHotkeyInput.value = ""; });
+$("palette-hotkey-clear").addEventListener("click", () => {
+  current.paletteHotkey = "";
+  paletteHotkeyInput.value = "";
+});
 async function openCommands() {
   const result = await invokeSafe("palette:open");
   const status = $("commands-status");
@@ -246,10 +284,16 @@ async function openCommands() {
   status.className = result.ok ? "status" : "status err";
 }
 $("commands").addEventListener("click", openCommands);
-document.addEventListener("keydown", event => {
+document.addEventListener("keydown", (event) => {
   if (event.isComposing || event.repeat || document.querySelector(".capturing")) return;
-  if ((platform === "darwin" ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
-    event.preventDefault(); openCommands();
+  if (
+    (platform === "darwin" ? event.metaKey : event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "k"
+  ) {
+    event.preventDefault();
+    openCommands();
   }
 });
 
@@ -298,9 +342,11 @@ export function renderCommandCapabilities(caps) {
   lastCommandCapabilities = caps;
   const parts = [];
   if (!caps.capture?.ok) {
-    parts.push(caps.capture?.reason
-      ? i18n.t("rt.commandsCaptureUnavailable", { reason: caps.capture.reason })
-      : i18n.t("rt.commandsCaptureUnsupported"));
+    parts.push(
+      caps.capture?.reason
+        ? i18n.t("rt.commandsCaptureUnavailable", { reason: caps.capture.reason })
+        : i18n.t("rt.commandsCaptureUnsupported")
+    );
   }
   if (!caps.apply?.ok) parts.push(caps.apply?.reason || i18n.t("rt.commandsApplyUnavailable"));
   if (platform !== "darwin") parts.push(i18n.t("rt.commandsPasswordWarning"));
@@ -332,10 +378,13 @@ $("record-sound-test").addEventListener("click", () => {
     const volume = percent / 100;
     ctx.resume().catch(() => {});
     const first = playCue(ctx, "start", volume);
-    setTimeout(() => {
-      const second = playCue(ctx, "stop", volume);
-      setTimeout(() => ctx.close().catch(() => {}), (second?.ms || 0) + 200);
-    }, (first?.ms || 0) + RECORD_SOUND_PREVIEW_GAP_MS);
+    setTimeout(
+      () => {
+        const second = playCue(ctx, "stop", volume);
+        setTimeout(() => ctx.close().catch(() => {}), (second?.ms || 0) + 200);
+      },
+      (first?.ms || 0) + RECORD_SOUND_PREVIEW_GAP_MS
+    );
   } catch {
     ctx?.close().catch(() => {});
   }
@@ -516,7 +565,6 @@ export function populate() {
   $("record-sounds").checked = current.audio.recordSounds === true;
   $("record-sound-volume").value = current.audio.recordSoundVolumePercent ?? defaults.audio.recordSoundVolumePercent;
   $("idle-unload").value = current.engines?.idleUnloadMinutes ?? defaults.engines.idleUnloadMinutes;
-
 }
 
 // The Always replace textarea as records. Never throws, since every form
@@ -544,7 +592,7 @@ export function collect() {
     // Clamped as main clamps it; blank or junk keeps the stored value.
     doubleTapWindowMs: Number.isFinite(parseFloat($("double-tap-window").value))
       ? Math.round(Math.min(1000, Math.max(250, parseFloat($("double-tap-window").value))))
-      : current.doubleTapWindowMs ?? 500,
+      : (current.doubleTapWindowMs ?? 500),
     pauseHotkey: current.pauseHotkey || "",
     discardHotkey: current.discardHotkey || "",
     correctHotkey: current.correctHotkey || "",
@@ -622,17 +670,11 @@ export function collect() {
       // Clamped to the field's own min/max: the markup's limits bind nothing
       // on their own, and a tiny or negative cap ends every dictation at once.
       maxRecordingSeconds: Math.round(
-        numInRange(
-          $("max-seconds"),
-          current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds
-        )
+        numInRange($("max-seconds"), current.audio?.maxRecordingSeconds ?? defaults.audio.maxRecordingSeconds)
       ),
       duckOtherAudio: $("duck-other-audio").checked,
       duckLevelPercent: Math.round(
-        numInRange(
-          $("duck-level"),
-          current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent
-        )
+        numInRange($("duck-level"), current.audio?.duckLevelPercent ?? defaults.audio.duckLevelPercent)
       ),
       recordSounds: $("record-sounds").checked,
       recordSoundVolumePercent: Math.round(
@@ -655,8 +697,12 @@ export function collect() {
     recordings: {
       ...current.recordings,
       keep: $("recordings-keep").checked,
-      maxAgeDays: Math.round(numInRange($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)),
-      maxMegabytes: Math.round(numInRange($("recordings-mb"), current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)),
+      maxAgeDays: Math.round(
+        numInRange($("recordings-days"), current.recordings?.maxAgeDays ?? defaults.recordings.maxAgeDays)
+      ),
+      maxMegabytes: Math.round(
+        numInRange($("recordings-mb"), current.recordings?.maxMegabytes ?? defaults.recordings.maxMegabytes)
+      ),
     },
     // Usage counts (#347): the switch and the time-saved typing baseline.
     usage: {
@@ -678,12 +724,16 @@ $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
 // clean → polished); "Custom values" shows the raw sampling fields. Only the
 // active mode's controls are visible, so switching is one click.
 function styleMode() {
-  const el = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="cleanup-style-mode"]:checked'));
+  const el = /** @type {HTMLInputElement | null} */ (
+    document.querySelector('input[name="cleanup-style-mode"]:checked')
+  );
   return el ? el.value : "preset";
 }
 
 function setStyleMode(mode) {
-  const el = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name="cleanup-style-mode"][value="${mode}"]`));
+  const el = /** @type {HTMLInputElement | null} */ (
+    document.querySelector(`input[name="cleanup-style-mode"][value="${mode}"]`)
+  );
   if (el) el.checked = true;
 }
 
@@ -752,9 +802,9 @@ function collectCleanupStyle() {
 }
 
 $("cleanup-style").addEventListener("input", renderStyleLabel);
-document
-  .querySelectorAll('input[name="cleanup-style-mode"]')
-  .forEach((r) => r.addEventListener("change", syncStyleMode));
+document.querySelectorAll('input[name="cleanup-style-mode"]').forEach((r) => {
+  r.addEventListener("change", syncStyleMode);
+});
 
 // Seed the custom fields from the preset the slider points at, so tweaking
 // can start from a known-good profile instead of whatever was last saved.
@@ -766,7 +816,6 @@ $("cleanup-custom-from-preset").addEventListener("click", () => {
   $("cleanup-top-k").value = sampling.topK;
   $("cleanup-min-p").value = sampling.minP;
 });
-
 
 /* ---------- new default prompt offer ---------- */
 
@@ -789,9 +838,8 @@ export function renderPromptOffer() {
     for (const d of foldUnchanged(diffLines($("cleanup-prompt").value, defaults.cleanup.systemPrompt))) {
       const row = document.createElement("span");
       row.className = d.op;
-      row.textContent = d.op === "skip"
-        ? `  … ${i18n.t("rt.unchangedLines", { count: d.count })}`
-        : marks[d.op] + d.line;
+      row.textContent =
+        d.op === "skip" ? `  … ${i18n.t("rt.unchangedLines", { count: d.count })}` : marks[d.op] + d.line;
       diff.append(row);
     }
   }
@@ -802,7 +850,9 @@ async function answerPromptOffer(decision) {
   $("prompt-offer-status").textContent = "";
   const result = await earheart.invoke("cleanup:prompt-offer", { decision });
   if (!result?.ok) {
-    $("prompt-offer-status").textContent = i18n.t("rt.couldntSaveThat", { error: result?.error || i18n.t("rt.unknownError") });
+    $("prompt-offer-status").textContent = i18n.t("rt.couldntSaveThat", {
+      error: result?.error || i18n.t("rt.unknownError"),
+    });
     return;
   }
   // Saved by main already, so the field and its unsaved-changes baseline both
@@ -812,7 +862,11 @@ async function answerPromptOffer(decision) {
   const wasClean = !formDirty();
   field.value = result.systemPrompt;
   formBaseline.set(field, { value: field.value, checked: undefined });
-  current.cleanup = { ...current.cleanup, systemPrompt: result.systemPrompt, promptOfferDecided: result.promptOfferDecided };
+  current.cleanup = {
+    ...current.cleanup,
+    systemPrompt: result.systemPrompt,
+    promptOfferDecided: result.promptOfferDecided,
+  };
   if (wasClean) markClean();
   setPromptOffer(null);
   renderPromptOffer();
@@ -854,7 +908,9 @@ i18n.onChange(() => {
 });
 
 function collectVocabPacks() {
-  return [.../** @type {NodeListOf<HTMLInputElement>} */ ($("vocab-packs").querySelectorAll("input:checked"))].map((input) => input.value);
+  return [.../** @type {NodeListOf<HTMLInputElement>} */ ($("vocab-packs").querySelectorAll("input:checked"))].map(
+    (input) => input.value
+  );
 }
 
 // What the cleanup prompt will carry: the user's terms plus the pack terms that
@@ -863,9 +919,14 @@ export function updateVocabCount() {
   const user = vocabularyTerms($("cleanup-dictionary").value.split("\n"));
   const total = mergePromptTerms(user, collectVocabPacks()).length;
   const problem = dictionaryProblem(user);
-  $("vocab-count").textContent = problem || i18n.t("rt.vocabCount", {
-    count: user.length, limit: VOCAB_LIMITS.terms, total, max: PROMPT_TERMS_MAX,
-  });
+  $("vocab-count").textContent =
+    problem ||
+    i18n.t("rt.vocabCount", {
+      count: user.length,
+      limit: VOCAB_LIMITS.terms,
+      total,
+      max: PROMPT_TERMS_MAX,
+    });
   $("vocab-count").classList.toggle("err", Boolean(problem));
 }
 $("cleanup-dictionary").addEventListener("input", updateVocabCount);
@@ -895,8 +956,10 @@ function applySettingsChange({ previous, current: saved }) {
     const focused = document.activeElement === field;
     const caret = /** @type {const} */ ([field.selectionStart, field.selectionEnd, field.selectionDirection]);
     const merged = mergeVocabulary(baseline.dictionary, field.value.split("\n"), saved.dictionary);
-    field.value = !focused && !field.value ? merged.join("\n")
-      : mergeVocabularyText(baseline.dictionary, field.value, saved.dictionary);
+    field.value =
+      !focused && !field.value
+        ? merged.join("\n")
+        : mergeVocabularyText(baseline.dictionary, field.value, saved.dictionary);
     if (focused) field.setSelectionRange(...caret);
     current.cleanup.dictionary = merged;
     baseline.dictionary = [...saved.dictionary];
@@ -925,7 +988,9 @@ function applySettingsChange({ previous, current: saved }) {
       flipped.push(i18n.t("rt.aliasesUpdatedElsewhere"));
     }
     const parsed = collectAliases();
-    current.cleanup.aliases = Array.isArray(parsed) ? mergeAliases(baseline.aliases, parsed, saved.aliases) : saved.aliases;
+    current.cleanup.aliases = Array.isArray(parsed)
+      ? mergeAliases(baseline.aliases, parsed, saved.aliases)
+      : saved.aliases;
     baseline.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
   }
   if (Array.isArray(saved.snippets) && JSON.stringify(previous.snippets) !== JSON.stringify(saved.snippets)) {
@@ -944,7 +1009,9 @@ function applySettingsChange({ previous, current: saved }) {
   }
   takeMainOwned(current, saved);
   if (outputModeChanged(previous, saved)) {
-    const shownBefore = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="output-mode"]:checked'))?.value;
+    const shownBefore = /** @type {HTMLInputElement | null} */ (
+      document.querySelector('input[name="output-mode"]:checked')
+    )?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);
     if (!preserveEdit) showOutputMode(saved.output);
@@ -959,9 +1026,7 @@ function applySettingsChange({ previous, current: saved }) {
     current.updates.remind = saved.updates.remind;
     const preserveEdit = !unchangedSinceSave($("updates-remind"));
     if (!preserveEdit && $("updates-remind").checked !== remind) {
-      flipped.push(
-        remind ? i18n.t("rt.remindersOnElsewhere") : i18n.t("rt.remindersOffFromPrompt")
-      );
+      flipped.push(remind ? i18n.t("rt.remindersOnElsewhere") : i18n.t("rt.remindersOffFromPrompt"));
     }
     if (!preserveEdit) $("updates-remind").checked = remind;
     baseline.remind = remind;
@@ -987,8 +1052,12 @@ function applySettingsChange({ previous, current: saved }) {
 let ownSaveEcho = null;
 function echoKey(fields) {
   return JSON.stringify([
-    fields.dictionary, fields.aliases, fields.snippets,
-    fields.output?.mode, fields.output?.restoreClipboard, fields.updates?.remind,
+    fields.dictionary,
+    fields.aliases,
+    fields.snippets,
+    fields.output?.mode,
+    fields.output?.restoreClipboard,
+    fields.updates?.remind,
   ]);
 }
 
@@ -1060,7 +1129,9 @@ function urlOrigin(url) {
 // with its `settings`), and which server each was saved for.
 export function adoptKeys(data) {
   setKeys(data.keys || {});
-  keyServers = Object.fromEntries(KEY_SECTIONS.map((section) => [section, urlOrigin(data.settings?.[section]?.baseUrl)]));
+  keyServers = Object.fromEntries(
+    KEY_SECTIONS.map((section) => [section, urlOrigin(data.settings?.[section]?.baseUrl)])
+  );
   droppedKeys = new Set(Array.isArray(data.droppedKeys) ? data.droppedKeys : []);
 }
 
@@ -1138,8 +1209,7 @@ export function renderHotkeyStatus(status) {
     [$("palette-hotkey-status"), status?.paletteHotkey, current.paletteHotkey],
   ];
   for (const [row, result, shown] of rows) {
-    const stale =
-      !result?.unbound && result?.accelerator !== undefined && result.accelerator !== (shown || "");
+    const stale = !result?.unbound && result?.accelerator !== undefined && result.accelerator !== (shown || "");
     // A bound key can carry a warning (the voice command hotkey on Enter
     // while Enter-to-stop is on), shown plainly rather than as an error.
     const warning = result?.ok && result.warning;
@@ -1159,13 +1229,15 @@ function limitAdjustments(saved, sent) {
     { id: "recordings-mb", labelKey: "rt.limitRecordingsMb", value: saved.recordings?.maxMegabytes },
     { id: "typing-wpm", labelKey: "rt.limitTypingWpm", value: saved.usage?.typingWpm },
   ]);
-  return fields
-    .filter(({ id, value }) => {
-      const typed = sent.get($(id)).value.trim();
-      return typed !== "" && Number(typed) !== value;
-    })
-    // Values as typed into the fields: no digit grouping.
-    .map(({ id, labelKey, value }) => i18n.t(labelKey, { value: String(value), min: $(id).min, max: $(id).max }));
+  return (
+    fields
+      .filter(({ id, value }) => {
+        const typed = sent.get($(id)).value.trim();
+        return typed !== "" && Number(typed) !== value;
+      })
+      // Values as typed into the fields: no digit grouping.
+      .map(({ id, labelKey, value }) => i18n.t(labelKey, { value: String(value), min: $(id).min, max: $(id).max }))
+  );
 }
 
 // Start (or join) one model's download for Save, through the same row state a
@@ -1209,11 +1281,13 @@ async function downloadSelectedModels(save) {
     save.className = "status";
     const result = await saveDownload(needed.kind, needed.modelId);
     if (!result?.ok) {
-      throw new Error(result?.cancelled
-        ? i18n.t("rt.modelDownloadCancelled", { label: needed.label })
-        : result?.error
-          ? i18n.t("rt.modelDownloadError", { label: needed.label, error: result.error })
-          : i18n.t("rt.modelDownloadFailed", { label: needed.label }));
+      throw new Error(
+        result?.cancelled
+          ? i18n.t("rt.modelDownloadCancelled", { label: needed.label })
+          : result?.error
+            ? i18n.t("rt.modelDownloadError", { label: needed.label, error: result.error })
+            : i18n.t("rt.modelDownloadFailed", { label: needed.label })
+      );
     }
     finished.add(key);
   }
@@ -1412,21 +1486,23 @@ async function saveSettings() {
     // lookup landing meanwhile changes nothing Save stores.
     const returned = formSnapshot();
     const unchanged = (el) => JSON.stringify(returned.get(el)) === JSON.stringify(sent.get(el));
-    const editedWhileSaving = [...returned.keys()].some(
-      (el) => !/-hf-/.test(el.id) && !unchanged(el)
-    );
+    const editedWhileSaving = [...returned.keys()].some((el) => !/-hf-/.test(el.id) && !unchanged(el));
     setCurrent(result.settings);
     setBaseline(sharedBaseline(current));
     ownSaveEcho = echoKey({
-      dictionary: current.cleanup?.dictionary || [], aliases: current.cleanup?.aliases || [],
-      snippets: current.snippets || [], output: current.output, updates: current.updates,
+      dictionary: current.cleanup?.dictionary || [],
+      aliases: current.cleanup?.aliases || [],
+      snippets: current.snippets || [],
+      output: current.output,
+      updates: current.updates,
     });
     // A typed key is in main now: empty its field (unless edited meanwhile)
     // so the key leaves this window, and show the new status.
     if (result.keys) adoptKeys(result);
     if (result.keyStorage) setKeyStorage(result.keyStorage);
-    resetKeyFields(KEY_SECTIONS.filter((section) =>
-      unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`))));
+    resetKeyFields(
+      KEY_SECTIONS.filter((section) => unchanged($(`${section}-key`)) && unchanged($(`${section}-key-clear`)))
+    );
     renderSnippets();
     // Main may have kept its own value for a shared field (a tray change this
     // form hadn't seen yet), so show what was actually saved unless the user
@@ -1507,7 +1583,6 @@ async function saveSettings() {
   }, 4000);
   return false;
 }
-
 
 /* ---------- boot ---------- */
 

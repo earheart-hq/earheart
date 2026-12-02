@@ -47,8 +47,7 @@ const coded = (code, message, params = {}) => Object.assign(new Error(message), 
 // a transducer bundle that loads.
 const HF_SEARCH = {
   cleanup:
-    "https://huggingface.co/models?library=gguf&other=conversational" +
-    "&num_parameters=min:0,max:12B&sort=trending",
+    "https://huggingface.co/models?library=gguf&other=conversational" + "&num_parameters=min:0,max:12B&sort=trending",
   stt: "https://huggingface.co/models?search=sherpa-onnx-nemo-parakeet-tdt&sort=trending",
 };
 
@@ -127,9 +126,7 @@ function nextLink(header) {
 async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
-  const requestSignal = signal
-    ? AbortSignal.any([signal, timeout.signal])
-    : timeout.signal;
+  const requestSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
   // Our own timer fired (not the caller's signal): report the timeout instead
   // of the error the abort surfaced as.
   const timedOut = () => timeout.signal.aborted && !signal?.aborted;
@@ -156,10 +153,7 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
       });
     }
     if (res.status === 401 || res.status === 403) {
-      throw coded(
-        "HF_GATED",
-        "This repository is gated or private — Earheart can only download public models"
-      );
+      throw coded("HF_GATED", "This repository is gated or private — Earheart can only download public models");
     }
     if (res.status === 404) throw coded("HF_NOT_FOUND", "Model repository not found on Hugging Face");
     if (res.status === 429) {
@@ -187,12 +181,7 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
  */
 async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } = {}) {
   const base = `https://huggingface.co/api/models/${owner}/${repo}`;
-  const info = await hfJson(
-    fetchImpl,
-    ref ? `${base}/revision/${encodeURIComponent(ref)}` : base,
-    signal,
-    timeoutMs
-  );
+  const info = await hfJson(fetchImpl, ref ? `${base}/revision/${encodeURIComponent(ref)}` : base, signal, timeoutMs);
   if (info.gated) {
     throw coded("HF_GATED", "This repository is gated — Earheart can only download public models");
   }
@@ -214,7 +203,7 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
     .map((e) => ({
       path: e.path,
       name: e.path.split("/").pop(),
-      bytes: e.size || (e.lfs && e.lfs.size) || 0,
+      bytes: e.size || e.lfs?.size || 0,
       ...checksumsOf(e),
     }));
   return { commit, files };
@@ -226,13 +215,9 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
 // entry's `oid` hashes the pointer file instead, so it is never used.
 function checksumsOf(e) {
   if (e.lfs) {
-    return typeof e.lfs.oid === "string" && /^[\da-f]{64}$/i.test(e.lfs.oid)
-      ? { sha256: e.lfs.oid.toLowerCase() }
-      : {};
+    return typeof e.lfs.oid === "string" && /^[\da-f]{64}$/i.test(e.lfs.oid) ? { sha256: e.lfs.oid.toLowerCase() } : {};
   }
-  return typeof e.oid === "string" && /^[\da-f]{40}$/i.test(e.oid)
-    ? { gitBlobSha1: e.oid.toLowerCase() }
-    : {};
+  return typeof e.oid === "string" && /^[\da-f]{40}$/i.test(e.oid) ? { gitBlobSha1: e.oid.toLowerCase() } : {};
 }
 
 // The Hub pages a tree listing (1000 entries a page by default) and links the
@@ -263,8 +248,7 @@ async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
         target = null;
       }
       if (
-        !target ||
-        target.protocol !== "https:" ||
+        target?.protocol !== "https:" ||
         target.host !== first.host ||
         target.pathname !== first.pathname ||
         seen.has(target.href)
@@ -339,9 +323,7 @@ function rankedResult({ owner, repo, commit }, allVariants, priority) {
   if (variants.length === 0 && allVariants.length) {
     throw refused(collisionMessage(duplicateName(allVariants[0].files)));
   }
-  variants.sort(
-    (a, b) => priority(a.label) - priority(b.label) || a.totalBytes - b.totalBytes
-  );
+  variants.sort((a, b) => priority(a.label) - priority(b.label) || a.totalBytes - b.totalBytes);
   return { repo: `${owner}/${repo}`, commit, recommended: recommendedVariant(variants), variants };
 }
 
@@ -363,10 +345,7 @@ function quantOf(name) {
 // Rank for the "best" default — guides the user toward Q4_K_M, the usual
 // quality/size sweet spot for laptops. Lower is better; unknown labels sort
 // last and fall back to the smallest download.
-const QUANT_RANK = [
-  "Q4_K_M", "Q4_K_S", "Q4_0", "Q4_1", "Q4_K",
-  "Q5_K_M", "Q5_K_S", "Q5_0", "Q3_K_M", "Q6_K", "Q8_0",
-];
+const QUANT_RANK = ["Q4_K_M", "Q4_K_S", "Q4_0", "Q4_1", "Q4_K", "Q5_K_M", "Q5_K_S", "Q5_0", "Q3_K_M", "Q6_K", "Q8_0"];
 function quantPriority(label) {
   const i = QUANT_RANK.indexOf(label.toUpperCase());
   if (i !== -1) return i;
@@ -381,9 +360,7 @@ function quantPriority(label) {
 async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
   const { commit, files } = await repoTree({ owner, repo, ref }, fetchImpl, options);
   const ggufs = files.filter(
-    (f) =>
-      /\.gguf$/i.test(f.path) &&
-      !/(?:^|[-_.])(?:mmproj|projector|imatrix)(?:[-_.]|$)/i.test(f.name)
+    (f) => /\.gguf$/i.test(f.path) && !/(?:^|[-_.])(?:mmproj|projector|imatrix)(?:[-_.]|$)/i.test(f.name)
   );
   if (ggufs.length === 0) {
     throw refused("No language-model GGUF files found in this repository");
@@ -412,7 +389,10 @@ async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
 }
 
 function slug(s) {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 function humanGb(totalBytes) {
@@ -425,12 +405,11 @@ function customNote(repoFull, variant) {
   const files = variant.files || [];
   const checked = (f) => f.sha256 || f.gitBlobSha1;
   const checksumNote = files.some(checked)
-    ? files.every(checked) ? " · checksum-verified" : " · partially checksum-verified"
+    ? files.every(checked)
+      ? " · checksum-verified"
+      : " · partially checksum-verified"
     : " · not checksum-verified";
-  return (
-    `Runs on this computer · Hugging Face · ${repoFull} · ${variant.label}` +
-    (gb ? ` · ~${gb} GB` : "") + checksumNote
-  );
+  return `Runs on this computer · Hugging Face · ${repoFull} · ${variant.label}${gb ? ` · ~${gb} GB` : ""}${checksumNote}`;
 }
 
 // Build a registry-shaped model entry from a chosen variant, so the download
@@ -500,8 +479,18 @@ const ONNX_RE = /\.onnx$/i;
 // conversions ship, so files that differ only by quantization don't collapse
 // into one entry (and get an accurate label instead of a wrong "fp32").
 const PRECISION_TOKENS = new Set([
-  "int8", "uint8", "uint8f16", "q4", "q4f16", "q8", "q8f16",
-  "bnb4", "quantized", "fp16", "half", "fp32",
+  "int8",
+  "uint8",
+  "uint8f16",
+  "q4",
+  "q4f16",
+  "q8",
+  "q8f16",
+  "bnb4",
+  "quantized",
+  "fp16",
+  "half",
+  "fp32",
 ]);
 const PRECISION_ALIASES = { half: "fp16" };
 
@@ -512,7 +501,10 @@ const PRECISION_ALIASES = { half: "fp16" };
 const PRECISION_RANK = ["int8", "quantized", "q8", "uint8", "fp16", "fp32"];
 
 function precisionOf(filePath) {
-  const segments = filePath.replace(ONNX_RE, "").toLowerCase().split(/[/.\-_]+/);
+  const segments = filePath
+    .replace(ONNX_RE, "")
+    .toLowerCase()
+    .split(/[/.\-_]+/);
   // Last match wins, so the file name beats the directory it sits in.
   for (let i = segments.length - 1; i >= 0; i--) {
     if (PRECISION_TOKENS.has(segments[i])) {
@@ -600,7 +592,12 @@ const SUPPORTED_STT =
 // Name a few of the files we did find, so "this isn't a model Earheart can
 // run" never reads as "your repo is empty" when it plainly isn't.
 function samplePaths(files, limit = 3) {
-  return files.slice(0, limit).map((f) => f.path).join(", ") + (files.length > limit ? ", …" : "");
+  return (
+    files
+      .slice(0, limit)
+      .map((f) => f.path)
+      .join(", ") + (files.length > limit ? ", …" : "")
+  );
 }
 
 // Check the repo holds a speech model family Earheart can run, and say what's
@@ -665,11 +662,7 @@ function assertSttFamily(repoFull, byDepth) {
     const prefix = bundlePrefix(f.name);
     return WHISPER_PREFIX_RE.test(prefix) && tokensFiles.some((t) => tokensPrefix(t.name) === prefix);
   });
-  const family = hasJoiner
-    ? "transducer"
-    : WHISPER_RE.test(markerText) || whisperPrefixed
-      ? "whisper"
-      : null;
+  const family = hasJoiner ? "transducer" : WHISPER_RE.test(markerText) || whisperPrefixed ? "whisper" : null;
   if (!family) {
     throw refused(
       `Couldn't tell which kind of speech model this is (found ${samplePaths(onnx)}). ` +
@@ -692,8 +685,7 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
   }
   // Quantized bundles often keep the small decoder/joiner at full precision;
   // fall back per component so an int8 encoder still forms a variant.
-  const pick = (part, precision) =>
-    component.get(`${part}:${precision}`) || component.get(`${part}:fp32`);
+  const pick = (part, precision) => component.get(`${part}:${precision}`) || component.get(`${part}:fp32`);
 
   // One variant per precision that actually has an encoder, rather than a fixed
   // int8/fp16/fp32 list, so repos shipping other quantizations still show up.
@@ -715,10 +707,7 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
     const sidecars = byDepth.filter(
       (f) =>
         /\.(weights|data|onnx_data)$/i.test(f.name) &&
-        parts.some(
-          (p) =>
-            dirOf(f.path) === dirOf(p.path) && f.name.startsWith(p.name.replace(ONNX_RE, ""))
-        )
+        parts.some((p) => dirOf(f.path) === dirOf(p.path) && f.name.startsWith(p.name.replace(ONNX_RE, "")))
     );
     const tokens = tokensFor(tokensFiles, encoder);
     const all = [...parts, ...sidecars, tokens];
@@ -763,20 +752,14 @@ async function listSttVariants({ owner, repo, ref }, fetchImpl, options = {}) {
 
   // Shallowest path wins when the same file name appears twice (files land in
   // one flat directory on disk), so flat bundles keep their top-level files.
-  const byDepth = [...files].sort(
-    (a, b) => a.path.split("/").length - b.path.split("/").length
-  );
+  const byDepth = [...files].sort((a, b) => a.path.split("/").length - b.path.split("/").length);
   const { onnx, tokensFiles, family } = assertSttFamily(`${owner}/${repo}`, byDepth);
 
   // sherpa-onnx needs to know the model flavor; for transducers the NeMo
   // bundles (the Parakeet family this feature targets) say so in their repo
   // names.
   const modelType =
-    family === "whisper"
-      ? "whisper"
-      : /nemo|parakeet/i.test(`${owner}/${repo}`)
-        ? "nemo_transducer"
-        : "transducer";
+    family === "whisper" ? "whisper" : /nemo|parakeet/i.test(`${owner}/${repo}`) ? "nemo_transducer" : "transducer";
 
   const variants = assembleVariants({
     byDepth,

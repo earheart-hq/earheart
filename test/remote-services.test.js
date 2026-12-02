@@ -34,10 +34,7 @@ function withErrorServer(status, body, run) {
 }
 
 test("serviceUrl preserves base paths and removes trailing slashes", () => {
-  assert.strictEqual(
-    serviceUrl(" https://api.example.test/v1/// ", "/models"),
-    "https://api.example.test/v1/models"
-  );
+  assert.strictEqual(serviceUrl(" https://api.example.test/v1/// ", "/models"), "https://api.example.test/v1/models");
 });
 
 test("serviceUrl appends the route to the path, before any query in the base", () => {
@@ -97,21 +94,27 @@ test("HTTP_TIMEOUT_MS is the shared 15 s metadata deadline", () => {
 // Record each request's auth and content-type headers; assert in the test body.
 function withHeaderServer(reply, run) {
   const seen = [];
-  return withServer((req, res) => {
-    seen.push({ auth: req.headers.authorization, type: req.headers["content-type"] });
-    req.resume();
-    req.on("end", () => {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(reply));
-    });
-  }, (baseUrl) => run(baseUrl, seen));
+  return withServer(
+    (req, res) => {
+      seen.push({ auth: req.headers.authorization, type: req.headers["content-type"] });
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(reply));
+      });
+    },
+    (baseUrl) => run(baseUrl, seen)
+  );
 }
 
 test("remote STT sends the API key as a Bearer header, and none without a key", async () => {
   await withHeaderServer({ text: "hi" }, async (baseUrl, seen) => {
     await transcribe(Buffer.alloc(0), { baseUrl, apiKey: "sk-stt" });
     await transcribe(Buffer.alloc(0), { baseUrl });
-    assert.deepStrictEqual(seen.map((s) => s.auth), ["Bearer sk-stt", undefined]);
+    assert.deepStrictEqual(
+      seen.map((s) => s.auth),
+      ["Bearer sk-stt", undefined]
+    );
     assert.match(seen[0].type, /^multipart\/form-data/);
   });
 });
@@ -121,16 +124,19 @@ test("remote cleanup sends JSON with the API key as a Bearer header, and none wi
   await withHeaderServer(reply, async (baseUrl, seen) => {
     await clean("hi", { baseUrl, apiKey: "sk-clean" });
     await clean("hi", { baseUrl });
-    assert.deepStrictEqual(seen.map((s) => s.auth), ["Bearer sk-clean", undefined]);
-    assert.deepStrictEqual(seen.map((s) => s.type), ["application/json", "application/json"]);
+    assert.deepStrictEqual(
+      seen.map((s) => s.auth),
+      ["Bearer sk-clean", undefined]
+    );
+    assert.deepStrictEqual(
+      seen.map((s) => s.type),
+      ["application/json", "application/json"]
+    );
   });
 });
 
 test("remote STT rejects an unsafe service URL before making a request", async () => {
-  await assert.rejects(
-    transcribe(Buffer.alloc(0), { baseUrl: "file:///tmp/transcribe" }),
-    /http or https/
-  );
+  await assert.rejects(transcribe(Buffer.alloc(0), { baseUrl: "file:///tmp/transcribe" }), /http or https/);
 });
 
 test("remote cleanup rejects an unsafe service URL before making a request", async () => {
@@ -140,15 +146,12 @@ test("remote cleanup rejects an unsafe service URL before making a request", asy
 test("remote STT errors expose only a fixed message and HTTP status", async () => {
   const body = JSON.stringify({ error: { message: "secret-token-123 private transcript" } });
   await withErrorServer(401, body, async (baseUrl) => {
-    await assert.rejects(
-      transcribe(Buffer.alloc(0), { baseUrl, apiKey: "sk-client-secret" }),
-      (err) => {
-        assert.strictEqual(err.message, "STT service error 401 — check the API key in Settings");
-        assert.strictEqual(err.status, 401, "the status rides along for the retry classifier");
-        assert.doesNotMatch(err.message, /secret-token|private transcript|sk-client-secret/);
-        return true;
-      }
-    );
+    await assert.rejects(transcribe(Buffer.alloc(0), { baseUrl, apiKey: "sk-client-secret" }), (err) => {
+      assert.strictEqual(err.message, "STT service error 401 — check the API key in Settings");
+      assert.strictEqual(err.status, 401, "the status rides along for the retry classifier");
+      assert.doesNotMatch(err.message, /secret-token|private transcript|sk-client-secret/);
+      return true;
+    });
   });
 });
 
@@ -182,7 +185,10 @@ test("remote service errors do not parse malformed or oversized provider message
 test("remote cleanup rejects blank and thought-only responses but accepts unchanged text", async () => {
   for (const content of ["", "  ", "<think>reasoning only</think>", "<think>unfinished"]) {
     await withErrorServer(200, JSON.stringify({ choices: [{ message: { content } }] }), async (baseUrl) => {
-      await assert.rejects(clean("Hello.", { baseUrl }), { message: "Cleanup returned no usable text", code: "CLEANUP_EMPTY" });
+      await assert.rejects(clean("Hello.", { baseUrl }), {
+        message: "Cleanup returned no usable text",
+        code: "CLEANUP_EMPTY",
+      });
     });
   }
   await withErrorServer(200, JSON.stringify({ choices: [{ message: { content: "Hello." } }] }), async (baseUrl) => {
@@ -201,7 +207,11 @@ async function closedPortUrl() {
 
 const clients = [
   { name: "STT", service: "STT service", call: (cfg, signal) => transcribe(Buffer.alloc(0), cfg, signal) },
-  { name: "cleanup", service: "Cleanup service", call: (cfg, signal) => clean("my private words", { model: "m", ...cfg }, signal) },
+  {
+    name: "cleanup",
+    service: "Cleanup service",
+    call: (cfg, signal) => clean("my private words", { model: "m", ...cfg }, signal),
+  },
 ];
 
 test("remote STT returns trimmed text and rejects a reply without it", async () => {
@@ -264,14 +274,17 @@ for (const { name, service, call } of clients) {
   });
 
   test(`remote ${name}: a server that never answers times out in plain copy`, async () => {
-    await withServer(() => {}, async (baseUrl) => {
-      await assert.rejects(call({ baseUrl, timeoutMs: 50 }), (err) => {
-        assert.strictEqual(err.message, `${service} didn't answer within 0.05 s`);
-        assert.strictEqual(err.code, "SERVICE_TIMEOUT");
-        assert.strictEqual(err.cause?.name, "TimeoutError");
-        return true;
-      });
-    });
+    await withServer(
+      () => {},
+      async (baseUrl) => {
+        await assert.rejects(call({ baseUrl, timeoutMs: 50 }), (err) => {
+          assert.strictEqual(err.message, `${service} didn't answer within 0.05 s`);
+          assert.strictEqual(err.code, "SERVICE_TIMEOUT");
+          assert.strictEqual(err.cause?.name, "TimeoutError");
+          return true;
+        });
+      }
+    );
   });
 
   test(`remote ${name}: a body that stalls after the headers times out in plain copy`, async () => {
@@ -335,16 +348,19 @@ for (const { name, service, call } of clients) {
   });
 
   test(`remote ${name}: a cancel stays a cancel`, async () => {
-    await withServer(() => {}, async (baseUrl) => {
-      const controller = new AbortController();
-      const pending = call({ baseUrl }, controller.signal);
-      setTimeout(() => controller.abort(), 20);
-      await assert.rejects(pending, (err) => {
-        assert.strictEqual(err.name, "AbortError");
-        assert.doesNotMatch(err.message, /Couldn't reach/);
-        return true;
-      });
-    });
+    await withServer(
+      () => {},
+      async (baseUrl) => {
+        const controller = new AbortController();
+        const pending = call({ baseUrl }, controller.signal);
+        setTimeout(() => controller.abort(), 20);
+        await assert.rejects(pending, (err) => {
+          assert.strictEqual(err.name, "AbortError");
+          assert.doesNotMatch(err.message, /Couldn't reach/);
+          return true;
+        });
+      }
+    );
   });
 }
 
@@ -358,15 +374,9 @@ test("remote clients report the default timeout in whole seconds", async () => {
 });
 
 test("stripThinking removes reasoning blocks", () => {
-  assert.strictEqual(
-    stripThinking("<think>hmm, let me see</think>Hello world."),
-    "Hello world."
-  );
+  assert.strictEqual(stripThinking("<think>hmm, let me see</think>Hello world."), "Hello world.");
   assert.strictEqual(stripThinking("No tags here."), "No tags here.");
-  assert.strictEqual(
-    stripThinking("<THINK>a</THINK>\n\n  Result  "),
-    "Result"
-  );
+  assert.strictEqual(stripThinking("<THINK>a</THINK>\n\n  Result  "), "Result");
   assert.strictEqual(stripThinking("<think>unfinished private reasoning"), "");
   assert.strictEqual(stripThinking("  \n<think>unfinished private reasoning"), "");
   // R1-style templates put the opener in the prompt, so the reply starts
@@ -431,7 +441,10 @@ test("remote cleanup and transform keep a dictated tag mention", async () => {
   const { transform: remoteTransform } = require("../main/services/transform");
   await withErrorServer(200, reply(`hmm</think>${closer}`), async (baseUrl) => {
     assert.strictEqual(
-      await remoteTransform({ instruction: "capitalise it", selection: "close it with </think> after." }, { baseUrl, model: "m" }),
+      await remoteTransform(
+        { instruction: "capitalise it", selection: "close it with </think> after." },
+        { baseUrl, model: "m" }
+      ),
       closer
     );
   });
@@ -441,7 +454,7 @@ test("remote cleanup rejects an answer the server cut off at its token limit", a
   const reply = (finish_reason) =>
     JSON.stringify({ choices: [{ finish_reason, message: { content: "Answer so far." } }] });
   let finish = "length";
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.end(reply(finish));
   });
@@ -530,10 +543,7 @@ test("listRemoteModels requires a base URL", async () => {
 });
 
 test("listRemoteModels rejects a non-http(s) base URL", async () => {
-  await assert.rejects(
-    () => listRemoteModels({ baseUrl: "file:///etc/passwd" }),
-    /must use http or https/
-  );
+  await assert.rejects(() => listRemoteModels({ baseUrl: "file:///etc/passwd" }), /must use http or https/);
 });
 
 test("listRemoteModels returns an empty list when the service reports none", async () => {
@@ -548,7 +558,10 @@ test("listRemoteModels returns an empty list when the service reports none", asy
 test("listRemoteModels rejects a non-JSON body", async () => {
   const { server, base } = await serveJson(() => ({ status: 200, body: "not json{" }));
   try {
-    await assert.rejects(() => listRemoteModels({ baseUrl: base }), /^Error: Model list service returned a response that isn't JSON$/);
+    await assert.rejects(
+      () => listRemoteModels({ baseUrl: base }),
+      /^Error: Model list service returned a response that isn't JSON$/
+    );
   } finally {
     server.close();
   }
@@ -608,7 +621,7 @@ test("listRemoteModels names the host it couldn't reach, in plain words", async 
 });
 
 test("listRemoteModels reports a stalled response body as a timeout", async () => {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.write('{"data": [');
     // Never end the response.
@@ -649,39 +662,49 @@ const { TRANSFORM_TRUNCATED_MESSAGE, TRANSFORM_EMPTY_MESSAGE } = require("../mai
 const replyWith = (choice) => JSON.stringify({ choices: [choice] });
 function withReply(body, run, { status = 200 } = {}) {
   const seen = [];
-  return withServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      seen.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(raw || "{}") });
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(body);
-    });
-  }, (base) => run(base, seen));
+  return withServer(
+    (req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        seen.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(raw || "{}") });
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(body);
+      });
+    },
+    (base) => run(base, seen)
+  );
 }
 
 test("transform: posts the rules, the delimited selection and its own output cap", async () => {
-  await withReply(replyWith({ message: { content: "<think>hmm</think>Shorter." }, finish_reason: "stop" }), async (base, seen) => {
-    const text = await remoteTransform(
-      { instruction: "shorten it", selection: "A very long sentence indeed." },
-      { baseUrl: base, apiKey: "sk-x", model: "m", maxOutputTokens: 300 }
-    );
-    assert.strictEqual(text, "Shorter.");
-    const { url, auth, body } = seen[0];
-    assert.strictEqual(url, "/v1/chat/completions");
-    assert.strictEqual(auth, "Bearer sk-x");
-    assert.strictEqual(body.max_tokens, 300, "the command's budget, not the cleanup ratio");
-    assert.strictEqual(body.model, "m");
-    assert.match(body.messages[0].content, /ONE instruction/);
-    assert.match(body.messages[1].content, /SELECTED TEXT [0-9a-f]{12} BEGIN\nA very long sentence indeed\.\nSELECTED TEXT/);
-    assert.match(body.messages[1].content, /Instruction:\nshorten it$/);
-  });
+  await withReply(
+    replyWith({ message: { content: "<think>hmm</think>Shorter." }, finish_reason: "stop" }),
+    async (base, seen) => {
+      const text = await remoteTransform(
+        { instruction: "shorten it", selection: "A very long sentence indeed." },
+        { baseUrl: base, apiKey: "sk-x", model: "m", maxOutputTokens: 300 }
+      );
+      assert.strictEqual(text, "Shorter.");
+      const { url, auth, body } = seen[0];
+      assert.strictEqual(url, "/v1/chat/completions");
+      assert.strictEqual(auth, "Bearer sk-x");
+      assert.strictEqual(body.max_tokens, 300, "the command's budget, not the cleanup ratio");
+      assert.strictEqual(body.model, "m");
+      assert.match(body.messages[0].content, /ONE instruction/);
+      assert.match(
+        body.messages[1].content,
+        /SELECTED TEXT [0-9a-f]{12} BEGIN\nA very long sentence indeed\.\nSELECTED TEXT/
+      );
+      assert.match(body.messages[1].content, /Instruction:\nshorten it$/);
+    }
+  );
 });
 
 test("transform: a reply cut off at the token limit is an error, not a partial result", async () => {
   await withReply(replyWith({ message: { content: "Half a rew" }, finish_reason: "length" }), async (base) => {
-    await assert.rejects(remoteTransform({ instruction: "x", selection: "y" }, { baseUrl: base, model: "m" }),
-      { message: TRANSFORM_TRUNCATED_MESSAGE });
+    await assert.rejects(remoteTransform({ instruction: "x", selection: "y" }, { baseUrl: base, model: "m" }), {
+      message: TRANSFORM_TRUNCATED_MESSAGE,
+    });
   });
 });
 
@@ -701,8 +724,9 @@ test("transform: preserves result whitespace while removing reasoning", async ()
 test("transform: an empty or reasoning-only reply is an error", async () => {
   for (const content of ["", "   ", "<think>only thoughts</think>\n  "]) {
     await withReply(replyWith({ message: { content }, finish_reason: "stop" }), async (base) => {
-      await assert.rejects(remoteTransform({ instruction: "x", selection: "y" }, { baseUrl: base, model: "m" }),
-        { message: TRANSFORM_EMPTY_MESSAGE });
+      await assert.rejects(remoteTransform({ instruction: "x", selection: "y" }, { baseUrl: base, model: "m" }), {
+        message: TRANSFORM_EMPTY_MESSAGE,
+      });
     });
   }
   await withReply(replyWith({ message: {}, finish_reason: "stop" }), async (base) => {
@@ -711,30 +735,56 @@ test("transform: an empty or reasoning-only reply is an error", async () => {
 });
 
 test("transform: transport failures use the shared plain-language errors", async () => {
-  await withReply("{}", async (base) => {
-    await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m", apiKey: "bad" }),
-      (err) => err.status === 401 && /Command service error 401 — check the API key in Settings/.test(err.message));
-  }, { status: 401 });
-  await withServer(() => { /* never answers */ }, async (base) => {
-    await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m", timeoutMs: 100 }),
-      (err) => err.code === "SERVICE_TIMEOUT" && /Command service didn't answer/.test(err.message));
-  });
-  await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "http://127.0.0.1:1/v1", model: "m" }),
-    (err) => err.code === "SERVICE_UNREACHABLE");
+  await withReply(
+    "{}",
+    async (base) => {
+      await assert.rejects(
+        remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m", apiKey: "bad" }),
+        (err) => err.status === 401 && /Command service error 401 — check the API key in Settings/.test(err.message)
+      );
+    },
+    { status: 401 }
+  );
+  await withServer(
+    () => {
+      /* never answers */
+    },
+    async (base) => {
+      await assert.rejects(
+        remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m", timeoutMs: 100 }),
+        (err) => err.code === "SERVICE_TIMEOUT" && /Command service didn't answer/.test(err.message)
+      );
+    }
+  );
+  await assert.rejects(
+    remoteTransform({ instruction: "x" }, { baseUrl: "http://127.0.0.1:1/v1", model: "m" }),
+    (err) => err.code === "SERVICE_UNREACHABLE"
+  );
 });
 
 test("transform: a caller's cancel is an AbortError, not a failure to describe", async () => {
-  await withServer(() => { /* never answers */ }, async (base) => {
-    const controller = new AbortController();
-    const pending = remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m" }, controller.signal);
-    setTimeout(() => controller.abort(), 30);
-    await assert.rejects(pending, (err) => err.name === "AbortError");
-  });
+  await withServer(
+    () => {
+      /* never answers */
+    },
+    async (base) => {
+      const controller = new AbortController();
+      const pending = remoteTransform({ instruction: "x" }, { baseUrl: base, model: "m" }, controller.signal);
+      setTimeout(() => controller.abort(), 30);
+      await assert.rejects(pending, (err) => err.name === "AbortError");
+    }
+  );
 });
 
 test("transform: an unset service is explained, and never falls back to another endpoint", async () => {
-  await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "", model: "" }), /isn't set up: add its URL and model in Settings → Commands/);
-  await assert.rejects(remoteTransform({ instruction: "x" }, { baseUrl: "http://127.0.0.1:1/v1", model: "" }), /isn't set up/);
+  await assert.rejects(
+    remoteTransform({ instruction: "x" }, { baseUrl: "", model: "" }),
+    /isn't set up: add its URL and model in Settings → Commands/
+  );
+  await assert.rejects(
+    remoteTransform({ instruction: "x" }, { baseUrl: "http://127.0.0.1:1/v1", model: "" }),
+    /isn't set up/
+  );
 });
 
 // Epic #427 M3: the dictation is fenced as data, the reply is checked before it
@@ -744,7 +794,10 @@ test("remote cleanup fences the transcript, notes it in the rules and caps the o
   const { remoteCleanMaxTokens } = require("../main/util/clean-budget");
   await withReply(replyWith({ message: { content: "Hello there." }, finish_reason: "stop" }), async (base, seen) => {
     const said = "um hello there";
-    assert.strictEqual(await clean(said, { baseUrl: base, model: "m", systemPrompt: "RULES", style: "clean" }), "Hello there.");
+    assert.strictEqual(
+      await clean(said, { baseUrl: base, model: "m", systemPrompt: "RULES", style: "clean" }),
+      "Hello there."
+    );
     await clean(said, { baseUrl: base, model: "m", systemPrompt: "RULES", style: "polished" });
     const [cleanBody, polishedBody] = seen.map((s) => s.body);
     assert.ok(cleanBody.messages[0].content.startsWith("RULES"));
@@ -769,7 +822,10 @@ test("remote cleanup refuses a reply that answers the dictation instead of clean
     });
   });
   // An echoed fence is the prompt's, not the user's.
-  await withReply(replyWith({ message: { content: "<transcript>\nHello there.\n</transcript>" }, finish_reason: "stop" }), async (base) => {
-    assert.strictEqual(await clean("um hello there", { baseUrl: base, model: "m" }), "Hello there.");
-  });
+  await withReply(
+    replyWith({ message: { content: "<transcript>\nHello there.\n</transcript>" }, finish_reason: "stop" }),
+    async (base) => {
+      assert.strictEqual(await clean("um hello there", { baseUrl: base, model: "m" }), "Hello there.");
+    }
+  );
 });

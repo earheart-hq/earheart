@@ -44,10 +44,14 @@ let entry = notes.entryFromPullRequest({
 });
 if (args.batch) {
   const batch = JSON.parse(fs.readFileSync(args.batch, "utf8"));
-  entry = { version: args.version, date: args.date, items: batch.entries.flatMap((pr) => {
-    const item = notes.entryFromPullRequest({ ...pr, version: args.version });
-    return item?.items || [{ text: `Merged pull request (#${pr.number})`, kind: "change" }];
-  }) };
+  entry = {
+    version: args.version,
+    date: args.date,
+    items: batch.entries.flatMap((pr) => {
+      const item = notes.entryFromPullRequest({ ...pr, version: args.version });
+      return item?.items || [{ text: `Merged pull request (#${pr.number})`, kind: "change" }];
+    }),
+  };
 }
 if (!entry) {
   console.log(`changelog: nothing to record for v${args.version} (empty title)`);

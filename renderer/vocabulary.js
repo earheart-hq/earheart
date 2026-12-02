@@ -1,16 +1,24 @@
 // Shared by the settings form and main: merge concurrent dictionary edits by
 // intent, retaining additions made in the correction window while a form is open.
 function vocabularyTerms(terms) {
-  return [...new Set((Array.isArray(terms) ? terms : [])
-    .filter((term) => typeof term === "string").map((term) => term.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      (Array.isArray(terms) ? terms : [])
+        .filter((term) => typeof term === "string")
+        .map((term) => term.trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
 function mergeVocabulary(baseline, edited, live) {
   const before = new Set(vocabularyTerms(baseline));
   const wanted = vocabularyTerms(edited);
   const removed = new Set([...before].filter((term) => !wanted.includes(term)));
-  return vocabularyTerms([...vocabularyTerms(live).filter((term) => !removed.has(term)),
-    ...wanted.filter((term) => !before.has(term))]);
+  return vocabularyTerms([
+    ...vocabularyTerms(live).filter((term) => !removed.has(term)),
+    ...wanted.filter((term) => !before.has(term)),
+  ]);
 }
 
 // Keep the form's line formatting while adding/removing concurrent terms.
@@ -34,8 +42,12 @@ function vocabularyI18n() {
 }
 
 function validTerm(term) {
-  return typeof term === "string" && term.length > 0 && term.length <= VOCAB_LIMITS.termChars &&
-    !/[\r\n\x00-\x1f\x7f]/.test(term);
+  return (
+    typeof term === "string" &&
+    term.length > 0 &&
+    term.length <= VOCAB_LIMITS.termChars &&
+    !/[\r\n\x00-\x1f\x7f]/.test(term)
+  );
 }
 
 // Why a dictionary cannot be saved as it stands, or "" when it is within
@@ -48,11 +60,14 @@ function dictionaryProblem(terms) {
   if (long) return t("vocab.invalidTerm", { term: long.slice(0, 24), max: String(VOCAB_LIMITS.termChars) });
   if (list.length > VOCAB_LIMITS.terms) {
     return t("vocab.tooManyTerms", {
-      count: String(list.length), max: String(VOCAB_LIMITS.terms), extra: String(list.length - VOCAB_LIMITS.terms),
+      count: String(list.length),
+      max: String(VOCAB_LIMITS.terms),
+      extra: String(list.length - VOCAB_LIMITS.terms),
     });
   }
   const chars = list.join("\n").length;
-  if (chars > VOCAB_LIMITS.chars) return t("vocab.tooManyChars", { count: String(chars), max: String(VOCAB_LIMITS.chars) });
+  if (chars > VOCAB_LIMITS.chars)
+    return t("vocab.tooManyChars", { count: String(chars), max: String(VOCAB_LIMITS.chars) });
   return "";
 }
 
@@ -97,6 +112,12 @@ function rememberVocabulary(terms, spelling) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    vocabularyTerms, mergeVocabulary, mergeVocabularyText, rememberVocabulary, addVocabulary, dictionaryProblem, VOCAB_LIMITS,
+    vocabularyTerms,
+    mergeVocabulary,
+    mergeVocabularyText,
+    rememberVocabulary,
+    addVocabulary,
+    dictionaryProblem,
+    VOCAB_LIMITS,
   };
 }

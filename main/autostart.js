@@ -65,8 +65,7 @@ function linuxDesktopEntry(command = linuxLaunchCommand()) {
 }
 
 function linuxAutostartPath() {
-  const configHome =
-    process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
   return path.join(configHome, "autostart", LINUX_DESKTOP_FILE);
 }
 
@@ -148,10 +147,7 @@ function loginItemEnabled(item) {
 // here as well (getLoginItemSettings().wasOpenedAtLogin, macOS only). Windows
 // and Linux pass --hidden instead and are never asked; a failing query reads
 // as a visible launch.
-function wasOpenedAtLogin({
-  platform = process.platform,
-  getSettings = () => app.getLoginItemSettings(),
-} = {}) {
+function wasOpenedAtLogin({ platform = process.platform, getSettings = () => app.getLoginItemSettings() } = {}) {
   if (platform !== "darwin") return false;
   try {
     return getSettings()?.wasOpenedAtLogin === true;

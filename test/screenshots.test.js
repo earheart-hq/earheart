@@ -13,13 +13,19 @@ const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const strict = require("node:assert/strict");
-const { DEMO_SETTINGS, createDemoProfile, isDemoProfile, removeAfterExit, assertIsolated } = require("../scripts/demo-profile");
+const {
+  DEMO_SETTINGS,
+  createDemoProfile,
+  isDemoProfile,
+  removeAfterExit,
+  assertIsolated,
+} = require("../scripts/demo-profile");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "scripts", "screenshots.js"), "utf8");
 
 test("screenshots.js runs its body through a catch that exits non-zero", () => {
   assert.match(source, /^async function main\(\) \{/m, "the body is a named main()");
-  const wiring = source.match(/app\.whenReady\(\)\.then\(main\)\.catch\(\(err\) => \{([\s\S]*?)\n\}\);/);
+  const wiring = source.match(/app\s*\.whenReady\(\)\s*\.then\(main\)\s*\.catch\(\(err\) => \{([\s\S]*?)\n\s*\}\);/);
   assert.ok(wiring, "whenReady runs main with a catch");
   assert.match(wiring[1], /console\.error\(/, "the catch prints the error");
   assert.match(wiring[1], /app\.exit\(1\)/, "the catch exits 1");
@@ -77,7 +83,12 @@ test("screenshots.js: start on boot shows the demo's value, not the OS login ite
 test("demo profile: assertIsolated rejects a path outside the profile", (t) => {
   const root = tempRoot(t);
   const profile = createDemoProfile({ root });
-  const paths = { userData: profile.dir, sessionData: profile.dir, logs: profile.logs, crashDumps: path.join(profile.dir, "Crashpad") };
+  const paths = {
+    userData: profile.dir,
+    sessionData: profile.dir,
+    logs: profile.logs,
+    crashDumps: path.join(profile.dir, "Crashpad"),
+  };
   const app = { getPath: (name) => paths[name] };
   strict.doesNotThrow(() => assertIsolated(app, profile));
   paths.logs = path.join(root, "Logs", "Electron");
@@ -93,14 +104,21 @@ test("demo profile: removed only after the process that used it exits", async (t
   // Stand in for Electron: until it exits, it keeps the profile alive and
   // written, as Chromium does while shutting down. A delete before the exit
   // would be undone by the next write and fail the check below.
-  const owner = spawn(process.execPath, ["-e", `
+  const owner = spawn(
+    process.execPath,
+    [
+      "-e",
+      `
     const fs = require("node:fs");
     const timer = setInterval(() => {
       fs.mkdirSync(${JSON.stringify(profile.dir)}, { recursive: true });
       fs.writeFileSync(${JSON.stringify(marker)}, "{}");
     }, 20);
     setTimeout(() => clearInterval(timer), 600);
-  `], { stdio: "ignore" });
+  `,
+    ],
+    { stdio: "ignore" }
+  );
   removeAfterExit(profile.dir, { pid: owner.pid, root });
   await new Promise((resolve) => setTimeout(resolve, 300));
   strict.equal(fs.existsSync(profile.dir), true, "deleted while its owner was still running");

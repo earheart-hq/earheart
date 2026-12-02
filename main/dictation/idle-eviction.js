@@ -32,17 +32,20 @@ function createIdleEviction({ isIdle }) {
     const minutes = settings.peek().engines?.idleUnloadMinutes ?? 0;
     if (!minutes || minutes <= 0) return; // 0 = keep models resident
     retrying = delayMs !== undefined;
-    timer = setTimeout(() => {
-      timer = null;
-      retrying = false;
-      // Only unload if still idle — a dictation in flight will re-arm on finish.
-      if (!isIdle()) return;
-      // unloadIdle() skips a worker that has a request in flight. That request is
-      // a Settings "test transcribe/cleanup", which never enters this state
-      // machine and so never re-arms the window — without this retry the model
-      // would stay resident until the next real dictation, or forever.
-      if (!engines.unloadIdle()) arm(IDLE_UNLOAD_RETRY_MS);
-    }, delayMs ?? minutes * 60 * 1000);
+    timer = setTimeout(
+      () => {
+        timer = null;
+        retrying = false;
+        // Only unload if still idle — a dictation in flight will re-arm on finish.
+        if (!isIdle()) return;
+        // unloadIdle() skips a worker that has a request in flight. That request is
+        // a Settings "test transcribe/cleanup", which never enters this state
+        // machine and so never re-arms the window — without this retry the model
+        // would stay resident until the next real dictation, or forever.
+        if (!engines.unloadIdle()) arm(IDLE_UNLOAD_RETRY_MS);
+      },
+      delayMs ?? minutes * 60 * 1000
+    );
   }
 
   // Re-arm with the latest setting (e.g. the user changed the idle window in

@@ -30,10 +30,7 @@ const { DEFAULTS } = require("../main/settings");
 test("clean budget: the turn costs the prompt, the output and the slack", () => {
   // The prompt already contains the transcript; the transcript is counted a
   // second time as the output budget, since cleanup rewrites it end to end.
-  assert.strictEqual(
-    cleanContextNeed(600, 400),
-    600 + 400 + CLEAN_CONTEXT_SLACK_TOKENS
-  );
+  assert.strictEqual(cleanContextNeed(600, 400), 600 + 400 + CLEAN_CONTEXT_SLACK_TOKENS);
   assert.strictEqual(cleanContextNeed(0, 0), CLEAN_CONTEXT_SLACK_TOKENS);
 });
 
@@ -160,10 +157,7 @@ test("clean context: the size it returns actually fits that dictation", () => {
   for (let seconds = 60; cleanContextFor(seconds) < CLEAN_CONTEXT_MAX; seconds += 60) {
     const transcriptTokens = Math.ceil(seconds * 2.5 * 1.35);
     const needed = cleanContextNeed(700 + transcriptTokens, transcriptTokens);
-    assert.ok(
-      needed <= cleanContextFor(seconds),
-      `${seconds}s needs ${needed} but gets ${cleanContextFor(seconds)}`
-    );
+    assert.ok(needed <= cleanContextFor(seconds), `${seconds}s needs ${needed} but gets ${cleanContextFor(seconds)}`);
   }
 });
 

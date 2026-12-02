@@ -69,7 +69,12 @@ function electronStub(dir, state) {
     get safeStorage() {
       return state.safeStorage;
     },
-    ipcMain: { handle: (channel, fn) => { state.handlers[channel] = fromAllowedWindow(channel, fn); }, on() {} },
+    ipcMain: {
+      handle: (channel, fn) => {
+        state.handlers[channel] = fromAllowedWindow(channel, fn);
+      },
+      on() {},
+    },
     shell: {},
   };
 }
@@ -91,7 +96,7 @@ function commonStubs(dir, state) {
 
 // Loaded as main.js does at startup: init() awaited (after `ready`), unless
 // `init` is false.
-async function loadSettings(t, dir, { ready = true, safeStorage = fakeSafeStorage(), init = ready } = {}) {
+async function loadSettings(_t, dir, { ready = true, safeStorage = fakeSafeStorage(), init = ready } = {}) {
   const state = { ready, safeStorage, warnings: [], logs: [], handlers: {} };
   const restore = stubModules(commonStubs(dir, state));
   delete require.cache[settingsPath];
@@ -113,7 +118,7 @@ async function saveSealed(settings, next) {
 }
 
 // main/ipc.js on top of the real settings module, for the settings:get payload.
-async function loadIpc(t, dir, options = {}) {
+async function loadIpc(_t, dir, options = {}) {
   const state = {
     ready: true,
     safeStorage: options.safeStorage ?? fakeSafeStorage(),
@@ -182,7 +187,15 @@ test("storageStatus treats only OS-backed storage as secure", async () => {
     ["darwin", fakeSafeStorage({ backend: undefined }), true],
     ["win32", fakeSafeStorage({ available: false }), false],
     ["linux", null, false],
-    ["darwin", { isAsyncEncryptionAvailable: async () => { throw new Error("boom"); } }, false],
+    [
+      "darwin",
+      {
+        isAsyncEncryptionAvailable: async () => {
+          throw new Error("boom");
+        },
+      },
+      false,
+    ],
   ];
   for (const [platform, safeStorage, secure] of cases) {
     assert.strictEqual(
@@ -191,7 +204,10 @@ test("storageStatus treats only OS-backed storage as secure", async () => {
       `${platform} ${safeStorage?.getSelectedStorageBackend?.()}`
     );
   }
-  assert.strictEqual((await secretStore.storageStatus(fakeSafeStorage({ backend: "basic_text" }), "linux")).backend, "basic_text");
+  assert.strictEqual(
+    (await secretStore.storageStatus(fakeSafeStorage({ backend: "basic_text" }), "linux")).backend,
+    "basic_text"
+  );
 });
 
 test("encodeSecrets and decodeSecrets round-trip keys and never leave both forms", async () => {
@@ -238,7 +254,12 @@ test("a key saved with secure storage is ciphertext on disk and plaintext in mem
 
   assert.strictEqual(settings.get().stt.apiKey, "sk-stt-secret");
   assert.ok(!("apiKeyEncrypted" in settings.get().stt));
-  assert.deepStrictEqual(settings.keyStorage(), { secure: true, backend: process.platform === "linux" ? "gnome_libsecret" : null, unreadable: [], unencrypted: [] });
+  assert.deepStrictEqual(settings.keyStorage(), {
+    secure: true,
+    backend: process.platform === "linux" ? "gnome_libsecret" : null,
+    unreadable: [],
+    unencrypted: [],
+  });
 
   // Reload after save: a new process decrypts the same keys.
   const reloaded = (await loadSettings(t, dir)).settings.get();
@@ -480,7 +501,10 @@ test("a settings file that can't be read is moved aside, not overwritten", async
   const problem = settings.takeLoadProblem();
   assert.strictEqual(problem.reason, "unreadable");
   assert.strictEqual(fs.readFileSync(path.join(problem.backup, "keep.txt"), "utf8"), "mine");
-  assert.ok(state.warnings.some((line) => line.includes(problem.backup)), state.warnings.join("\n"));
+  assert.ok(
+    state.warnings.some((line) => line.includes(problem.backup)),
+    state.warnings.join("\n")
+  );
   settings.save({ ...settings.get(), hotkey: "Fresh" });
   assert.strictEqual(readFile(dir).hotkey, "Fresh");
   assert.strictEqual(fs.readFileSync(path.join(problem.backup, "keep.txt"), "utf8"), "mine");
@@ -549,7 +573,10 @@ test("a settings file that can be neither read nor moved aside is never written 
   }
   assert.deepStrictEqual(settings.takeLoadProblem(), { reason: "corrupt", backup: null });
   assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
-  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), { code: "SETTINGS_FILE_BLOCKED", message: /not overwritten/ });
+  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), {
+    code: "SETTINGS_FILE_BLOCKED",
+    message: /not overwritten/,
+  });
   assert.strictEqual(readRaw(dir), "{ not json");
 });
 
@@ -757,7 +784,11 @@ const b64 = (text) => Buffer.from(text).toString("base64");
 
 test("a key safeStorage asks to re-encrypt (shouldReEncrypt) is re-encrypted and saved at init", async (t) => {
   const dir = makeDir(t);
-  writeFile(dir, { hotkey: "H", stt: { apiKey: "", apiKeyEncrypted: b64("old:sk-rotated") }, cleanup: { apiKey: "", apiKeyEncrypted: b64("new:sk-current") } });
+  writeFile(dir, {
+    hotkey: "H",
+    stt: { apiKey: "", apiKeyEncrypted: b64("old:sk-rotated") },
+    cleanup: { apiKey: "", apiKeyEncrypted: b64("new:sk-current") },
+  });
   const { settings, state } = await loadSettings(t, dir, { safeStorage: rotatedSafeStorage() });
 
   assert.strictEqual(settings.get().stt.apiKey, "sk-rotated");
@@ -809,16 +840,22 @@ test("a key entered in the form is encrypted before it reaches disk, never writt
   };
   try {
     const { settings: form } = handlers["settings:get"]();
-    const response = await handlers["settings:save"]({}, {
-      settings: { ...form, stt: { ...form.stt, apiKey: "sk-typed-in-form" } },
-      baseline: {},
-    });
+    const response = await handlers["settings:save"](
+      {},
+      {
+        settings: { ...form, stt: { ...form.stt, apiKey: "sk-typed-in-form" } },
+        baseline: {},
+      }
+    );
     assert.deepStrictEqual(response.keyStorage.unencrypted, []);
   } finally {
     fs.writeFileSync = originalWrite;
   }
   assert.ok(writes.length > 0);
-  assert.ok(writes.every((data) => !data.includes("sk-typed-in-form")), "no write carries the plaintext key");
+  assert.ok(
+    writes.every((data) => !data.includes("sk-typed-in-form")),
+    "no write carries the plaintext key"
+  );
   assert.strictEqual(readFile(dir).stt.apiKeyEncrypted, ciphertextOf("sk-typed-in-form"));
   assert.strictEqual(settings.get().stt.apiKey, "sk-typed-in-form");
 });
@@ -848,7 +885,16 @@ test("the voice command service key is encrypted at rest like the other remote k
   const dir = makeDir(t);
   const { settings } = await loadSettings(t, dir);
   const cfg = settings.get();
-  await saveSealed(settings, { ...cfg, commands: { ...cfg.commands, engine: "remote", baseUrl: "https://llm.example/v1", model: "m", apiKey: "sk-command-secret" } });
+  await saveSealed(settings, {
+    ...cfg,
+    commands: {
+      ...cfg.commands,
+      engine: "remote",
+      baseUrl: "https://llm.example/v1",
+      model: "m",
+      apiKey: "sk-command-secret",
+    },
+  });
 
   assert.doesNotMatch(readRaw(dir), /sk-command-secret/);
   assert.strictEqual(readFile(dir).commands.apiKeyEncrypted, ciphertextOf("sk-command-secret"));
@@ -894,10 +940,13 @@ test("moving a section to another server without a new key drops its saved key",
     cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-cleanup-secret" },
   });
 
-  const result = await handlers["settings:save"]({}, {
-    settings: { ...form, stt: { ...form.stt, baseUrl: "https://elsewhere.example/v1", apiKey: "" } },
-    baseline: {},
-  });
+  const result = await handlers["settings:save"](
+    {},
+    {
+      settings: { ...form, stt: { ...form.stt, baseUrl: "https://elsewhere.example/v1", apiKey: "" } },
+      baseline: {},
+    }
+  );
   assert.deepStrictEqual(result.droppedKeys, ["stt"]);
   assert.strictEqual(result.keys.stt, false);
   assert.strictEqual(result.keys.cleanup, true, "an unmoved section keeps its key");
@@ -913,7 +962,10 @@ test("a new path, or another spelling of the same server, keeps the saved key", 
     cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-cleanup-secret" },
   });
   for (const baseUrl of ["https://llm.example/v2/", " https://LLM.example:443/v1 "]) {
-    const result = await handlers["settings:save"]({}, { settings: { ...form, cleanup: { ...form.cleanup, baseUrl } }, baseline: {} });
+    const result = await handlers["settings:save"](
+      {},
+      { settings: { ...form, cleanup: { ...form.cleanup, baseUrl } }, baseline: {} }
+    );
     assert.deepStrictEqual(result.droppedKeys, [], baseUrl);
     assert.strictEqual(settings.get().cleanup.apiKey, "sk-cleanup-secret", baseUrl);
   }
@@ -924,10 +976,13 @@ test("a key typed with the new server is saved for it", async (t) => {
   const { handlers, settings, form } = await savedForm(t, dir, {
     commands: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "sk-old", model: "m" },
   });
-  const result = await handlers["settings:save"]({}, {
-    settings: { ...form, commands: { ...form.commands, baseUrl: "http://10.0.0.2:8080/v1", apiKey: "sk-new" } },
-    baseline: {},
-  });
+  const result = await handlers["settings:save"](
+    {},
+    {
+      settings: { ...form, commands: { ...form.commands, baseUrl: "http://10.0.0.2:8080/v1", apiKey: "sk-new" } },
+      baseline: {},
+    }
+  );
   assert.deepStrictEqual(result.droppedKeys, []);
   assert.strictEqual(settings.get().commands.apiKey, "sk-new");
 });
@@ -935,14 +990,22 @@ test("a key typed with the new server is saved for it", async (t) => {
 test("moving to another server also drops a saved key that couldn't be decrypted", async (t) => {
   const dir = makeDir(t);
   const blob = ciphertextOf("sk-locked");
-  const { handlers, form } = await savedForm(t, dir, {
-    cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "", apiKeyEncrypted: blob },
-  }, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+  const { handlers, form } = await savedForm(
+    t,
+    dir,
+    {
+      cleanup: { engine: "remote", baseUrl: "https://llm.example/v1", apiKey: "", apiKeyEncrypted: blob },
+    },
+    { safeStorage: fakeSafeStorage({ failDecrypt: true }) }
+  );
 
-  const result = await handlers["settings:save"]({}, {
-    settings: { ...form, cleanup: { ...form.cleanup, baseUrl: "https://other.example/v1" } },
-    baseline: {},
-  });
+  const result = await handlers["settings:save"](
+    {},
+    {
+      settings: { ...form, cleanup: { ...form.cleanup, baseUrl: "https://other.example/v1" } },
+      baseline: {},
+    }
+  );
   assert.deepStrictEqual(result.droppedKeys, ["cleanup"]);
   assert.ok(!("apiKeyEncrypted" in readFile(dir).cleanup), "the locked key would reach the new server once unlocked");
   assert.deepStrictEqual(result.keyStorage.unreadable, []);

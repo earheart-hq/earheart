@@ -31,7 +31,14 @@ function terminal(wc, sid) {
     ipcMain.on(channel, listener);
     return listener;
   });
-  return { events, close() { channels.forEach((ch, i) => ipcMain.removeListener(ch, listeners[i])); } };
+  return {
+    events,
+    close() {
+      channels.forEach((ch, i) => {
+        ipcMain.removeListener(ch, listeners[i]);
+      });
+    },
+  };
 }
 
 app.whenReady().then(async () => {
@@ -42,7 +49,9 @@ app.whenReady().then(async () => {
     await waitForLoad(win.webContents);
     windows.showOverlay();
     const js = (code) => win.webContents.executeJavaScript(code);
-    console.log(JSON.stringify({ mode, iterations, versions: process.versions, platform: process.platform, arch: process.arch }));
+    console.log(
+      JSON.stringify({ mode, iterations, versions: process.versions, platform: process.platform, arch: process.arch })
+    );
     await js(`(async () => {
       await ensureAudioEngine();
       window.clockProbe = { posts: 0, timeline: [] };
@@ -102,7 +111,8 @@ app.whenReady().then(async () => {
         };
       }
     })()`);
-    const start = (sid) => win.webContents.send("record:start", { sid, deviceId: null, maxSeconds: 30, livePreview: { enabled: false } });
+    const start = (sid) =>
+      win.webContents.send("record:start", { sid, deviceId: null, maxSeconds: 30, livePreview: { enabled: false } });
     const stop = () => win.webContents.send("record:stop");
     const wait = async (read, label, ms = 12000) => {
       const began = performance.now();
@@ -111,7 +121,8 @@ app.whenReady().then(async () => {
         await sleep(10);
       }
     };
-    const snapshot = () => js(`(() => {
+    const snapshot = () =>
+      js(`(() => {
       const c = ${mode === "overlay" ? "audioContext" : "runtime.ctx"};
       const rec = ${mode === "overlay" ? "recording" : "runtime.rec"};
       const tr = rec?.stream.getAudioTracks()[0];
@@ -124,13 +135,19 @@ app.whenReady().then(async () => {
       const sid = 1000 + i * 2;
       const cancel = terminal(win.webContents, sid);
       const take = terminal(win.webContents, sid + 1);
-      let timeline = [];
+      const timeline = [];
       try {
         await js("clockProbe.posts = 0; clockProbe.timeline = []");
-        if (mode === "overlay") { start(sid); stop(); }
-        else await js(`runtime.start(${sid}); runtime.stop(); undefined`);
-        await wait(() => mode === "overlay" ? cancel.events.length > 0 : js(`runtime.cancelled === ${sid}`), "pending stop did not finish");
-        if (mode === "overlay" && cancel.events[0].channel !== "record:cancelled") throw new Error("pending stop was not cancelled");
+        if (mode === "overlay") {
+          start(sid);
+          stop();
+        } else await js(`runtime.start(${sid}); runtime.stop(); undefined`);
+        await wait(
+          () => (mode === "overlay" ? cancel.events.length > 0 : js(`runtime.cancelled === ${sid}`)),
+          "pending stop did not finish"
+        );
+        if (mode === "overlay" && cancel.events[0].channel !== "record:cancelled")
+          throw new Error("pending stop was not cancelled");
         // Exploratory timing control: let the prior resume completion settle.
         if (mode === "runtime-gap") await sleep(30);
         if (mode === "overlay") start(sid + 1);
@@ -141,7 +158,7 @@ app.whenReady().then(async () => {
           const snap = await snapshot();
           timeline.push(snap);
           if (snap.sid === sid + 1 && snap.samples > 0) {
-            live = mode !== "overlay" || await js("Boolean(recording?.startedAt)");
+            live = mode !== "overlay" || (await js("Boolean(recording?.startedAt)"));
             if (live) break;
           }
           if (take.events.length) break;
@@ -159,17 +176,36 @@ app.whenReady().then(async () => {
         } else {
           samples = await js("runtime.stop(); runtime.last.samples");
         }
-        if (!samples.length || !samples.some(s => Math.abs(s) > 0.001)) throw new Error("empty or silent capture");
-        console.log(JSON.stringify({ iter: i, ok: true, samples: samples.length, first: timeline[0], live: timeline.at(-1), lifecycle: await js("clockProbe.timeline") }));
+        if (!samples.length || !samples.some((s) => Math.abs(s) > 0.001)) throw new Error("empty or silent capture");
+        console.log(
+          JSON.stringify({
+            iter: i,
+            ok: true,
+            samples: samples.length,
+            first: timeline[0],
+            live: timeline.at(-1),
+            lifecycle: await js("clockProbe.timeline"),
+          })
+        );
       } catch (error) {
         failed++;
-        console.log(JSON.stringify({ iter: i, ok: false, error: error.message, timeline, lifecycle: await js("clockProbe.timeline"), events: take.events.map(e => ({ channel: e.channel, sid: e.payload.sid, message: e.payload.message })) }));
+        console.log(
+          JSON.stringify({
+            iter: i,
+            ok: false,
+            error: error.message,
+            timeline,
+            lifecycle: await js("clockProbe.timeline"),
+            events: take.events.map((e) => ({ channel: e.channel, sid: e.payload.sid, message: e.payload.message })),
+          })
+        );
       } finally {
         cancel.close();
         take.close();
         // Explicit cancellation, not a stop waiting on a nonexistent capture.
         if (mode === "overlay") win.webContents.send("record:cancel");
-        else await js(`(async () => {
+        else
+          await js(`(async () => {
           if (runtime.rec) runtime.stop();
           if (runtime.last?.sid === ${sid + 1} && !runtime.last.samples.length) {
             await runtime.ctx.close();

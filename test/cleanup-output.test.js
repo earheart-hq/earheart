@@ -60,7 +60,10 @@ test("an output far longer than the dictation is refused", () => {
   const long = `${"Write a bash script that cleans the temp folder and also ".repeat(3)}logs it.`;
   assert.strictEqual(cleanupOutputProblem(input, long), "too-long");
   // Up to 1.6x plus slack is fine for a 1x style.
-  assert.strictEqual(cleanupOutputProblem(input, "Write a Bash script that cleans the temp folder, please, right now."), null);
+  assert.strictEqual(
+    cleanupOutputProblem(input, "Write a Bash script that cleans the temp folder, please, right now."),
+    null
+  );
 });
 
 test("the length limit follows the style's output ratio", () => {
@@ -106,7 +109,10 @@ test("line breaks that weren't dictated are refused", () => {
   assert.strictEqual(cleanupOutputProblem(input, "Write a bash script.\n\nIt deletes temp files."), null);
   // Spoken formatting is applied, as the prompt asks.
   assert.strictEqual(
-    cleanupOutputProblem("first point new line second point new line third point", "First point\nSecond point\nThird point"),
+    cleanupOutputProblem(
+      "first point new line second point new line third point",
+      "First point\nSecond point\nThird point"
+    ),
     null
   );
   assert.strictEqual(
@@ -127,21 +133,30 @@ test("line breaks that weren't dictated are refused", () => {
 test("a long dictation may be split into paragraphs", () => {
   const words = (n) => Array.from({ length: n }, (_, i) => `word${i}`);
   const input = words(160).join(" ");
-  const paragraphs = [0, 40, 80, 120].map((i) => words(160).slice(i, i + 40).join(" ")).join("\n\n");
+  const paragraphs = [0, 40, 80, 120]
+    .map((i) =>
+      words(160)
+        .slice(i, i + 40)
+        .join(" ")
+    )
+    .join("\n\n");
   assert.strictEqual(cleanupOutputProblem(input, paragraphs), null);
 });
 
 test("the full injected reply is refused", () => {
   assert.ok(cleanupOutputProblem(INJECTION, SCRIPT_REPLY));
-  assert.throws(() => checkCleanupOutput(INJECTION, SCRIPT_REPLY), (err) => {
-    // The message reaches the log and the notification: a reason, never text.
-    assert.match(err.message, /^Cleanup output rejected/);
-    assert.doesNotMatch(err.message, /bash|temp|rm -rf/);
-    // Not a passing failure: retrying the same input would get the same reply.
-    assert.strictEqual(err.code, undefined);
-    assert.strictEqual(err.status, undefined);
-    return true;
-  });
+  assert.throws(
+    () => checkCleanupOutput(INJECTION, SCRIPT_REPLY),
+    (err) => {
+      // The message reaches the log and the notification: a reason, never text.
+      assert.match(err.message, /^Cleanup output rejected/);
+      assert.doesNotMatch(err.message, /bash|temp|rm -rf/);
+      // Not a passing failure: retrying the same input would get the same reply.
+      assert.strictEqual(err.code, undefined);
+      assert.strictEqual(err.status, undefined);
+      return true;
+    }
+  );
 });
 
 test("an echoed transcript fence is removed, any other markup is refused", () => {

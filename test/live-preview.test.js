@@ -445,7 +445,7 @@ test("cancel aborts in-flight work and resets accumulators", async () => {
   // Recorded at settle time (after cancel()), asserted in the test body: an
   // assert inside the fake would be swallowed by handleAudio's own catch.
   let abortedAtSettle;
-  h.setTranscribe((wavArg, cfg, signal) =>
+  h.setTranscribe((_wavArg, _cfg, signal) =>
     d.promise.then((v) => {
       abortedAtSettle = signal.aborted;
       return v;
@@ -486,7 +486,10 @@ test("cleanup re-arms when more committed while a cleanup pass ran", async () =>
   await tick(); // re-arm fires for the newly committed chunk 1
 
   assert.strictEqual(cleanupN, 2, "a second cleanup pass ran for the later chunk");
-  assert.ok(cleans(h).some((t) => t.includes("chunk one")), "the later chunk was cleaned");
+  assert.ok(
+    cleans(h).some((t) => t.includes("chunk one")),
+    "the later chunk was cleaned"
+  );
   // Each pass cleans the exact committed snapshot at its scheduling time — the
   // first the chunk-0 text, the second the full transcript — not a delta or a
   // stale value.
@@ -805,8 +808,12 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup(async () => { throw new Error("model load failed"); });
-  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  h.setCleanup(async () => {
+    throw new Error("model load failed");
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();
@@ -828,7 +835,9 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   t.mock.timers.tick(1);
   await flush();
   assert.strictEqual(h.cleanupCalls.length, 3);
-  h.setCleanup(async () => { throw new Error("model load failed"); });
+  h.setCleanup(async () => {
+    throw new Error("model load failed");
+  });
   await h.lp.handleAudio(1, chunk(2, true));
   t.mock.timers.tick(5);
   await flush();
@@ -838,9 +847,12 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
 test("a cancelled cleanup rejection is quiet and does not re-arm retries", async (t) => {
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup((raw, cfg, signal) => new Promise((resolve, reject) => {
-    signal.addEventListener("abort", () => reject(new Error("cleanup cancelled")), { once: true });
-  }));
+  h.setCleanup(
+    (_raw, _cfg, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("cleanup cancelled")), { once: true });
+      })
+  );
   await h.lp.handleAudio(1, chunk(0, true));
   await tick();
   h.lp.cancel();
@@ -853,8 +865,12 @@ test("persistent cleanup failures cap retries at 30 seconds and cancel clears th
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup(async () => { throw new Error("model failed"); });
-  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  h.setCleanup(async () => {
+    throw new Error("model failed");
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();

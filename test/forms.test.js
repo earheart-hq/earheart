@@ -45,7 +45,10 @@ test("number fields clamp to their own range and keep the fallback for blank or 
 
 test("the cleanup style slider: saved stop, clean fallback, stored id and label", async () => {
   const { styleIndex, sliderStyleId, showStyleLabel } = await controls();
-  const styles = [{ id: "verbatim", label: "Verbatim", hint: "As said" }, { id: "clean", label: "Clean", hint: "Tidied" }];
+  const styles = [
+    { id: "verbatim", label: "Verbatim", hint: "As said" },
+    { id: "clean", label: "Clean", hint: "Tidied" },
+  ];
   assert.strictEqual(styleIndex(styles, "verbatim"), 0);
   assert.strictEqual(styleIndex(styles, "custom"), 1, "a style with no stop starts at clean");
   assert.strictEqual(styleIndex([{ id: "a" }], "custom"), 0);
@@ -56,7 +59,10 @@ test("the cleanup style slider: saved stop, clean fallback, stored id and label"
   const label = {};
   const hint = {};
   assert.strictEqual(showStyleLabel(styles, slider, { label, hint }), styles[0]);
-  assert.deepStrictEqual([label.textContent, hint.textContent, attrs["aria-valuetext"]], ["Verbatim", "As said", "Verbatim — As said"]);
+  assert.deepStrictEqual(
+    [label.textContent, hint.textContent, attrs["aria-valuetext"]],
+    ["Verbatim", "As said", "Verbatim — As said"]
+  );
 });
 
 test("cleanup off makes its fields inert, not just dimmed", async () => {
@@ -85,7 +91,11 @@ test("the output-mode radio falls back to paste for a mode the form lacks", asyn
 test("main-owned fields are taken from a change; the form's own are left alone", async () => {
   const { takeMainOwned } = await controls();
   const current = { overlay: null, customModels: [], updates: { autoCheck: false, remind: true, skippedVersion: "" } };
-  const saved = { overlay: { x: 1 }, customModels: [{ id: "m" }], updates: { autoCheck: true, remind: false, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0" } };
+  const saved = {
+    overlay: { x: 1 },
+    customModels: [{ id: "m" }],
+    updates: { autoCheck: true, remind: false, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0" },
+  };
   takeMainOwned(current, saved);
   assert.deepStrictEqual(current, {
     overlay: { x: 1 },
@@ -109,11 +119,19 @@ test("the picker keeps the saved device selectable and never moves the selection
     { kind: "videoinput", deviceId: "cam", label: "Camera" },
   ];
   const listed = await listMicrophones(select, {
-    document: fakeDocument, t, mediaDevices: { getUserMedia: async () => stream, enumerateDevices: async () => devices },
+    document: fakeDocument,
+    t,
+    mediaDevices: { getUserMedia: async () => stream, enumerateDevices: async () => devices },
   });
   assert.deepStrictEqual(listed.devices, devices);
-  assert.deepStrictEqual(listed.microphones.map((d) => d.deviceId), [odd]);
-  assert.deepStrictEqual(select.options.map((o) => o.value), ["", "saved", odd]);
+  assert.deepStrictEqual(
+    listed.microphones.map((d) => d.deviceId),
+    [odd]
+  );
+  assert.deepStrictEqual(
+    select.options.map((o) => o.value),
+    ["", "saved", odd]
+  );
   assert.strictEqual(select.options[2].textContent, 'rt.microphoneNumbered {"n":"2"}');
   assert.strictEqual(select.value, "saved");
   assert.strictEqual(missingSavedMicrophone(select, "saved", listed), select.options[1]);
@@ -124,7 +142,12 @@ test("the picker keeps the saved device selectable and never moves the selection
 test("the picker reports a refused or failed discovery as null", async () => {
   const { listMicrophones } = await microphones();
   const select = fakeSelect();
-  const denied = { getUserMedia: async () => { throw new Error("NotAllowedError"); }, enumerateDevices: async () => [] };
+  const denied = {
+    getUserMedia: async () => {
+      throw new Error("NotAllowedError");
+    },
+    enumerateDevices: async () => [],
+  };
   assert.strictEqual(await listMicrophones(select, { document: fakeDocument, t, mediaDevices: denied }), null);
   assert.strictEqual(select.options.length, 1);
 });

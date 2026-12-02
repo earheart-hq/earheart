@@ -8,7 +8,9 @@ const { createCommandSession } = require("../main/commands/session");
 
 function deferred() {
   let resolve;
-  const promise = new Promise((r) => { resolve = r; });
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
   return { promise, resolve };
 }
 
@@ -16,21 +18,33 @@ async function restartedCard() {
   const gate = deferred();
   const nodes = new Map();
   const element = (id) => {
-    if (!nodes.has(id)) nodes.set(id, {
-      addEventListener(_event, fn) { this.click = fn; },
-    });
+    if (!nodes.has(id))
+      nodes.set(id, {
+        addEventListener(_event, fn) {
+          this.click = fn;
+        },
+      });
     return nodes.get(id);
   };
   const listeners = {};
-  let slow = false, handlers, sid = 0;
+  let slow = false,
+    handlers,
+    sid = 0;
   const calls = { stops: 0, cancels: 0, channels: [] };
   const session = createCommandSession({
     getConfig: () => ({}),
-    selection: { capture: () => slow ? gate.promise : Promise.resolve({ ok: true, text: "selection" }) },
+    selection: { capture: () => (slow ? gate.promise : Promise.resolve({ ok: true, text: "selection" })) },
     platform: { fingerprintSupport: () => ({ ok: false }) },
-    startRecording: (h) => { handlers = h; return ++sid; },
-    stopRecording: () => { calls.stops++; },
-    cancelRecording: () => { calls.cancels++; },
+    startRecording: (h) => {
+      handlers = h;
+      return ++sid;
+    },
+    stopRecording: () => {
+      calls.stops++;
+    },
+    cancelRecording: () => {
+      calls.cancels++;
+    },
     onView: (view) => listeners["command:state"]?.(view),
   });
   vm.runInNewContext(fs.readFileSync(require.resolve("../renderer/command.js"), "utf8"), {
@@ -38,7 +52,9 @@ async function restartedCard() {
     // The card's i18n client (renderer/i18n-client.js), in English.
     i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
     earheart: {
-      on: (channel, fn) => { listeners[channel] = fn; },
+      on: (channel, fn) => {
+        listeners[channel] = fn;
+      },
       invoke: (channel, payload) => {
         calls.channels.push(channel);
         if (channel === "command:get") return Promise.resolve({ ok: true, view: session.peek() });
@@ -56,7 +72,9 @@ async function restartedCard() {
   assert.equal(session.peek().phase, "recording");
   assert.equal(element("finish").hidden, false);
   return {
-    session, calls, element,
+    session,
+    calls,
+    element,
     async cleanup() {
       gate.resolve({ ok: true, text: "selection" });
       await restarting;
@@ -90,10 +108,15 @@ test("Cancel works while Speak again is waiting for the selection", async (t) =>
 function card(reply) {
   const nodes = new Map();
   const element = (id) => {
-    if (!nodes.has(id)) nodes.set(id, {
-      hidden: false, disabled: false, textContent: "",
-      addEventListener(_event, fn) { this.click = fn; },
-    });
+    if (!nodes.has(id))
+      nodes.set(id, {
+        hidden: false,
+        disabled: false,
+        textContent: "",
+        addEventListener(_event, fn) {
+          this.click = fn;
+        },
+      });
     return nodes.get(id);
   };
   const listeners = {};
@@ -101,9 +124,11 @@ function card(reply) {
     document: { getElementById: element },
     i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
     earheart: {
-      on: (channel, fn) => { listeners[channel] = fn; },
-      invoke: (channel, payload) => channel === "command:get"
-        ? Promise.resolve({ ok: true, view: null }) : reply(channel, payload),
+      on: (channel, fn) => {
+        listeners[channel] = fn;
+      },
+      invoke: (channel, payload) =>
+        channel === "command:get" ? Promise.resolve({ ok: true, view: null }) : reply(channel, payload),
     },
   });
   const push = (view) => listeners["command:state"](view);
@@ -112,9 +137,21 @@ function card(reply) {
 }
 
 const READY = {
-  id: 3, mode: "rewrite", phase: "ready", selection: "old", instruction: "fix it", output: "new",
-  selectionPending: false, remote: false, error: null, captureNote: null, notice: null,
-  applyNote: null, canApply: true, canCopy: true, canRetry: false,
+  id: 3,
+  mode: "rewrite",
+  phase: "ready",
+  selection: "old",
+  instruction: "fix it",
+  output: "new",
+  selectionPending: false,
+  remote: false,
+  error: null,
+  captureNote: null,
+  notice: null,
+  applyNote: null,
+  canApply: true,
+  canCopy: true,
+  canRetry: false,
 };
 
 test("a failure that carries only an error is shown, not dropped", async () => {
@@ -145,7 +182,9 @@ test("a reply with both a reason and an error shows both, once each", async () =
 });
 
 test("a rejected request says the action failed", async () => {
-  const c = card(async () => { throw new Error("gone"); });
+  const c = card(async () => {
+    throw new Error("gone");
+  });
   c.push(READY);
   await c.element("copy").click();
   assert.equal(c.notice(), "That didn't work. Try again.");

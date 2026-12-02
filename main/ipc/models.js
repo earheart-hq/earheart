@@ -16,9 +16,23 @@ const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 /** @param {import("../ipc-guard").IpcDeps} deps */
 function createModelsIpc(deps) {
   const {
-    ipcMain: rawIpcMain, shell, settings, windows, engines, route, logger,
-    listRemoteModels, parseRepoInput, listGgufQuants, listSttVariants,
-    buildCleanupModel, buildSttModel, searchUrl, encodeSilenceWav, wrap, describeFailure,
+    ipcMain: rawIpcMain,
+    shell,
+    settings,
+    windows,
+    engines,
+    route,
+    logger,
+    listRemoteModels,
+    parseRepoInput,
+    listGgufQuants,
+    listSttVariants,
+    buildCleanupModel,
+    buildSttModel,
+    searchUrl,
+    encodeSilenceWav,
+    wrap,
+    describeFailure,
   } = deps;
 
   // One model's key in `downloads` and `busyModels` (the renderer's
@@ -79,7 +93,11 @@ function createModelsIpc(deps) {
     if (!result.ok && !result.cancelled) downloadFailures.set(modelKey(kind, modelId), result.error);
     windows.broadcast("models:done", { kind, modelId, ...result });
     if (result.ok && kind === "cleanup") {
-      try { onCleanupDownloaded(modelId); } catch (err) { logger.warn("cleanup readiness notification failed:", err); }
+      try {
+        onCleanupDownloaded(modelId);
+      } catch (err) {
+        logger.warn("cleanup readiness notification failed:", err);
+      }
     }
     return result;
   }
@@ -105,7 +123,12 @@ function createModelsIpc(deps) {
     }
     if (installed) return settle({ ok: true });
     const controller = new AbortController();
-    const entry = { controller, owner: typeof owner === "string" ? owner : null, progress: { received: 0 }, done: null };
+    const entry = {
+      controller,
+      owner: typeof owner === "string" ? owner : null,
+      progress: { received: 0 },
+      done: null,
+    };
     downloadFailures.delete(key);
     downloads.set(key, entry);
     entry.done = runDownload(kind, modelId, entry);
@@ -121,12 +144,16 @@ function createModelsIpc(deps) {
         throw Object.assign(new Error("This model is already being changed"), { code: "MODEL_BUSY" });
       }
     }
-    keys.forEach((key) => busyModels.add(key));
+    keys.forEach((key) => {
+      busyModels.add(key);
+    });
     try {
       for (const { kind, id } of models) await stopDownload(kind, id);
       return await fn();
     } finally {
-      keys.forEach((key) => busyModels.delete(key));
+      keys.forEach((key) => {
+        busyModels.delete(key);
+      });
     }
   }
 
@@ -140,9 +167,7 @@ function createModelsIpc(deps) {
     if (!existing) return [model];
     if (engines.definitionFingerprint(existing) === engines.definitionFingerprint(model)) return [];
     const stale = existing.kind === model.kind ? [existing] : [existing, model];
-    return stale.filter(
-      (def) => engines.registry.isPathSegment(def.kind) && engines.registry.isPathSegment(def.id)
-    );
+    return stale.filter((def) => engines.registry.isPathSegment(def.kind) && engines.registry.isPathSegment(def.id));
   }
 
   // A Test or model lookup from Settings, which never holds the saved API key
@@ -173,80 +198,101 @@ function createModelsIpc(deps) {
 
     // Round-trip a short silent WAV through the configured STT service (or the
     // in-process engine) to verify it actually works.
-    ipcMain.handle("stt:test", wrap(async (event, cfg) => {
-      const wav = encodeSilenceWav(0.5);
-      await route.transcribe(wav, withSavedKey("stt", cfg));
-      return { ok: true };
-    }));
+    ipcMain.handle(
+      "stt:test",
+      wrap(async (_event, cfg) => {
+        const wav = encodeSilenceWav(0.5);
+        await route.transcribe(wav, withSavedKey("stt", cfg));
+        return { ok: true };
+      })
+    );
 
     // List the models an external OpenAI-compatible service offers, so the
     // settings UI can present them as a pick-list instead of a free-text field.
-    ipcMain.handle("models:list-remote", wrap(async (event, cfg) => {
-      const models = await listRemoteModels(withSavedKey(cfg?.section, cfg || {}));
-      return { ok: true, models };
-    }));
+    ipcMain.handle(
+      "models:list-remote",
+      wrap(async (_event, cfg) => {
+        const models = await listRemoteModels(withSavedKey(cfg?.section, cfg || {}));
+        return { ok: true, models };
+      })
+    );
 
     const hfDiscover = { cleanup: listGgufQuants, stt: listSttVariants };
     const hfBuild = { cleanup: buildCleanupModel, stt: buildSttModel };
 
-    ipcMain.handle("models:hf-variants", wrap(async (event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
-      if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
-      const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
-      return { ok: true, ...result };
-    }));
+    ipcMain.handle(
+      "models:hf-variants",
+      wrap(async (_event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
+        if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
+        const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
+        return { ok: true, ...result };
+      })
+    );
 
-    ipcMain.handle("models:browse-hf", wrap(async (event, { kind } = /** @type {ModelRequest} */ ({})) => {
-      await shell.openExternal(searchUrl(kind));
-      return { ok: true };
-    }));
+    ipcMain.handle(
+      "models:browse-hf",
+      wrap(async (_event, { kind } = /** @type {ModelRequest} */ ({})) => {
+        await shell.openExternal(searchUrl(kind));
+        return { ok: true };
+      })
+    );
 
-    ipcMain.handle("models:add-custom", wrap(async (event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
-      if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
-      const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
-      const chosen =
-        listing.variants.find((v) => v.label === variant) ||
-        listing.variants.find((v) => v.label === listing.recommended);
-      if (!chosen) return { ok: false, error: "That version is no longer available" };
-      const model = hfBuild[kind](listing.repo, chosen);
-      const existing = (settings.get().customModels || []).find((m) => m.id === model.id);
-      const stale = staleDefinitions(existing, model);
-      const customModels = await withModelsBusy(stale, async () => {
-        for (const def of stale) await engines.removeFiles(def);
-        const cfg = settings.get();
-        const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
-        settings.save({ ...cfg, customModels: next });
-        return next;
-      });
-      return { ok: true, modelId: model.id, customModels };
-    }, deleteErrorMessage));
+    ipcMain.handle(
+      "models:add-custom",
+      wrap(async (_event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
+        if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
+        const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
+        const chosen =
+          listing.variants.find((v) => v.label === variant) ||
+          listing.variants.find((v) => v.label === listing.recommended);
+        if (!chosen) return { ok: false, error: "That version is no longer available" };
+        const model = hfBuild[kind](listing.repo, chosen);
+        const existing = (settings.get().customModels || []).find((m) => m.id === model.id);
+        const stale = staleDefinitions(existing, model);
+        const customModels = await withModelsBusy(stale, async () => {
+          for (const def of stale) await engines.removeFiles(def);
+          const cfg = settings.get();
+          const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
+          settings.save({ ...cfg, customModels: next });
+          return next;
+        });
+        return { ok: true, modelId: model.id, customModels };
+      }, deleteErrorMessage)
+    );
 
-    ipcMain.handle("models:remove-custom", wrap(async (event, { modelId } = /** @type {ModelRequest} */ ({})) => {
-      const entry = (settings.get().customModels || []).find((m) => m.id === modelId);
-      const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
-      return await withModelsBusy([{ kind, id: modelId }], async () => {
-        if (engines.registry.getModel(kind, modelId)) await engines.remove(kind, modelId);
-        const cfg = settings.get();
-        const customModels = (cfg.customModels || []).filter((m) => m.id !== modelId);
-        const defaults = {
-          stt: engines.registry.DEFAULT_STT_MODEL,
-          cleanup: engines.registry.DEFAULT_CLEANUP_MODEL,
-        };
-        const kindCfg =
-          cfg[kind].builtin.model === modelId
-            ? { ...cfg[kind], builtin: { ...cfg[kind].builtin, model: defaults[kind] } }
-            : cfg[kind];
-        settings.save({ ...cfg, [kind]: kindCfg, customModels });
-        return { ok: true, customModels, kind, model: kindCfg.builtin.model };
-      });
-    }, deleteErrorMessage));
+    ipcMain.handle(
+      "models:remove-custom",
+      wrap(async (_event, { modelId } = /** @type {ModelRequest} */ ({})) => {
+        const entry = (settings.get().customModels || []).find((m) => m.id === modelId);
+        const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
+        return await withModelsBusy([{ kind, id: modelId }], async () => {
+          if (engines.registry.getModel(kind, modelId)) await engines.remove(kind, modelId);
+          const cfg = settings.get();
+          const customModels = (cfg.customModels || []).filter((m) => m.id !== modelId);
+          const defaults = {
+            stt: engines.registry.DEFAULT_STT_MODEL,
+            cleanup: engines.registry.DEFAULT_CLEANUP_MODEL,
+          };
+          const kindCfg =
+            cfg[kind].builtin.model === modelId
+              ? { ...cfg[kind], builtin: { ...cfg[kind].builtin, model: defaults[kind] } }
+              : cfg[kind];
+          settings.save({ ...cfg, [kind]: kindCfg, customModels });
+          return { ok: true, customModels, kind, model: kindCfg.builtin.model };
+        });
+      }, deleteErrorMessage)
+    );
 
-    ipcMain.handle("cleanup:test", wrap(async (event, cfg) => {
-      const sample = "um so this is uh a test of the cleanup service";
-      const result = await route.clean(sample, withSavedKey("cleanup", cfg), undefined, {
-        maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
-      });
-      return { ok: true, sample: result.slice(0, 200) };
-    }));
+    ipcMain.handle(
+      "cleanup:test",
+      wrap(async (_event, cfg) => {
+        const sample = "um so this is uh a test of the cleanup service";
+        const result = await route.clean(sample, withSavedKey("cleanup", cfg), undefined, {
+          maxRecordingSeconds: settings.get().audio?.maxRecordingSeconds,
+        });
+        return { ok: true, sample: result.slice(0, 200) };
+      })
+    );
 
     ipcMain.handle("models:status", () => {
       const describe = (kind) =>
@@ -257,29 +303,36 @@ function createModelsIpc(deps) {
           note: m.note,
           custom: !!m.custom,
           installed: engines.isInstalled(kind, m.id),
-          bytes: Array.isArray(m.files) && m.files.length &&
-            m.files.every((f) => Number.isFinite(f.bytes) && f.bytes > 0)
-            ? engines.registry.totalBytes(m) : null,
+          bytes:
+            Array.isArray(m.files) && m.files.length && m.files.every((f) => Number.isFinite(f.bytes) && f.bytes > 0)
+              ? engines.registry.totalBytes(m)
+              : null,
           ...(downloads.has(modelKey(kind, m.id))
-            ? { download: { ...downloads.get(modelKey(kind, m.id)).progress } } : {}),
-          ...(downloadFailures.has(modelKey(kind, m.id))
-            ? { error: downloadFailures.get(modelKey(kind, m.id)) } : {}),
+            ? { download: { ...downloads.get(modelKey(kind, m.id)).progress } }
+            : {}),
+          ...(downloadFailures.has(modelKey(kind, m.id)) ? { error: downloadFailures.get(modelKey(kind, m.id)) } : {}),
         }));
       return { stt: describe("stt"), cleanup: describe("cleanup") };
     });
 
-    ipcMain.handle("models:download", (event, request) => startDownload(request));
+    ipcMain.handle("models:download", (_event, request) => startDownload(request));
 
-    ipcMain.handle("models:cancel", (event, { kind, modelId, owner } = /** @type {IpcInvokeContract["models:cancel"]["payload"]} */ ({})) => {
-      const entry = downloads.get(modelKey(kind, modelId));
-      if (entry && (owner === undefined || owner === entry.owner)) entry.controller.abort();
-      return { ok: true };
-    });
+    ipcMain.handle(
+      "models:cancel",
+      (_event, { kind, modelId, owner } = /** @type {IpcInvokeContract["models:cancel"]["payload"]} */ ({})) => {
+        const entry = downloads.get(modelKey(kind, modelId));
+        if (entry && (owner === undefined || owner === entry.owner)) entry.controller.abort();
+        return { ok: true };
+      }
+    );
 
-    ipcMain.handle("models:remove", wrap(async (event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
-      await withModelsBusy([{ kind, id: modelId }], () => engines.remove(kind, modelId));
-      return { ok: true };
-    }, deleteErrorMessage));
+    ipcMain.handle(
+      "models:remove",
+      wrap(async (_event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
+        await withModelsBusy([{ kind, id: modelId }], () => engines.remove(kind, modelId));
+        return { ok: true };
+      }, deleteErrorMessage)
+    );
   }
 
   return { register, isDownloading, startDownload };

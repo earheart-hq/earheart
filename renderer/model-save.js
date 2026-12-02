@@ -14,9 +14,11 @@ const ModelSave = (() => {
       // Never guess "installed" for a model the main process doesn't list.
       if (!info) {
         const model = modelId || saveI18n().t("models.none");
-        throw new Error(kind === "stt"
-          ? saveI18n().t("models.unknownStt", { model })
-          : saveI18n().t("models.unknownCleanup", { model }));
+        throw new Error(
+          kind === "stt"
+            ? saveI18n().t("models.unknownStt", { model })
+            : saveI18n().t("models.unknownCleanup", { model })
+        );
       }
       return info.installed ? [] : [{ kind, modelId, label: info.label }];
     });

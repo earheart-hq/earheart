@@ -1,6 +1,6 @@
 // English: the canonical catalog. Keys are stable and semantic; see
 // docs/localization.md for the entry format and the review rules.
-(function (root) {
+((root) => {
   const catalog = {
     // The language's own name, shown in the language picker. Never translated.
     "meta.name": "English",
@@ -103,8 +103,7 @@
     "settings.language.title": "Language",
     "settings.language.label": "Interface language",
     "settings.language.system": "System default",
-    "settings.language.hint":
-      "Menus, settings and notifications. Doesn't change the language you dictate in.",
+    "settings.language.hint": "Menus, settings and notifications. Doesn't change the language you dictate in.",
     "settings.appearance.title": "Appearance",
     "settings.appearance.system": "System",
     "settings.appearance.light": "Light",
@@ -121,8 +120,10 @@
     "pipeline.interrupted.body": "The speech engine stopped part-way; delivered the text recovered so far.",
     "deliver.clipboardChanged.note": "Copy it from the tray menu",
     "deliver.clipboardChanged.noteMac": "Copy it from the menu bar icon",
-    "deliver.clipboardChanged.hint": "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. Copy the transcript from the tray menu (Copy last transcription).",
-    "deliver.clipboardChanged.hintMac": "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. Copy the transcript from the menu bar icon (Copy last transcription).",
+    "deliver.clipboardChanged.hint":
+      "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. Copy the transcript from the tray menu (Copy last transcription).",
+    "deliver.clipboardChanged.hintMac":
+      "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. Copy the transcript from the menu bar icon (Copy last transcription).",
     "updates.available.installBody": "Update from the prompt on screen, the tray menu, or Settings → Advanced.",
     "updates.available.installBodyMac": "Update from the prompt on screen, the menu bar icon, or Settings → Advanced.",
     "pipeline.clipboardChanged.title": "Earheart: not pasted, the clipboard changed",
@@ -137,7 +138,8 @@
     "pipeline.overlayFailed.title": "Earheart: recording didn't start",
     "pipeline.overlayFailed.body": "The recording window failed to load. Press the shortcut to try again.",
     "pipeline.stopLost.title": "Earheart: recording lost",
-    "pipeline.stopLost.body": "The recording window stopped responding, so the take was discarded. Press the shortcut to try again.",
+    "pipeline.stopLost.body":
+      "The recording window stopped responding, so the take was discarded. Press the shortcut to try again.",
 
     // ---- Main-process notices and hotkey messages (audit M8) ----
     // main/dictation/*, main/pipeline.js, main/main.js, main/hotkeys.js,
@@ -163,23 +165,25 @@
     "hotkey.slot.palette": "palette",
     "hotkey.slot.command": "voice command",
     "hotkey.none": "No hotkey configured",
-    "hotkey.invalid": "Invalid hotkey \"{key}\": {detail}",
-    "hotkey.registerFailed": "Could not register \"{key}\" ({hint}).",
+    "hotkey.invalid": 'Invalid hotkey "{key}": {detail}',
+    "hotkey.registerFailed": 'Could not register "{key}" ({hint}).',
     "hotkey.hint.inUse": "already in use by another app",
     "hotkey.hint.wayland": "already in use, or your desktop blocks global shortcuts — see the Wayland note in Settings",
-    "hotkey.usedBy": "\"{key}\" is already used by the {slot} hotkey",
+    "hotkey.usedBy": '"{key}" is already used by the {slot} hotkey',
     "hotkey.notChanged": "Not changed: the {slot} hotkey could not be registered",
     "hotkey.slotFailed": "The {slot} hotkey could not be registered",
-    "hotkey.restoreFailed": "Could not restore \"{key}\" after rollback.",
-    "hotkey.restoreFailedDetail": "Could not restore \"{key}\" after rollback: {detail}.",
+    "hotkey.restoreFailed": 'Could not restore "{key}" after rollback.',
+    "hotkey.restoreFailedDetail": 'Could not restore "{key}" after rollback: {detail}.',
     "hotkey.nowUnbound": "The {slot} hotkey is now unbound until you save again or restart.",
     "hotkey.savedNowUnbound": "The saved {slot} hotkey is now unbound until you save again or restart.",
-    "hotkey.stillHeld": "Not changed: \"{key}\" is still the {slot} hotkey, because the new discard hotkey could not be set.",
-    "hotkey.discardMoved": "The discard hotkey is now unbound: \"{key}\" went to the {slot} hotkey.",
+    "hotkey.stillHeld":
+      'Not changed: "{key}" is still the {slot} hotkey, because the new discard hotkey could not be set.',
+    "hotkey.discardMoved": 'The discard hotkey is now unbound: "{key}" went to the {slot} hotkey.',
     "hotkey.enterToStopSkipped": "Enter-to-stop is skipped while the voice command hotkey is Enter.",
     "error.cleanupEmpty": "Cleanup returned no usable text",
     "error.cleanupRunaway": "Cleanup reached its output token limit before finishing",
-    "error.cleanupTooLong": "Transcript too long to clean up in one pass (needs ~{needed} tokens of context, have {available})",
+    "error.cleanupTooLong":
+      "Transcript too long to clean up in one pass (needs ~{needed} tokens of context, have {available})",
     "error.cleanupInstructionsTooLong":
       "Cleanup instructions and dictionary too long to clean up this transcript (needs ~{needed} tokens of context, have {available}; the instructions and dictionary use ~{instructions}). Remove dictionary words or shorten the custom prompt.",
     // ---- end of main-process block ----
@@ -199,15 +203,19 @@
     "error.serviceStatus": "{service} error {status}",
 
     // Download guards (main/util/download-guard.js): model and update downloads.
-    "error.downloadStalled": "The download stopped receiving data for {seconds} s. Check your connection, then try again.",
-    "error.diskSpace": "Not enough free disk space: the download needs about {needed} more and only {available} is free. Free up some space, then try again.",
+    "error.downloadStalled":
+      "The download stopped receiving data for {seconds} s. Check your connection, then try again.",
+    "error.diskSpace":
+      "Not enough free disk space: the download needs about {needed} more and only {available} is free. Free up some space, then try again.",
     "error.diskFull": "The disk filled up during the download. Free up some space, then try again.",
 
     // Model downloads and Hugging Face lookups (main/engines/model-manager.js,
     // main/services/hf-models.js), keyed by error code in main/error-text.js.
-    "error.downloadUnreachable": "The connection to the download server failed. Check your internet connection, then try again.",
+    "error.downloadUnreachable":
+      "The connection to the download server failed. Check your internet connection, then try again.",
     "error.downloadHttp": "The download server answered with error {status}.",
-    "error.downloadChecksum": "A downloaded file didn't match its expected size or checksum, so it was discarded. Try downloading again.",
+    "error.downloadChecksum":
+      "A downloaded file didn't match its expected size or checksum, so it was discarded. Try downloading again.",
     "error.hfGated": "This repository is gated or private — Earheart can only download public models.",
     "error.hfNotFound": "Model repository not found on Hugging Face. Check the owner/model name.",
     "error.hfRateLimited": "Hugging Face is limiting requests right now. Wait a few minutes, then try again.",
@@ -215,9 +223,12 @@
 
     // Settings saves (main/settings.js save), keyed by error code in
     // main/error-text.js. The raw cause (a path, an OS error) stays in the log.
-    "error.settingsNotReady": "Settings can't be saved yet because Earheart is still starting. Wait a moment, then try again.",
-    "error.settingsFileBlocked": "Settings were not saved: the existing settings file couldn't be read or moved aside, so it is not overwritten. Check the file's permissions, then restart Earheart.",
-    "error.settingsWriteFailed": "Settings couldn't be written to disk. Check that the disk has free space and the settings folder can be written to, then try again.",
+    "error.settingsNotReady":
+      "Settings can't be saved yet because Earheart is still starting. Wait a moment, then try again.",
+    "error.settingsFileBlocked":
+      "Settings were not saved: the existing settings file couldn't be read or moved aside, so it is not overwritten. Check the file's permissions, then restart Earheart.",
+    "error.settingsWriteFailed":
+      "Settings couldn't be written to disk. Check that the disk has free space and the settings folder can be written to, then try again.",
 
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
@@ -276,7 +287,10 @@
     "overlay.update.available": "Earheart {version} is available",
     "overlay.update.availableInstall": "You're on {current}. It takes a few seconds.",
     "overlay.update.availableOpen": "Open the releases page to download it.",
-    "overlay.update.more": { one: "and {count} more change — see Settings", other: "and {count} more changes — see Settings" },
+    "overlay.update.more": {
+      one: "and {count} more change — see Settings",
+      other: "and {count} more changes — see Settings",
+    },
     "overlay.update.now": "Update now",
     "overlay.update.openReleases": "Open releases page",
 
@@ -328,12 +342,15 @@
     "rt.export": "Export…",
     "rt.saveTheRecordingAsA": "Save the recording as a WAV file",
     "rt.retranscribe": "Retranscribe",
-    "rt.transcribeTheRecordingAgainWith": "Transcribe the recording again with the current settings. Nothing is pasted; the original stays.",
+    "rt.transcribeTheRecordingAgainWith":
+      "Transcribe the recording again with the current settings. Nothing is pasted; the original stays.",
     "rt.retranscribing": "Retranscribing…",
-    "rt.retranscriptionWhenWasCancelledBy": "Retranscription {when} was cancelled by a new dictation. Try again any time.",
+    "rt.retranscriptionWhenWasCancelledBy":
+      "Retranscription {when} was cancelled by a new dictation. Try again any time.",
     "rt.delete": "Delete",
     "rt.deleteThisTranscription": "Delete this transcription",
-    "rt.clearedTheTranscriptionsButSome": "Cleared the transcriptions, but some recordings couldn't be deleted ({audioError}). Use Delete all recordings to try again.",
+    "rt.clearedTheTranscriptionsButSome":
+      "Cleared the transcriptions, but some recordings couldn't be deleted ({audioError}). Use Delete all recordings to try again.",
     "rt.couldntOpenTheLogMessage": "Couldn't open the log: {message}",
     "rt.checking": "Checking…",
     "rt.updateToVlatest": "Update to v{latest}",
@@ -344,12 +361,13 @@
     "rt.restarting": "Restarting…",
     "rt.checkForUpdates": "Check for updates",
     "rt.upToDate": "Up to date ✓",
-    "rt.downloadsSkippedSpeechIsRequired": "Downloads skipped. Speech is required for dictation; cleanup is optional. It downloads the next time Earheart starts, or from Settings.",
+    "rt.downloadsSkippedSpeechIsRequired":
+      "Downloads skipped. Speech is required for dictation; cleanup is optional. It downloads the next time Earheart starts, or from Settings.",
     "rt.outputModeChangedFromThe": "Output mode changed from the Earheart icon's menu.",
     "rt.errorChooseADifferentCombination": "{error} — choose a different combination, then finish setup again.",
     "rt.stepPosition": "Step {current} of {total}",
     "rt.retry": "Retry",
-    "rt.repoVersions": {"one": "{repo} — {count} version", "other": "{repo} — {count} versions"},
+    "rt.repoVersions": { one: "{repo} — {count} version", other: "{repo} — {count} versions" },
     "rt.historyRange": "{from}–{to} of {total}",
     "rt.historyRangeMatching": "{from}–{to} of {total} matching",
     "rt.tagCleaned": " · cleaned",
@@ -357,7 +375,8 @@
     "rt.tagRecordingUnreadable": " · recording unreadable",
     "rt.retranscribedWhen": "Retranscribed {when}",
     "rt.unknownError": "unknown error",
-    "rt.someRecordingsCouldntBeDeleted": "Some recordings couldn't be deleted ({error}). Close anything that might be using them and try again.",
+    "rt.someRecordingsCouldntBeDeleted":
+      "Some recordings couldn't be deleted ({error}). Close anything that might be using them and try again.",
 
     // Static page copy, extracted from the HTML (data-i18n / data-i18n-attr).
     "settings.earheart": "Earheart",
@@ -371,7 +390,8 @@
     "settings.advanced": "Advanced",
     "settings.snippets": "Snippets",
     "settings.commandsAllowApply": "Let me replace the selection from the result card",
-    "settings.commandsAllowApplyHint": "Only when you press the button and the same window and selection are still there. Otherwise the result is copied.",
+    "settings.commandsAllowApplyHint":
+      "Only when you press the button and the same window and selection are still there. Otherwise the result is copied.",
     "settings.wizardBannerDismiss": "Dismiss",
     "settings.hotkeys": "Hotkeys",
     "settings.globalHotkey": "Global hotkey",
@@ -386,28 +406,34 @@
     "settings.microphone2": "Microphone",
     "settings.systemDefault": "System default",
     "settings.playSoundsWhenRecordingStarts": "Play sounds when recording starts and stops",
-    "settings.aShortToneOnceThe": "A tone when the microphone starts capturing (speak after it), one when you stop, and a low one if it fails.",
+    "settings.aShortToneOnceThe":
+      "A tone when the microphone starts capturing (speak after it), one when you stop, and a low one if it fails.",
     "settings.soundVolume": "Sound volume (%)",
     "settings.recordSoundTest": "Play",
     "settings.backgroundAudio": "Background audio",
     "settings.lowerOtherAudioWhileRecording": "Lower other audio while recording",
-    "settings.musicVideosAndCallsGet": "Music, videos and calls get quieter while you record and come back when you stop.",
+    "settings.musicVideosAndCallsGet":
+      "Music, videos and calls get quieter while you record and come back when you stop.",
     "settings.loweredVolumeOfTheVolume": "Lowered volume (% of the volume before)",
     "settings.whereTheTextGoes": "Where the text goes",
     "settings.pasteIntoTheActiveApp": "Paste into the active app",
     "settings.pasteAndKeepTheTranscript": "Paste and keep the transcript on the clipboard",
     "settings.copyToClipboardOnlyIll": "Copy to clipboard only — I'll paste myself",
-    "settings.pastingInsertsTheTranscriptAt": "Pasting briefly uses the clipboard; plain paste puts back what was there.",
+    "settings.pastingInsertsTheTranscriptAt":
+      "Pasting briefly uses the clipboard; plain paste puts back what was there.",
     "settings.deliverAsOneLine": "Deliver as one line",
-    "settings.forAgentsInATerminal": "For terminal agents (Claude Code, Codex CLI), where a pasted line break can send the prompt early. History keeps the original.",
+    "settings.forAgentsInATerminal":
+      "For terminal agents (Claude Code, Codex CLI), where a pasted line break can send the prompt early. History keeps the original.",
     "settings.autopastePermission": "Auto-paste permission",
-    "settings.autopasteTypesIntoTheFocused": "Auto-paste needs the Accessibility and Automation permissions. If pasting stopped working, click to check both and open the System Settings pane that needs attention.",
+    "settings.autopasteTypesIntoTheFocused":
+      "Auto-paste needs the Accessibility and Automation permissions. If pasting stopped working, click to check both and open the System Settings pane that needs attention.",
     "settings.startEarheartWhenILog": "Start Earheart when I log in",
     "settings.launchesInTheBackgroundSystem": "Starts in the background after you sign in.",
     "settings.showALiveTranscriptWhile": "Show a live transcript while you speak",
     "settings.fillsInTheOverlayAs": "Shows your words in the overlay as you talk. Uses some extra CPU while recording.",
     "settings.transcriptionEngine": "Transcription engine",
-    "settings.builtinRunsNvidiaParakeetPrivately": "Built-in runs NVIDIA Parakeet on this computer. OpenAI-compatible uses a local server, OpenAI, Groq and similar.",
+    "settings.builtinRunsNvidiaParakeetPrivately":
+      "Built-in runs NVIDIA Parakeet on this computer. OpenAI-compatible uses a local server, OpenAI, Groq and similar.",
     "settings.model": "Model",
     "settings.addAModelFromHugging": "Add a model from Hugging Face",
     "settings.sttHfFind": "Find versions",
@@ -420,28 +446,34 @@
     "settings.sttFetchModels": "Fetch models",
     "settings.sttTest": "Test connection",
     "settings.cleanUpTranscriptsAutomatically": "Clean up transcripts automatically",
-    "settings.afterTranscriptionALanguageModel": "A language model fixes punctuation and removes filler words and false starts.",
+    "settings.afterTranscriptionALanguageModel":
+      "A language model fixes punctuation and removes filler words and false starts.",
     "settings.alwaysReplace": "Always replace",
     "settings.oneTermPerLine": "(one term per line)",
-    "settings.cleanupAliasesHint": "Exact word replacements, applied to every dictation even with cleanup off. Code, paths and URLs are left alone.",
+    "settings.cleanupAliasesHint":
+      "Exact word replacements, applied to every dictation even with cleanup off. Code, paths and URLs are left alone.",
     "settings.cleanupEngine": "Cleanup engine",
-    "settings.builtinRunsAModelOn": "Built-in runs a model on this computer. OpenAI-compatible uses Ollama, LM Studio, OpenAI and similar.",
+    "settings.builtinRunsAModelOn":
+      "Built-in runs a model on this computer. OpenAI-compatible uses Ollama, LM Studio, OpenAI and similar.",
     "settings.model3": "Model",
     "settings.addAModelFromHugging2": "Add a model from Hugging Face",
     "settings.cleanupHfFind": "Find versions",
     "settings.cleanupHfBrowse": "Browse Hugging Face",
     "settings.cleanupHfAdd": "Add",
-    "settings.pasteAHuggingFaceGguf": "A Hugging Face GGUF URL or owner/model; pick a version to download. Smaller models clean up faster. Downloads are verified when Hugging Face publishes a checksum.",
+    "settings.pasteAHuggingFaceGguf":
+      "A Hugging Face GGUF URL or owner/model; pick a version to download. Smaller models clean up faster. Downloads are verified when Hugging Face publishes a checksum.",
     "settings.baseUrl2": "Base URL",
     "settings.optionalForLocalServers2": "(optional for local servers)",
     "settings.model4": "Model",
     "settings.cleanupFetchModels": "Fetch models",
     "settings.cleanupTest": "Test connection",
     "settings.cleanupStyle": "Cleanup style",
-    "settings.presetsPairEditingInstructionsWith": "Presets pair instructions with matching sampling values. Custom sends only your system prompt, with the values below.",
+    "settings.presetsPairEditingInstructionsWith":
+      "Presets pair instructions with matching sampling values. Custom sends only your system prompt, with the values below.",
     "settings.closerToYourWords": "Closer to your words",
     "settings.morePolished": "More polished",
-    "settings.howMuchRandomnessEachWord": "0 always picks the most likely word; higher varies the wording. Cleanup works best at 0–0.4.",
+    "settings.howMuchRandomnessEachWord":
+      "0 always picks the most likely word; higher varies the wording. Cleanup works best at 0–0.4.",
     "settings.samplesOnlyFromTheMost": "1 is off; lower values cut unlikely words.",
     "settings.0Off": "(0 = off)",
     "settings.keepsOnlyTheKMost": "Lower is stricter; 20–40 is typical, 0 is off.",
@@ -449,16 +481,19 @@
     "settings.dropsWordsLessLikelyThan": "Higher is stricter; 0.05 is a light filter, 0 is off.",
     "settings.dictionary": "Dictionary",
     "settings.onePerLine": "(one per line)",
-    "settings.namesJargonAndProductTerms": "Names and terms that often get misheard; cleanup corrects near matches to this spelling. A short list works best.",
+    "settings.namesJargonAndProductTerms":
+      "Names and terms that often get misheard; cleanup corrects near matches to this spelling. A short list works best.",
     "settings.systemPrompt": "System prompt",
     "settings.promptOfferTitle": "A new default prompt is available.",
     "settings.promptOfferUse": "Use the new prompt",
-    "settings.baseInstructionsSentWithEvery": "Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.",
+    "settings.baseInstructionsSentWithEvery":
+      "Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.",
     "settings.cleanupPromptReset": "Reset to default",
     "settings.keepALocalHistoryOf": "Keep a local history of transcriptions",
     "settings.storedOnThisComputerOnly": "Stored on this computer only. Never uploaded anywhere.",
     "settings.keepRecordings": "Keep recordings",
-    "settings.savesEachDictationsAudioEncrypted": "Saves each dictation's audio, encrypted on this computer, to play, export or retranscribe from History. Needs History.",
+    "settings.savesEachDictationsAudioEncrypted":
+      "Saves each dictation's audio, encrypted on this computer, to play, export or retranscribe from History. Needs History.",
     "settings.deleteRecordingsAfterDays": "Delete recordings after (days)",
     "settings.keepAtMostMb": "Keep at most (MB)",
     "settings.recordingsClear": "Delete all recordings",
@@ -468,7 +503,8 @@
     "settings.historyNewer": "Newer",
     "settings.historyOlder": "Older",
     "settings.countMyDictations": "Count my dictations",
-    "settings.countsTakesWordsAndSpeaking": "Counts takes, words and speaking time on this computer. Never the words themselves, never uploaded.",
+    "settings.countsTakesWordsAndSpeaking":
+      "Counts takes, words and speaking time on this computer. Never the words themselves, never uploaded.",
     "settings.usageOffHint": "Counting is off. Earlier numbers are kept.",
     "settings.usageEmpty": "No dictations counted yet.",
     "settings.takes": "Takes",
@@ -487,12 +523,14 @@
     "settings.unloadModelsAfterIdle": "Unload models after idle",
     "settings.setupWizard": "Setup wizard",
     "settings.openWizard": "Run the setup wizard again…",
-    "settings.walksThroughHotkeyMicrophoneSpeechtotext": "Runs setup again from the start. Nothing changes until you finish.",
+    "settings.walksThroughHotkeyMicrophoneSpeechtotext":
+      "Runs setup again from the start. Nothing changes until you finish.",
     "settings.updates": "Updates",
     "settings.checkForUpdatesAutomatically": "Check for updates automatically",
     "settings.looksAtGithubReleasesOn": "Checks GitHub on startup and twice a day. Nothing installs without you.",
     "settings.tellMeWhenANew": "Tell me when a new version is out",
-    "settings.aPromptOnTheDictation": "A prompt on the dictation bar between dictations, plus a system notification. Off: only here and in the Earheart icon's menu.",
+    "settings.aPromptOnTheDictation":
+      "A prompt on the dictation bar between dictations, plus a system notification. Off: only here and in the Earheart icon's menu.",
     "settings.updateSkip": "Skip this version",
     "settings.about": "About",
     "settings.openLogs": "Open error log",
@@ -517,10 +555,14 @@
     "settings.keepSavedKey": "Keep saved key",
     "settings.savedKeyPlaceholder": "Saved — type a new key to replace it",
     "settings.keyRemovedOnSave": "The saved key will be removed when you save.",
-    "settings.keyRemovedForNewServer": "The saved key belongs to the previous server, so saving this address removes it. Enter the API key for the new server.",
-    "settings.keyRemovedServerChanged": "The saved key was removed because the server address changed. Enter the API key for the new server.",
-    "settings.keyNotEncrypted": "Saved unencrypted: encrypting the key with your system's secure storage failed. The settings file is readable only by your user account.",
-    "settings.plainHttpWarning": "This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.",
+    "settings.keyRemovedForNewServer":
+      "The saved key belongs to the previous server, so saving this address removes it. Enter the API key for the new server.",
+    "settings.keyRemovedServerChanged":
+      "The saved key was removed because the server address changed. Enter the API key for the new server.",
+    "settings.keyNotEncrypted":
+      "Saved unencrypted: encrypting the key with your system's secure storage failed. The settings file is readable only by your user account.",
+    "settings.plainHttpWarning":
+      "This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.",
     "settings.cleanupModelPlaceholder": "llama3.2",
     "settings.cleanupDictionaryPlaceholder": "Earheart sherpa-onnx Kubernetes",
     "settings.promptOfferDiffAriaLabel": "Changes from your prompt to the new default",
@@ -528,27 +570,34 @@
     "settings.historySearchPlaceholder": "Search transcriptions",
     "wizard.welcomeToEarheart": "Welcome to Earheart",
     "wizard.aFewQuickChoicesThen": "A few quick choices, then a one-time download.",
-    "wizard.earheartIsPrivateHotkeydrivenVoice": "Earheart is private, hotkey-driven voice dictation. There is no account, no cloud requirement and nothing to learn — using it looks like this:",
+    "wizard.earheartIsPrivateHotkeydrivenVoice":
+      "Earheart is private, hotkey-driven voice dictation. There is no account, no cloud requirement and nothing to learn — using it looks like this:",
     "wizard.yourWordsAppear": "Your words appear.",
-    "wizard.thisWizardPreconfiguresEverythingYou": "This wizard pre-configures everything; you can review and change all of it on the settings screen afterwards.",
+    "wizard.thisWizardPreconfiguresEverythingYou":
+      "This wizard pre-configures everything; you can review and change all of it on the settings screen afterwards.",
     "wizard.pickYourDictationHotkey": "Pick your dictation hotkey",
-    "wizard.oneKeyCombinationTogglesEverything": "One key combination toggles everything: press to start dictating, press again to stop and transcribe.",
+    "wizard.oneKeyCombinationTogglesEverything":
+      "One key combination toggles everything: press to start dictating, press again to stop and transcribe.",
     "wizard.globalHotkey": "Global hotkey",
     "wizard.hotkeyClear": "Reset",
     "wizard.chooseAMicrophone": "Choose a microphone",
-    "wizard.theSystemDefaultIsUsually": "The system default is usually right. Pick a specific device if you have more than one.",
+    "wizard.theSystemDefaultIsUsually":
+      "The system default is usually right. Pick a specific device if you have more than one.",
     "wizard.microphone": "Microphone",
     "wizard.systemDefault": "System default",
-    "wizard.musicVideosAndCallsGet": "Music, videos and calls get quieter while the microphone is capturing, and come back when you stop, pause or cancel.",
+    "wizard.musicVideosAndCallsGet":
+      "Music, videos and calls get quieter while the microphone is capturing, and come back when you stop, pause or cancel.",
     "wizard.loweredVolumeOfTheVolume": "Lowered volume (% of the volume before)",
     "wizard.speechBecomesTextOnThis": "Speech becomes text on this computer",
     "wizard.parakeet": "Parakeet",
     "wizard.yourVoiceNeverLeavesThis": "Your voice never leaves this computer",
     "wizard.fasterThanRealTimeEven": "Faster than real time, even without a graphics card",
     "wizard.understands25LanguagesAutomatically": "Understands 25 languages automatically",
-    "wizard.preferARemoteServiceOpenai": "Prefer a remote service (OpenAI, Groq, your own server)? You can switch to one anytime in Settings.",
+    "wizard.preferARemoteServiceOpenai":
+      "Prefer a remote service (OpenAI, Groq, your own server)? You can switch to one anytime in Settings.",
     "wizard.polishYourTranscriptsAutomatically": "Polish your transcripts automatically?",
-    "wizard.afterTranscriptionASmallLanguage": "After transcription, a small language model can fix punctuation and capitalization and remove filler words and false starts — so what lands is clean, not a raw stream of speech.",
+    "wizard.afterTranscriptionASmallLanguage":
+      "After transcription, a small language model can fix punctuation and capitalization and remove filler words and false starts — so what lands is clean, not a raw stream of speech.",
     "wizard.recommended": "(recommended)",
     "wizard.granite40Micro": "Granite 4.0 Micro",
     "wizard.customize": "Customize",
@@ -556,11 +605,13 @@
     "wizard.cleanupStyle": "Cleanup style",
     "wizard.closerToYourWords": "Closer to your words",
     "wizard.morePolished": "More polished",
-    "wizard.preferAnOpenaicompatibleServiceOllama": "Prefer an OpenAI-compatible service (Ollama, LM Studio, OpenAI)? You can point cleanup at one anytime in Settings.",
+    "wizard.preferAnOpenaicompatibleServiceOllama":
+      "Prefer an OpenAI-compatible service (Ollama, LM Studio, OpenAI)? You can point cleanup at one anytime in Settings.",
     "wizard.whereShouldTheTextGo": "Where should the text go?",
     "wizard.yourSetup": "Your setup",
     "wizard.downloadTitle": "Setting up the models that run on your computer",
-    "wizard.downloadIntro": "These run entirely on your machine, so your dictation stays private and works offline. This is a one-time download.",
+    "wizard.downloadIntro":
+      "These run entirely on your machine, so your dictation stays private and works offline. This is a one-time download.",
     "wizard.downloadNone": "Nothing to download — you're using remote services. You're all set!",
     "wizard.downloadLater": "Download later (from Settings)",
     "wizard.skip": "Skip setup",
@@ -574,21 +625,26 @@
     "overlay.updateCloseTitle": "Later",
     "overlay.stopAriaLabel": "Done — transcribe and insert",
     "overlay.stopTitle": "Done — transcribe and insert",
-    "correction.selectAWordOrPhrase": "Select a word or phrase, then enter its correct spelling. Your original stays in History.",
+    "correction.selectAWordOrPhrase":
+      "Select a word or phrase, then enter its correct spelling. Your original stays in History.",
     "correction.correctSpelling": "Correct spelling",
-    "correction.alwaysReplaceHint": "With Replace & remember, future dictations get this spelling wherever these exact words appear, even with cleanup off.",
+    "correction.alwaysReplaceHint":
+      "With Replace & remember, future dictations get this spelling wherever these exact words appear, even with cleanup off.",
     "correction.remember": "Replace & remember",
     "correction.replace": "Replace only",
     "correction.undo": "Undo replacement",
-    "correction.undoHint": "Undo reverses replacements since your last direct edit. Already remembered spellings stay in your dictionary.",
+    "correction.undoHint":
+      "Undo reverses replacements since your last direct edit. Already remembered spellings stay in your dictionary.",
     "correction.copy": "Copy corrected prompt & close",
-    "correction.ctrlenterCopiesTheFullPrompt": "Ctrl/⌘+Enter copies the full prompt. Return to your agent and select the text you want to replace before pasting.",
+    "correction.ctrlenterCopiesTheFullPrompt":
+      "Ctrl/⌘+Enter copies the full prompt. Return to your agent and select the text you want to replace before pasting.",
 
     // Settings page static copy (renderer/settings.html)
     "settings.waylandBind": "On Wayland, bind",
     "settings.wizardBannerSet": "You're set.",
     "settings.hotkeyHint": "Press to start dictating, again to stop and transcribe.",
-    "settings.waylandShortcutsHint": "On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to",
+    "settings.waylandShortcutsHint":
+      "On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to",
     "settings.activationMode": "Hotkey activation",
     "settings.activationToggle": "Press once to start",
     "settings.activationDoubleTap": "Double-tap to start",
@@ -609,13 +665,16 @@
     "settings.enterToStop": "Press Enter to stop and paste",
     "settings.micBluetoothHint": "Off keeps headsets out of automatic selection, so their playback quality stays high.",
     "settings.micVirtualHint": "Loopbacks and audio-routing devices.",
-    "settings.enterToStopHint": "Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.",
-    "settings.micClassHint": "This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.",
+    "settings.enterToStopHint":
+      "Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.",
+    "settings.micClassHint":
+      "This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.",
     "settings.micDeviceHint": "Used when the choice above is this microphone. System default follows your OS.",
     "settings.duckChecking": "Checking this system's volume controls…",
     "settings.accessibilityFix": "Fix auto-paste permission…",
     "settings.voiceCommands": "Voice commands",
-    "settings.voiceCommandsHint": "Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.",
+    "settings.voiceCommandsHint":
+      "Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.",
     "settings.commandsHotkey": "Voice command hotkey",
     "settings.optional": "Optional.",
     "settings.commandsInMenuBar": "Also in the menu bar icon's menu.",
@@ -656,11 +715,13 @@
     "settings.formatHint": "Capitalization and punctuation by destination.",
     "settings.formatMacSite": "A website rule (",
     "settings.formatMacApp": ") beats an app rule (",
-    "settings.formatMacEnd": "), which beats the default. Websites are detected in Safari and Chromium browsers; only the site name is read.",
+    "settings.formatMacEnd":
+      "), which beats the default. Websites are detected in Safari and Chromium browsers; only the site name is read.",
     "settings.formatOtherOs": "Rules are detected on macOS only; on this computer the default always applies.",
     "settings.promptOfferKeep": "Keep mine",
     "settings.savedSnippets": "Saved snippets",
-    "settings.snippetsHint": "Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.",
+    "settings.snippetsHint":
+      "Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.",
     "settings.snippetSearch": "Search snippets",
     "settings.snippetNew": "New snippet",
     "settings.snippetsSaveHint": "Changes are saved with Save below.",
@@ -669,30 +730,37 @@
     "settings.snippetTriggersPlaceholder": "my address\nhome address",
     "settings.snippetContent": "Type this",
     "settings.snippetTags": "Insert a tag",
-    "settings.snippetTagsHint": "Tags insert the clipboard, date, time or time zone when you dictate. Anything else in double braces is refused.",
+    "settings.snippetTagsHint":
+      "Tags insert the clipboard, date, time or time zone when you dictate. Anything else in double braces is refused.",
     "settings.snippetPreview": "Preview",
     "settings.snippetAdd": "Add snippet",
     "settings.snippetDelete": "Delete snippet",
     "settings.usageEstimateStart": "Estimate: typing these words at",
     "settings.usageEstimateEnd": "WPM, minus the time you spent speaking them. Not measured.",
     "settings.maxSecondsHint": "— at the cap, the dictation stops and transcribes; nothing is lost. 10–3600 seconds.",
-    "settings.idleUnloadHint": "— frees about 1.5 GB after this many idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.",
+    "settings.idleUnloadHint":
+      "— frees about 1.5 GB after this many idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.",
     "settings.updateHint": "Updates are downloaded from the GitHub release and verified before installing.",
     "settings.aboutTagline": "— private, hotkey-driven voice dictation. Free and open source (Apache 2.0).",
 
     // Settings runtime text (renderer/settings.js, settings/system.js, settings/automation.js)
-    "rt.commandsLocalHint": "Runs on this computer with the Cleanup model, so nothing leaves it. Download the model in Cleanup.",
+    "rt.commandsLocalHint":
+      "Runs on this computer with the Cleanup model, so nothing leaves it. Download the model in Cleanup.",
     "rt.commandsCaptureUnavailable": "Reading a selection isn't available: {reason}.",
     "rt.commandsCaptureUnsupported": "Reading a selection isn't available: unsupported.",
     "rt.commandsApplyUnavailable": "Replacing the selection isn't available.",
-    "rt.commandsPasswordWarning": "Password fields can't be detected on this system: don't run a command with one focused.",
+    "rt.commandsPasswordWarning":
+      "Password fields can't be detected on this system: don't run a command with one focused.",
     "rt.microphoneNumbered": "Microphone {n}",
-    "rt.savedMicrophoneNotFound": "Saved microphone not found. Dictation can temporarily use the system default; this selection stays saved.",
+    "rt.savedMicrophoneNotFound":
+      "Saved microphone not found. Dictation can temporarily use the system default; this selection stays saved.",
     "rt.micCurrentlyUndecided": "Currently: decided when you start dictating.",
     "rt.micCurrently": "Currently: {name}.",
     "rt.micCurrentlySystemDefault": "Currently: system default.",
-    "rt.promptOfferCustom": "It is tuned for code dictation. You've edited yours, so it wasn't changed — here is what the new default changes:",
-    "rt.promptOfferDefault": "It is tuned for code dictation: a spoken symbol said twice, like “dot dot slash”, becomes code (../) instead of being dropped as a stutter. Yours is the previous default.",
+    "rt.promptOfferCustom":
+      "It is tuned for code dictation. You've edited yours, so it wasn't changed — here is what the new default changes:",
+    "rt.promptOfferDefault":
+      "It is tuned for code dictation: a spoken symbol said twice, like “dot dot slash”, becomes code (../) instead of being dropped as a stutter. Yours is the previous default.",
     "rt.promptOfferKeepMine": "Keep mine",
     "rt.promptOfferKeepPrevious": "Keep the previous one",
     "rt.unchangedLines": { one: "{count} unchanged line", other: "{count} unchanged lines" },
@@ -704,12 +772,15 @@
     "rt.snippetsUpdatedElsewhere": "Snippets updated with saved changes.",
     "rt.remindersOnElsewhere": "Update reminders turned on elsewhere.",
     "rt.remindersOffFromPrompt": "Update reminders turned off from the update prompt.",
-    "rt.keyUnreadable": "Your saved key couldn't be decrypted — the system keyring may be locked or was reset. Enter the key again.",
+    "rt.keyUnreadable":
+      "Your saved key couldn't be decrypted — the system keyring may be locked or was reset. Enter the key again.",
     "rt.keyEncryptedMac": "Saved encrypted with your macOS Keychain.",
     "rt.keyEncryptedWindows": "Saved encrypted with your Windows account.",
     "rt.keyEncryptedKeyring": "Saved encrypted with your system keyring.",
-    "rt.keyUnencryptedLinux": "Saved unencrypted: no system keyring (such as GNOME Keyring or KWallet) is available. The settings file is readable only by your user account. Set up a keyring and restart Earheart to encrypt the key.",
-    "rt.keyUnencrypted": "Saved unencrypted: your system's secure storage isn't available. The settings file is readable only by your user account.",
+    "rt.keyUnencryptedLinux":
+      "Saved unencrypted: no system keyring (such as GNOME Keyring or KWallet) is available. The settings file is readable only by your user account. Set up a keyring and restart Earheart to encrypt the key.",
+    "rt.keyUnencrypted":
+      "Saved unencrypted: your system's secure storage isn't available. The settings file is readable only by your user account.",
     "rt.limitMaxSeconds": "Max dictation length set to {value} s (allowed {min}–{max})",
     "rt.limitIdleUnload": "Idle unload set to {value} min (allowed {min}–{max})",
     "rt.limitRecordingsDays": "Delete recordings after set to {value} days (allowed {min}–{max})",
@@ -731,11 +802,14 @@
     "rt.accessibilityChecking": "Checking… answer the macOS prompt if one appears.",
     "rt.setupSavedTitle": "Setup saved.",
     "rt.setupDoneTitle": "You're set.",
-    "rt.setupSavedDownloadSpeech": "Your setup is saved. Download speech in Settings → Speech-to-text before dictating.",
+    "rt.setupSavedDownloadSpeech":
+      "Your setup is saved. Download speech in Settings → Speech-to-text before dictating.",
     "rt.setupSavedPressHotkey": "Your setup is saved — click into any text field and press {hotkey} to dictate.",
     "rt.setupCleanupDownloading": "Cleanup downloading — {message}. Dictations use raw transcripts until it is ready.",
-    "rt.setupCleanupFailed": "Cleanup download failed ({error}). Dictations use raw transcripts; retry it in Settings → Cleanup.",
-    "rt.setupCleanupMissing": "Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Cleanup.",
+    "rt.setupCleanupFailed":
+      "Cleanup download failed ({error}). Dictations use raw transcripts; retry it in Settings → Cleanup.",
+    "rt.setupCleanupMissing":
+      "Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Cleanup.",
     "rt.historyEntryNotInResults": "This transcript is no longer in the matching History results.",
     "rt.retryUpdate": "Retry update",
     "rt.updateFailed": "Update failed",
@@ -768,18 +842,27 @@
     "ducking.pending": "Not restored yet: {detail}.",
     "ducking.mechanism": "Uses {mechanism} to change the output volume.",
     "permission.bothOn": "Both permissions are on — if auto-paste still fails, Open error log shows why.",
-    "permission.openFailedAutomation": "Couldn't open System Settings — open it manually: Privacy & Security ▸ Automation ▸ Earheart ▸ System Events.",
-    "permission.openFailedAccessibility": "Couldn't open System Settings — open it manually: Privacy & Security ▸ Accessibility.",
-    "permission.openFailedAccessibilityStale": "Couldn't open System Settings — open it manually: Privacy & Security ▸ Accessibility. If Earheart is already on, remove it with − and add it again.",
+    "permission.openFailedAutomation":
+      "Couldn't open System Settings — open it manually: Privacy & Security ▸ Automation ▸ Earheart ▸ System Events.",
+    "permission.openFailedAccessibility":
+      "Couldn't open System Settings — open it manually: Privacy & Security ▸ Accessibility.",
+    "permission.openFailedAccessibilityStale":
+      "Couldn't open System Settings — open it manually: Privacy & Security ▸ Accessibility. If Earheart is already on, remove it with − and add it again.",
     "permission.openedAccessibility": "Opened System Settings — turn Earheart on under Accessibility.",
-    "permission.openedAccessibilityStale": "Opened System Settings — turn Earheart on under Accessibility. If it is already on, remove it with − and add Earheart again.",
-    "permission.automationPending": "macOS is waiting for an answer — click Allow on its prompt, or dictate again and allow it then.",
+    "permission.openedAccessibilityStale":
+      "Opened System Settings — turn Earheart on under Accessibility. If it is already on, remove it with − and add Earheart again.",
+    "permission.automationPending":
+      "macOS is waiting for an answer — click Allow on its prompt, or dictate again and allow it then.",
     "permission.automationDenied": "Opened System Settings — under Automation ▸ Earheart, turn System Events on.",
-    "permission.automationUnchecked": "Couldn't check Automation — Open error log shows why; dictate again and click Allow if macOS asks.",
+    "permission.automationUnchecked":
+      "Couldn't check Automation — Open error log shows why; dictate again and click Allow if macOS asks.",
     "permission.on": "Auto-paste permission is on.",
-    "permission.checkPending": "Accessibility is on. Now click Allow when macOS asks to let Earheart control System Events.",
-    "permission.checkDenied": "Accessibility is on. Now turn System Events on under Privacy & Security ▸ Automation ▸ Earheart, or click Fix again.",
-    "permission.checkUnchecked": "Accessibility is on, but Automation couldn't be checked — click Fix again; Open error log shows why.",
+    "permission.checkPending":
+      "Accessibility is on. Now click Allow when macOS asks to let Earheart control System Events.",
+    "permission.checkDenied":
+      "Accessibility is on. Now turn System Events on under Privacy & Security ▸ Automation ▸ Earheart, or click Fix again.",
+    "permission.checkUnchecked":
+      "Accessibility is on, but Automation couldn't be checked — click Fix again; Open error log shows why.",
     "models.none": "(none)",
     "models.unknownStt": "Unknown speech-to-text model: {model}",
     "models.unknownCleanup": "Unknown cleanup model: {model}",
@@ -789,13 +872,17 @@
     "models.cancelled": "Cancelled",
     "models.downloadFailed": "Download failed",
     "models.removeQuestion": "Remove {label}? You'll need to download it again to use it.",
-    "models.removeCustomInstalledQuestion": "Remove {label} and its downloaded files? You'll need to download it again to use it.",
+    "models.removeCustomInstalledQuestion":
+      "Remove {label} and its downloaded files? You'll need to download it again to use it.",
     "models.removeCustomQuestion": "Remove {label} from your models?",
     "models.removed": "Removed",
     "models.removeFailed": "Could not remove model",
     "models.testOk": "OK",
-    "models.testOkSample": "OK — \"{sample}\"",
-    "models.fetched": { one: "{count} model — click the field to choose", other: "{count} models — click the field to choose" },
+    "models.testOkSample": 'OK — "{sample}"',
+    "models.fetched": {
+      one: "{count} model — click the field to choose",
+      other: "{count} models — click the field to choose",
+    },
     "models.noneReported": "No models reported by this service",
     "models.variantSize": "{label} · {size}",
     "models.variantSizeRecommended": "{label} · {size} · recommended",
@@ -814,7 +901,8 @@
     "usage.refreshFailed": "Usage statistics could not be refreshed; these numbers may be out of date.",
     "usage.loadFailed": "Usage statistics could not be loaded.",
     "usage.dayWords": { one: "{count} word", other: "{count} words" },
-    "usage.resetQuestion": "Reset usage statistics? Counts start again from today. Transcripts and History are not affected.",
+    "usage.resetQuestion":
+      "Reset usage statistics? Counts start again from today. Transcripts and History are not affected.",
     "usage.resetConfirm": "Reset",
     "usage.resetFailed": "Could not reset: {error}",
     "history.copy": "Copy",
@@ -826,7 +914,8 @@
     "history.noMatch": "No transcriptions match “{query}”.",
     "history.showLess": "Show less",
     "history.recordingMissing": "This recording is no longer kept.",
-    "history.recordingUnreadable": "This recording can't be read: it is damaged, or the key that protects it isn't available. You can delete it.",
+    "history.recordingUnreadable":
+      "This recording can't be read: it is damaged, or the key that protects it isn't available. You can delete it.",
     "history.recordingInsecure": "Recordings can't be read without the system keyring.",
     "history.retranscribeBusy": "Another retranscription is still running. Try again when it finishes.",
     "history.finishDictation": "Finish the current dictation, then try again.",
@@ -840,19 +929,30 @@
     "history.recordingsNeedHistory": "Turn on History to keep recordings: each one is kept with its transcription.",
     "history.recordingsUsage": { one: "{count} recording · {size}", other: "{count} recordings · {size}" },
     "history.noRecordings": "No recordings kept",
-    "history.keyLocked": "Kept recordings can't be read: the system keyring that protects them is locked or was replaced. Unlock it, then restart Earheart to play them again; otherwise delete them to keep new ones.",
-    "history.keyLost": "The key for kept recordings is missing, so they can't be read. Delete all recordings to start keeping new ones.",
-    "history.lastTooLarge": "The last recording was bigger than the size limit, so it wasn't kept. Its transcription is in History.",
-    "history.lastOverLimit": "The last recording wasn't kept: older recordings over the size limit couldn't be deleted (something may be holding them open). Its transcription is in History.",
-    "history.lastNotKept": "The last recording couldn't be kept ({code}). Check free disk space; its transcription is in History.",
-    "history.clearRecordingsQuestion": "Delete all kept recordings? Transcriptions stay in History. This can't be undone.",
+    "history.keyLocked":
+      "Kept recordings can't be read: the system keyring that protects them is locked or was replaced. Unlock it, then restart Earheart to play them again; otherwise delete them to keep new ones.",
+    "history.keyLost":
+      "The key for kept recordings is missing, so they can't be read. Delete all recordings to start keeping new ones.",
+    "history.lastTooLarge":
+      "The last recording was bigger than the size limit, so it wasn't kept. Its transcription is in History.",
+    "history.lastOverLimit":
+      "The last recording wasn't kept: older recordings over the size limit couldn't be deleted (something may be holding them open). Its transcription is in History.",
+    "history.lastNotKept":
+      "The last recording couldn't be kept ({code}). Check free disk space; its transcription is in History.",
+    "history.clearRecordingsQuestion":
+      "Delete all kept recordings? Transcriptions stay in History. This can't be undone.",
     "history.deleteWithRecordingQuestion": "Delete this transcription and its kept recording? This can't be undone.",
     "history.deleteQuestion": "Delete this transcription? This can't be undone.",
-    "history.deletedRecordingKept": "Deleted. Its recording couldn't be deleted yet ({error}); Earheart will try again.",
-    "history.clearFailedBusy": "Couldn't delete the saved transcriptions, so they're still on this computer ({code}). Close anything that might be using the history file, such as a backup or antivirus scan, and try again.",
-    "history.clearFailed": "Couldn't delete the saved transcriptions, so they're still on this computer ({code}). Check that you can change files in Earheart's settings folder, then try again.",
-    "history.deleteFailedBusy": "Couldn't delete this transcription, so it's still on this computer ({code}). Close anything that might be using the history file, such as a backup or antivirus scan, and try again.",
-    "history.deleteFailed": "Couldn't delete this transcription, so it's still on this computer ({code}). Check that you can change files in Earheart's settings folder, then try again.",
+    "history.deletedRecordingKept":
+      "Deleted. Its recording couldn't be deleted yet ({error}); Earheart will try again.",
+    "history.clearFailedBusy":
+      "Couldn't delete the saved transcriptions, so they're still on this computer ({code}). Close anything that might be using the history file, such as a backup or antivirus scan, and try again.",
+    "history.clearFailed":
+      "Couldn't delete the saved transcriptions, so they're still on this computer ({code}). Check that you can change files in Earheart's settings folder, then try again.",
+    "history.deleteFailedBusy":
+      "Couldn't delete this transcription, so it's still on this computer ({code}). Close anything that might be using the history file, such as a backup or antivirus scan, and try again.",
+    "history.deleteFailed":
+      "Couldn't delete this transcription, so it's still on this computer ({code}). Check that you can change files in Earheart's settings folder, then try again.",
     "history.clearQuestion": "Clear all saved transcriptions and any kept recordings? This can't be undone.",
 
     // Setup wizard (renderer/wizard.html, wizard.js)
@@ -860,15 +960,18 @@
     "wizard.demoSpeak": "Speak, press it again",
     "wizard.demoLands": "Text lands where you type",
     "wizard.hotkeyDefaultHint": "The default works fine for most people — click the box to choose your own.",
-    "wizard.waylandShortcuts": "On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to",
+    "wizard.waylandShortcuts":
+      "On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to",
     "wizard.micAuto": "Choose automatically",
     "wizard.micBluetooth": "Allow Bluetooth microphones",
     "wizard.micVirtual": "Allow virtual microphones",
-    "wizard.micAutoHint": "Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.",
+    "wizard.micAutoHint":
+      "Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.",
     "wizard.checkingVolumeControls": "Checking this system's volume controls…",
     "wizard.runsParakeetBefore": "Earheart runs NVIDIA's",
     "wizard.runsParakeetAfter": "model right inside the app — nothing to install, no separate program.",
-    "wizard.compactModelHint": "Setup starts with the compact ~670 MB model for a quick download. You can switch to the larger full-precision (~2.5 GB) model anytime in Settings for maximum accuracy.",
+    "wizard.compactModelHint":
+      "Setup starts with the compact ~670 MB model for a quick download. You can switch to the larger full-precision (~2.5 GB) model anytime in Settings for maximum accuracy.",
     "wizard.cleanupAutomatically": "Clean up transcripts automatically",
     "wizard.runsGraniteBefore": "Runs a language model inside the app (",
     "wizard.runsGraniteAfter": "by default) — like an editor that tidies every dictation for you, fully offline.",
@@ -901,12 +1004,18 @@
     "wizard.costNoMore": "No additional download needed.",
     "wizard.downloadingSpeech": "Downloading speech…",
     "wizard.finishSaved": "Your setup will be saved. Click into any text field and press {hotkey} to speak.",
-    "wizard.finishCleanupDownloading": "Optional cleanup keeps downloading in the background; dictation works with raw transcripts until it is ready.",
-    "wizard.finishCleanupRetry": "Optional cleanup didn't finish downloading; Finish setup retries it in the background, and dictation works with raw transcripts until it is ready.",
-    "wizard.finishCleanupMissing": "Optional cleanup is not downloaded; dictations use raw transcripts. Download or retry it in Settings → Cleanup.",
-    "wizard.finishLater": "Dictation won't work until you download speech in Settings → Speech-to-text. Cleanup is optional; without it you get raw transcripts.",
-    "wizard.finishSpeechFailed": "Retry the speech download to enable dictation, or choose Download later and get speech in Settings.",
-    "wizard.finishSpeechDownloading": "Speech is downloading. Finish setup when it is ready; optional cleanup follows, and dictation works without cleanup.",
+    "wizard.finishCleanupDownloading":
+      "Optional cleanup keeps downloading in the background; dictation works with raw transcripts until it is ready.",
+    "wizard.finishCleanupRetry":
+      "Optional cleanup didn't finish downloading; Finish setup retries it in the background, and dictation works with raw transcripts until it is ready.",
+    "wizard.finishCleanupMissing":
+      "Optional cleanup is not downloaded; dictations use raw transcripts. Download or retry it in Settings → Cleanup.",
+    "wizard.finishLater":
+      "Dictation won't work until you download speech in Settings → Speech-to-text. Cleanup is optional; without it you get raw transcripts.",
+    "wizard.finishSpeechFailed":
+      "Retry the speech download to enable dictation, or choose Download later and get speech in Settings.",
+    "wizard.finishSpeechDownloading":
+      "Speech is downloading. Finish setup when it is ready; optional cleanup follows, and dictation works without cleanup.",
     "wizard.downloadTotal": "{received} of {total}",
     "wizard.downloadTotalUnknown": "{received} of an unknown total",
     "wizard.modelsAlreadyDownloaded": "Models already downloaded",
@@ -925,9 +1034,11 @@
     "correction.alwaysReplace": "Always replace the selected words with this spelling",
     "correction.close": "Close",
     "correction.selectedHint": "Selected: “{text}”. Press Tab to correct its spelling.",
-    "correction.aliasNote": "“{heard}” will become “{replacement}” in future dictations. Manage aliases in Settings → Cleanup → Always replace.",
+    "correction.aliasNote":
+      "“{heard}” will become “{replacement}” in future dictations. Manage aliases in Settings → Cleanup → Always replace.",
     "correction.rememberedNote": "Remembered spellings guide future cleanup. Manage them in Settings → Dictionary.",
-    "correction.savedCleanupOff": "Cleanup is off. This spelling is saved, but will only guide future dictations when cleanup is enabled.",
+    "correction.savedCleanupOff":
+      "Cleanup is off. This spelling is saved, but will only guide future dictations when cleanup is enabled.",
     "correction.replacedRemembered": "Replaced and remembered “{replacement}”.",
     "correction.replacedOnce": "Replaced this occurrence.",
     "correction.replaceFailed": "{message} Your draft is still here; you can use Replace only.",
@@ -936,9 +1047,12 @@
     "correction.closeFailed": "Could not close the editor",
     "correction.copyFailed": "Could not copy: {message}. Your draft is still here.",
     "correction.pendingCancelled": "Pending replacement cancelled.",
-    "correction.otherTranscript": "Another transcript cannot replace your active correction draft. Copy or close this draft first.",
-    "correction.introNote": "Remember spellings to guide future cleanup, or tick Always replace for an exact rule. No model retraining.",
-    "correction.introNoteOff": "Cleanup is off. Remembered spellings take effect when cleanup is enabled; Always replace works either way.",
+    "correction.otherTranscript":
+      "Another transcript cannot replace your active correction draft. Copy or close this draft first.",
+    "correction.introNote":
+      "Remember spellings to guide future cleanup, or tick Always replace for an exact rule. No model retraining.",
+    "correction.introNoteOff":
+      "Cleanup is off. Remembered spellings take effect when cleanup is enabled; Always replace works either way.",
     "correction.empty": "No saved transcript yet. Enable History and finish a dictation first.",
     "correction.openFailed": "Could not open transcript: {message}",
     "hotkey.pressKeys": "Press keys…",
@@ -946,8 +1060,11 @@
     "mic.unavailable": "Microphone unavailable: {detail}",
     "mic.onlyBluetooth": "Only Bluetooth microphones found — using system default",
     "mic.noEligible": "No eligible microphone found — using system default",
-    "vocab.invalidTerm": "\"{term}…\" is not a valid term: use up to {max} characters on one line.",
-    "vocab.tooManyTerms": { one: "The dictionary has {count} term; the limit is {max}. Remove {extra}.", other: "The dictionary has {count} terms; the limit is {max}. Remove {extra}." },
+    "vocab.invalidTerm": '"{term}…" is not a valid term: use up to {max} characters on one line.',
+    "vocab.tooManyTerms": {
+      one: "The dictionary has {count} term; the limit is {max}. Remove {extra}.",
+      other: "The dictionary has {count} terms; the limit is {max}. Remove {extra}.",
+    },
     "vocab.tooManyChars": "The dictionary is {count} characters; the limit is {max}.",
     "vocab.enterSpelling": "Enter a spelling to remember.",
     "vocab.spellingTooLong": "Use a word or phrase of up to 120 characters on one line.",
@@ -992,7 +1109,8 @@
     "snippets.tooMany": "Snippets hold up to {max} entries.",
     "snippets.problem": "Snippet {index}: {problem}",
     "snippets.duplicateId": "Snippet {index} (“{trigger}”): duplicate snippet id.",
-    "snippets.triggerTaken": "Snippet {index} (“{trigger}”): “{taken}” already inserts another snippet (“{owner}”). Change one of them.",
+    "snippets.triggerTaken":
+      "Snippet {index} (“{trigger}”): “{taken}” already inserts another snippet (“{owner}”). Change one of them.",
 
     // Commands palette and voice command card (renderer/palette.*, command.*, main/palette.js)
     "window.command.title": "Voice command · Earheart",
@@ -1009,7 +1127,10 @@
     "palette.correctLast": "Correct last transcription",
     "palette.openHistory": "Open History",
     "palette.historyDisabled": "History is disabled.",
-    "palette.matches": { one: "{count} saved dictation matches. Showing up to {shown}.", other: "{count} saved dictations match. Showing up to {shown}." },
+    "palette.matches": {
+      one: "{count} saved dictation matches. Showing up to {shown}.",
+      other: "{count} saved dictations match. Showing up to {shown}.",
+    },
     "palette.noMatches": "No saved dictations match.",
     "palette.noHistory": "No saved dictations yet.",
     "palette.busyNotice": "Finish the current dictation or setup before opening Commands.",
@@ -1048,5 +1169,8 @@
     "command.actionFailed": "That didn't work. Try again.",
   };
   if (typeof module !== "undefined" && module.exports) module.exports = catalog;
-  else (root.EarheartLocales = root.EarheartLocales || {}).en = catalog;
+  else {
+    root.EarheartLocales = root.EarheartLocales || {};
+    root.EarheartLocales.en = catalog;
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

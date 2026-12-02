@@ -29,13 +29,18 @@ function declaredRoles() {
   let role = null;
   let kind = null;
   for (const line of block[1].split("\n")) {
-    let m;
-    if ((m = /^ {2}([a-z]+): \{$/.exec(line))) {
-      role = roles[m[1]] = { LISTEN: [], SEND: [], INVOKE: [] };
-    } else if ((m = /^ {4}(listen|send|invoke):( never;)?$/.exec(line))) {
-      kind = m[1].toUpperCase();
-    } else if ((m = /^ {6}\| "([^"]+)";?$/.exec(line))) {
-      role[kind].push(m[1]);
+    const roleLine = /^ {2}([a-z]+): \{$/.exec(line);
+    const kindLine = /^ {4}(listen|send|invoke):((?: "[^"]+"(?: \|)?)*|( never))?;?$/.exec(line);
+    const channelLine = /^ {6}\| "([^"]+)";?$/.exec(line);
+    if (roleLine) {
+      role = { LISTEN: [], SEND: [], INVOKE: [] };
+      roles[roleLine[1]] = role;
+    } else if (kindLine) {
+      kind = kindLine[1].toUpperCase();
+      // A short union fits on the kind's own line: `listen: "a" | "b";`.
+      for (const [, channel] of (kindLine[2] || "").matchAll(/"([^"]+)"/g)) role[kind].push(channel);
+    } else if (channelLine) {
+      role[kind].push(channelLine[1]);
     } else {
       assert.match(line, /^ {2}\};$|^$/, `bridge.d.ts: unexpected line in EarheartRoles: ${JSON.stringify(line)}`);
     }
@@ -52,7 +57,7 @@ test("bridge.d.ts declares exactly the channels preload.js allows, per role", ()
       assert.deepStrictEqual(
         [...declared[role][kind]].sort(),
         [...lists[kind]].sort(),
-        `${role} ${kind}: renderer/types/bridge.d.ts should list what preload.js allows`,
+        `${role} ${kind}: renderer/types/bridge.d.ts should list what preload.js allows`
       );
     }
   }
@@ -74,7 +79,7 @@ test("page-ids.d.ts matches the pages' markup (rerun scripts/gen-page-ids.js)", 
   assert.strictEqual(
     fs.readFileSync(OUTPUT, "utf8").replace(/\r\n/g, "\n"),
     render().replace(/\r\n/g, "\n"),
-    "renderer/types/page-ids.d.ts is stale: run `node scripts/gen-page-ids.js`",
+    "renderer/types/page-ids.d.ts is stale: run `node scripts/gen-page-ids.js`"
   );
 });
 

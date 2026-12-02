@@ -5,43 +5,31 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 
 const { withStubs } = require("./helpers/stub-modules");
-const path = require("node:path");
 
 const { encodeWav, encodeSilenceWav, wavToFloat32, wavDurationSec } = require("../main/util/wav");
-const { deepMerge, DEFAULTS, cleanupPromptOffer, promptFingerprint, PREVIOUS_DEFAULT_PROMPTS } = require("../main/settings");
+const {
+  deepMerge,
+  DEFAULTS,
+  cleanupPromptOffer,
+  promptFingerprint,
+  PREVIOUS_DEFAULT_PROMPTS,
+} = require("../main/settings");
 const { diffLines, foldUnchanged } = require("../renderer/prompt-diff");
 const { resolveCleanup } = require("../main/cleanup-styles");
-const {
-  stripFillers,
-  collapseRepeats,
-  stripStumbles,
-} = require("../main/util/stumble-strip");
+const { stripFillers, collapseRepeats, stripStumbles } = require("../main/util/stumble-strip");
 const { FLUENT, TECHNICAL, TECHNICAL_HELDOUT } = require("../scripts/dictation-corpus");
 const autostart = require("../main/autostart");
 const { reconcileTranscript } = require("../renderer/transcript");
-const {
-  microphoneConstraints,
-  isMissingMicrophone,
-  microphoneErrorMessage,
-} = require("../renderer/microphone");
+const { microphoneConstraints, isMissingMicrophone, microphoneErrorMessage } = require("../renderer/microphone");
 
 test("microphone fallback only retries a missing saved device", () => {
   assert.deepStrictEqual(microphoneConstraints("saved-device").deviceId, {
     exact: "saved-device",
   });
   assert.strictEqual(microphoneConstraints().deviceId, undefined);
-  assert.strictEqual(
-    isMissingMicrophone({ name: "OverconstrainedError", constraint: "deviceId" }),
-    true
-  );
-  assert.strictEqual(
-    isMissingMicrophone({ name: "NotAllowedError", constraint: "deviceId" }),
-    false
-  );
-  assert.strictEqual(
-    isMissingMicrophone({ name: "OverconstrainedError", constraint: "facingMode" }),
-    false
-  );
+  assert.strictEqual(isMissingMicrophone({ name: "OverconstrainedError", constraint: "deviceId" }), true);
+  assert.strictEqual(isMissingMicrophone({ name: "NotAllowedError", constraint: "deviceId" }), false);
+  assert.strictEqual(isMissingMicrophone({ name: "OverconstrainedError", constraint: "facingMode" }), false);
 });
 
 test("microphone errors use the error name when the browser message is blank", () => {
@@ -209,11 +197,7 @@ test("wavToFloat32 tolerates an extra chunk before data", () => {
   listChunk.write("LIST", 0);
   listChunk.writeUInt32LE(listSize, 4);
   listChunk.write("abc", 8);
-  const buf = Buffer.concat([
-    base.subarray(0, fmtEnd),
-    listChunk,
-    base.subarray(fmtEnd),
-  ]);
+  const buf = Buffer.concat([base.subarray(0, fmtEnd), listChunk, base.subarray(fmtEnd)]);
   buf.writeUInt32LE(buf.length - 8, 4); // fix RIFF size
   const out = wavToFloat32(buf);
   assert.strictEqual(out.sampleRate, 16000);
@@ -246,7 +230,10 @@ test("cleanupPromptOffer stays quiet for the current default and a decided offer
   assert.match(custom.id, /^[0-9a-f]{16}$/);
   assert.strictEqual(cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: custom.id })), null);
   // A decision on an older default doesn't answer this one.
-  assert.strictEqual(cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: "0123456789abcdef" })).kind, "custom");
+  assert.strictEqual(
+    cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: "0123456789abcdef" })).kind,
+    "custom"
+  );
   assert.strictEqual(cleanupPromptOffer({}), null);
 });
 
@@ -257,16 +244,15 @@ test("cleanupPromptOffer offers the v0.43 default as a plain switch", () => {
     ""
   );
   assert.notStrictEqual(previous, DEFAULTS.cleanup.systemPrompt);
-  assert.strictEqual(cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: previous } }).kind, "previous-default");
+  assert.strictEqual(
+    cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: previous } }).kind,
+    "previous-default"
+  );
 });
 
 test("cleanupPromptOffer recognises an untouched earlier default", () => {
   // A stand-in for an earlier default: any text whose fingerprint is listed.
-  const first = [
-    "You clean up raw speech-to-text transcriptions.",
-    "",
-    "Rules:",
-  ].join("\n");
+  const first = ["You clean up raw speech-to-text transcriptions.", "", "Rules:"].join("\n");
   PREVIOUS_DEFAULT_PROMPTS.add(promptFingerprint(first));
   try {
     const offer = cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: first } });
@@ -299,7 +285,10 @@ test("diffLines marks what the new default removes and adds, in order", () => {
     { op: "add", line: "d" },
   ]);
   assert.deepStrictEqual(diffLines("x", "x"), [{ op: "same", line: "x" }]);
-  assert.deepStrictEqual(diffLines("", "y"), [{ op: "del", line: "" }, { op: "add", line: "y" }]);
+  assert.deepStrictEqual(diffLines("", "y"), [
+    { op: "del", line: "" },
+    { op: "add", line: "y" },
+  ]);
 });
 
 /* ---------------- stumble stripping ---------------- */
@@ -314,10 +303,7 @@ test("stripFillers leaves text alone when it already holds its in-band marker ch
 
 test("stripFillers removes um/uh fillers and the punctuation fencing them", () => {
   // The model's job, done unreliably by small models: what survives its output.
-  assert.strictEqual(
-    stripFillers("the connectors page is uh, for admins"),
-    "the connectors page is for admins"
-  );
+  assert.strictEqual(stripFillers("the connectors page is uh, for admins"), "the connectors page is for admins");
   // A comma before the filler belongs to the preceding clause and stays.
   assert.strictEqual(stripFillers("So, um, we should ship it."), "So, we should ship it.");
   // A sentence that loses its opening filler hands the capital to the next word.
@@ -400,10 +386,7 @@ test("stripFillers keeps 'um' where it is a German or Portuguese word", () => {
 test("stripFillers repairs the seam only, leaving the rest of the spacing alone", () => {
   // Cutting a filler used to reflow the whole transcript: indentation, aligned
   // columns and the trailing newline are the user's, not the filler's.
-  assert.strictEqual(
-    stripFillers("um, hello\n  step one\n  step two"),
-    "Hello\n  step one\n  step two"
-  );
+  assert.strictEqual(stripFillers("um, hello\n  step one\n  step two"), "Hello\n  step one\n  step two");
   assert.strictEqual(stripFillers("uh okay\nfoo    bar"), "Okay\nfoo    bar");
   assert.strictEqual(stripFillers("um, hello\n"), "Hello\n");
   assert.strictEqual(stripFillers("a  b um c"), "a  b c");
@@ -416,10 +399,7 @@ test("stripFillers repairs the seam only, leaving the rest of the spacing alone"
 });
 
 test("collapseRepeats collapses a re-spoken word but not a deliberate one", () => {
-  assert.strictEqual(
-    collapseRepeats("The the admin will add it."),
-    "The admin will add it."
-  );
+  assert.strictEqual(collapseRepeats("The the admin will add it."), "The admin will add it.");
   assert.strictEqual(collapseRepeats("I I wanted to to send it"), "I wanted to send it");
   assert.strictEqual(collapseRepeats("the the the file"), "the file");
   // Deliberate doublings, numbers and proper names keep both words.
@@ -495,7 +475,10 @@ test("polished cleanup samples freely and asks for a real rewrite", () => {
   }
   // Each step along the slider samples at least as freely as the one before.
   const temps = ["verbatim", "clean", "polished"].map((id) => resolveCleanup({ style: id }).sampling.temperature);
-  assert.deepStrictEqual([...temps].sort((a, b) => a - b), temps);
+  assert.deepStrictEqual(
+    [...temps].sort((a, b) => a - b),
+    temps
+  );
 });
 
 // #290: the backstop runs after the model was told to reproduce commands,
@@ -514,7 +497,9 @@ test("stripStumbles leaves code, paths and quoted strings exactly as they are", 
   ];
   for (const text of kept) {
     const out = stripStumbles(text);
-    for (const literal of text.match(/`[^`]+`|```[\s\S]+```|"[^"]*"|“[^”]*”|'um'|‘um’|src\/um\/parser\.js|--um|uh_handler|\.\/um\/notes|fooBar fooBar/g) || []) {
+    for (const literal of text.match(
+      /`[^`]+`|```[\s\S]+```|"[^"]*"|“[^”]*”|'um'|‘um’|src\/um\/parser\.js|--um|uh_handler|\.\/um\/notes|fooBar fooBar/g
+    ) || []) {
       assert.ok(out.includes(literal), `${JSON.stringify(literal)} survives in ${JSON.stringify(out)}`);
     }
   }
@@ -522,7 +507,10 @@ test("stripStumbles leaves code, paths and quoted strings exactly as they are", 
 
 test("stripStumbles still tidies the prose around a literal", () => {
   // (The comma that only fenced the filler goes with it, as it does without a literal.)
-  assert.strictEqual(stripStumbles("So um, open src/um/parser.js and the the tests."), "So open src/um/parser.js and the tests.");
+  assert.strictEqual(
+    stripStumbles("So um, open src/um/parser.js and the the tests."),
+    "So open src/um/parser.js and the tests."
+  );
   assert.strictEqual(stripStumbles("Run `echo echo` um, then the the build."), "Run `echo echo` then the build.");
   // A path ending a sentence still ends it: the next filler-led one is capitalized.
   assert.strictEqual(stripStumbles("Open src/um/parser.js. Um, then run it."), "Open src/um/parser.js. Then run it.");
@@ -568,14 +556,8 @@ test("route.clean strips leftover stumbles for the styles that promise none", as
   const left = "So the the page is uh, for admins.";
   for (const engine of ["builtin", "remote"]) {
     const route = loadRouteWith(left);
-    assert.strictEqual(
-      await route.clean("raw", { engine, style: "polished" }),
-      "So the page is for admins."
-    );
-    assert.strictEqual(
-      await route.clean("raw", { engine, style: "clean" }),
-      "So the page is for admins."
-    );
+    assert.strictEqual(await route.clean("raw", { engine, style: "polished" }), "So the page is for admins.");
+    assert.strictEqual(await route.clean("raw", { engine, style: "clean" }), "So the page is for admins.");
     // Verbatim keeps every word, and custom runs the user's own prompt.
     assert.strictEqual(await route.clean("raw", { engine, style: "verbatim" }), left);
     assert.strictEqual(await route.clean("raw", { engine, style: "custom" }), left);
@@ -624,7 +606,10 @@ test("stripStumbles keeps every spoken symbol of the technical corpus and still 
     const out = stripStumbles(item.text);
     for (const k of item.keep) {
       if (k.any.some((re) => re.test(item.text))) {
-        assert.ok(k.any.some((re) => re.test(out)), `${k.name} lost from ${JSON.stringify(out)}`);
+        assert.ok(
+          k.any.some((re) => re.test(out)),
+          `${k.name} lost from ${JSON.stringify(out)}`
+        );
       }
     }
     assert.doesNotMatch(out, /(?<![\w-])(?:um|uh)(?![\w-])/i, out);
@@ -636,12 +621,20 @@ test("route.clean skips the backstop for catalog models measured not to need it"
   const tidied = "Run it with dash dash watch and the tests.";
   const route = loadRouteWith(left);
   for (const model of ["granite-4.0-micro", "qwen3-4b-2507", "gemma-4-12b"]) {
-    assert.strictEqual(await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }), left, model);
+    assert.strictEqual(
+      await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
+      left,
+      model
+    );
   }
   // The models that leave fillers in, a model the catalog doesn't know (a
   // user-added one), and a remote server all keep the net.
   for (const model of ["gemma-3-1b", "gemma-3-4b", "my-custom-model"]) {
-    assert.strictEqual(await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }), tidied, model);
+    assert.strictEqual(
+      await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
+      tidied,
+      model
+    );
   }
   assert.strictEqual(
     await route.clean("raw", { engine: "remote", style: "clean", builtin: { model: "granite-4.0-micro" } }),
@@ -654,10 +647,7 @@ test("route.clean skips the backstop for catalog models measured not to need it"
 test("dictionary defaults to empty and a stored list survives the merge", () => {
   assert.deepStrictEqual(DEFAULTS.cleanup.dictionary, []);
   const stored = ["Earheart", "sherpa-onnx"];
-  assert.deepStrictEqual(
-    deepMerge(DEFAULTS, { cleanup: { dictionary: stored } }).cleanup.dictionary,
-    stored
-  );
+  assert.deepStrictEqual(deepMerge(DEFAULTS, { cleanup: { dictionary: stored } }).cleanup.dictionary, stored);
 });
 
 test("resolveCleanup injects dictionary terms into the prompt for every style", () => {
@@ -686,16 +676,10 @@ test("resolveCleanup injects dictionary terms into the prompt for every style", 
 test("resolveCleanup leaves the prompt unchanged for an empty or blank dictionary", () => {
   const base = { systemPrompt: "Base prompt.", style: "custom", custom: {} };
   assert.strictEqual(resolveCleanup(base).systemPrompt, "Base prompt.");
-  assert.strictEqual(
-    resolveCleanup({ ...base, dictionary: [] }).systemPrompt,
-    "Base prompt."
-  );
+  assert.strictEqual(resolveCleanup({ ...base, dictionary: [] }).systemPrompt, "Base prompt.");
   // Whitespace-only entries (blank textarea lines) must not produce an empty
   // vocabulary block.
-  assert.strictEqual(
-    resolveCleanup({ ...base, dictionary: ["  ", ""] }).systemPrompt,
-    "Base prompt."
-  );
+  assert.strictEqual(resolveCleanup({ ...base, dictionary: ["  ", ""] }).systemPrompt, "Base prompt.");
 });
 
 test("resolveCleanup adds alias terms to the vocabulary once, beside the dictionary", () => {
@@ -703,7 +687,10 @@ test("resolveCleanup adds alias terms to the vocabulary once, beside the diction
   const prompt = resolveCleanup({
     ...base,
     dictionary: ["Earheart"],
-    aliases: [{ term: "Earheart", heard: ["air heart"] }, { term: "kubectl", heard: ["cube cuddle"] }],
+    aliases: [
+      { term: "Earheart", heard: ["air heart"] },
+      { term: "kubectl", heard: ["cube cuddle"] },
+    ],
   }).systemPrompt;
   assert.strictEqual(prompt.match(/^- Earheart$/gm).length, 1);
   assert.match(prompt, /^- kubectl$/m);
@@ -732,10 +719,7 @@ test("linux launch command starts hidden and prefers $APPIMAGE", () => {
   const saved = process.env.APPIMAGE;
   try {
     process.env.APPIMAGE = "/home/u/Earheart.AppImage";
-    assert.strictEqual(
-      autostart.linuxLaunchCommand(),
-      '"/home/u/Earheart.AppImage" --hidden'
-    );
+    assert.strictEqual(autostart.linuxLaunchCommand(), '"/home/u/Earheart.AppImage" --hidden');
     delete process.env.APPIMAGE;
     assert.ok(autostart.linuxLaunchCommand().endsWith(" --hidden"));
   } finally {
@@ -748,16 +732,10 @@ test("linux launch command quotes AppImage paths with spaces and field codes", (
   const saved = process.env.APPIMAGE;
   try {
     process.env.APPIMAGE = "/home/A User/Earheart 100%.AppImage";
-    assert.strictEqual(
-      autostart.linuxLaunchCommand(),
-      '"/home/A User/Earheart 100%%.AppImage" --hidden'
-    );
+    assert.strictEqual(autostart.linuxLaunchCommand(), '"/home/A User/Earheart 100%%.AppImage" --hidden');
     // Exec quoting (\") then key-file escaping (\\") — GLib unescapes the
     // key-file layer first, so a single backslash would be rejected.
-    assert.strictEqual(
-      autostart.desktopExecArg('/tmp/a"b\\c$`'),
-      '"/tmp/a\\\\"b\\\\\\\\c\\\\$\\\\`"'
-    );
+    assert.strictEqual(autostart.desktopExecArg('/tmp/a"b\\c$`'), '"/tmp/a\\\\"b\\\\\\\\c\\\\$\\\\`"');
   } finally {
     if (saved === undefined) delete process.env.APPIMAGE;
     else process.env.APPIMAGE = saved;
@@ -797,18 +775,34 @@ test("loginItemEnabled trusts Windows' run key even when openAtLogin lies", () =
 test("wasOpenedAtLogin reads macOS's login-launch flag and nothing else", () => {
   const settings = (item) => () => item;
   // macOS ignores the login item's args, so --hidden never arrives there.
-  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: true }) }), true);
-  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: false }) }), false);
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: true }) }),
+    true
+  );
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: false }) }),
+    false
+  );
   assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({}) }), false);
   // A failing query is a visible launch, never a crash.
   assert.strictEqual(
-    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: () => { throw new Error("no SMAppService"); } }),
+    autostart.wasOpenedAtLogin({
+      platform: "darwin",
+      getSettings: () => {
+        throw new Error("no SMAppService");
+      },
+    }),
     false
   );
   // Windows and Linux pass --hidden on the command line; the flag is not asked.
   for (const platform of ["win32", "linux"]) {
     assert.strictEqual(
-      autostart.wasOpenedAtLogin({ platform, getSettings: () => { throw new Error("must not be called"); } }),
+      autostart.wasOpenedAtLogin({
+        platform,
+        getSettings: () => {
+          throw new Error("must not be called");
+        },
+      }),
       false
     );
   }
@@ -821,10 +815,7 @@ test("linux autostart path honours XDG_CONFIG_HOME", () => {
     process.env.XDG_CONFIG_HOME = "/tmp/cfg";
     // Build the expected path with path.join so the separator matches the host
     // OS — the test runs on Windows CI too, where join uses backslashes.
-    assert.strictEqual(
-      autostart.linuxAutostartPath(),
-      path.join("/tmp/cfg", "autostart", "earheart.desktop")
-    );
+    assert.strictEqual(autostart.linuxAutostartPath(), path.join("/tmp/cfg", "autostart", "earheart.desktop"));
   } finally {
     if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = saved;
@@ -844,24 +835,49 @@ test("launch refreshes the login item only while it is on both in Settings and i
   assert.deepStrictEqual(run(false, true), { wrote: false, writes: [] }, "added in the OS: stays on");
   assert.deepStrictEqual(run(false, false), { wrote: false, writes: [] });
   // The OS is asked only when the setting is on.
-  assert.strictEqual(autostart.reconcile(false, { enabled: () => { throw new Error("must not be asked"); }, write: () => {} }), false);
+  assert.strictEqual(
+    autostart.reconcile(false, {
+      enabled: () => {
+        throw new Error("must not be asked");
+      },
+      write: () => {},
+    }),
+    false
+  );
 });
 
 test("linux autostart entry turned off by a desktop tool reads as off", () => {
   const ours = autostart.linuxDesktopEntry('"/opt/Earheart.AppImage" --hidden');
   assert.strictEqual(autostart.linuxEntryEnabled(ours), true);
   // GNOME Tweaks flips the GNOME key; the XDG spec's own switch is Hidden.
-  assert.strictEqual(autostart.linuxEntryEnabled(ours.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")), false);
+  assert.strictEqual(
+    autostart.linuxEntryEnabled(ours.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")),
+    false
+  );
   assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=true\n`), false);
   assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=false\n`), true);
   // Only the [Desktop Entry] group counts.
   assert.strictEqual(autostart.linuxEntryEnabled(`${ours}[Desktop Action x]\nHidden=true\n`), true);
 
-  const missing = () => { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); };
+  const missing = () => {
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  };
   assert.strictEqual(autostart.linuxIsEnabled(missing), false);
-  assert.strictEqual(autostart.linuxIsEnabled(() => `${ours}Hidden=true\n`), false);
-  assert.strictEqual(autostart.linuxIsEnabled(() => ours), true);
-  assert.throws(() => autostart.linuxIsEnabled(() => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); }), /EACCES/);
+  assert.strictEqual(
+    autostart.linuxIsEnabled(() => `${ours}Hidden=true\n`),
+    false
+  );
+  assert.strictEqual(
+    autostart.linuxIsEnabled(() => ours),
+    true
+  );
+  assert.throws(
+    () =>
+      autostart.linuxIsEnabled(() => {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      }),
+    /EACCES/
+  );
 });
 
 /* ---------------- two-layer transcript reconcile ---------------- */
@@ -1028,7 +1044,7 @@ test("verifyMacSignature pins the designated requirement and runs codesign async
 test("verifyMacSignature fails closed and never re-signs", async () => {
   const { verifyMacSignature } = require("../main/util/mac-signature");
   const calls = [];
-  const failing = (err) => async (cmd, args) => {
+  const failing = (err) => async (_cmd, args) => {
     calls.push(args);
     throw err;
   };

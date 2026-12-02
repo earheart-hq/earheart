@@ -2,9 +2,7 @@
 
 import { $ } from "../forms/dom.js";
 import { current, defaults, modelStatus, setModelStatus } from "./state.js";
-import {
-  clearStaleSaved, clearedKeys, collect, formDirty, markClean, reportDirty,
-} from "../settings.js";
+import { clearStaleSaved, clearedKeys, collect, formDirty, markClean, reportDirty } from "../settings.js";
 import { renderSetupBanner } from "./system.js";
 
 /* ---------- built-in engines + model management ---------- */
@@ -23,7 +21,9 @@ export function engineValue(kind) {
 
 export function selectEngine(kind, engine) {
   const v = engine === "builtin" ? "builtin" : "external";
-  const radio = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name="${kind}-engine"][value="${v}"]`));
+  const radio = /** @type {HTMLInputElement | null} */ (
+    document.querySelector(`input[name="${kind}-engine"][value="${v}"]`)
+  );
   if (radio) radio.checked = true;
 }
 
@@ -66,9 +66,7 @@ function showModelError(modelId, error) {
       ui.status.className = "status err";
     }
   }
-  const kind = ["stt", "cleanup"].find((candidate) =>
-    modelStatus?.[candidate]?.some((model) => model.id === modelId)
-  );
+  const kind = ["stt", "cleanup"].find((candidate) => modelStatus?.[candidate]?.some((model) => model.id === modelId));
   if (kind) announceModelStatus(kind, modelId, error);
 }
 
@@ -77,9 +75,7 @@ export function renderManage(kind) {
   const container = $(`${kind}-model-manage`);
   if (!container || !modelStatus) return;
   const modelId = $(`${kind}-builtin-model`).value;
-  const restoreDownloadFocus =
-    manage[kind]?.modelId === modelId &&
-    manage[kind].btn === document.activeElement;
+  const restoreDownloadFocus = manage[kind]?.modelId === modelId && manage[kind].btn === document.activeElement;
   const info = modelStatus[kind].find((m) => m.id === modelId);
   container.replaceChildren();
   manage[kind] = { modelId };
@@ -111,8 +107,7 @@ export function renderManage(kind) {
     btn.className = "ghost danger";
     // For a custom model "Remove" also forgets its definition, since there's no
     // curated reason to keep an un-downloaded custom entry around.
-    btn.onclick = () =>
-      info.custom ? removeCustomModel(modelId) : removeModel(kind, modelId);
+    btn.onclick = () => (info.custom ? removeCustomModel(modelId) : removeModel(kind, modelId));
   } else {
     if (download) {
       bar.hidden = false;
@@ -294,20 +289,20 @@ export async function refreshModels(preferred = {}) {
     return false;
   }
   setModelStatus(status);
-  for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
-    if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
-      fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
-      message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
-    });
-  }
+  for (const kind of ["stt", "cleanup"])
+    for (const info of modelStatus[kind]) {
+      if (info.download)
+        modelDownloads.set(modelDownloadKey(kind, info.id), {
+          fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
+          message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
+        });
+    }
   renderSetupBanner();
   for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
     const select = $(`${kind}-builtin-model`);
     const want = preferred[kind] || select.value || current[kind].builtin.model;
     populateModelSelect(kind);
-    select.value = modelStatus[kind].some((m) => m.id === want)
-      ? want
-      : current[kind].builtin.model;
+    select.value = modelStatus[kind].some((m) => m.id === want) ? want : current[kind].builtin.model;
   }
   renderManage("stt");
   renderManage("cleanup");
@@ -340,19 +335,18 @@ earheart.on("models:progress", (p) => {
   }
 });
 
-document
-  .querySelectorAll('input[name="stt-engine"]')
-  .forEach((r) => r.addEventListener("change", () => syncEngine("stt")));
-document
-  .querySelectorAll('input[name="cleanup-engine"]')
-  .forEach((r) => r.addEventListener("change", () => syncEngine("cleanup")));
+document.querySelectorAll('input[name="stt-engine"]').forEach((r) => {
+  r.addEventListener("change", () => syncEngine("stt"));
+});
+document.querySelectorAll('input[name="cleanup-engine"]').forEach((r) => {
+  r.addEventListener("change", () => syncEngine("cleanup"));
+});
 $("stt-builtin-model").addEventListener("change", () => renderManage("stt"));
 $("cleanup-builtin-model").addEventListener("change", () => renderManage("cleanup"));
 
 $("cleanup-prompt-reset").addEventListener("click", () => {
   $("cleanup-prompt").value = defaults.cleanup.systemPrompt;
 });
-
 
 /* ---------- connection tests ---------- */
 
@@ -368,7 +362,9 @@ function bindTest(buttonId, resultId, channel, getCfg) {
     try {
       const result = await invokeSafe(channel, getCfg());
       if (result.ok) {
-        el.textContent = result.sample ? i18n.t("models.testOkSample", { sample: result.sample }) : i18n.t("models.testOk");
+        el.textContent = result.sample
+          ? i18n.t("models.testOkSample", { sample: result.sample })
+          : i18n.t("models.testOk");
         el.className = "status ok";
       } else {
         el.textContent = result.error;
@@ -511,8 +507,12 @@ function bindAddCustomModel(kind) {
           const recommended = v.label === res.recommended;
           const params = { label: v.label, size };
           opt.textContent = size
-            ? recommended ? i18n.t("models.variantSizeRecommended", params) : i18n.t("models.variantSize", params)
-            : recommended ? i18n.t("models.variantRecommended", params) : v.label;
+            ? recommended
+              ? i18n.t("models.variantSizeRecommended", params)
+              : i18n.t("models.variantSize", params)
+            : recommended
+              ? i18n.t("models.variantRecommended", params)
+              : v.label;
           return opt;
         })
       );
@@ -556,4 +556,3 @@ function bindAddCustomModel(kind) {
 }
 bindAddCustomModel("stt");
 bindAddCustomModel("cleanup");
-

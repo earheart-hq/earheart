@@ -1,7 +1,13 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  VOCAB_PACKS, PACK_IDS, PACK_TERMS_MAX, PROMPT_TERMS_MAX, packTerms, mergePromptTerms, normalizePackIds,
+  VOCAB_PACKS,
+  PACK_IDS,
+  PACK_TERMS_MAX,
+  PROMPT_TERMS_MAX,
+  packTerms,
+  mergePromptTerms,
+  normalizePackIds,
 } = require("../renderer/vocab-packs");
 const { resolveCleanup } = require("../main/cleanup-styles");
 const { DEFAULTS } = require("../main/settings");
@@ -28,7 +34,9 @@ test("packs are off by default and unknown ids are ignored, not errors", () => {
 test("enabled pack terms follow the user's, once each, and a pack never alters the dictionary", () => {
   const dictionary = ["Earheart", "kubectl"];
   const cfg = { systemPrompt: "B.", style: "custom", custom: {}, dictionary, vocabPacks: ["cloud-k8s"] };
-  const lines = resolveCleanup(cfg).systemPrompt.split("\n").filter((l) => l.startsWith("- "));
+  const lines = resolveCleanup(cfg)
+    .systemPrompt.split("\n")
+    .filter((l) => l.startsWith("- "));
   assert.deepEqual(lines.slice(0, 2), ["- Earheart", "- kubectl"]);
   assert.equal(lines.filter((l) => l === "- kubectl").length, 1);
   assert.ok(lines.includes("- Terraform"));
@@ -47,7 +55,12 @@ test("pack terms stop at the prompt cap but the user's own terms are never dropp
 });
 
 test("the never-force-in guard still ships with the biggest prompt", () => {
-  const prompt = resolveCleanup({ systemPrompt: "B.", style: "clean", dictionary: [], vocabPacks: PACK_IDS }).systemPrompt;
+  const prompt = resolveCleanup({
+    systemPrompt: "B.",
+    style: "clean",
+    dictionary: [],
+    vocabPacks: PACK_IDS,
+  }).systemPrompt;
   assert.match(prompt, /Never force a term in where the speaker clearly said something else\./);
 });
 

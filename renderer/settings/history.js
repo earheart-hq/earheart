@@ -31,7 +31,9 @@ function historyCopyButton(label, value, report) {
       if (!result.ok) throw new Error(result.error);
       button.textContent = i18n.t("rt.copied");
       setTimeout(() => (button.textContent = label), 1200);
-    } catch (err) { report(i18n.t("history.copyFailed", { message: err.message })); }
+    } catch (err) {
+      report(i18n.t("history.copyFailed", { message: err.message }));
+    }
   });
   return button;
 }
@@ -93,7 +95,9 @@ async function renderHistoryPage(request) {
   let res;
   try {
     res = await earheart.invoke("history:search", {
-      query, offset: historyPage * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE,
+      query,
+      offset: historyPage * HISTORY_PAGE_SIZE,
+      limit: HISTORY_PAGE_SIZE,
     });
   } catch (err) {
     res = { ok: false, error: err.message };
@@ -101,7 +105,10 @@ async function renderHistoryPage(request) {
   if (request !== historyRequest) return; // superseded by a newer query, page or change
   // The entry being played was deleted, expired, cleared or paged away: stop
   // it and let go of its audio.
-  if (activePlayer && !(res?.ok && res.entries.some((entry) => entry.id === activePlayer.id && entry.audio === "kept"))) {
+  if (
+    activePlayer &&
+    !(res?.ok && res.entries.some((entry) => entry.id === activePlayer.id && entry.audio === "kept"))
+  ) {
     releasePlayer();
   }
   const list = $("history-list");
@@ -122,7 +129,9 @@ async function renderHistoryPage(request) {
   pager.hidden = pages <= 1;
 
   if (res.total === 0) {
-    historyNotice(res.all === 0 || !query.trim() ? i18n.t("history.empty") : i18n.t("history.noMatch", { query: query.trim() }));
+    historyNotice(
+      res.all === 0 || !query.trim() ? i18n.t("history.empty") : i18n.t("history.noMatch", { query: query.trim() })
+    );
     restoreHistoryFocus(list, focus);
     return;
   }
@@ -130,7 +139,11 @@ async function renderHistoryPage(request) {
 
   const start = res.offset;
   const slice = res.entries;
-  $("history-range").textContent = i18n.t(query.trim() ? "rt.historyRangeMatching" : "rt.historyRange", { from: start + 1, to: start + slice.length, total: res.total });
+  $("history-range").textContent = i18n.t(query.trim() ? "rt.historyRangeMatching" : "rt.historyRange", {
+    from: start + 1,
+    to: start + slice.length,
+    total: res.total,
+  });
   $("history-newer").disabled = historyPage === 0;
   $("history-older").disabled = historyPage >= pages - 1;
 
@@ -150,7 +163,9 @@ async function renderHistoryPage(request) {
     const feedback = document.createElement("span");
     feedback.className = "status err";
     feedback.setAttribute("role", "status");
-    const report = (message) => { feedback.textContent = message; };
+    const report = (message) => {
+      feedback.textContent = message;
+    };
     const actions = document.createElement("span");
     actions.className = "actions";
     actions.append(historyCopyButton(i18n.t("history.copy"), item.text, report));
@@ -161,7 +176,9 @@ async function renderHistoryPage(request) {
       try {
         const result = await earheart.invoke("correction:open", { id: item.id });
         if (!result.ok) throw new Error(result.error);
-      } catch (err) { report(err.message); }
+      } catch (err) {
+        report(err.message);
+      }
     });
     actions.append(correct);
     if (item.cleaned && typeof item.raw === "string" && item.raw !== item.text) {
@@ -224,12 +241,18 @@ function releasePlayer() {
 // What a failed recording action tells the user, by the error main returned.
 function recordingError(code) {
   switch (code) {
-    case "missing": return i18n.t("history.recordingMissing");
-    case "unreadable": return i18n.t("history.recordingUnreadable");
-    case "insecure": return i18n.t("history.recordingInsecure");
-    case "busy": return i18n.t("history.retranscribeBusy");
-    case "dictating": return i18n.t("history.finishDictation");
-    default: return i18n.t("history.somethingWentWrong", { code });
+    case "missing":
+      return i18n.t("history.recordingMissing");
+    case "unreadable":
+      return i18n.t("history.recordingUnreadable");
+    case "insecure":
+      return i18n.t("history.recordingInsecure");
+    case "busy":
+      return i18n.t("history.retranscribeBusy");
+    case "dictating":
+      return i18n.t("history.finishDictation");
+    default:
+      return i18n.t("history.somethingWentWrong", { code });
   }
 }
 
@@ -267,7 +290,10 @@ function recordingButtons(item, li, report) {
     audio.src = url;
     audio.setAttribute("aria-label", i18n.t("history.recordingLabel"));
     audio.addEventListener("error", () => {
-      if (activePlayer?.audio === audio) { releasePlayer(); report(recordingError("unreadable")); }
+      if (activePlayer?.audio === audio) {
+        releasePlayer();
+        report(recordingError("unreadable"));
+      }
     });
     activePlayer = { id: item.id, audio, url };
     li.insertBefore(audio, li.querySelector(".meta"));
@@ -290,9 +316,11 @@ function recordingButtons(item, li, report) {
     }
     exportButton.disabled = false;
     if (res?.ok || res?.cancelled) return;
-    report(res?.error === "missing" || res?.error === "unreadable" || res?.error === "insecure"
-      ? recordingError(res.error)
-      : i18n.t("history.exportFailed", { error: res?.error || i18n.t("rt.unknownError") }));
+    report(
+      res?.error === "missing" || res?.error === "unreadable" || res?.error === "insecure"
+        ? recordingError(res.error)
+        : i18n.t("history.exportFailed", { error: res?.error || i18n.t("rt.unknownError") })
+    );
   });
 
   const again = document.createElement("button");
@@ -399,11 +427,13 @@ export async function renderRecordingsStatus() {
   if (status.key === "locked") problems.push(i18n.t("history.keyLocked"));
   if (status.key === "lost") problems.push(i18n.t("history.keyLost"));
   if (status.lastError && !["insecure", "locked", "lost"].includes(status.lastError.code)) {
-    problems.push(status.lastError.code === "too-large"
-      ? i18n.t("history.lastTooLarge")
-      : status.lastError.code === "over-limit"
-        ? i18n.t("history.lastOverLimit")
-        : i18n.t("history.lastNotKept", { code: status.lastError.code }));
+    problems.push(
+      status.lastError.code === "too-large"
+        ? i18n.t("history.lastTooLarge")
+        : status.lastError.code === "over-limit"
+          ? i18n.t("history.lastOverLimit")
+          : i18n.t("history.lastNotKept", { code: status.lastError.code })
+    );
   }
   const line = $("recordings-status");
   line.textContent = problems.join(" ");
@@ -442,9 +472,7 @@ function historyDeleteButton(item, report) {
   button.addEventListener("click", async () => {
     report("");
     // Its kept recording goes with it (main/ipc.js history:delete): say so.
-    const question = item.audio
-      ? i18n.t("history.deleteWithRecordingQuestion")
-      : i18n.t("history.deleteQuestion");
+    const question = item.audio ? i18n.t("history.deleteWithRecordingQuestion") : i18n.t("history.deleteQuestion");
     if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
     // Deleted mid-playback: stop and release it before the audio goes.
     if (activePlayer?.id === item.id) releasePlayer();
@@ -544,4 +572,3 @@ i18n.onChange(() => {
   renderHistory();
   renderRecordingsStatus();
 });
-

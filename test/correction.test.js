@@ -15,29 +15,62 @@ async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled =
   const calls = [];
   const dirty = [];
   const notices = {};
-  const document = { activeElement: null, listeners: {}, addEventListener(type, fn) {
-    (this.listeners[type] ||= []).push(fn);
-  }, getElementById(id) {
-    assert.ok(nodes.has(id), `control ${id} exists in correction.html`);
-    return nodes.get(id);
-  } };
-  const nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map((match) => [match[1], {
-    value: "", textContent: "", disabled: false, selectionStart: 0, selectionEnd: 0,
-    listeners: {}, addEventListener: document.addEventListener,
-    focus() { document.activeElement = this; },
-    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
-  }]));
+  const document = {
+    activeElement: null,
+    listeners: {},
+    addEventListener(type, fn) {
+      this.listeners[type] ||= [];
+      this.listeners[type].push(fn);
+    },
+    getElementById(id) {
+      assert.ok(nodes.has(id), `control ${id} exists in correction.html`);
+      return nodes.get(id);
+    },
+  };
+  const nodes = new Map(
+    [...html.matchAll(/id="([^"]+)"/g)].map((match) => [
+      match[1],
+      {
+        value: "",
+        textContent: "",
+        disabled: false,
+        selectionStart: 0,
+        selectionEnd: 0,
+        listeners: {},
+        addEventListener: document.addEventListener,
+        focus() {
+          document.activeElement = this;
+        },
+        setSelectionRange(start, end) {
+          this.selectionStart = start;
+          this.selectionEnd = end;
+        },
+      },
+    ])
+  );
   function fire(id, type, extra = {}) {
     const target = nodes.get(id);
-    const event = { target, key: "", defaultPrevented: false,
-      preventDefault() { this.defaultPrevented = true; }, ...extra };
+    const event = {
+      target,
+      key: "",
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      ...extra,
+    };
     for (const fn of target.listeners[type] || []) fn(event);
     for (const fn of document.listeners[type] || []) fn(event);
     return event;
   }
   const bridge = {
-    on(channel, fn) { notices[channel] = fn; },
-    send(channel, value) { assert.equal(channel, "correction:dirty"); dirty.push(value); },
+    on(channel, fn) {
+      notices[channel] = fn;
+    },
+    send(channel, value) {
+      assert.equal(channel, "correction:dirty");
+      dirty.push(value);
+    },
     async invoke(channel, payload) {
       calls.push({ channel, payload });
       if (invoke) {
@@ -54,15 +87,37 @@ async function editor({ text = "Run cube cuddle next.", invoke, cleanupEnabled =
   const transcript = nodes.get("transcript");
   const spelling = nodes.get("spelling");
   return {
-    nodes, transcript, spelling, calls, dirty, notices, document, fire,
+    nodes,
+    transcript,
+    spelling,
+    calls,
+    dirty,
+    notices,
+    document,
+    fire,
     select(start, end) {
-      transcript.focus(); transcript.setSelectionRange(start, end); fire("transcript", "select");
+      transcript.focus();
+      transcript.setSelectionRange(start, end);
+      fire("transcript", "select");
       spelling.focus();
     },
-    type(value) { spelling.value = value; fire("spelling", "input"); },
-    async click(id) { if (!nodes.get(id).disabled) fire(id, "click"); await settle(); },
-    async key(id, key, extra) { const event = fire(id, "keydown", { key, ...extra }); await settle(); return event; },
-    edit(value) { transcript.value = value; fire("transcript", "input"); },
+    type(value) {
+      spelling.value = value;
+      fire("spelling", "input");
+    },
+    async click(id) {
+      if (!nodes.get(id).disabled) fire(id, "click");
+      await settle();
+    },
+    async key(id, key, extra) {
+      const event = fire(id, "keydown", { key, ...extra });
+      await settle();
+      return event;
+    },
+    edit(value) {
+      transcript.value = value;
+      fire("transcript", "input");
+    },
   };
 }
 
@@ -75,7 +130,10 @@ test("replacement preserves leading/trailing selected spaces, newlines and Unico
   await e.click("remember");
   assert.equal(e.transcript.value, "🚀 Run \t\nkubectl \n next.");
   // JSON: the payload is built in the script's own vm realm.
-  assert.equal(JSON.stringify(e.calls.find((c) => c.channel === "correction:remember").payload), JSON.stringify({ spelling: "kubectl" }));
+  assert.equal(
+    JSON.stringify(e.calls.find((c) => c.channel === "correction:remember").payload),
+    JSON.stringify({ spelling: "kubectl" })
+  );
 });
 
 test("an unchanged prefilled spelling does not remove a trailing word boundary", async () => {
@@ -93,7 +151,8 @@ test("an unchanged prefilled spelling does not remove a trailing word boundary",
 
 test("whitespace-only selection cannot replace or remember a spelling", async () => {
   const e = await editor();
-  e.select(3, 4); e.type("term");
+  e.select(3, 4);
+  e.type("term");
   await e.click("remember");
   assert.equal(e.nodes.get("replace").disabled, true);
   assert.equal(e.calls.length, 1);
@@ -103,11 +162,16 @@ test("whitespace-only selection cannot replace or remember a spelling", async ()
 for (const guard of ["isComposing", "keyCode229", "compositionstart"]) {
   test(`all Enter, copy and Escape keyboard actions ignore IME ${guard}`, async () => {
     const e = await editor();
-    e.select(4, 15); e.type("仮");
-    const extra = guard === "isComposing" ? { isComposing: true }
-      : guard === "keyCode229" ? { keyCode: 229 } : {};
+    e.select(4, 15);
+    e.type("仮");
+    const extra = guard === "isComposing" ? { isComposing: true } : guard === "keyCode229" ? { keyCode: 229 } : {};
     if (guard === "compositionstart") e.fire("spelling", "compositionstart");
-    for (const [key, modifiers] of [["Enter", {}], ["Enter", { ctrlKey: true }], ["Enter", { metaKey: true }], ["Escape", {}]]) {
+    for (const [key, modifiers] of [
+      ["Enter", {}],
+      ["Enter", { ctrlKey: true }],
+      ["Enter", { metaKey: true }],
+      ["Escape", {}],
+    ]) {
       const event = await e.key("spelling", key, { ...extra, ...modifiers });
       assert.equal(event.defaultPrevented, false, "leave composition to the browser");
     }
@@ -128,8 +192,12 @@ for (const guard of ["isComposing", "keyCode229", "compositionstart"]) {
 
 test("undo reverses multiple replacements and never removes remembered vocabulary", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl"); await e.click("remember");
-  e.select(12, 16); e.type("later"); await e.click("replace");
+  e.select(4, 15);
+  e.type("kubectl");
+  await e.click("remember");
+  e.select(12, 16);
+  e.type("later");
+  await e.click("replace");
   assert.equal(e.transcript.value, "Run kubectl later.");
   await e.click("undo");
   assert.equal(e.transcript.value, "Run kubectl next.");
@@ -143,12 +211,16 @@ test("undo reverses multiple replacements and never removes remembered vocabular
 
 test("direct edits start a new replacement undo history", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl"); await e.click("replace");
-  e.edit(e.transcript.value + " Keep this direct edit.");
+  e.select(4, 15);
+  e.type("kubectl");
+  await e.click("replace");
+  e.edit(`${e.transcript.value} Keep this direct edit.`);
   await e.click("undo");
   assert.equal(e.transcript.value, "Run kubectl next. Keep this direct edit.");
   assert.equal(e.nodes.get("undo").disabled, true);
-  e.select(12, 16); e.type("later"); await e.click("replace");
+  e.select(12, 16);
+  e.type("later");
+  await e.click("replace");
   await e.click("undo");
   assert.equal(e.transcript.value, "Run kubectl next. Keep this direct edit.");
   assert.equal(e.nodes.get("undo").disabled, true);
@@ -158,7 +230,8 @@ test("direct edits start a new replacement undo history", async () => {
 test("dirty events include unapplied spelling and direct edits, and clear when restored", async () => {
   const e = await editor();
   assert.deepEqual(e.dirty, [false]);
-  e.select(4, 15); e.type("kubectl");
+  e.select(4, 15);
+  e.type("kubectl");
   assert.deepEqual(e.dirty, [false, true]);
   e.type(" cube cuddle ");
   assert.deepEqual(e.dirty, [false, true, false]);
@@ -169,7 +242,8 @@ test("dirty events include unapplied spelling and direct edits, and clear when r
 
 test("Escape in spelling cancels its pending replacement; elsewhere it requests ordinary close", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl");
+  e.select(4, 15);
+  e.type("kubectl");
   await e.key("spelling", "Escape");
   assert.equal(e.document.activeElement, e.transcript);
   assert.equal(e.spelling.value, "");
@@ -177,7 +251,8 @@ test("Escape in spelling cancels its pending replacement; elsewhere it requests 
   assert.equal(e.dirty.at(-1), false);
   assert.equal(e.calls.length, 1);
   e.edit("Keep an earlier direct edit");
-  e.select(0, 4); e.type("Retain");
+  e.select(0, 4);
+  e.type("Retain");
   await e.key("spelling", "Escape");
   assert.equal(e.dirty.at(-1), true, "cancelling spelling keeps earlier draft edits dirty");
   await e.key("transcript", "Escape");
@@ -189,7 +264,8 @@ test("Escape in spelling cancels its pending replacement; elsewhere it requests 
 
 test("copy refuses an unapplied spelling, then copies the full draft and closes", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl");
+  e.select(4, 15);
+  e.type("kubectl");
   await e.click("copy");
   assert.equal(e.calls.length, 1);
   assert.match(e.nodes.get("status").textContent, /Apply your spelling/);
@@ -204,13 +280,17 @@ test("copy refuses an unapplied spelling, then copies the full draft and closes"
 
 for (const failure of ["reply", "rejection", "close", "close-reply"]) {
   test(`copy ${failure} failure retains draft, dirty state and undo`, async () => {
-    const e = await editor({ invoke(channel) {
-      if (channel === "transcript:copy" && failure === "reply") return { ok: false, error: "clipboard failed" };
-      if (channel === "transcript:copy" && failure === "rejection") throw new Error("IPC failed");
-      if (channel === "correction:close" && failure === "close") throw new Error("close failed");
-      if (channel === "correction:close" && failure === "close-reply") return { ok: false, error: "close failed" };
-    } });
-    e.select(4, 15); e.type("kubectl"); await e.click("replace");
+    const e = await editor({
+      invoke(channel) {
+        if (channel === "transcript:copy" && failure === "reply") return { ok: false, error: "clipboard failed" };
+        if (channel === "transcript:copy" && failure === "rejection") throw new Error("IPC failed");
+        if (channel === "correction:close" && failure === "close") throw new Error("close failed");
+        if (channel === "correction:close" && failure === "close-reply") return { ok: false, error: "close failed" };
+      },
+    });
+    e.select(4, 15);
+    e.type("kubectl");
+    await e.click("replace");
     await e.click("copy");
     assert.equal(e.transcript.value, "Run kubectl next.");
     assert.equal(e.dirty.at(-1), true);
@@ -224,10 +304,14 @@ for (const failure of ["reply", "rejection", "close", "close-reply"]) {
 }
 
 test("remember failure preserves the draft and pending spelling for Replace only", async () => {
-  const e = await editor({ invoke(channel) {
-    if (channel === "correction:remember") return { ok: false, error: "disk full" };
-  } });
-  e.select(4, 15); e.type("kubectl"); await e.click("remember");
+  const e = await editor({
+    invoke(channel) {
+      if (channel === "correction:remember") return { ok: false, error: "disk full" };
+    },
+  });
+  e.select(4, 15);
+  e.type("kubectl");
+  await e.click("remember");
   assert.equal(e.transcript.value, "Run cube cuddle next.");
   assert.equal(e.spelling.value, "kubectl");
   assert.equal(e.dirty.at(-1), true);
@@ -248,9 +332,11 @@ test("correction notices display safely without replacing or cleaning the draft"
 });
 
 test("failed initialization leaves editing and copying disabled and reports the error", async () => {
-  const e = await editor({ invoke(channel) {
-    if (channel === "correction:get") throw new Error("transcript unavailable");
-  } });
+  const e = await editor({
+    invoke(channel) {
+      if (channel === "correction:get") throw new Error("transcript unavailable");
+    },
+  });
   assert.equal(e.transcript.readOnly, true);
   assert.equal(e.spelling.disabled, true);
   assert.equal(e.nodes.get("copy").disabled, true);
@@ -261,7 +347,8 @@ test("failed initialization leaves editing and copying disabled and reports the 
 for (const event of ["keyup", "select", "mouseup"]) {
   test(`returning to the same selection preserves a pending spelling (${event})`, async () => {
     const e = await editor();
-    e.select(4, 15); e.type("kubectl");
+    e.select(4, 15);
+    e.type("kubectl");
     e.transcript.focus();
     e.fire("transcript", event, { key: "Tab", shiftKey: true });
     assert.equal(e.spelling.value, "kubectl");
@@ -272,19 +359,25 @@ for (const event of ["keyup", "select", "mouseup"]) {
 
 test("collapsing the selection preserves a pending spelling and copy guard", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl");
-  e.transcript.focus(); e.transcript.setSelectionRange(0, 0);
+  e.select(4, 15);
+  e.type("kubectl");
+  e.transcript.focus();
+  e.transcript.setSelectionRange(0, 0);
   e.fire("transcript", "mouseup");
   assert.equal(e.spelling.value, "kubectl");
   await e.click("copy");
-  assert.equal(e.calls.some((c) => c.channel === "transcript:copy"), false);
+  assert.equal(
+    e.calls.some((c) => c.channel === "transcript:copy"),
+    false
+  );
   await e.click("replace");
   assert.equal(e.transcript.value, "Run kubectl next.");
 });
 
 test("choosing a different phrase starts a fresh spelling", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl");
+  e.select(4, 15);
+  e.type("kubectl");
   e.select(16, 20);
   assert.equal(e.spelling.value, "next");
   e.type("later");
@@ -294,7 +387,8 @@ test("choosing a different phrase starts a fresh spelling", async () => {
 
 test("clearing a spelling cancels the pending replacement and allows copying", async () => {
   const e = await editor();
-  e.select(4, 15); e.type("kubectl");
+  e.select(4, 15);
+  e.type("kubectl");
   assert.equal(e.dirty.at(-1), true);
   e.type("  ");
   assert.equal(e.dirty.at(-1), false);
@@ -318,8 +412,10 @@ test("Always replace remembers the selected words as an alias of the spelling", 
 
 test("a refused alias keeps the draft and replaces nothing", async () => {
   const e = await editor({
-    invoke: (channel) => channel === "correction:remember"
-      ? { ok: false, error: "“cube cuddle” already becomes “kubectl”. Remove it there first." } : undefined,
+    invoke: (channel) =>
+      channel === "correction:remember"
+        ? { ok: false, error: "“cube cuddle” already becomes “kubectl”. Remove it there first." }
+        : undefined,
   });
   e.select(4, 15);
   e.type("kube");
@@ -330,16 +426,20 @@ test("a refused alias keeps the draft and replaces nothing", async () => {
 });
 
 test("a refused open ({ ok: false, error }) is reported, not shown as an empty transcript", async () => {
-  const e = await editor({ invoke: (channel) =>
-    channel === "correction:get" ? { ok: false, error: "Not available from this window" } : undefined });
+  const e = await editor({
+    invoke: (channel) =>
+      channel === "correction:get" ? { ok: false, error: "Not available from this window" } : undefined,
+  });
   assert.equal(e.transcript.readOnly, true);
   assert.equal(e.spelling.disabled, true);
   assert.equal(e.nodes.get("status").textContent, "Could not open transcript: Not available from this window");
 });
 
 test("a refused Cancel or Esc close says so instead of doing nothing", async () => {
-  const e = await editor({ invoke: (channel) =>
-    channel === "correction:close" ? { ok: false, error: "Not available from this window" } : undefined });
+  const e = await editor({
+    invoke: (channel) =>
+      channel === "correction:close" ? { ok: false, error: "Not available from this window" } : undefined,
+  });
   await e.click("cancel");
   assert.equal(e.nodes.get("status").textContent, "Not available from this window");
   e.nodes.get("status").textContent = "";

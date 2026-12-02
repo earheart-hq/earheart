@@ -68,20 +68,16 @@ function encodeSilenceWav(seconds) {
  */
 function wavPcm16(buf) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
-  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" ||
-      buf.toString("ascii", 8, 12) !== "WAVE") {
+  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
     throw new Error("Not a RIFF/WAVE file");
   }
-  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } =
-    parseRiffChunks(buf);
+  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } = parseRiffChunks(buf);
 
   if (dataOffset < 0) throw new Error("WAV has no data chunk");
   // channels < 1 included: a zero-channel fmt chunk would otherwise make
   // frameCount Infinity and surface as a raw RangeError instead of this.
   if (format !== 1 || bitsPerSample !== 16 || channels < 1) {
-    throw new Error(
-      `Unsupported WAV format (format=${format}, bits=${bitsPerSample}, channels=${channels})`
-    );
+    throw new Error(`Unsupported WAV format (format=${format}, bits=${bitsPerSample}, channels=${channels})`);
   }
 
   const frameCount = Math.floor(dataSize / 2 / channels);
@@ -211,8 +207,7 @@ function wavSampleFrames(buf) {
  */
 function wavSlice(buf, fromFrame, toFrame) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
-  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } =
-    parseRiffChunks(buf);
+  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } = parseRiffChunks(buf);
   if (dataOffset < 0 || format !== 1 || bitsPerSample !== 16 || channels !== 1) {
     throw new Error("Unsupported WAV for slicing (need mono PCM16)");
   }

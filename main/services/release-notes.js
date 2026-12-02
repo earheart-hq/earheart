@@ -42,7 +42,7 @@ const FEED_VERSIONS = 12;
  * Returns "" for a title with nothing left in it.
  */
 function titleToItem(title) {
-  let text = String(title || "")
+  const text = String(title || "")
     .replace(/\[skip release\]/gi, "")
     .trim()
     .replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "")

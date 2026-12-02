@@ -80,7 +80,14 @@ const { arms: ALL_ARMS, dropped: DROPPED_ARMS } = dedupeArms(RAW_ARMS);
 function selectArms(allArms, requested, { dropped = DROPPED_ARMS, label = "ARMS" } = {}) {
   if (requested === undefined || requested === null || requested === "") return allArms;
   const valid = allArms.map((a) => a.id);
-  const wanted = [...new Set(requested.split(",").map((s) => s.trim()).filter(Boolean))];
+  const wanted = [
+    ...new Set(
+      requested
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  ];
   for (const id of wanted) {
     if (valid.includes(id)) continue;
     const twin = dropped.find((d) => d.id === id);

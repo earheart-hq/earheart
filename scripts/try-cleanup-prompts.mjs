@@ -46,8 +46,7 @@ const STRATEGIES = {
   D: { sys: RULES, wrap: (t) => `Transcript to clean:\n${t}` },
   // E: no system prompt; rules + input fully inline in one user turn.
   E: {
-    wrap: (t) =>
-      `${RULES}\n\nTranscript:\n${t}\n\nCleaned transcript:`,
+    wrap: (t) => `${RULES}\n\nTranscript:\n${t}\n\nCleaned transcript:`,
   },
   // E2: like E but rules sharpened for filler removal and faithfulness, and an
   // explicit "do not answer" guard kept inline (not as a system prompt).

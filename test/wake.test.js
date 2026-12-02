@@ -81,5 +81,8 @@ for (const platform of ["linux", "win32"]) {
 }
 
 test("a missing powerMonitor is tolerated rather than thrown on", () => {
-  assert.deepStrictEqual(wake.init({ powerMonitor: undefined, isBusy: () => false, rejoin: () => {}, platform: "darwin" }), []);
+  assert.deepStrictEqual(
+    wake.init({ powerMonitor: undefined, isBusy: () => false, rejoin: () => {}, platform: "darwin" }),
+    []
+  );
 });

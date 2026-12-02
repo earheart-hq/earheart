@@ -31,9 +31,20 @@ function fakeKeyring(secret = "keyring-1") {
 
 // A safeStorage stand-in over fakeKeyring, async methods only (the sync ones
 // throw, as Electron 46 removes them).
-function fakeSafeStorage({ available = true, backend = "gnome_libsecret", secret = "keyring-1", reEncrypt = false } = {}) {
+function fakeSafeStorage({
+  available = true,
+  backend = "gnome_libsecret",
+  secret = "keyring-1",
+  reEncrypt = false,
+} = {}) {
   const { encrypt, decrypt } = fakeKeyring(secret);
-  return asyncOnly({ available: () => available, backend: () => backend, encrypt, decrypt, reEncrypt: () => reEncrypt });
+  return asyncOnly({
+    available: () => available,
+    backend: () => backend,
+    encrypt,
+    decrypt,
+    reEncrypt: () => reEncrypt,
+  });
 }
 
 function tmpDir(t) {
@@ -60,9 +71,15 @@ function store(t, extra = {}) {
     log: { warn: (...args) => warnings.push(args.join(" ")) },
   });
   return {
-    s, dir, warnings,
-    setSafeStorage: (next) => { ss = next; },
-    advance: (ms) => { clock += ms; },
+    s,
+    dir,
+    warnings,
+    setSafeStorage: (next) => {
+      ss = next;
+    },
+    advance: (ms) => {
+      clock += ms;
+    },
   };
 }
 
@@ -106,7 +123,9 @@ test("never plaintext: the file and key on disk don't contain the audio or the d
   assert.ok(!fs.readFileSync(path.join(dir, "key.json"), "utf8").includes(dataKey), "only the wrapped key is stored");
 });
 
-test("restrictive permissions on the directory, key and recordings", { skip: process.platform === "win32" }, async (t) => {
+test("restrictive permissions on the directory, key and recordings", {
+  skip: process.platform === "win32",
+}, async (t) => {
   const { s, dir } = store(t);
   await s.save(ID_A, wav(), { limits: LIMITS });
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
@@ -365,7 +384,10 @@ test("an empty store makes its first key without complaint", async (t) => {
 
 test("a save for an entry already gone from History writes nothing", async (t) => {
   const h = store(t);
-  assert.deepEqual(await h.s.save(ID_A, wav(), { limits: LIMITS, keepIds: new Set([ID_B]) }), { ok: false, error: "deleted" });
+  assert.deepEqual(await h.s.save(ID_A, wav(), { limits: LIMITS, keepIds: new Set([ID_B]) }), {
+    ok: false,
+    error: "deleted",
+  });
   assert.equal((await h.s.status()).count, 0);
   assert.equal((await h.s.status()).lastError, null, "a deleted entry is not a failure");
 });
@@ -500,7 +522,10 @@ test("saves racing to keep the first recordings make one key, and every recordin
   const h = store(t);
   const ids = [ID_A, ID_B, ID_C];
   const results = await Promise.all(ids.map((id) => h.s.save(id, wav(), { limits: LIMITS })));
-  assert.deepEqual(results, ids.map(() => ({ ok: true })));
+  assert.deepEqual(
+    results,
+    ids.map(() => ({ ok: true }))
+  );
   // A new process reads them all with the one key on disk.
   const next = store(t, { dirPath: h.dir });
   for (const id of ids) assert.equal((await next.s.read(id)).ok, true, id);

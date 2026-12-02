@@ -20,6 +20,7 @@
 /* The [hidden] attribute must always win, even over components that set their
    own display (buttons, #detail-text). */
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: [hidden] must beat every display rule */
   display: none !important;
 }
 
@@ -620,6 +621,7 @@ button:focus-visible {
     transform: none;
   }
   #status-dot {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every state animation */
     animation: none !important;
   }
   /* With the pulse stilled, warming and paused would render as identical
@@ -635,6 +637,7 @@ button:focus-visible {
   #update-bar-fill,
   button,
   #grip {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every state transition */
     transition-duration: 0.01ms !important;
   }
 }

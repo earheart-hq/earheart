@@ -44,7 +44,7 @@ const htmlNames = new Set([...html.matchAll(/name="([a-z0-9-]+)"/g)].map((m) => 
 const cssRules = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function definesRule(sel) {
-  return new RegExp(escapeRegExp(sel) + "(?![\\w:)-])[^{}]*\\{").test(cssRules);
+  return new RegExp(`${escapeRegExp(sel)}(?![\\w:)-])[^{}]*\\{`).test(cssRules);
 }
 
 function expand(id) {
@@ -105,12 +105,16 @@ test("settings controls keep authored colors above non-text contrast minimums", 
 
 test("the Appearance select offers exactly system, light and dark (#348)", () => {
   const select = html.match(/<select id="appearance">([\s\S]*?)<\/select>/);
-  assert.ok(select, "settings.html must have <select id=\"appearance\">");
+  assert.ok(select, 'settings.html must have <select id="appearance">');
   const values = [...select[1].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
   // The first option is what a fresh profile shows: the "system" default.
   assert.deepStrictEqual(values, ["system", "light", "dark"]);
   assert.match(html, /<label for="appearance"/, "the select has a label");
-  assert.match(js, /\$\("appearance"\)\.value = current\.appearance \|\| "system";/, "populate() shows the saved value");
+  assert.match(
+    js,
+    /\$\("appearance"\)\.value = current\.appearance \|\| "system";/,
+    "populate() shows the saved value"
+  );
   assert.match(js, /appearance: \$\("appearance"\)\.value,/, "collect() saves it");
 });
 
@@ -122,9 +126,7 @@ test("every id wizard.js references exists in wizard.html", () => {
   // transition — including starting the model downloads on the finish step.
   // wizard.js uses only plain string ids (no ${kind} templates, no
   // bindTest/bindFetchModels indirection), so the plain scan suffices.
-  const wizardIds = new Set(
-    [...wizardHtml.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1])
-  );
+  const wizardIds = new Set([...wizardHtml.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
   const referenced = new Set();
   for (const m of wizardJs.matchAll(/(?:\$|getElementById)\(\s*[`"]([a-z0-9-]+)[`"]\s*\)/g)) {
     referenced.add(m[1]);
@@ -150,9 +152,7 @@ test("every panel section has a matching index button (data-tab)", () => {
   // section added without an index button would scroll fine but never take
   // the index highlight — the index would silently skip it.
   const dataTabs = new Set([...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]));
-  const panelIds = [...html.matchAll(/<section id="tab-([a-z]+)"[^>]*class="panel/g)].map(
-    (m) => m[1]
-  );
+  const panelIds = [...html.matchAll(/<section id="tab-([a-z]+)"[^>]*class="panel/g)].map((m) => m[1]);
   assert.ok(panelIds.length >= 6, `expected the six sections, got ${panelIds.length}`);
   const orphans = panelIds.filter((p) => !dataTabs.has(p)).sort();
   assert.deepStrictEqual(orphans, [], `sections without an index button: ${orphans.join(", ")}`);
@@ -188,10 +188,7 @@ test("the always-visible History section stays live (no active-tab guard)", () =
   // exercised in pipeline.test.js.
   // The bootstrap is a named function now (epic #427 M4: Retry runs it again).
   const init = js.slice(js.lastIndexOf("async function bootSettings()"));
-  assert.ok(
-    init.includes("renderHistory();"),
-    "the init IIFE must render history once at load"
-  );
+  assert.ok(init.includes("renderHistory();"), "the init IIFE must render history once at load");
 });
 
 test("history exposes the preserved original when cleanup changed it", () => {
@@ -215,7 +212,14 @@ test("the History section never parses text as HTML", () => {
   const end = js.indexOf("/* ---------- ", start + 1);
   assert.ok(start !== -1 && end > start, "the History section markers moved");
   const section = js.slice(start, end);
-  for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"]) {
+  for (const sink of [
+    "innerHTML",
+    "outerHTML",
+    "insertAdjacentHTML",
+    "document.write",
+    "DOMParser",
+    "createContextualFragment",
+  ]) {
     assert.ok(!section.includes(sink), `History must not use ${sink}`);
   }
   assert.match(section, /text\.textContent = item\.text/, "the transcript is set as text");
@@ -381,29 +385,48 @@ function microphonePage(source, page) {
     },
   };
   const enumeration = deferred();
-  const current = page === "wizard"
-    ? {
-        hotkey: "CommandOrControl+Shift+Space",
-        output: { mode: "paste", restoreClipboard: true },
-        stt: { engine: "remote", builtin: { model: "parakeet" }, baseUrl: "https://stt.test", apiKey: "", model: "", language: "en", livePreview: {} },
-        cleanup: {
-          enabled: true,
-          engine: "remote",
-          builtin: { model: "cleanup-model" },
-          custom: { temperature: 0.2 },
-          style: "custom",
-          baseUrl: "", apiKey: "", model: "", dictionary: [], systemPrompt: "",
-        },
-        updates: { autoCheck: true, remind: true },
-        engines: { idleUnloadMinutes: 0 },
-        history: { enabled: true },
-        audio: { deviceId: "saved-id", maxRecordingSeconds: 300 },
-      }
-    : {
-        hotkey: "Control+Space", pauseHotkey: "", output: { mode: "paste", restoreClipboard: true },
-        updates: {}, stt: { builtin: {}, livePreview: {} }, cleanup: { builtin: {}, custom: {} },
-        engines: {}, history: {}, audio: { deviceId: "saved-id" },
-      };
+  const current =
+    page === "wizard"
+      ? {
+          hotkey: "CommandOrControl+Shift+Space",
+          output: { mode: "paste", restoreClipboard: true },
+          stt: {
+            engine: "remote",
+            builtin: { model: "parakeet" },
+            baseUrl: "https://stt.test",
+            apiKey: "",
+            model: "",
+            language: "en",
+            livePreview: {},
+          },
+          cleanup: {
+            enabled: true,
+            engine: "remote",
+            builtin: { model: "cleanup-model" },
+            custom: { temperature: 0.2 },
+            style: "custom",
+            baseUrl: "",
+            apiKey: "",
+            model: "",
+            dictionary: [],
+            systemPrompt: "",
+          },
+          updates: { autoCheck: true, remind: true },
+          engines: { idleUnloadMinutes: 0 },
+          history: { enabled: true },
+          audio: { deviceId: "saved-id", maxRecordingSeconds: 300 },
+        }
+      : {
+          hotkey: "Control+Space",
+          pauseHotkey: "",
+          output: { mode: "paste", restoreClipboard: true },
+          updates: {},
+          stt: { builtin: {}, livePreview: {} },
+          cleanup: { builtin: {}, custom: {} },
+          engines: {},
+          history: {},
+          audio: { deviceId: "saved-id" },
+        };
   const elements = {
     "mic-device": select,
     "cleanup-enabled": { checked: true },
@@ -501,8 +524,19 @@ function microphonePage(source, page) {
   // The picker both pages share (forms/microphones.js), and the form
   // controls the wizard's collect/finish read (forms/controls.js).
   require("node:vm").runInNewContext(
-    ["optionFor", "showSavedMicrophone", "listMicrophones", "missingSavedMicrophone", "num", "numInRange",
-      "sliderStyle", "sliderStyleId", "checkOutputMode"].map((name) => extractFunction(source, name)).join("\n"),
+    [
+      "optionFor",
+      "showSavedMicrophone",
+      "listMicrophones",
+      "missingSavedMicrophone",
+      "num",
+      "numInRange",
+      "sliderStyle",
+      "sliderStyleId",
+      "checkOutputMode",
+    ]
+      .map((name) => extractFunction(source, name))
+      .join("\n"),
     context
   );
   const loadFunction = `(${extractFunction(source, "loadMicrophones")})`;
@@ -512,7 +546,7 @@ function microphonePage(source, page) {
     // is not under test here.
     context.onMicrophonesListed = () => {};
     require("node:vm").runInNewContext(
-      "showSavedMicrophone($(\"mic-device\"), current.audio.deviceId, { document, t: i18n.t })",
+      'showSavedMicrophone($("mic-device"), current.audio.deviceId, { document, t: i18n.t })',
       context
     );
     const settingsFunctions = settingsCollectSource();
@@ -559,7 +593,10 @@ function microphonePage(source, page) {
     },
   };
 }
-for (const [page, source] of [["settings", js], ["wizard", wizardJs]]) {
+for (const [page, source] of [
+  ["settings", js],
+  ["wizard", wizardJs],
+]) {
   test(`${page} preserves System default selected during microphone enumeration`, async () => {
     const fixture = microphonePage(source, page);
     const result = await fixture.reproduce({ choose: "" });
@@ -607,7 +644,10 @@ for (const [page, source] of [["settings", js], ["wizard", wizardJs]]) {
     const fixture = microphonePage(source, page);
     const result = await fixture.reproduce({ devices: MISSING_SAVED_DEVICES });
     assert.strictEqual(result.selected, "saved-id");
-    assert.deepStrictEqual(result.selectedOptions.map((option) => option.value), ["saved-id"]);
+    assert.deepStrictEqual(
+      result.selectedOptions.map((option) => option.value),
+      ["saved-id"]
+    );
     assert.strictEqual(result.saved.audio.deviceId, "saved-id");
     assert.strictEqual(result.invokeCount, 1);
     assert.strictEqual(
@@ -622,9 +662,11 @@ for (const [page, source] of [["settings", js], ["wizard", wizardJs]]) {
 // fields against `baseline` (main/ipc.js commitSettings), so a save that drops
 // it silently lets a stale form value overwrite a tray change.
 test("the Settings save button sends { settings, baseline }", () => {
-  assert.match(js, /earheart\.invoke\("settings:save", \{ settings: current, baseline, clearKeys: clearedKeys\(\) \}\)/);
+  assert.match(
+    js,
+    /earheart\.invoke\("settings:save", \{ settings: current, baseline, clearKeys: clearedKeys\(\) \}\)/
+  );
 });
-
 
 test("wizard respects System default chosen while an unavailable saved microphone loads", async () => {
   const fixture = microphonePage(wizardJs, "wizard");
@@ -653,7 +695,9 @@ test("wizard Finish shows a refused save and keeps the wizard's settings", async
   const status = { textContent: "", className: "" };
   const context = {
     $: (id) => (id === "finish-status" ? status : assert.fail(`unexpected element ${id}`)),
-    i18n: { t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t },
+    i18n: {
+      t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t,
+    },
     collect: () => ({ hotkey: "F9" }),
     current: { hotkey: "F8" },
     baseline: {},
@@ -661,8 +705,57 @@ test("wizard Finish shows a refused save and keeps the wizard's settings", async
   };
   require("node:vm").runInNewContext(`${extractFunction(wizardJs, "finish")}; this.finish = finish;`, context);
   await context.finish();
-  assert.deepStrictEqual({ ...status }, { textContent: "Could not save: Settings couldn't be written.", className: "status err" });
+  assert.deepStrictEqual(
+    { ...status },
+    { textContent: "Could not save: Settings couldn't be written.", className: "status err" }
+  );
   assert.deepStrictEqual(context.current, { hotkey: "F8" });
+});
+
+// wizard:skip answers a failed save the same way: Skip says why next to the
+// buttons and the wizard becomes usable again (`leaving` is cleared, and the
+// downloads it cancelled can be retried), rather than ignoring the reply.
+test("wizard Skip shows a refused save and keeps the wizard usable", async () => {
+  const added = [];
+  const row = { prepend: (...nodes) => added.push(...nodes) };
+  const context = {
+    $: (id) => (id === "next" ? { parentElement: row } : assert.fail(`unexpected element ${id}`)),
+    document: {
+      createElement: () => ({
+        attrs: {},
+        setAttribute(name, value) {
+          this.attrs[name] = value;
+        },
+      }),
+    },
+    i18n: {
+      t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t,
+    },
+    transfers: new Map([
+      ["stt:a", { owned: true, phase: "downloading" }],
+      ["stt:b", { owned: false, phase: "downloading" }],
+      ["cleanup:c", { owned: true, phase: "ready" }],
+    ]),
+    cancelOwned: async () => {},
+    updateDownloadCopy: () => {},
+    leaving: false,
+    cleanupConsent: "model",
+    skipFailure: null,
+    earheart: { invoke: async () => ({ ok: false, error: "Settings couldn't be written." }) },
+  };
+  require("node:vm").runInNewContext(`${extractFunction(wizardJs, "skipSetup")}; this.skipSetup = skipSetup;`, context);
+  await context.skipSetup();
+  await context.skipSetup();
+  assert.strictEqual(added.length, 1, "a repeated failure reuses one message");
+  assert.strictEqual(added[0].textContent, "Could not save: Settings couldn't be written.");
+  assert.strictEqual(added[0].className, "status err");
+  assert.strictEqual(added[0].attrs.role, "alert");
+  assert.strictEqual(context.leaving, false);
+  assert.strictEqual(context.cleanupConsent, null);
+  // The cancelled download offers Retry instead of waiting on an ignored outcome.
+  const phases = Object.fromEntries([...context.transfers].map(([key, t]) => [key, t.phase]));
+  assert.deepStrictEqual(phases, { "stt:a": "failed", "stt:b": "downloading", "cleanup:c": "ready" });
+  assert.strictEqual(context.transfers.get("stt:a").cancelled, true);
 });
 test("record-cues.js loads before settings.js, whose Play preview uses it (#341)", () => {
   // playCue only runs when Play is clicked, so a dropped tag passes the smoke
@@ -704,15 +797,15 @@ test("settings action rows keep their fields visually separate", () => {
   for (const [name, pattern] of [
     [
       "STT Hugging Face field",
-      /<input id="stt-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button id="stt-hf-find"/,
+      /<input id="stt-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button [^>]*\bid="stt-hf-find"/,
     ],
     [
       "cleanup Hugging Face field",
-      /<input id="cleanup-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button id="cleanup-hf-find"/,
+      /<input id="cleanup-hf-url"[\s\S]*?\/>\s*<div class="row">\s*<button [^>]*\bid="cleanup-hf-find"/,
     ],
     [
       "cleanup model field",
-      /<input id="cleanup-model"[\s\S]*?\/>\s*<datalist id="cleanup-model-list"><\/datalist>\s*<div class="row">\s*<button id="cleanup-fetch-models"/,
+      /<input id="cleanup-model"[\s\S]*?\/>\s*<datalist id="cleanup-model-list"><\/datalist>\s*<div class="row">\s*<button [^>]*\bid="cleanup-fetch-models"/,
     ],
   ]) {
     assert.match(html, pattern, `${name} should precede its action row`);
@@ -734,7 +827,7 @@ test("settings.css forces [hidden] to win over component display rules", () => {
   const normalized = css.replace(/\s+/g, " ");
   assert.match(
     normalized,
-    /\[hidden\]\s*{\s*display:\s*none\s*!important/,
+    /\[hidden\]\s*{\s*(?:\/\*[^*]*\*\/\s*)?display:\s*none\s*!important/,
     "expected a global `[hidden] { display: none !important }` rule"
   );
 });
@@ -744,21 +837,25 @@ test("every CSS variable used by settings.css and wizard.css is defined in :root
   // shared palette from tokens.css; a token rename in either sheet would
   // leave the wizard rendering with invalid values silently.
   const defined = new Set();
-  for (const [file, source] of [["tokens.css", tokensCss], ["settings.css", css]]) {
+  for (const [file, source] of [
+    ["tokens.css", tokensCss],
+    ["settings.css", css],
+  ]) {
     const root = source.match(/:root\s*\{([\s\S]*?)\}/);
     assert.ok(root, `${file} should define a :root block`);
     for (const m of root[1].matchAll(/(--[a-z0-9-]+)\s*:/g)) defined.add(m[1]);
   }
 
-  const used = new Set(
-    [...(css + wizardCss).matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1])
-  );
+  const used = new Set([...(css + wizardCss).matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]));
   const undefinedVars = [...used].filter((v) => !defined.has(v)).sort();
   assert.deepStrictEqual(undefinedVars, [], `CSS vars used but not defined in :root: ${undefinedVars.join(", ")}`);
 });
 
 test("settings and the wizard load tokens.css before their own sheets", () => {
-  for (const [file, page, sheet] of [["settings.html", html, "settings.css"], ["wizard.html", wizardHtml, "settings.css"]]) {
+  for (const [file, page, sheet] of [
+    ["settings.html", html, "settings.css"],
+    ["wizard.html", wizardHtml, "settings.css"],
+  ]) {
     const tokensAt = page.indexOf('href="tokens.css"');
     const sheetAt = page.indexOf(`href="${sheet}"`);
     assert.ok(tokensAt !== -1, `${file} must load tokens.css`);
@@ -774,13 +871,28 @@ test("shared classes the wizard relies on still exist in settings.css", () => {
   // Match the selector in rule position of the comment-stripped sheet: the
   // header comment names most of these, and a plain substring would also
   // accept a longer name (.hint-x) or a value inside a declaration.
-  const shared = [".field", ".row", ".hint", ".status", ".lead", ".choice", "button.primary", "button.ghost", "code", ".capturing", ".sr-only"];
+  const shared = [
+    ".field",
+    ".row",
+    ".hint",
+    ".status",
+    ".lead",
+    ".choice",
+    "button.primary",
+    "button.ghost",
+    "code",
+    ".capturing",
+    ".sr-only",
+  ];
   const missing = shared.filter((sel) => !definesRule(sel)).sort();
   assert.deepStrictEqual(missing, [], `settings.css no longer defines: ${missing.join(", ")}`);
 });
 
 test("disabled cleanup controls are inert in settings and the wizard", () => {
-  for (const [name, source] of [["settings", js], ["wizard", wizardJs]]) {
+  for (const [name, source] of [
+    ["settings", js],
+    ["wizard", wizardJs],
+  ]) {
     const normalized = source.replace(/\s+/g, " ");
     assert.match(
       normalized,
@@ -828,7 +940,7 @@ test("the cleanup Test connection row lives inside the external-engine fields", 
   // fields instead of needing its own toggle in syncEngine.
   const start = html.indexOf('<div id="cleanup-external-fields">');
   const row = html.indexOf('id="cleanup-test-row"');
-  const builtinCardEnd = html.indexOf('>Cleanup style</div>');
+  const builtinCardEnd = html.indexOf(">Cleanup style</div>");
   assert.ok(start !== -1 && row > start && row < builtinCardEnd);
 });
 
@@ -851,7 +963,10 @@ test("the init IIFE renders the hotkey registration status before other awaits",
 });
 
 test("Save writes the hotkey rows through the shared status renderer", () => {
-  const save = js.slice(js.indexOf('saveButton.addEventListener("click"'), js.indexOf("/* ---------- connection tests"));
+  const save = js.slice(
+    js.indexOf('saveButton.addEventListener("click"'),
+    js.indexOf("/* ---------- connection tests")
+  );
   assert.match(save, /renderHotkeyStatus\(/);
   assert.doesNotMatch(save, /hotkeyStatus\.textContent|pauseHotkeyStatus\.textContent/);
 });
@@ -863,14 +978,20 @@ test("Save never closes Settings; the footer's Close button does", () => {
   assert.ok(save.length > 0, "saveSettings must exist");
   assert.doesNotMatch(save, /settings:close/, "Save must not close the window");
   const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
-  assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
+  assert.match(
+    footer,
+    /<button [^>]*\bid="close"[^>]*>Close<\/button>\s*<button [^>]*\bid="save" class="primary"[^>]*>Save<\/button>/
+  );
   assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
   // The close question's own Save / Discard (epic #427 M2) is exercised in
   // settings-smoke.js and test/windows.test.js, not pinned here.
   // With the window staying open, a failed Save's clear-timer must not wipe
   // the next Save's "Saved".
   // \r?\n: Windows checkouts carry CRLF.
-  assert.match(save, /^async function saveSettings\(\) \{\r?\n  const save = \$\("save-status"\);\r?\n  clearTimeout\(saveStatusTimer\);/);
+  assert.match(
+    save,
+    /^async function saveSettings\(\) \{\r?\n  const save = \$\("save-status"\);\r?\n  clearTimeout\(saveStatusTimer\);/
+  );
   assert.match(save, /saveStatusTimer = setTimeout\(/);
   assert.doesNotMatch(save.replace(/saveStatusTimer = setTimeout\(/g, ""), /\bsetTimeout\(/);
 });
@@ -913,8 +1034,17 @@ function collectLimits({ maxSeconds = "", idle = "", saved = {} }) {
 
 test("max dictation length is clamped to the field's range on save", () => {
   for (const [typed, stored] of [
-    ["-5", 10], ["0", 10], ["1", 10], ["9", 10], ["99999", 3600],
-    ["10", 10], ["11", 11], ["300", 300], ["3600", 3600], ["10.4", 10], ["10.6", 11],
+    ["-5", 10],
+    ["0", 10],
+    ["1", 10],
+    ["9", 10],
+    ["99999", 3600],
+    ["10", 10],
+    ["11", 11],
+    ["300", 300],
+    ["3600", 3600],
+    ["10.4", 10],
+    ["10.6", 11],
   ]) {
     assert.strictEqual(collectLimits({ maxSeconds: typed }).maxSeconds, stored, `typed ${typed}`);
   }
@@ -925,7 +1055,13 @@ test("max dictation length is clamped to the field's range on save", () => {
 
 test("idle unload is clamped to the field's range, and blank still means never", () => {
   for (const [typed, stored] of [
-    ["9999", 240], ["-3", 0], ["0", 0], ["2", 2], ["17", 17], ["240", 240], ["2.6", 3],
+    ["9999", 240],
+    ["-3", 0],
+    ["0", 0],
+    ["2", 2],
+    ["17", 17],
+    ["240", 240],
+    ["2.6", 3],
   ]) {
     assert.strictEqual(collectLimits({ idle: typed }).idle, stored, `typed ${typed}`);
   }
@@ -951,11 +1087,16 @@ test("Save names each limit it stored differently from what was typed", () => {
       `${extractFunction(js, "limitAdjustments")}; this.limitAdjustments = limitAdjustments;`,
       context
     );
-    return [...context.limitAdjustments({
-      audio: { maxRecordingSeconds: saved[0] },
-      engines: { idleUnloadMinutes: saved[1] },
-      recordings: { maxAgeDays: rec[2], maxMegabytes: rec[3] },
-    }, sent)];
+    return [
+      ...context.limitAdjustments(
+        {
+          audio: { maxRecordingSeconds: saved[0] },
+          engines: { idleUnloadMinutes: saved[1] },
+          recordings: { maxAgeDays: rec[2], maxMegabytes: rec[3] },
+        },
+        sent
+      ),
+    ];
   };
   assert.deepStrictEqual(adjustments("-5", "9999", [10, 240]), [
     "Max dictation length set to 10 s (allowed 10–3600)",
@@ -1054,14 +1195,25 @@ test("usage-stats.js loads before settings.js, and the Usage section sits betwee
   const usage = html.indexOf('src="usage-stats.js"');
   assert.ok(usage !== -1 && usage < own);
   const order = [...html.matchAll(/<section id="tab-([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order.slice(order.indexOf("history"), order.indexOf("history") + 3), ["history", "usage", "advanced"]);
+  assert.deepStrictEqual(order.slice(order.indexOf("history"), order.indexOf("history") + 3), [
+    "history",
+    "usage",
+    "advanced",
+  ]);
   // A new section takes its own wayfinding hue (DESIGN.md).
   assert.ok(definesRule('[data-tab="usage"] .tab-icon'));
   assert.match(tokensCss, /--section-usage:\s*#[0-9a-f]{6}/);
 });
 
 test("the Usage section never parses text as HTML and uses no colour literals", () => {
-  for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"]) {
+  for (const sink of [
+    "innerHTML",
+    "outerHTML",
+    "insertAdjacentHTML",
+    "document.write",
+    "DOMParser",
+    "createContextualFragment",
+  ]) {
     assert.ok(!usageJs.includes(sink), `usage-stats.js must not use ${sink}`);
   }
   const start = cssRules.indexOf(".usage-note");
@@ -1103,7 +1255,13 @@ test("the Usage figures say the time saved is an estimate against the stated bas
   assert.strictEqual(view.baseline, "40");
   assert.strictEqual(view.readOnly, "");
   assert.match(view.since, /^Counting since .*2026.*\.$/);
-  const empty = usageView({ ...summary, totals: { takes: 0, words: 0, speechMs: 0 }, avgWpm: null, timeSavedMs: null, streak: { current: 1, longest: 1 } });
+  const empty = usageView({
+    ...summary,
+    totals: { takes: 0, words: 0, speechMs: 0 },
+    avgWpm: null,
+    timeSavedMs: null,
+    streak: { current: 1, longest: 1 },
+  });
   assert.strictEqual(empty.empty, true);
   assert.strictEqual(empty.wpm, "—");
   assert.strictEqual(empty.saved, "—");
@@ -1112,14 +1270,24 @@ test("the Usage figures say the time saved is an estimate against the stated bas
   // The markup labels the figure and discloses the baseline beside it.
   assert.match(html, /<dt[^>]*>Time saved \(estimate\)<\/dt>/);
   // The sentence's text runs are tagged for translation around the live figure.
-  assert.match(html, /Estimate: typing these words at<\/span> <span id="usage-baseline">40<\/span> <span[^>]*>WPM, minus the time you spent speaking them\. Not measured\.<\/span>/);
+  assert.match(
+    html,
+    /Estimate: typing these words at<\/span> <span id="usage-baseline">40<\/span> <span[^>]*>WPM, minus the time you spent speaking them\. Not measured\.<\/span>/
+  );
 });
 
 test("snippets.js loads before settings.js, and the Snippets section sits between Cleanup and History (#334)", () => {
-  assert.ok(html.indexOf('src="aliases.js"') < html.indexOf('src="snippets.js"'), "snippets.js needs aliases.js's aliasKey");
+  assert.ok(
+    html.indexOf('src="aliases.js"') < html.indexOf('src="snippets.js"'),
+    "snippets.js needs aliases.js's aliasKey"
+  );
   assert.ok(html.indexOf('src="snippets.js"') < html.indexOf('src="settings.js"'));
   const order = [...html.matchAll(/<section id="tab-([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order.slice(order.indexOf("cleanup"), order.indexOf("cleanup") + 3), ["cleanup", "snippets", "history"]);
+  assert.deepStrictEqual(order.slice(order.indexOf("cleanup"), order.indexOf("cleanup") + 3), [
+    "cleanup",
+    "snippets",
+    "history",
+  ]);
   assert.ok(definesRule('[data-tab="snippets"] .tab-icon'));
   assert.match(tokensCss, /--section-snippets:\s*#[0-9a-f]{6}/);
   // Every tag button inserts a tag the renderer knows.

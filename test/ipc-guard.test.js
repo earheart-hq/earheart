@@ -25,8 +25,12 @@ function fakeIpcMain() {
   return {
     handlers,
     listeners,
-    handle: (channel, fn) => { handlers[channel] = fn; },
-    on: (channel, fn) => { listeners[channel] = fn; },
+    handle: (channel, fn) => {
+      handlers[channel] = fn;
+    },
+    on: (channel, fn) => {
+      listeners[channel] = fn;
+    },
   };
 }
 
@@ -37,7 +41,11 @@ function fakeIpcMain() {
 function bridgeFor(role) {
   let bridge = null;
   const electron = {
-    contextBridge: { exposeInMainWorld: (key, api) => { if (key === "earheart") bridge = api; } },
+    contextBridge: {
+      exposeInMainWorld: (key, api) => {
+        if (key === "earheart") bridge = api;
+      },
+    },
     ipcRenderer: { on() {}, removeListener() {}, send() {}, invoke: async () => {} },
   };
   const realLoad = Module._load;
@@ -62,7 +70,7 @@ function readAll(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) out += readAll(p);
-    else if (entry.name.endsWith(".js")) out += fs.readFileSync(p, "utf8") + "\n";
+    else if (entry.name.endsWith(".js")) out += `${fs.readFileSync(p, "utf8")}\n`;
   }
   return out;
 }
@@ -70,19 +78,23 @@ function readAll(dir) {
 // Every channel-shaped literal in the preload or main, tried against each
 // bridge. Digits too: "i18n:get".
 const UNIVERSE = new Set(
-  [...(fs.readFileSync(PRELOAD, "utf8") + readAll(path.join(ROOT, "main"))).matchAll(/"([a-z0-9]+:[a-z-]+)"/g)].map((m) => m[1])
+  [...(fs.readFileSync(PRELOAD, "utf8") + readAll(path.join(ROOT, "main"))).matchAll(/"([a-z0-9]+:[a-z-]+)"/g)].map(
+    (m) => m[1]
+  )
 );
 
 function allowedBy(bridge, method) {
-  return [...UNIVERSE].filter((channel) => {
-    try {
-      const result = bridge[method](channel, () => {});
-      result?.catch?.(() => {});
-      return true;
-    } catch {
-      return false;
-    }
-  }).sort();
+  return [...UNIVERSE]
+    .filter((channel) => {
+      try {
+        const result = bridge[method](channel, () => {});
+        result?.catch?.(() => {});
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .sort();
 }
 
 test("main's role table names exactly the roles preload knows", () => {
@@ -175,7 +187,9 @@ test("an invoke from an allowed window showing a foreign page is refused", async
   }
   assert.strictEqual(ran, 0);
   // Its own page with a query (Settings opens on ?section=…) is fine.
-  const own = windowContents("settings", { mainFrame: { url: `${pageUrl("settings")}?section=history&query=x`, parent: null, processId: 1, routingId: 4243 } });
+  const own = windowContents("settings", {
+    mainFrame: { url: `${pageUrl("settings")}?section=history&query=x`, parent: null, processId: 1, routingId: 4243 },
+  });
   await handler({ sender: own, senderFrame: own.mainFrame });
   assert.strictEqual(ran, 1);
 });
@@ -183,7 +197,7 @@ test("an invoke from an allowed window showing a foreign page is refused", async
 test("a send from a window that may not use the channel is dropped, not thrown", () => {
   const ipc = fakeIpcMain();
   const seen = [];
-  guardIpc(ipc).on("overlay:drag", (event, payload) => seen.push(payload));
+  guardIpc(ipc).on("overlay:drag", (_event, payload) => seen.push(payload));
   ipc.listeners["overlay:drag"](eventFrom("settings"), { x: 1, y: 2 });
   ipc.listeners["overlay:drag"]({}, { x: 1, y: 2 });
   ipc.listeners["overlay:drag"](eventFrom("overlay"), { x: 3, y: 4 });
@@ -237,7 +251,11 @@ const VALID = {
 // Payloads that used to throw inside a handler or reach Electron as garbage.
 const MALFORMED = {
   "audio:captured": [null, { sid: 3, wav: "RIFF" }, { sid: "3", wav }],
-  "audio:partial": [null, { sid: 3, seq: NaN, final: true, fromSample: 0, wav }, { sid: 3, seq: 0, final: "yes", fromSample: 0, wav }],
+  "audio:partial": [
+    null,
+    { sid: 3, seq: NaN, final: true, fromSample: 0, wav },
+    { sid: 3, seq: 0, final: "yes", fromSample: 0, wav },
+  ],
   "record:capture": [null, { sid: 3, live: "true" }],
   "record:cancelled": [null, 5],
   "record:error": [null, { sid: 3, message: { toString: null } }],
@@ -246,7 +264,15 @@ const MALFORMED = {
   "overlay:drag": [null, { x: Infinity, y: 0 }],
   "overlay:resize": [null, { height: NaN }, { height: "200" }],
   "mics:classes": [null, { wait: "forever" }],
-  "settings:save": [null, undefined, "save", { settings: null }, { settings: [] }, { settings: {}, clearKeys: "stt" }, { settings: {}, baseline: [] }],
+  "settings:save": [
+    null,
+    undefined,
+    "save",
+    { settings: null },
+    { settings: [] },
+    { settings: {}, clearKeys: "stt" },
+    { settings: {}, baseline: [] },
+  ],
   "wizard:complete": [null, { settings: "x" }],
   "cleanup:prompt-offer": [null, {}, { decision: 1 }],
   "stt:test": [null, "http://x"],
@@ -273,7 +299,10 @@ for (const channel of Object.keys(PAYLOADS)) {
     assert.strictEqual(validPayload(channel, VALID[channel]), true, "the well-formed example passes");
     const ipc = fakeIpcMain();
     const seen = [];
-    const fn = (event, payload) => { seen.push(payload); return "ran"; };
+    const fn = (_event, payload) => {
+      seen.push(payload);
+      return "ran";
+    };
     if (kind === "INVOKE") guardIpc(ipc).handle(channel, fn);
     else guardIpc(ipc).on(channel, fn);
     const call = (payload) => (kind === "INVOKE" ? ipc.handlers : ipc.listeners)[channel](eventFrom(role), payload);
@@ -305,7 +334,11 @@ test("every file that registers an IPC handler registers it on a guarded ipcMain
   assert.ok(registering.length >= 10, `expected the handler modules, found ${registering.length}`);
   for (const [file, src] of registering) {
     assert.match(src, /const ipcMain = (?:require\("[^"]+"\)\.)?guardIpc\(/, `${file} should register on guardIpc(…)`);
-    assert.doesNotMatch(src, /\{[^}]*\bipcMain\b[^}:]*\}\s*=\s*require\("electron"\)/, `${file} takes the raw ipcMain from electron`);
+    assert.doesNotMatch(
+      src,
+      /\{[^}]*\bipcMain\b[^}:]*\}\s*=\s*require\("electron"\)/,
+      `${file} takes the raw ipcMain from electron`
+    );
   }
   // Nothing registers through another name for the raw object.
   for (const [file, src] of sources()) {

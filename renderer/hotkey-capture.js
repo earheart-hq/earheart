@@ -8,8 +8,7 @@
 // with main's notifications. Display only: settings keep the stored
 // accelerator, and the capture fields show this form of it. Pages load
 // hotkey-names.js first; under require() (unit tests) it is required here.
-const hotkeyNames =
-  typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyNames : require("./hotkey-names");
+const hotkeyNames = typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyNames : require("./hotkey-names");
 
 // A process.platform value, from settings:get.
 let hotkeyPlatform = "linux";
@@ -24,22 +23,69 @@ function displayHotkey(accelerator) {
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta"]);
 
 const PRINTABLE_KEY_CODES = Object.assign(Object.create(null), {
-  KeyA: "A", KeyB: "B", KeyC: "C", KeyD: "D", KeyE: "E", KeyF: "F",
-  KeyG: "G", KeyH: "H", KeyI: "I", KeyJ: "J", KeyK: "K", KeyL: "L",
-  KeyM: "M", KeyN: "N", KeyO: "O", KeyP: "P", KeyQ: "Q", KeyR: "R",
-  KeyS: "S", KeyT: "T", KeyU: "U", KeyV: "V", KeyW: "W", KeyX: "X",
-  KeyY: "Y", KeyZ: "Z",
-  Digit0: "0", Digit1: "1", Digit2: "2", Digit3: "3", Digit4: "4",
-  Digit5: "5", Digit6: "6", Digit7: "7", Digit8: "8", Digit9: "9",
-  Numpad0: "num0", Numpad1: "num1", Numpad2: "num2", Numpad3: "num3",
-  Numpad4: "num4", Numpad5: "num5", Numpad6: "num6", Numpad7: "num7",
-  Numpad8: "num8", Numpad9: "num9",
+  KeyA: "A",
+  KeyB: "B",
+  KeyC: "C",
+  KeyD: "D",
+  KeyE: "E",
+  KeyF: "F",
+  KeyG: "G",
+  KeyH: "H",
+  KeyI: "I",
+  KeyJ: "J",
+  KeyK: "K",
+  KeyL: "L",
+  KeyM: "M",
+  KeyN: "N",
+  KeyO: "O",
+  KeyP: "P",
+  KeyQ: "Q",
+  KeyR: "R",
+  KeyS: "S",
+  KeyT: "T",
+  KeyU: "U",
+  KeyV: "V",
+  KeyW: "W",
+  KeyX: "X",
+  KeyY: "Y",
+  KeyZ: "Z",
+  Digit0: "0",
+  Digit1: "1",
+  Digit2: "2",
+  Digit3: "3",
+  Digit4: "4",
+  Digit5: "5",
+  Digit6: "6",
+  Digit7: "7",
+  Digit8: "8",
+  Digit9: "9",
+  Numpad0: "num0",
+  Numpad1: "num1",
+  Numpad2: "num2",
+  Numpad3: "num3",
+  Numpad4: "num4",
+  Numpad5: "num5",
+  Numpad6: "num6",
+  Numpad7: "num7",
+  Numpad8: "num8",
+  Numpad9: "num9",
   NumpadEnter: "Enter",
-  NumpadDecimal: "numdec", NumpadAdd: "numadd", NumpadSubtract: "numsub",
-  NumpadMultiply: "nummult", NumpadDivide: "numdiv",
-  Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
-  Backslash: "\\", BracketLeft: "[", BracketRight: "]", Backquote: "`",
-  Minus: "-", Equal: "=",
+  NumpadDecimal: "numdec",
+  NumpadAdd: "numadd",
+  NumpadSubtract: "numsub",
+  NumpadMultiply: "nummult",
+  NumpadDivide: "numdiv",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backslash: "\\",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
 });
 
 function acceleratorFromEvent(event) {
@@ -69,6 +115,7 @@ function acceleratorFromEvent(event) {
 // While capturing, main releases the global hotkeys (hotkeys:capture):
 // otherwise the OS swallows a press of the current record hotkey — the
 // field never sees it, and a dictation starts instead.
+// biome-ignore lint/correctness/noUnusedVariables: a classic-script global the pages call
 function wireHotkeyCapture(input, { apply, restore }) {
   function startCapture() {
     if (!input.classList.contains("capturing")) earheart.send("hotkeys:capture", true);

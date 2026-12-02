@@ -45,10 +45,12 @@ function usageView(summary) {
     words: usageFormatCount(t.words),
     speech: usageFormatDuration(t.speechMs),
     wpm: summary.avgWpm === null ? "—" : tr.t("usage.wpm", { wpm: usageFormatCount(summary.avgWpm) }),
-    streak: longest > current
-      ? tr.t("usage.streakWithBest", { count: current, best: usageFormatCount(longest) })
-      : tr.t("usage.streak", { count: current }),
-    saved: summary.timeSavedMs === null ? "—" : tr.t("usage.saved", { duration: usageFormatDuration(summary.timeSavedMs) }),
+    streak:
+      longest > current
+        ? tr.t("usage.streakWithBest", { count: current, best: usageFormatCount(longest) })
+        : tr.t("usage.streak", { count: current }),
+    saved:
+      summary.timeSavedMs === null ? "—" : tr.t("usage.saved", { duration: usageFormatDuration(summary.timeSavedMs) }),
     baseline: String(summary.typingWpm),
     readOnly:
       summary.readOnly === "newer"
@@ -58,8 +60,12 @@ function usageView(summary) {
           : "",
     since: summary.since
       ? tr.t("usage.since", {
-        date: usageDate(summary.since).toLocaleDateString(tr.locale, { year: "numeric", month: "short", day: "numeric" }),
-      })
+          date: usageDate(summary.since).toLocaleDateString(tr.locale, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          }),
+        })
       : "",
   };
 }

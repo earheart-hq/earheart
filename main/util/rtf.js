@@ -70,9 +70,7 @@ function createPersistedRtfEstimator(filePath, options = {}) {
   } catch {
     // Missing or corrupt state: start from the default guess.
   }
-  const inner = createRtfEstimator(
-    initial !== undefined ? { ...options, initial } : options
-  );
+  const inner = createRtfEstimator(initial !== undefined ? { ...options, initial } : options);
 
   function record(audioDurationSec, elapsedSec) {
     const before = inner.estimate();

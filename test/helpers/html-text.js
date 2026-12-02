@@ -5,7 +5,19 @@
 // <script>/<style> bodies, quoted attributes) and nothing more.
 
 const VOID = new Set([
-  "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "source",
+  "track",
+  "wbr",
 ]);
 const RAW = new Set(["script", "style"]);
 // Attributes a user sees or a screen reader announces.
@@ -20,7 +32,12 @@ function parseAttrs(src) {
 }
 
 const decode = (s) =>
-  s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+  s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Number.parseInt(n, 16)));
 
@@ -31,9 +48,9 @@ function untranslated(html) {
   const found = [];
   const stack = [];
   const lineAt = (i) => html.slice(0, i).split("\n").length;
-  const re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+)/gi;
-  let m;
-  while ((m = re.exec(html))) {
+  const re =
+    /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+)/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
     const [whole, close, open, attrSrc, text] = m;
     if (close) {
       const tag = close.toLowerCase();
@@ -43,10 +60,13 @@ function untranslated(html) {
       const tag = open.toLowerCase();
       const attrs = parseAttrs(attrSrc.replace(/\/\s*$/, ""));
       const covered = new Set(
-        (attrs["data-i18n-attr"] || "").split(";").map((p) => p.split(":")[0].trim()).filter(Boolean)
+        (attrs["data-i18n-attr"] || "")
+          .split(";")
+          .map((p) => p.split(":")[0].trim())
+          .filter(Boolean)
       );
       for (const name of TEXT_ATTRS) {
-        if (attrs[name] && attrs[name].trim() && !covered.has(name)) {
+        if (attrs[name]?.trim() && !covered.has(name)) {
           found.push({ kind: name, text: decode(attrs[name]).trim(), tag, line: lineAt(m.index) });
         }
       }
@@ -59,7 +79,7 @@ function untranslated(html) {
     } else if (text !== undefined) {
       const value = decode(text).replace(/\s+/g, " ").trim();
       const parent = stack[stack.length - 1];
-      if (value && !(parent && parent.i18n)) {
+      if (value && !parent?.i18n) {
         found.push({ kind: "text", text: value, tag: parent ? parent.tag : "", line: lineAt(m.index) });
       }
     }

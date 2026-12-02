@@ -40,7 +40,9 @@ function parsePactlSources(text) {
     const props = source.properties || {};
     const id = String(source.name || "");
     const bluetooth =
-      /^bluez_/.test(id) || String(props["device.api"] || "").startsWith("bluez") || props["device.bus"] === "bluetooth";
+      /^bluez_/.test(id) ||
+      String(props["device.api"] || "").startsWith("bluez") ||
+      props["device.bus"] === "bluetooth";
     const monitor = /\.monitor$/.test(id) || props["device.class"] === "monitor" || source.monitor_of_sink != null;
     const abstract = ["abstract", "filter"].includes(props["device.class"]);
     const virtual = monitor || abstract;
@@ -110,8 +112,10 @@ const PS_COMMAND =
 
 // The command for a platform, or null where there is no probe.
 function commandFor(platform) {
-  if (platform === "linux") return { cmd: "pactl", args: ["-f", "json", "list", "sources"], parse: parsePactlSources, env: { LC_ALL: "C" } };
-  if (platform === "darwin") return { cmd: "system_profiler", args: ["SPAudioDataType", "-json"], parse: parseSystemProfiler };
+  if (platform === "linux")
+    return { cmd: "pactl", args: ["-f", "json", "list", "sources"], parse: parsePactlSources, env: { LC_ALL: "C" } };
+  if (platform === "darwin")
+    return { cmd: "system_profiler", args: ["SPAudioDataType", "-json"], parse: parseSystemProfiler };
   if (platform === "win32") {
     return { cmd: powershellPath(), args: powershellArgs(PS_COMMAND), parse: parsePnpDevices };
   }
@@ -173,9 +177,9 @@ function init(rawIpcMain) {
   const ipcMain = guardIpc(rawIpcMain);
   probe = createProbe();
   probe.refresh();
-  ipcMain.handle("mics:classes", async (event, request) => {
+  ipcMain.handle("mics:classes", async (_event, request) => {
     const wait = Math.min(Math.max(Number(request?.wait) || 0, 0), 10000);
-    let inflight = probe.stale() ? probe.refresh() : probe.pending();
+    const inflight = probe.stale() ? probe.refresh() : probe.pending();
     if (wait > 0 && inflight && probe.get().length === 0) {
       await Promise.race([inflight, new Promise((resolve) => setTimeout(resolve, wait))]);
     }

@@ -11,8 +11,7 @@
 // correction:remember, transcript:copy, the palette and command cards) have
 // no entry.
 
-const isPlainObject = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
 const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);

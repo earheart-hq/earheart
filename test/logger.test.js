@@ -11,15 +11,11 @@ function loadLogger(logsDir) {
   const loggerPath = require.resolve("../main/util/logger");
   const electronPath = require.resolve("electron");
   const savedLogger = require.cache[loggerPath];
-  const logger = withStubs(
-    { [electronPath]: { app: { getPath: () => logsDir } } },
-    [loggerPath],
-    () => {
-      const fresh = require(loggerPath);
-      fresh.init();
-      return fresh;
-    }
-  );
+  const logger = withStubs({ [electronPath]: { app: { getPath: () => logsDir } } }, [loggerPath], () => {
+    const fresh = require(loggerPath);
+    fresh.init();
+    return fresh;
+  });
   // Put back the logger this file required at the top, not just an empty slot.
   if (savedLogger) require.cache[loggerPath] = savedLogger;
   return logger;

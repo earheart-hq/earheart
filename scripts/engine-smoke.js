@@ -26,23 +26,21 @@ const host = createHost({ serviceName: "earheart-engine-smoke" });
 app.whenReady().then(async () => {
   try {
     const ping = await host.request("ping", {}, { timeoutMs: 30000 });
-    if (!ping || ping.pong !== true) {
+    if (ping?.pong !== true) {
       throw new Error(`unexpected ping reply: ${JSON.stringify(ping)}`);
     }
     console.log("[engine-smoke] worker ping ok");
 
     const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
-    if (!engines || engines.stt !== true || engines.cleanup !== true) {
-      throw new Error(
-        `native addon load failed: ${JSON.stringify(engines)}`
-      );
+    if (engines?.stt !== true || engines.cleanup !== true) {
+      throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
     }
     console.log("[engine-smoke] native engines load ok (stt + cleanup)");
 
     host.stop();
     app.exit(0);
   } catch (err) {
-    console.error("[engine-smoke] failed:", (err && err.message) || err);
+    console.error("[engine-smoke] failed:", err?.message || err);
     host.stop();
     app.exit(1);
   }

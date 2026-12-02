@@ -77,7 +77,16 @@ function residualTail(live, committed) {
  * @typedef {{ seq?: number, final?: boolean, fromSample?: number, hasSpeech?: boolean, wav?: ArrayBuffer }} PartialAudio
  */
 
-function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettings, isCurrent, onError, onCleanupError, canCleanup = /** @type {(cleanup: object) => boolean} */ (() => true) }) {
+function createLivePreview({
+  runTranscribe,
+  runCleanup,
+  sendToOverlay,
+  getSettings,
+  isCurrent,
+  onError,
+  onCleanupError,
+  canCleanup = /** @type {(cleanup: object) => boolean} */ (() => true),
+}) {
   const reportError = onError || (() => {});
   // Count rather than a flag: a committed-chunk decode may legitimately overlap
   // an in-progress one (finals skip drop-if-busy — see handleAudio), and two
@@ -319,10 +328,13 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     const pauseMs = cfg.stt.livePreview?.cleanupPauseMs || 1000;
     // New commits must not bypass backoff while the engine is failing.
     const retryMs = cleanupFailures ? Math.min(30000, 1000 * 2 ** Math.min(cleanupFailures - 1, 5)) : 0;
-    pauseTimer = setTimeout(() => {
-      pauseTimer = null;
-      runCleanupPass(sid, cfg, signal);
-    }, Math.max(pauseMs, retryMs));
+    pauseTimer = setTimeout(
+      () => {
+        pauseTimer = null;
+        runCleanupPass(sid, cfg, signal);
+      },
+      Math.max(pauseMs, retryMs)
+    );
   }
 
   async function runCleanupPass(sid, cfg, signal) {

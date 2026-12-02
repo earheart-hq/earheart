@@ -107,7 +107,11 @@ const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
  * @param {{ context?: object, clean?: ((words: string) => Promise<{ text: string, cleaned: boolean }>) | null, finish?: (words: string) => string, stale?: () => boolean }} [opts]
  * @returns {Promise<{ stale: true } | Expanded | null>}
  */
-async function expandTranscript(raw, snippets, { context = {}, clean = null, finish = (t) => t, stale = () => false } = {}) {
+async function expandTranscript(
+  raw,
+  snippets,
+  { context = {}, clean = null, finish = (t) => t, stale = () => false } = {}
+) {
   const plan = planExpansion(raw, snippets);
   if (!plan.matched) return null;
   const parts = [];

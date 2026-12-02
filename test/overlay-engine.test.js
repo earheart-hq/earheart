@@ -36,7 +36,10 @@ test("a non-delivering muted stream times out, releases its track and rebuilds o
   t.mock.timers.tick(9999);
   assert.equal(rig.messages("record:error").length, 0);
   t.mock.timers.tick(1);
-  assert.deepEqual(rig.messages("record:error").map((m) => m.sid), [371]);
+  assert.deepEqual(
+    rig.messages("record:error").map((m) => m.sid),
+    [371]
+  );
   assert.equal(track.readyState, "ended");
   assert.equal(retired.state, "closed");
   assert.equal(rig.eval("recording"), null);
@@ -69,7 +72,10 @@ test("stop while acquisition is pending cancels after setup; reuse captures only
   assert.equal(rig.messages("record:cancelled").length, 0);
   rig.eval("grant(); navigator.mediaDevices.getUserMedia = realGrant");
   await rig.settle();
-  assert.deepEqual(rig.messages("record:cancelled").map((m) => m.sid), [373]);
+  assert.deepEqual(
+    rig.messages("record:cancelled").map((m) => m.sid),
+    [373]
+  );
   const oldTrack = rig.track;
   assert.equal(oldTrack.readyState, "ended");
   start(rig, 374);
@@ -86,7 +92,10 @@ test("stop while acquisition is pending cancels after setup; reuse captures only
   await rig.settle();
   const [take] = rig.messages("audio:captured");
   assert.equal(take.sid, 374);
-  assert.deepEqual(wavInts(take.wav), Array.from({ length: 1024 }, (_, f) => rig.marker(f)));
+  assert.deepEqual(
+    wavInts(take.wav),
+    Array.from({ length: 1024 }, (_, f) => rig.marker(f))
+  );
 });
 
 test("queued samples from a superseded node cannot make its successor live", async (t) => {
@@ -119,7 +128,10 @@ test("a superseded watchdog cannot time out the new owner", async (t) => {
   assert.equal(rig.eval("recording.sid"), 378);
   assert.equal(rig.contexts[0].state, "running");
   t.mock.timers.tick(5000);
-  assert.deepEqual(rig.messages("record:error").map((m) => m.sid), [378]);
+  assert.deepEqual(
+    rig.messages("record:error").map((m) => m.sid),
+    [378]
+  );
 });
 
 test("a late grant releases its own track without parking the current take", async (t) => {
@@ -158,7 +170,10 @@ test("a stopped take's held tail finishes under its own SID after a new take sta
   await rig.settle();
   const [first] = rig.messages("audio:captured");
   assert.equal(first.sid, 381);
-  assert.deepEqual(wavInts(first.wav), Array.from({ length: 768 }, (_, f) => rig.marker(f)));
+  assert.deepEqual(
+    wavInts(first.wav),
+    Array.from({ length: 768 }, (_, f) => rig.marker(f))
+  );
   assert.equal(rig.eval("recording.sid"), 382);
   assert.equal(rig.eval("recording.startedAt"), null);
   assert.equal(rig.eval("recording.chunks.length"), 0);
@@ -169,5 +184,8 @@ test("a stopped take's held tail finishes under its own SID after a new take sta
   await rig.settle();
   const [, second] = rig.messages("audio:captured");
   assert.equal(second.sid, 382);
-  assert.deepEqual(wavInts(second.wav), Array.from({ length: 512 }, (_, f) => rig.marker(768 + f)));
+  assert.deepEqual(
+    wavInts(second.wav),
+    Array.from({ length: 512 }, (_, f) => rig.marker(768 + f))
+  );
 });

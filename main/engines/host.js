@@ -57,7 +57,9 @@ function workerError(msg) {
   if (typeof msg.code === "string") err.code = msg.code;
   if (typeof msg.name === "string") err.name = msg.name;
   if (msg.params && typeof msg.params === "object") {
-    const params = Object.entries(msg.params).filter(([, value]) => typeof value === "number" && Number.isFinite(value));
+    const params = Object.entries(msg.params).filter(
+      ([, value]) => typeof value === "number" && Number.isFinite(value)
+    );
     if (params.length) err.params = Object.fromEntries(params);
   }
   return err;
@@ -146,10 +148,16 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
       // An error that escaped the worker, sent just before it exits (the
       // worker has no file logger of its own). Log it even from a superseded
       // worker: it is the only record of why that process died.
-      if (msg && msg.fatal) {
-        logger.error("engine worker fatal error:", {
-          serviceName, kind: msg.fatal.kind, message: msg.fatal.message,
-        }, msg.fatal.stack || "");
+      if (msg?.fatal) {
+        logger.error(
+          "engine worker fatal error:",
+          {
+            serviceName,
+            kind: msg.fatal.kind,
+            message: msg.fatal.message,
+          },
+          msg.fatal.stack || ""
+        );
         return;
       }
       if (child !== proc) return; // superseded worker: ignore its late messages
@@ -195,7 +203,9 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
         // diagnostics only; never let them mask the exit
       }
       logger.error("engine worker exited:", {
-        serviceName, exitCode: code, exitCodeHex: hexExitCode(code),
+        serviceName,
+        exitCode: code,
+        exitCodeHex: hexExitCode(code),
         uptimeMs: Date.now() - startedAt,
         lastRequest: lastRequest && { type: lastRequest.type, ageMs: Date.now() - lastRequest.at },
         requests: [...pending.values()].map((entry) => entry.type),
@@ -332,14 +342,16 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
     if (!child) return Promise.resolve();
     const proc = child;
     child = null; // any request from here on forks a successor
-    const exited = new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
-      const timer = setTimeout(resolve, STOP_WAIT_MS);
-      if (typeof timer.unref === "function") timer.unref();
-      proc.on("exit", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+    const exited = new Promise(
+      /** @param {(value?: void) => void} resolve */ (resolve) => {
+        const timer = setTimeout(resolve, STOP_WAIT_MS);
+        if (typeof timer.unref === "function") timer.unref();
+        proc.on("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      }
+    );
     try {
       proc.kill();
     } catch {
@@ -350,7 +362,11 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
   }
 
   return {
-    request, peek, stop, busy, onExit,
+    request,
+    peek,
+    stop,
+    busy,
+    onExit,
     getLoadedModel: () => loadedModel,
     // The worker's OS pid, to find its memory in app.getAppMetrics().
     getPid: () => child?.pid ?? null,

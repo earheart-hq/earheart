@@ -22,7 +22,7 @@
     const main = document.getElementById(id);
     main.textContent = text;
     main.title = text;
-    const node = document.getElementById(id + "-detail");
+    const node = document.getElementById(`${id}-detail`);
     node.textContent = detail || "";
     node.hidden = !detail;
   }
@@ -40,12 +40,17 @@
     if (!stats.cleanup) return "";
     const kib = stats.cleanupMemoryKiB;
     const place = stats.cleanupPlacement;
-    if (place && place.backend && place.gpuLayers > 0) {
-      const params = { backend: BACKENDS[place.backend] || place.backend, layers: place.gpuLayers, total: place.totalLayers };
+    if (place?.backend && place.gpuLayers > 0) {
+      const params = {
+        backend: BACKENDS[place.backend] || place.backend,
+        layers: place.gpuLayers,
+        total: place.totalLayers,
+      };
       if (!(place.totalLayers > 0)) return i18n.t("runtime.onGpuNoTotal", params);
       return i18n.t(place.gpuLayers >= place.totalLayers ? "runtime.onGpu" : "runtime.onGpuPartly", params);
     }
-    if (place) return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
+    if (place)
+      return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
     return kib > 0 ? i18n.t("runtime.workerRam", { size: formatBytes(kib * 1024) }) : "";
   }
 
@@ -93,10 +98,13 @@
     unloadStatus.hidden = false;
     const result = await earheart.invoke("usage:unload-models").catch(() => null);
     unloadStatus.textContent = i18n.t(
-      result?.ok ? "runtime.unloaded"
-        : result?.reason === "dictating" ? "runtime.unloadDictating"
-        : result?.reason === "busy" ? "runtime.unloadBusy"
-        : "runtime.unloadFailed"
+      result?.ok
+        ? "runtime.unloaded"
+        : result?.reason === "dictating"
+          ? "runtime.unloadDictating"
+          : result?.reason === "busy"
+            ? "runtime.unloadBusy"
+            : "runtime.unloadFailed"
     );
     unloading = false;
     await refresh();
@@ -119,5 +127,7 @@
     sync();
   }).observe(card);
   document.addEventListener("visibilitychange", sync);
-  i18n.onChange(() => { if (interval !== null) refresh(); });
+  i18n.onChange(() => {
+    if (interval !== null) refresh();
+  });
 })();

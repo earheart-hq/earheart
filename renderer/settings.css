@@ -22,6 +22,7 @@
 /* The [hidden] attribute must always win, even over components that set their
    own display (.row, .segmented). settings.js toggles visibility via .hidden. */
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: [hidden] must beat every display rule */
   display: none !important;
 }
 
@@ -708,6 +709,7 @@ input.switch:checked::after {
   gap: 9px;
   padding: 5px 0;
   cursor: pointer;
+  /* biome-ignore lint/complexity/noImportantStyles: a choice stays regular weight where a caption rule would bold it */
   font-weight: 400 !important;
 }
 
@@ -1633,10 +1635,13 @@ button.runtime-unload {
   *,
   ::before,
   ::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every component timing */
     transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
     animation-duration: 0.01ms !important;
     /* Infinite animations (the wizard's demo dot/wave/typing) must go still,
        not run at ~100k iterations a second. */
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
     animation-iteration-count: 1 !important;
   }
 

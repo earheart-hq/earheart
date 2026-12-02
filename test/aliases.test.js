@@ -22,7 +22,16 @@ test("applyAliases replaces whole heard words, any case, with the term as writte
 });
 
 test("applyAliases leaves unrelated substrings alone", () => {
-  for (const text of ["fair heart", "air hearted", "chair heart", "airheart", "air_heart", "air heart2", "air", "heart"]) {
+  for (const text of [
+    "fair heart",
+    "air hearted",
+    "chair heart",
+    "airheart",
+    "air_heart",
+    "air heart2",
+    "air",
+    "heart",
+  ]) {
     assert.equal(applyAliases(text, EARHEART), text);
   }
 });
@@ -107,10 +116,16 @@ test("rememberAlias adds, dedupes and refuses a second owner", () => {
   assert.deepEqual(rememberAlias(one, " AIR  heart ", "Earheart"), one, "same rule again is a no-op");
   assert.deepEqual(rememberAlias(one, "ear heart", "Earheart"), EARHEART);
   assert.throws(() => rememberAlias(one, "Air Heart", "Airheart"), /already becomes “Earheart”/);
-  assert.throws(() => rememberAlias(one, "earheart", "Other"), /can't become “Other”: other words already become “Earheart”/);
+  assert.throws(
+    () => rememberAlias(one, "earheart", "Other"),
+    /can't become “Other”: other words already become “Earheart”/
+  );
   assert.throws(() => rememberAlias(one, "x", "air heart"), /is already replaced with “Earheart”/);
-  assert.deepEqual(rememberAlias(one, "earheart", "Earheart")[0].heard, ["air heart", "earheart"],
-    "a case fix of the term itself is allowed");
+  assert.deepEqual(
+    rememberAlias(one, "earheart", "Earheart")[0].heard,
+    ["air heart", "earheart"],
+    "a case fix of the term itself is allowed"
+  );
 });
 
 test("rememberAlias validates sizes and characters", () => {
@@ -141,7 +156,10 @@ test("normalizeAliases keeps one owner per heard form, drops junk, and is idempo
     { term: "Earheart", heard: ["air heart", "ear heart"] },
     { term: "Airheart", heard: ["airhart"] },
   ]);
-  assert.ok(dropped.some((r) => /already becomes “Earheart”/.test(r)), "the second owner is reported");
+  assert.ok(
+    dropped.some((r) => /already becomes “Earheart”/.test(r)),
+    "the second owner is reported"
+  );
   assert.deepEqual(normalizeAliases(once), once);
   assert.deepEqual(normalizeAliases(undefined), []);
   assert.deepEqual(normalizeAliases({ term: "x" }), []);
@@ -157,13 +175,19 @@ test("formatAliases and parseAliases round-trip", () => {
   const text = formatAliases(records);
   assert.equal(text, "air heart, ear heart -> Earheart\ncooper netties -> Kubernetes");
   assert.deepEqual(parseAliases(text), records);
-  assert.deepEqual(parseAliases("air heart → Earheart\n\n  ear heart ->  Earheart  "), EARHEART,
-    "the arrow glyph, blank lines and a term split over two lines");
+  assert.deepEqual(
+    parseAliases("air heart → Earheart\n\n  ear heart ->  Earheart  "),
+    EARHEART,
+    "the arrow glyph, blank lines and a term split over two lines"
+  );
   assert.deepEqual(parseAliases(""), []);
 });
 
 test("parseAliases names the line and never drops a conflicting alias", () => {
-  assert.throws(() => parseAliases("air heart -> Earheart\nair heart -> Airheart"), /line 2: “air heart” already becomes “Earheart”/);
+  assert.throws(
+    () => parseAliases("air heart -> Earheart\nair heart -> Airheart"),
+    /line 2: “air heart” already becomes “Earheart”/
+  );
   assert.throws(() => parseAliases("Earheart"), /line 1: write it as/);
   assert.throws(() => parseAliases("a -> b -> c"), /line 1: write it as/);
   assert.throws(() => parseAliases(" , -> Earheart"), /line 1: add the words you heard/);
@@ -181,7 +205,10 @@ test("mergeAliases keeps another window's additions and the form's own edits", (
     { term: "kubectl", heard: ["cube cuddle"] },
   ]);
   // The form moving a heard form to another term is an explicit choice: it wins.
-  const moved = [{ term: "Earhart", heard: ["air heart"] }, { term: "Earheart", heard: ["old"] }];
+  const moved = [
+    { term: "Earhart", heard: ["air heart"] },
+    { term: "Earheart", heard: ["old"] },
+  ];
   const merged = mergeAliases(baseline, moved, baseline);
   assert.deepEqual(merged.find((r) => r.term === "Earhart").heard, ["air heart"]);
   assert.ok(!merged.find((r) => r.term === "Earheart").heard.includes("air heart"));
@@ -190,7 +217,10 @@ test("mergeAliases keeps another window's additions and the form's own edits", (
 });
 
 test("aliasTerms lists each canonical term once", () => {
-  assert.deepEqual(aliasTerms([...EARHEART, { term: "Earheart", heard: ["earhart"] }, { term: "K8s", heard: ["kates"] }]), ["Earheart", "K8s"]);
+  assert.deepEqual(
+    aliasTerms([...EARHEART, { term: "Earheart", heard: ["earhart"] }, { term: "K8s", heard: ["kates"] }]),
+    ["Earheart", "K8s"]
+  );
 });
 
 test("mergeAliases refuses a conflicting or overflowing merge instead of dropping a saved alias", () => {

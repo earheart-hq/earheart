@@ -65,20 +65,41 @@ const isProbe = (cmd, args) =>
 // reads the clipboard as it is at that moment. PRIMARY (clipboard.selection)
 // follows Chromium on Linux: every text write is copied into it, and only
 // selection.clear() clears it.
-function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "old" }, pasteOut = "", primary = "", respond = null }) {
-  const state = { clip: { ...clip }, primary, prompts: 0, execs: [], paths: [], args: [], opts: [], probes: [], logs: [], typeReads: [] };
+function loadDeliver({
+  trusted,
+  pasteError = null,
+  tools = [],
+  clip = { text: "old" },
+  pasteOut = "",
+  primary = "",
+  respond = null,
+}) {
+  const state = {
+    clip: { ...clip },
+    primary,
+    prompts: 0,
+    execs: [],
+    paths: [],
+    args: [],
+    opts: [],
+    probes: [],
+    logs: [],
+    typeReads: [],
+  };
   const electron = {
     ClipboardItem,
     clipboard: {
-      read: async () => [{
-        types: Object.keys(state.clip)
-          .filter((key) => state.clip[key] !== undefined)
-          .map((key) => FORMAT_OF[key] ?? key),
-        getType: async (format) => {
-          state.typeReads.push(format);
-          return new Blob([state.clip[KEY_OF[format] ?? format] ?? ""]);
+      read: async () => [
+        {
+          types: Object.keys(state.clip)
+            .filter((key) => state.clip[key] !== undefined)
+            .map((key) => FORMAT_OF[key] ?? key),
+          getType: async (format) => {
+            state.typeReads.push(format);
+            return new Blob([state.clip[KEY_OF[format] ?? format] ?? ""]);
+          },
         },
-      }],
+      ],
       readText: async () => state.clip.text ?? "",
       clear: () => {
         state.clip = {};
@@ -159,7 +180,12 @@ function loadDeliver({ trusted, pasteError = null, tools = [], clip = { text: "o
     return realLoad.call(this, request, ...rest);
   };
   const file = require.resolve("../main/output/deliver");
-  for (const request of [file, "../main/output/mac-permissions", "../main/util/exec-file", "../main/util/focus-target"]) {
+  for (const request of [
+    file,
+    "../main/output/mac-permissions",
+    "../main/util/exec-file",
+    "../main/util/focus-target",
+  ]) {
     delete require.cache[require.resolve(request)];
   }
   try {
@@ -261,7 +287,9 @@ test("trusted paste drives the keystroke", async (t) => {
 // The script is only ever run on a Mac, and the stubs above never compile
 // it. osacompile checks the syntax and System Events' terms without running
 // anything, so it needs no permission (CI runs this on macos-latest).
-test("the macOS paste script compiles", { skip: process.platform !== "darwin" && "needs macOS (osacompile)" }, async () => {
+test("the macOS paste script compiles", {
+  skip: process.platform !== "darwin" && "needs macOS (osacompile)",
+}, async () => {
   const { PASTE_SCRIPT } = require("../main/output/deliver");
   const { execFileSync } = require("node:child_process");
   const out = path.join(require("node:os").tmpdir(), `earheart-paste-${process.pid}.scpt`);
@@ -280,7 +308,9 @@ const pasteArgv = (state) => state.args[0].slice(-2);
 test("macOS paste passes the take's target app to the paste script", async (t) => {
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true });
-  const result = await deliver("hi", { mode: "paste-copy", pasteDelayMs: 0 }, undefined, { targetApp: "com.apple.Notes" });
+  const result = await deliver("hi", { mode: "paste-copy", pasteDelayMs: 0 }, undefined, {
+    targetApp: "com.apple.Notes",
+  });
   assert.strictEqual(result.method, "paste-copy");
   assert.deepStrictEqual(pasteArgv(state), [String(process.pid), "com.apple.Notes"]);
   // Passed as data, never spliced into the script text.
@@ -299,7 +329,9 @@ test("macOS paste never hands the front to Earheart itself or to an unknown app"
 test("a restored front still counts as a paste", async (t) => {
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true, pasteOut: "restored\n", clip: { text: "mine" } });
-  const result = await deliver("hi", { mode: "paste", restoreClipboard: true, pasteDelayMs: 0 }, undefined, { targetApp: "com.apple.Notes" });
+  const result = await deliver("hi", { mode: "paste", restoreClipboard: true, pasteDelayMs: 0 }, undefined, {
+    targetApp: "com.apple.Notes",
+  });
   assert.strictEqual(result.method, "paste");
   assert.strictEqual(state.clip.text, "hi");
 });
@@ -307,7 +339,9 @@ test("a restored front still counts as a paste", async (t) => {
 test("when the front cannot be handed back, the transcript stays on the clipboard", async (t) => {
   onMac(t);
   const { deliver, state } = loadDeliver({ trusted: true, pasteOut: "lost\n", clip: { text: "mine" } });
-  const result = await deliver("hi", { mode: "paste", restoreClipboard: true, pasteDelayMs: 0 }, undefined, { targetApp: "com.apple.Notes" });
+  const result = await deliver("hi", { mode: "paste", restoreClipboard: true, pasteDelayMs: 0 }, undefined, {
+    targetApp: "com.apple.Notes",
+  });
   assert.strictEqual(result.method, "clipboard");
   assert.match(result.note, /⌘V/);
   // Not restored to "mine", now or later: the user still has to paste it.
@@ -378,7 +412,11 @@ test("Linux: neither the transcript nor the restored clipboard is left in PRIMAR
   onPlatform(t, "linux");
   const { deliver, state } = loadDeliver({ trusted: true });
   const controller = new AbortController();
-  const pending = deliver("new transcript", { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 }, controller.signal);
+  const pending = deliver(
+    "new transcript",
+    { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
+    controller.signal
+  );
   await flush();
   assert.strictEqual(state.clip.text, "new transcript", "the paste still has its text on the clipboard");
   assert.strictEqual(state.primary, "");
@@ -434,7 +472,10 @@ for (const [platform, setup, key] of [
     for (const field of [result.note, result.hint]) {
       assert.doesNotMatch(field, /BadWindow|Command failed|xdotool|powershell|osascript/i);
     }
-    assert.ok(state.logs.some((line) => line.includes(STDERR)), state.logs.join("\n"));
+    assert.ok(
+      state.logs.some((line) => line.includes(STDERR)),
+      state.logs.join("\n")
+    );
   });
 }
 
@@ -599,7 +640,9 @@ test("a dictation while the timer's restore is still writing waits for it", asyn
   const { write } = electron.clipboard;
   let release;
   electron.clipboard.write = async (items) => {
-    await new Promise((resolve) => { release = resolve; });
+    await new Promise((resolve) => {
+      release = resolve;
+    });
     return write(items);
   };
 
@@ -719,7 +762,9 @@ for (const mode of ["paste", "paste-copy"]) {
     onLinuxX11(t);
     const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
     const pending = deliver("Dictated agent prompt", { mode, restoreClipboard: true, pasteDelayMs: 30 });
-    setTimeout(() => { state.clip = { text: "Unrelated text copied during paste delay" }; }, 5);
+    setTimeout(() => {
+      state.clip = { text: "Unrelated text copied during paste delay" };
+    }, 5);
     const result = await pending;
     assert.strictEqual(result.method, "clipboard-changed");
     assert.match(result.hint, /nothing was pasted/);
@@ -736,7 +781,9 @@ test("a clipboard taken over by an image (no text) is not pasted either", async 
   onLinuxX11(t);
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste", restoreClipboard: true, pasteDelayMs: 30 });
-  setTimeout(() => { state.clip = { image: Buffer.from("png") }; }, 5);
+  setTimeout(() => {
+    state.clip = { image: Buffer.from("png") };
+  }, 5);
   assert.strictEqual((await pending).method, "clipboard-changed");
   assert.deepStrictEqual(state.execs, []);
 });
@@ -747,7 +794,9 @@ test("a clipboard that reads as empty is no evidence: the paste goes ahead", asy
   onLinuxX11(t);
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste-copy", pasteDelayMs: 30 });
-  setTimeout(() => { state.clip = {}; }, 5);
+  setTimeout(() => {
+    state.clip = {};
+  }, 5);
   assert.strictEqual((await pending).method, "paste-copy");
   assert.deepStrictEqual(state.execs, ["xdotool"]);
 });
@@ -764,7 +813,9 @@ test("a clipboard handing back CRLF for a multi-line transcript is still ours", 
   onLinuxX11(t);
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool"] });
   const pending = deliver("first line\nsecond line", { mode: "paste-copy", pasteDelayMs: 30 });
-  setTimeout(() => { state.clip = { text: "first line\r\nsecond line" }; }, 5);
+  setTimeout(() => {
+    state.clip = { text: "first line\r\nsecond line" };
+  }, 5);
   assert.strictEqual((await pending).method, "paste-copy");
   assert.deepStrictEqual(state.execs, ["xdotool"]);
 });
@@ -784,7 +835,11 @@ test("an empty read with only text formats is an unreadable clipboard, not a tak
 
 test("on Wayland the takeover check stands aside: an unfocused read can be stale", async (t) => {
   onPlatform(t, "linux");
-  const saved = { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE, PATH: process.env.PATH };
+  const saved = {
+    WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
+    XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE,
+    PATH: process.env.PATH,
+  };
   process.env.WAYLAND_DISPLAY = "wayland-0";
   process.env.XDG_SESSION_TYPE = "wayland";
   process.env.PATH = "/earheart-test-bin";
@@ -796,7 +851,9 @@ test("on Wayland the takeover check stands aside: an unfocused read can be stale
   });
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["wtype"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste-copy", pasteDelayMs: 30 });
-  setTimeout(() => { state.clip = { text: "what a stale read might show" }; }, 5);
+  setTimeout(() => {
+    state.clip = { text: "what a stale read might show" };
+  }, 5);
   assert.strictEqual((await pending).method, "paste-copy");
   assert.deepStrictEqual(state.execs, ["wtype"], "the paste went ahead, through wtype");
 });
@@ -828,7 +885,8 @@ for (const mode of ["paste", "paste-copy"]) {
     assert.deepStrictEqual(result, {
       method: "clipboard-changed",
       note: "Copy it from the menu bar icon",
-      hint: "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. " +
+      hint:
+        "Another app changed the clipboard before Earheart could paste, so nothing was pasted and that copy was left as it was. " +
         "Copy the transcript from the menu bar icon (Copy last transcription).",
     });
     assert.deepStrictEqual(state.clip, { text: "Newer copy" });
@@ -848,9 +906,7 @@ test("explainMacPasteError names the macOS permission that blocked the paste", (
   assert.match(automation.hint, /Privacy & Security ▸ Automation/);
 
   const accessibility = explainMacPasteError(
-    new Error(
-      "execution error: System Events got an error: osascript is not allowed to send keystrokes. (1002)"
-    )
+    new Error("execution error: System Events got an error: osascript is not allowed to send keystrokes. (1002)")
   );
   assert.match(accessibility.note, /Accessibility/);
   assert.match(accessibility.hint, /Settings ▸ General ▸ Fix auto-paste permission/);
@@ -975,8 +1031,14 @@ test("permissionFixStatus gives instructions that match the pane", () => {
       assert.doesNotMatch(text, /−/, `${automation}/${reset}`);
     }
   }
-  assert.match(permissionFixStatus({ granted: false, pane: "automation", opened: true, automation: "pending" }).text, /Allow/);
-  assert.match(permissionFixStatus({ granted: false, pane: "automation", opened: true, automation: "denied" }).text, /System Events on/);
+  assert.match(
+    permissionFixStatus({ granted: false, pane: "automation", opened: true, automation: "pending" }).text,
+    /Allow/
+  );
+  assert.match(
+    permissionFixStatus({ granted: false, pane: "automation", opened: true, automation: "denied" }).text,
+    /System Events on/
+  );
 
   for (const pane of ["accessibility", "automation"]) {
     const closed = permissionFixStatus({ granted: false, pane, opened: false });
@@ -985,8 +1047,14 @@ test("permissionFixStatus gives instructions that match the pane", () => {
   }
   // Pane didn't open and the stale entry wasn't cleared: removing it by hand is
   // still the instruction that matters — but never for Automation.
-  assert.match(permissionFixStatus({ granted: false, pane: "accessibility", reset: false, opened: false }).text, /remove it with −/);
-  assert.doesNotMatch(permissionFixStatus({ granted: false, pane: "automation", reset: false, opened: false }).text, /−/);
+  assert.match(
+    permissionFixStatus({ granted: false, pane: "accessibility", reset: false, opened: false }).text,
+    /remove it with −/
+  );
+  assert.doesNotMatch(
+    permissionFixStatus({ granted: false, pane: "automation", reset: false, opened: false }).text,
+    /−/
+  );
 });
 
 test("the refocus check moves on to Automation once Accessibility is on", async () => {
@@ -1007,7 +1075,10 @@ test("the refocus check moves on to Automation once Accessibility is on", async 
   assert.strictEqual(permissionCheckStatus({ granted: true }).cls, "status ok");
   assert.match(permissionCheckStatus({ granted: false, accessibility: true, automation: "pending" }).text, /Allow/);
   assert.match(permissionCheckStatus({ granted: false, accessibility: true, automation: "denied" }).text, /Automation/);
-  assert.strictEqual(permissionCheckStatus({ granted: false, accessibility: true, automation: "error" }).cls, "status err");
+  assert.strictEqual(
+    permissionCheckStatus({ granted: false, accessibility: true, automation: "error" }).cls,
+    "status err"
+  );
 });
 
 // Each Settings refocus asks; an unanswered Automation prompt holds the probe
@@ -1019,7 +1090,9 @@ test("refocus checks that overlap share one probe", async () => {
     accessibilityTrusted: () => true,
     automationStatus: () => {
       probes++;
-      return new Promise((resolve) => { release = resolve; });
+      return new Promise((resolve) => {
+        release = resolve;
+      });
     },
   };
   const first = checkPastePermissions(p);
@@ -1083,7 +1156,10 @@ test("repairPastePermissions clears stale grants once per build, and retries a f
   assert.deepStrictEqual(grantedSince.calls, ["check"]);
 
   // Trusted or not macOS: nothing to do and nothing recorded.
-  for (const [over, trusted] of [[{}, true], [{ platform: "linux" }, false]]) {
+  for (const [over, trusted] of [
+    [{}, true],
+    [{ platform: "linux" }, false],
+  ]) {
     const q = fakeMacPermissions({ trusted });
     const m = fakeMarker();
     assert.strictEqual(await repairPastePermissions({ p: q, marker: m, ...env, ...over }), "not-needed");
@@ -1093,7 +1169,10 @@ test("repairPastePermissions clears stale grants once per build, and retries a f
   // Unpackaged: nothing of ours to reset, but still prompt.
   const dev = fakeMacPermissions({ trusted: false });
   const devMarker = fakeMarker();
-  assert.strictEqual(await repairPastePermissions({ p: dev, marker: devMarker, ...env, packaged: false }), "already-repaired");
+  assert.strictEqual(
+    await repairPastePermissions({ p: dev, marker: devMarker, ...env, packaged: false }),
+    "already-repaired"
+  );
   assert.deepStrictEqual(dev.calls, ["check", "prompt"]);
   assert.strictEqual(devMarker.value, "");
 });
@@ -1107,7 +1186,10 @@ test("automationStatus and resetMacPermission drive osascript and tccutil correc
   assert.strictEqual(await automationStatus({ ...mac, run: async () => "System Events" }), "granted");
   assert.strictEqual(await automationStatus({ ...mac, run: fail({ killed: true }) }), "pending");
   assert.strictEqual(
-    await automationStatus({ ...mac, run: fail({ message: "Not authorized to send Apple events to System Events. (-1743)" }) }),
+    await automationStatus({
+      ...mac,
+      run: fail({ message: "Not authorized to send Apple events to System Events. (-1743)" }),
+    }),
     "denied"
   );
   assert.strictEqual(await automationStatus({ ...mac, run: fail({ message: "boom" }) }), "error");
@@ -1121,7 +1203,10 @@ test("automationStatus and resetMacPermission drive osascript and tccutil correc
   assert.strictEqual(await resetMacPermission("Accessibility", { ...mac, packaged: false, run }), false);
   assert.strictEqual(await resetMacPermission("Accessibility", { platform: "linux", packaged: true, run }), false);
   assert.strictEqual(runs.length, 1);
-  assert.strictEqual(await resetMacPermission("AppleEvents", { ...mac, packaged: true, run: fail({ message: "no" }) }), false);
+  assert.strictEqual(
+    await resetMacPermission("AppleEvents", { ...mac, packaged: true, run: fail({ message: "no" }) }),
+    false
+  );
 });
 
 test("overlapping repair requests share one run", async () => {
@@ -1135,13 +1220,22 @@ test("overlapping repair requests share one run", async () => {
   };
   const marker = fakeMarker();
   let writes = 0;
-  const countingMarker = { read: () => marker.read(), write: (v) => (writes++, marker.write(v)) };
+  const countingMarker = {
+    read: () => marker.read(),
+    write: (v) => {
+      writes++;
+      return marker.write(v);
+    },
+  };
   const env = { p, marker: countingMarker, platform: "darwin", packaged: true, version: "0.32.0" };
   const first = repairPastePermissions(env);
   const second = repairPastePermissions(env);
   release();
   assert.deepStrictEqual(await Promise.all([first, second]), ["repaired", "repaired"]);
-  assert.deepStrictEqual(p.calls.filter((c) => c !== "check"), ["reset:Accessibility", "reset:AppleEvents", "prompt"]);
+  assert.deepStrictEqual(
+    p.calls.filter((c) => c !== "check"),
+    ["reset:Accessibility", "reset:AppleEvents", "prompt"]
+  );
   assert.strictEqual(writes, 1);
 });
 
@@ -1174,7 +1268,11 @@ const keystrokes = (state) => state.args.filter((args) => args[0] === "key");
 
 function onWayland(t) {
   onPlatform(t, "linux");
-  const saved = { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE, PATH: process.env.PATH };
+  const saved = {
+    WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
+    XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE,
+    PATH: process.env.PATH,
+  };
   process.env.WAYLAND_DISPLAY = "wayland-0";
   process.env.XDG_SESSION_TYPE = "wayland";
   process.env.PATH = "/earheart-test-bin";
@@ -1242,7 +1340,10 @@ for (const mode of ["paste", "paste-copy"]) {
     assert.ok(result.info.length <= 32, result.info);
     assert.strictEqual(result.note, undefined);
     assert.strictEqual(result.hint, undefined);
-    assert.ok(state.args.some((args) => args.includes("on run argv")), "the paste script ran");
+    assert.ok(
+      state.args.some((args) => args.includes("on run argv")),
+      "the paste script ran"
+    );
     assert.ok(state.probes.some((probe) => probe.some((a) => /IsSecureEventInputEnabled/.test(a))));
     t.mock.timers.tick(1000);
     await flush();
@@ -1271,11 +1372,18 @@ test("Cancel during the focused-window check sends no keystroke and keeps the re
 // The last await before the keystroke is the takeover check's clipboard read:
 // a Cancel landing there must still stop the keystroke, and plain paste keeps
 // its promise to put the previous clipboard back.
-for (const [platform, setup] of [["linux", onLinuxX11], ["win32", (t) => onPlatform(t, "win32")]]) {
+for (const [platform, setup] of [
+  ["linux", onLinuxX11],
+  ["win32", (t) => onPlatform(t, "win32")],
+]) {
   test(`${platform}: Cancel during the last clipboard check sends no keystroke`, async (t) => {
     setup(t);
     const controller = new AbortController();
-    const { deliver, state, electron } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
+    const { deliver, state, electron } = loadDeliver({
+      trusted: true,
+      tools: ["xdotool", "xprop"],
+      respond: x11Window("firefox"),
+    });
     const pending = deliver("hello", { mode: "paste", restoreClipboard: true, pasteDelayMs: 5 }, controller.signal);
     await flush();
     const { readText } = electron.clipboard;
@@ -1297,9 +1405,15 @@ for (const [platform, setup, tool] of [
   test(`${platform}: Cancel can kill the paste keystroke in flight`, async (t) => {
     setup(t);
     const controller = new AbortController();
-    const { deliver, state } = loadDeliver({ trusted: true, tools: ["xdotool", "xprop"], respond: x11Window("firefox") });
+    const { deliver, state } = loadDeliver({
+      trusted: true,
+      tools: ["xdotool", "xprop"],
+      respond: x11Window("firefox"),
+    });
     await deliver("hello", { mode: "paste-copy", pasteDelayMs: 0 }, controller.signal);
-    const index = state.args.findIndex((args, i) => state.execs[i] === tool && (args[0] === "key" || args.some((a) => /SendWait/.test(a))));
+    const index = state.args.findIndex(
+      (args, i) => state.execs[i] === tool && (args[0] === "key" || args.some((a) => /SendWait/.test(a)))
+    );
     assert.ok(index >= 0, state.execs.join(","));
     assert.strictEqual(state.opts[index]?.signal, controller.signal);
     if (platform === "win32") {
@@ -1323,7 +1437,10 @@ for (const marker of [
   test(`restore keeps a password manager's marker: ${marker.slice(marker.indexOf('"'))}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     onMac(t);
-    const { deliver, state } = loadDeliver({ trusted: true, clip: { text: "hunter2", [marker]: Buffer.from("secret") } });
+    const { deliver, state } = loadDeliver({
+      trusted: true,
+      clip: { text: "hunter2", [marker]: Buffer.from("secret") },
+    });
     await pasteWithRestore(t, deliver, "hello");
     t.mock.timers.tick(1000);
     await flush();
@@ -1350,7 +1467,10 @@ test("restore keeps a marker with no data (macOS ConcealedType is often empty)",
 test("restorePending reports an armed restore until it is settled", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
-  const { deliver, restorePending, settlePendingRestore, state } = loadDeliver({ trusted: true, clip: { text: "mine" } });
+  const { deliver, restorePending, settlePendingRestore, state } = loadDeliver({
+    trusted: true,
+    clip: { text: "mine" },
+  });
   assert.strictEqual(restorePending(), false);
   await pasteWithRestore(t, deliver, "dictated");
   assert.strictEqual(restorePending(), true);
@@ -1367,7 +1487,10 @@ test("a voice command inside the restore window still leaves the user's clipboar
   t.mock.timers.enable({ apis: ["setTimeout"] });
   onMac(t);
   const { createSelectionCapture } = require("../main/commands/selection");
-  const { deliver, snapshotClipboard, restoreSnapshot, settlePendingRestore, electron, state } = loadDeliver({ trusted: true, clip: { text: "mine" } });
+  const { deliver, snapshotClipboard, restoreSnapshot, settlePendingRestore, electron, state } = loadDeliver({
+    trusted: true,
+    clip: { text: "mine" },
+  });
   await pasteWithRestore(t, deliver, "dictated");
   const capture = createSelectionCapture({
     clipboard: electron.clipboard,

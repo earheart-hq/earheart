@@ -60,9 +60,13 @@ test("host: progress messages invoke onProgress without settling the request", a
   const { child, host } = setup();
 
   const seen = [];
-  const promise = host.request("clean", { transcript: "x" }, {
-    onProgress: (p) => seen.push(p),
-  });
+  const promise = host.request(
+    "clean",
+    { transcript: "x" },
+    {
+      onProgress: (p) => seen.push(p),
+    }
+  );
   const { id } = child.sent[0];
 
   child.emit("message", { id, progress: 0.25 });
@@ -89,10 +93,14 @@ test("host: non-numeric progress is dropped without touching the timeout", async
   const { child, host } = setup();
 
   const seen = [];
-  const promise = host.request("clean", {}, {
-    timeoutMs: 30,
-    onProgress: (p) => seen.push(p),
-  });
+  const promise = host.request(
+    "clean",
+    {},
+    {
+      timeoutMs: 30,
+      onProgress: (p) => seen.push(p),
+    }
+  );
   const { id } = child.sent[0];
   child.emit("message", { id, progress: "0.5" });
   child.emit("message", { id, progress: { sneaky: true } });
@@ -118,10 +126,7 @@ test("host: a request times out on silence, and progress resets the clock", asyn
   const { child, host } = setup();
 
   // Silent worker: the request must reject at the deadline.
-  await assert.rejects(
-    host.request("clean", {}, { timeoutMs: 20 }),
-    /timed out/
-  );
+  await assert.rejects(host.request("clean", {}, { timeoutMs: 20 }), /timed out/);
 
   // Progressing worker: each interim message re-arms the timer, so the request
   // survives well past a single timeout window and still resolves. Margins are
@@ -155,7 +160,8 @@ test("host: a timeout retires the wedged worker so later requests reach a fresh 
   await assert.rejects(sibling, (err) => err.code === "ENGINE_EXITED");
   assert.strictEqual(host.busy(), false);
 
-  const fresh = (currentChild = createFakeChild());
+  const fresh = createFakeChild();
+  currentChild = fresh;
   const next = host.request("clean", {});
   assert.strictEqual(fresh.sent.length, 1, "the next request forks a successor");
   fresh.emit("message", { id: fresh.sent[0].id, ok: true, result: "from fresh" });
@@ -194,10 +200,14 @@ test("host: progress re-arms the timeout, it doesn't disable it", async () => {
   // pipeline forever on a worker that emits once and then wedges.
   const { child, host } = setup();
 
-  const promise = host.request("clean", {}, {
-    timeoutMs: 100,
-    onProgress: () => {},
-  });
+  const promise = host.request(
+    "clean",
+    {},
+    {
+      timeoutMs: 100,
+      onProgress: () => {},
+    }
+  );
   const { id } = child.sent[0];
   await new Promise((r) => setTimeout(r, 30)); // well inside the first window
   child.emit("message", { id, progress: 0.1 });
@@ -259,7 +269,9 @@ test("host: stop() resolves only once the killed worker has exited", async () =>
   const { child, host } = setup();
   host.request("ping").catch(() => {});
   let done = false;
-  const stopped = host.stop().then(() => { done = true; });
+  const stopped = host.stop().then(() => {
+    done = true;
+  });
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(done, false, "killed is not yet exited");
   child.emit("exit", 0);
@@ -332,7 +344,8 @@ test("host: a retired worker can't clobber its successor", async () => {
   host.stop(); // idle eviction; the fake kill() leaves `a` able to emit
   assert.strictEqual(exits, 1);
 
-  const b = (currentChild = createFakeChild());
+  const b = createFakeChild();
+  currentChild = b;
   const second = host.request("transcribe", {});
   assert.strictEqual(b.sent.length, 1, "the request went to the successor");
 
@@ -389,7 +402,11 @@ test("host: a worker-reported error keeps its code and name across the process b
   const { child, host } = setup();
   const failed = host.request("clean", {});
   child.emit("message", {
-    id: child.sent[0].id, ok: false, error: "cleanup cancelled", code: "CLEANUP_CANCELLED", name: "AbortError",
+    id: child.sent[0].id,
+    ok: false,
+    error: "cleanup cancelled",
+    code: "CLEANUP_CANCELLED",
+    name: "AbortError",
   });
   await assert.rejects(failed, (err) => {
     assert.strictEqual(err.message, "cleanup cancelled");
@@ -409,7 +426,10 @@ test("host: a worker-reported error keeps only the finite numbers of its params"
   const { child, host } = setup();
   const failed = host.request("clean", {});
   child.emit("message", {
-    id: child.sent[0].id, ok: false, error: "too long", code: "CLEANUP_TOO_LONG",
+    id: child.sent[0].id,
+    ok: false,
+    error: "too long",
+    code: "CLEANUP_TOO_LONG",
     params: { needed: 5000, available: 4096, leak: "sk-secret", big: Infinity, nested: { a: 1 } },
   });
   await assert.rejects(failed, (err) => {
@@ -453,10 +473,15 @@ test("host: crash and timeout diagnostics contain engine identity but no request
     assert.deepStrictEqual(
       { ...fields, uptimeMs: undefined, lastRequest: fields.lastRequest.type },
       {
-        serviceName: "earheart-cleanup", exitCode: 134, exitCodeHex: "0x86",
-        uptimeMs: undefined, lastRequest: "prime-cleanup",
-        requests: ["prime-cleanup"], stderrTail: undefined, cleanupResident: true,
-      },
+        serviceName: "earheart-cleanup",
+        exitCode: 134,
+        exitCodeHex: "0x86",
+        uptimeMs: undefined,
+        lastRequest: "prime-cleanup",
+        requests: ["prime-cleanup"],
+        stderrTail: undefined,
+        cleanupResident: true,
+      }
     );
     assert.ok(fields.uptimeMs >= 0);
     const { host: silent } = setup();
@@ -499,7 +524,11 @@ test("host: a failing describe callback never masks the exit", async () => {
   logger.error = (...args) => errors.push(args);
   try {
     currentChild = createFakeChild();
-    const host = createHost({ describe: () => { throw new Error("nope"); } });
+    const host = createHost({
+      describe: () => {
+        throw new Error("nope");
+      },
+    });
     const request = host.request("ping");
     currentChild.emit("exit", 1);
     await assert.rejects(request, /engine process exited/);

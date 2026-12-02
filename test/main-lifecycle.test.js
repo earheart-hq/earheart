@@ -40,38 +40,36 @@ function makeCfg(overrides = {}) {
  * Load a fresh main/main.js against fakes and wait for its whenReady handler.
  * Every observable side effect lands, in order, in `events`.
  */
-async function loadMain(
-  {
-    argv = [],
-    gotLock = true,
-    cfg = makeCfg(),
-    firstRun = false,
-    occupied = [], // accelerators globalShortcut refuses
-    updatesInit = () => {},
-    notificationsSupported = true,
-    pipelineState = "idle",
-    canCloseCorrection = true,
-    // requestSettingsClose: false = Settings holds unsaved edits and asked its
-    // page; the `onClosed` it was given is kept in settingsCloseThen.
-    canCloseSettings = true,
-    pruned = () => [], // ids a kept-recordings prune (#343) removes
-    ducking = {},
-    sttReadiness = { ok: true },
-    cleanupReadiness = { ok: true },
-    windowsInit = () => {}, // throws to fail startup part-way
-    getSttReadiness = () => sttReadiness, // throws to fail startup late
-    openedAtLogin = false, // macOS: launched by the login item
-    logPath = "/home/u/.config/Earheart/logs/earheart.log",
-    settingsInit = async () => {}, // settings.init(): startup awaits it
-    commandAccelerator = "", // the key main/commands holds
-    // main/commands' applyHotkey binds through the shared globalShortcut fake
-    // (a key this app already holds is refused, as Electron does).
-    bindCommandHotkey = false,
-    loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
-    isPackaged = false,
-    deliver = {}, // overrides for main/output/deliver
-  } = {}
-) {
+async function loadMain({
+  argv = [],
+  gotLock = true,
+  cfg = makeCfg(),
+  firstRun = false,
+  occupied = [], // accelerators globalShortcut refuses
+  updatesInit = () => {},
+  notificationsSupported = true,
+  pipelineState = "idle",
+  canCloseCorrection = true,
+  // requestSettingsClose: false = Settings holds unsaved edits and asked its
+  // page; the `onClosed` it was given is kept in settingsCloseThen.
+  canCloseSettings = true,
+  pruned = () => [], // ids a kept-recordings prune (#343) removes
+  ducking = {},
+  sttReadiness = { ok: true },
+  cleanupReadiness = { ok: true },
+  windowsInit = () => {}, // throws to fail startup part-way
+  getSttReadiness = () => sttReadiness, // throws to fail startup late
+  openedAtLogin = false, // macOS: launched by the login item
+  logPath = "/home/u/.config/Earheart/logs/earheart.log",
+  settingsInit = async () => {}, // settings.init(): startup awaits it
+  commandAccelerator = "", // the key main/commands holds
+  // main/commands' applyHotkey binds through the shared globalShortcut fake
+  // (a key this app already holds is refused, as Electron does).
+  bindCommandHotkey = false,
+  loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
+  isPackaged = false,
+  deliver = {}, // overrides for main/output/deliver
+} = {}) {
   const events = [];
   const settingsCloseThen = [];
   const appHandlers = {};
@@ -188,7 +186,10 @@ async function loadMain(
         win.webContents = new EventEmitter();
         let destroyed = false;
         win.isDestroyed = () => destroyed;
-        win.destroy = () => { destroyed = true; win.emit("closed"); };
+        win.destroy = () => {
+          destroyed = true;
+          win.emit("closed");
+        };
         win.show = () => events.push("palette.show");
         win.focus = () => {};
         return win;
@@ -207,7 +208,10 @@ async function loadMain(
         return canCloseSettings;
       },
       closeCorrection: () => events.push("closeCorrection"),
-      openWizard: () => { wizardOpen = true; events.push("openWizard"); },
+      openWizard: () => {
+        wizardOpen = true;
+        events.push("openWizard");
+      },
       openCorrection: (entry) => events.push(`correct:${entry.text}`),
       sendToSettings: (channel, payload) => events.push(`settings:${channel}:${JSON.stringify(payload ?? null)}`),
     },
@@ -231,7 +235,7 @@ async function loadMain(
       isRecording: () => false,
     },
     "./recordings": {
-      startPruning: (getCfg, onPruned) => {
+      startPruning: (_getCfg, onPruned) => {
         events.push("recordings.startPruning");
         recordingsHooks.onPruned = onPruned;
       },
@@ -251,14 +255,27 @@ async function loadMain(
       discard: () => events.push("pipeline.discard"),
       retryFailedTake: () => events.push("pipeline.retryFailedTake"),
       stopFromEnter: () => events.push("pipeline.stopFromEnter"),
-      onStateChange: (listener) => { stateListener = listener; },
-      onCaptureChange: (listener) => { captureListener = listener; },
-      onSettingsChanged: () => { pipelineSettingsChanged += 1; },
+      onStateChange: (listener) => {
+        stateListener = listener;
+      },
+      onCaptureChange: (listener) => {
+        captureListener = listener;
+      },
+      onSettingsChanged: () => {
+        pipelineSettingsChanged += 1;
+      },
       onOverlayRendererGone: () => {},
     },
     "./usage": { init: () => {} },
-    "./tray": { init: () => events.push("tray.init"), refresh: () => {}, setOpenCommands: open => { openCommands = open; },
-      correctLast: () => { if (state === "idle") events.push("correct:last transcript"); },
+    "./tray": {
+      init: () => events.push("tray.init"),
+      refresh: () => {},
+      setOpenCommands: (open) => {
+        openCommands = open;
+      },
+      correctLast: () => {
+        if (state === "idle") events.push("correct:last transcript");
+      },
     },
     "./ipc": {
       init: (opts) => {
@@ -275,7 +292,11 @@ async function loadMain(
       getCleanupReadiness: () => cleanupReadiness,
       stop: () => events.push("engines.stop"),
     },
-    "./autostart": { apply: () => events.push("autostart.apply"), reconcile: () => events.push("autostart.reconcile"), wasOpenedAtLogin: () => openedAtLogin },
+    "./autostart": {
+      apply: () => events.push("autostart.apply"),
+      reconcile: () => events.push("autostart.reconcile"),
+      wasOpenedAtLogin: () => openedAtLogin,
+    },
     "./mic-probe": { init: () => events.push("micProbe.init") },
     "./ducking": {
       init: () => events.push("ducking.init"),
@@ -318,9 +339,7 @@ async function loadMain(
     },
   };
 
-  const resolved = Object.fromEntries(
-    Object.entries(stubs).map(([spec, exports]) => [resolveFrom(spec), exports])
-  );
+  const resolved = Object.fromEntries(Object.entries(stubs).map(([spec, exports]) => [resolveFrom(spec), exports]));
 
   const originalArgv = process.argv;
   process.argv = [...originalArgv.slice(0, 2), ...argv];
@@ -348,7 +367,9 @@ async function loadMain(
     cfg,
     powerHandlers,
     repairChecks,
-    setPipelineState: (next) => { state = next; },
+    setPipelineState: (next) => {
+      state = next;
+    },
     pipelineSettingsChanged: () => pipelineSettingsChanged,
     updatesSettingsChanged,
     // A save from any writer, as settings.save() reports it.
@@ -481,9 +502,14 @@ test("a healthy launch registers both hotkeys and announces ready", async () => 
   const appUrl = pathToFileURL(path.join(__dirname, "../renderer/overlay.html")).href;
   const decide = (permission, requestingUrl = appUrl) => {
     let granted;
-    permissionHandler()(null, permission, (ok) => {
-      granted = ok;
-    }, { requestingUrl });
+    permissionHandler()(
+      null,
+      permission,
+      (ok) => {
+        granted = ok;
+      },
+      { requestingUrl }
+    );
     return granted;
   };
   assert.strictEqual(decide("media"), true);
@@ -625,7 +651,10 @@ test("a startup failure in a smoke test exits non-zero without a blocking dialog
   });
   assert.ok(!events.some((e) => e.startsWith("errorBox:")), "CI has nobody to click OK");
   assert.ok(events.includes("app.exit:1"), events.join(", "));
-  assert.ok(errors.some((line) => line.includes("startup failed") && line.includes("boom")), errors.join("\n"));
+  assert.ok(
+    errors.some((line) => line.includes("startup failed") && line.includes("boom")),
+    errors.join("\n")
+  );
 });
 
 // macOS ignores the login item's --hidden argument; Electron reports a login
@@ -669,9 +698,14 @@ test("quitting destroys the overlay, then releases hotkeys, engines, updates and
 
   appHandlers["before-quit"]();
   appHandlers["will-quit"]();
-  assert.deepStrictEqual(events, ["destroyOverlay", "unregisterAll", "engines.stop", "updates.dispose", "ducking.close"]);
+  assert.deepStrictEqual(events, [
+    "destroyOverlay",
+    "unregisterAll",
+    "engines.stop",
+    "updates.dispose",
+    "ducking.close",
+  ]);
 });
-
 
 test("the pipeline's capture signal drives ducking, and saving settings refreshes it", async () => {
   const { events, changeCapture, changeSettings, cfg } = await loadMain();
@@ -681,7 +715,12 @@ test("the pipeline's capture signal drives ducking, and saving settings refreshe
   changeCapture(false);
   changeSettings({ ...cfg, recordings: { keep: true } }, cfg);
   // A save also applies kept-recording limits (#343) before ducking refreshes.
-  assert.deepStrictEqual(events, ["ducking.capture:dictation:true", "ducking.capture:dictation:false", "recordings.prune", "ducking.refresh"]);
+  assert.deepStrictEqual(events, [
+    "ducking.capture:dictation:true",
+    "ducking.capture:dictation:false",
+    "recordings.prune",
+    "ducking.refresh",
+  ]);
 });
 
 test("quitting while other audio is lowered waits for the restore, then quits again", async () => {
@@ -692,13 +731,19 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
       holding: () => holding,
       shutdown: (ms) => {
         events.push(`ducking.shutdown:${ms}`);
-        return new Promise((resolve) => { finish = resolve; });
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
       },
     },
   });
   events.length = 0;
   let prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "ducking.shutdown:2000"]);
   holding = false;
@@ -707,7 +752,11 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   // The second pass finds nothing held and lets the quit through.
   prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, false);
 });
 
@@ -722,20 +771,30 @@ test("quitting inside a paste's restore window puts the clipboard back first, th
       settlePendingRestore: () => {
         events.push("deliver.settle");
         pending = false;
-        return new Promise((resolve) => { finish = resolve; });
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
       },
     },
   });
   events.length = 0;
   let prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
   finish();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, false, "the second pass lets the quit through");
 });
 
@@ -762,22 +821,31 @@ test("a clipboard restore that never settles holds the quit only briefly", async
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {
   const key = "CommandOrControl+Alt+C";
   for (const pipelineState of ["idle", "recording", "processing"]) {
-    const { shortcuts, appHandlers, events, ipcInit } = await loadMain({ cfg: makeCfg({ correctHotkey: key }), pipelineState });
+    const { shortcuts, appHandlers, events, ipcInit } = await loadMain({
+      cfg: makeCfg({ correctHotkey: key }),
+      pipelineState,
+    });
     events.length = 0;
     shortcuts.get(key)();
     appHandlers["second-instance"]({}, ["earheart", "--correct-last"]);
-    assert.deepStrictEqual(events, pipelineState === "idle" ? ["correct:last transcript", "correct:last transcript"] : []);
+    assert.deepStrictEqual(
+      events,
+      pipelineState === "idle" ? ["correct:last transcript", "correct:last transcript"] : []
+    );
     assert.strictEqual(ipcInit.canCorrect(), pipelineState === "idle");
     assert.strictEqual(ipcInit.canCopy(), pipelineState !== "processing");
   }
 });
 
-
 test("cancelling quit with an uncopied correction keeps the recording overlay alive", async () => {
   const { events, appHandlers } = await loadMain({ canCloseCorrection: false });
   events.length = 0;
   let prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, true);
   assert.deepStrictEqual(events, []);
 });
@@ -786,7 +854,11 @@ test("quitting with unsaved Settings edits holds the quit, keeps the overlay, an
   const { events, appHandlers, settingsCloseThen } = await loadMain({ canCloseSettings: false });
   events.length = 0;
   let prevented = false;
-  appHandlers["before-quit"]({ preventDefault: () => { prevented = true; } });
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
   assert.strictEqual(prevented, true);
   assert.deepStrictEqual(events, [], "the overlay stays while Settings asks");
   settingsCloseThen.at(-1)();
@@ -795,7 +867,12 @@ test("quitting with unsaved Settings edits holds the quit, keeps the overlay, an
 
 test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
   let callbacks = null;
-  const { events, settingsCloseThen } = await loadMain({ canCloseSettings: false, updatesInit: (cb) => { callbacks = cb; } });
+  const { events, settingsCloseThen } = await loadMain({
+    canCloseSettings: false,
+    updatesInit: (cb) => {
+      callbacks = cb;
+    },
+  });
   events.length = 0;
   assert.strictEqual(callbacks.confirmInstall(), false);
   assert.deepStrictEqual(events, ["closeCorrection"], "only the (clean) correction editor closed");
@@ -806,7 +883,12 @@ test("an update install with unsaved Settings edits waits for the page's answer,
 test("an update install asks about an uncopied correction first, then closes the editor so quit does not ask again", async () => {
   for (const canCloseCorrection of [false, true]) {
     let callbacks = null;
-    const { events } = await loadMain({ canCloseCorrection, updatesInit: (cb) => { callbacks = cb; } });
+    const { events } = await loadMain({
+      canCloseCorrection,
+      updatesInit: (cb) => {
+        callbacks = cb;
+      },
+    });
     events.length = 0;
     assert.strictEqual(callbacks.confirmInstall(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
@@ -871,7 +953,10 @@ for (const platform of ["linux", "win32"]) {
   test(`${platform}: no wake listener is registered`, async (t) => {
     onPlatform(t, platform);
     const { events, powerHandlers } = await loadMain();
-    assert.deepStrictEqual(events.filter((e) => e.startsWith("powerMonitor")), []);
+    assert.deepStrictEqual(
+      events.filter((e) => e.startsWith("powerMonitor")),
+      []
+    );
     assert.deepStrictEqual(Object.keys(powerHandlers), []);
   });
 }
@@ -883,9 +968,9 @@ test("palette hotkey, tray and second instance share the singleton and busy gate
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(rig.events.filter(e => e === "palette.create").length, pipelineState === "idle" ? 1 : 0);
-    assert.equal(rig.events.filter(e => e === "palette.show").length, pipelineState === "idle" ? 1 : 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(rig.events.filter((e) => e === "palette.create").length, pipelineState === "idle" ? 1 : 0);
+    assert.equal(rig.events.filter((e) => e === "palette.show").length, pipelineState === "idle" ? 1 : 0);
     assert.ok(!rig.events.includes("pipeline.toggle"));
   }
 });
@@ -901,11 +986,7 @@ test("cold --palette opens Commands for a returning user; first-run setup wins",
 });
 
 test("Commands refusal never opens Settings without notification support", async () => {
-  for (const options of [
-    { pipelineState: "recording" },
-    { pipelineState: "processing" },
-    { firstRun: true },
-  ]) {
+  for (const options of [{ pipelineState: "recording" }, { pipelineState: "processing" }, { firstRun: true }]) {
     // Keep the real palette and notifier wired by main; disregard startup's
     // separate setup notices before triggering each Commands entry point.
     const rig = await loadMain({ ...options, notificationsSupported: false });
@@ -913,7 +994,7 @@ test("Commands refusal never opens Settings without notification support", async
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepStrictEqual(rig.events, [], JSON.stringify(options));
   }
 });
@@ -937,7 +1018,10 @@ test("enter-to-stop holds Enter only for a live capture and stops once (#338)", 
   events.length = 0;
   shortcuts.get("Enter")();
   assert.ok(!shortcuts.has("Enter"), "released as the stop is requested");
-  assert.deepStrictEqual(events.filter((e) => e.startsWith("pipeline.stop")), ["pipeline.stopFromEnter"]);
+  assert.deepStrictEqual(
+    events.filter((e) => e.startsWith("pipeline.stop")),
+    ["pipeline.stopFromEnter"]
+  );
 
   changeCapture(true); // a settings save or resume must not re-arm a spent take
   assert.ok(!shortcuts.has("Enter"));
@@ -1069,7 +1153,11 @@ test("only a change to the update preferences re-arms the updater", async () => 
   updatesSettingsChanged.length = 0;
   const bookkeeping = { ...cfg, updates: { ...cfg.updates, lastSeenVersion: "0.0.1" } };
   changeSettings(bookkeeping, cfg);
-  assert.strictEqual(updatesSettingsChanged.length, 0, "the updater's own bookkeeping save doesn't restart its schedule");
+  assert.strictEqual(
+    updatesSettingsChanged.length,
+    0,
+    "the updater's own bookkeeping save doesn't restart its schedule"
+  );
   changeSettings({ ...cfg, updates: { ...cfg.updates, autoCheck: !cfg.updates?.autoCheck } }, cfg);
   assert.strictEqual(updatesSettingsChanged.length, 1);
 });
@@ -1079,7 +1167,13 @@ test("only a change to the update preferences re-arms the updater", async () => 
 test("a settings file moved aside at load is announced with its backup path", async () => {
   const backup = "/home/u/.config/Earheart/settings.json.corrupt-1";
   const { notices } = await loadMain({ loadProblem: { reason: "corrupt", backup } });
-  assert.ok(notices.some((note) => note.body?.includes(backup)), JSON.stringify(notices));
+  assert.ok(
+    notices.some((note) => note.body?.includes(backup)),
+    JSON.stringify(notices)
+  );
   const quiet = await loadMain();
-  assert.ok(!quiet.notices.some((note) => /settings could not be read/.test(note.title)), JSON.stringify(quiet.notices));
+  assert.ok(
+    !quiet.notices.some((note) => /settings could not be read/.test(note.title)),
+    JSON.stringify(quiet.notices)
+  );
 });

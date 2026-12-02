@@ -19,7 +19,9 @@ function readyNotice(hotkey) {
   const combo = prettyHotkey(hotkey);
   return {
     title: t("notice.ready.title"),
-    body: combo ? t("notice.ready.pressHotkey", { hotkey: combo }) : t(trayOrMenuBar({ tray: "notice.ready.openTray", menuBar: "notice.ready.openMenuBar" })),
+    body: combo
+      ? t("notice.ready.pressHotkey", { hotkey: combo })
+      : t(trayOrMenuBar({ tray: "notice.ready.openTray", menuBar: "notice.ready.openMenuBar" })),
   };
 }
 
@@ -162,7 +164,15 @@ function startupDownloads({ smokeTest, firstRun, sttReadiness, cleanupReadiness 
  * (pipeline.onCleanupDownloaded), and a failed one is only logged: cleanup is
  * optional and the first dictation without it says so. Never rejects.
  */
-async function runStartupDownloads({ plan, download, notify, logger, hotkey, hotkeyOk = true, isSelected = /** @type {(item: { kind: string, modelId: string }) => boolean} */ (() => true) }) {
+async function runStartupDownloads({
+  plan,
+  download,
+  notify,
+  logger,
+  hotkey,
+  hotkeyOk = true,
+  isSelected = /** @type {(item: { kind: string, modelId: string }) => boolean} */ (() => true),
+}) {
   const results = [];
   for (const item of plan) {
     // Settings may change while the preceding download is in flight.

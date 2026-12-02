@@ -82,7 +82,10 @@ test("usage: a take adds one take, its words and its duration, to today and the 
     days: { "2026-11-05": { takes: 2, words: 20, speechMs: 10000 } },
   });
   if (process.platform !== "win32") assert.strictEqual(fs.statSync(path.join(dir, "usage.json")).mode & 0o777, 0o600);
-  assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp")), []);
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((n) => n.endsWith(".tmp")),
+    []
+  );
 });
 
 test("usage: the file holds counts only, never text", async (t) => {
@@ -147,7 +150,10 @@ test("usage: summarize — empty, no speech time, slower than typing, the baseli
   assert.strictEqual(fast.avgWpm, 120);
   assert.strictEqual(fast.timeSavedMs, 120000);
   // At 60 WPM typing takes 2 min: 1 min saved.
-  assert.strictEqual(pure.summarize(state({ takes: 2, words: 120, speechMs: 60000 }), { now, typingWpm: 60 }).timeSavedMs, 60000);
+  assert.strictEqual(
+    pure.summarize(state({ takes: 2, words: 120, speechMs: 60000 }), { now, typingWpm: 60 }).timeSavedMs,
+    60000
+  );
 
   // Speaking slower than typing never shows a negative saving.
   const slow = pure.summarize(state({ takes: 1, words: 10, speechMs: 60000 }), { now });
@@ -156,7 +162,10 @@ test("usage: summarize — empty, no speech time, slower than typing, the baseli
 
   // The baseline is clamped to 10–200 and defaults to 40.
   assert.strictEqual(pure.summarize(state({ takes: 0, words: 0, speechMs: 0 }), { now, typingWpm: 5 }).typingWpm, 10);
-  assert.strictEqual(pure.summarize(state({ takes: 0, words: 0, speechMs: 0 }), { now, typingWpm: 900 }).typingWpm, 200);
+  assert.strictEqual(
+    pure.summarize(state({ takes: 0, words: 0, speechMs: 0 }), { now, typingWpm: 900 }).typingWpm,
+    200
+  );
   assert.strictEqual(pure.summarize(state({ takes: 0, words: 0, speechMs: 0 }), { now, typingWpm: NaN }).typingWpm, 40);
 });
 
@@ -165,12 +174,21 @@ test("usage: the last N days are zero-filled, newest first", () => {
   const state = {
     since: "2026-11-01",
     totals: { takes: 3, words: 30, speechMs: 9000 },
-    days: { "2026-11-05": { takes: 1, words: 10, speechMs: 3000 }, "2026-11-01": { takes: 2, words: 20, speechMs: 6000 } },
+    days: {
+      "2026-11-05": { takes: 1, words: 10, speechMs: 3000 },
+      "2026-11-01": { takes: 2, words: 20, speechMs: 6000 },
+    },
     readOnly: false,
   };
   const s = pure.summarize(state, { now, days: 14 });
   assert.strictEqual(s.days.length, 14);
-  assert.deepStrictEqual(s.days.map((d) => d.date).slice(0, 5), ["2026-11-05", "2026-11-04", "2026-11-03", "2026-11-02", "2026-11-01"]);
+  assert.deepStrictEqual(s.days.map((d) => d.date).slice(0, 5), [
+    "2026-11-05",
+    "2026-11-04",
+    "2026-11-03",
+    "2026-11-02",
+    "2026-11-01",
+  ]);
   assert.strictEqual(s.days[1].takes, 0);
   assert.strictEqual(s.days[4].words, 20);
   assert.strictEqual(s.days[13].date, "2026-10-23");
@@ -178,7 +196,12 @@ test("usage: the last N days are zero-filled, newest first", () => {
 
 test("usage: streaks — today and yesterday, a gap, today not yet dictated, the longest", () => {
   const day = (takes = 1) => ({ takes, words: 1, speechMs: 1000 });
-  const state = (keys) => ({ since: null, totals: { takes: 1, words: 1, speechMs: 1000 }, days: Object.fromEntries(keys.map((k) => [k, day()])), readOnly: false });
+  const state = (keys) => ({
+    since: null,
+    totals: { takes: 1, words: 1, speechMs: 1000 },
+    days: Object.fromEntries(keys.map((k) => [k, day()])),
+    readOnly: false,
+  });
   const streak = (keys, now) => pure.summarize(state(keys), { now }).streak;
 
   assert.deepStrictEqual(streak(["2026-11-04", "2026-11-05"], at(2026, 11, 5)), { current: 2, longest: 2 });
@@ -213,16 +236,26 @@ test("usage: addDays steps calendar days; isDayKey rejects impossible dates", ()
 // the rest of this suite.
 function inZone(tz, code) {
   const script = `const u = require(${JSON.stringify(USAGE)}); const out = (${code})(u); process.stdout.write(JSON.stringify(out));`;
-  const run = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", env: { ...process.env, TZ: tz }, timeout: 20000 });
+  const run = spawnSync(process.execPath, ["-e", script], {
+    encoding: "utf8",
+    env: { ...process.env, TZ: tz },
+    timeout: 20000,
+  });
   assert.strictEqual(run.status, 0, run.stderr);
   return JSON.parse(run.stdout);
 }
 
 test("usage: days are the LOCAL date, not the UTC one", () => {
   // 12:00 UTC on 5 Nov is 01:00 on 6 Nov in Auckland (UTC+13).
-  assert.strictEqual(inZone("Pacific/Auckland", `(u) => u.localDayKey(new Date("2026-11-05T12:00:00Z"))`), "2026-11-06");
+  assert.strictEqual(
+    inZone("Pacific/Auckland", `(u) => u.localDayKey(new Date("2026-11-05T12:00:00Z"))`),
+    "2026-11-06"
+  );
   // 04:30 UTC on 6 Nov is 23:30 on 5 Nov in New York (UTC-5).
-  assert.strictEqual(inZone("America/New_York", `(u) => u.localDayKey(new Date("2026-11-06T04:30:00Z"))`), "2026-11-05");
+  assert.strictEqual(
+    inZone("America/New_York", `(u) => u.localDayKey(new Date("2026-11-06T04:30:00Z"))`),
+    "2026-11-05"
+  );
 });
 
 test("usage: a streak survives the 23 h and 25 h days of a DST change", () => {
@@ -242,8 +275,16 @@ test("usage: a streak survives the 23 h and 25 h days of a DST change", () => {
       return out;
     }`
   );
-  assert.deepStrictEqual(result.spring, { streak: { current: 3, longest: 3 }, days: ["2026-03-09", "2026-03-08", "2026-03-07"], today: "2026-03-09" });
-  assert.deepStrictEqual(result.fall, { streak: { current: 3, longest: 3 }, days: ["2026-11-02", "2026-11-01", "2026-10-31"], today: "2026-11-02" });
+  assert.deepStrictEqual(result.spring, {
+    streak: { current: 3, longest: 3 },
+    days: ["2026-03-09", "2026-03-08", "2026-03-07"],
+    today: "2026-03-09",
+  });
+  assert.deepStrictEqual(result.fall, {
+    streak: { current: 3, longest: 3 },
+    days: ["2026-11-02", "2026-11-01", "2026-10-31"],
+    today: "2026-11-02",
+  });
 });
 
 test("usage: counts survive a restart and keep counting with History off", async (t) => {
@@ -269,7 +310,12 @@ test("usage: reset empties the counts, starts from today, and stays empty after 
   assert.deepStrictEqual(usage.reset(at(2026, 11, 5)), { ok: true });
   await flush();
   assert.deepStrictEqual(changes, ["changed", "changed"]);
-  assert.deepStrictEqual(readFile(dir), { version: 1, since: "2026-11-05", totals: { takes: 0, words: 0, speechMs: 0 }, days: {} });
+  assert.deepStrictEqual(readFile(dir), {
+    version: 1,
+    since: "2026-11-05",
+    totals: { takes: 0, words: 0, speechMs: 0 },
+    days: {},
+  });
   const again = usage.reload().summary({ now: at(2026, 11, 5) });
   assert.deepStrictEqual(again.totals, { takes: 0, words: 0, speechMs: 0 });
   assert.strictEqual(again.since, "2026-11-05");
@@ -295,7 +341,10 @@ test("usage: a reset the disk refuses keeps the counts and says why", async (t) 
   assert.deepStrictEqual(result, { ok: false, error: "EACCES" });
   assert.strictEqual(usage.summary().totals.takes, 1, "memory not cleared");
   assert.strictEqual(fs.readFileSync(path.join(dir, "usage.json"), "utf8"), before);
-  assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp")), []);
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((n) => n.endsWith(".tmp")),
+    []
+  );
 });
 
 test("usage: a write failure is logged, never thrown at the caller", async (t) => {
@@ -361,7 +410,13 @@ test("usage: an old or hand-edited file is sanitized field by field and saved as
 test("usage: a newer version's file is shown but never counted into or overwritten", async (t) => {
   const dir = tmpDir(t);
   const file = path.join(dir, "usage.json");
-  const body = JSON.stringify({ version: 2, since: "2026-01-01", totals: { takes: 9, words: 90, speechMs: 60000 }, days: {}, extra: { x: 1 } });
+  const body = JSON.stringify({
+    version: 2,
+    since: "2026-01-01",
+    totals: { takes: 9, words: 90, speechMs: 60000 },
+    days: {},
+    extra: { x: 1 },
+  });
   fs.writeFileSync(file, body);
   const usage = loadUsage(t, dir);
   assert.strictEqual(usage.record({ takeId: 1, words: 5, speechMs: 1000 }), false);
@@ -394,7 +449,12 @@ test("usage: at most 3660 day buckets are kept, oldest dropped, totals unchanged
     days[key] = { takes: 1, words: 1, speechMs: 1000 };
     key = pure.addDays(key, 1);
   }
-  const state = pure.sanitize({ version: 1, since: "2016-01-01", totals: { takes: 3700, words: 3700, speechMs: 3700000 }, days });
+  const state = pure.sanitize({
+    version: 1,
+    since: "2016-01-01",
+    totals: { takes: 3700, words: 3700, speechMs: 3700000 },
+    days,
+  });
   const kept = Object.keys(state.days).sort();
   assert.strictEqual(kept.length, pure.MAX_DAYS);
   assert.strictEqual(kept[0], pure.addDays("2016-01-01", 40));
@@ -403,7 +463,10 @@ test("usage: at most 3660 day buckets are kept, oldest dropped, totals unchanged
 
   // And a record past the bound drops the oldest live.
   const dir = tmpDir(t);
-  fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ version: 1, since: "2016-01-01", totals: state.totals, days: state.days }));
+  fs.writeFileSync(
+    path.join(dir, "usage.json"),
+    JSON.stringify({ version: 1, since: "2016-01-01", totals: state.totals, days: state.days })
+  );
   const usage = loadUsage(t, dir);
   usage.record({ takeId: 1, words: 1, speechMs: 1000, now: at(2027, 1, 1) });
   await flush();
@@ -424,9 +487,21 @@ test("usage: a listener that throws doesn't stop the count", (t) => {
 test("usage: main/usage.js has no network access", () => {
   const source = fs.readFileSync(USAGE, "utf8");
   const required = [...new Set([...source.matchAll(/require\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]))].sort();
-  assert.deepStrictEqual(required, ["./ipc-guard", "./settings", "./util/atomic-write", "./util/logger", "./windows", "electron", "node:fs", "node:path"]);
+  assert.deepStrictEqual(required, [
+    "./ipc-guard",
+    "./settings",
+    "./util/atomic-write",
+    "./util/logger",
+    "./windows",
+    "electron",
+    "node:fs",
+    "node:path",
+  ]);
   // The shared atomic write is file I/O only.
   const helper = fs.readFileSync(require.resolve("../main/util/atomic-write"), "utf8");
-  assert.deepStrictEqual([...helper.matchAll(/require\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]).sort(), ["node:fs", "node:path"]);
+  assert.deepStrictEqual([...helper.matchAll(/require\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]).sort(), [
+    "node:fs",
+    "node:path",
+  ]);
   assert.doesNotMatch(source, /\bfetch\s*\(|\bnet\b\.|XMLHttpRequest|WebSocket/);
 });

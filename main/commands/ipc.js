@@ -40,13 +40,20 @@ function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, clo
   // The card asks for the current command when it loads (a push sent before
   // its page was ready is lost), so get has no id to name yet.
   ipcMain.handle("command:get", (event) =>
-    isCommandSender(event?.sender) ? { ok: true, view: session.peek() } : REJECTED);
-  ipcMain.handle("command:stop", guarded((id) => session.stop(id)));
-  ipcMain.handle("command:cancel", guarded((id) => {
-    const result = session.cancel(id);
-    closeWindow();
-    return result;
-  }));
+    isCommandSender(event?.sender) ? { ok: true, view: session.peek() } : REJECTED
+  );
+  ipcMain.handle(
+    "command:stop",
+    guarded((id) => session.stop(id))
+  );
+  ipcMain.handle(
+    "command:cancel",
+    guarded((id) => {
+      const result = session.cancel(id);
+      closeWindow();
+      return result;
+    })
+  );
   // Closing always closes, whichever command the card thinks it shows.
   ipcMain.handle("command:close", (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
@@ -54,10 +61,22 @@ function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, clo
     closeWindow();
     return { ok: true };
   });
-  ipcMain.handle("command:retry", guarded((id) => session.retry(id)));
-  ipcMain.handle("command:restart", guarded((id) => session.restart(id)));
-  ipcMain.handle("command:apply", guarded((id) => session.apply(id)));
-  ipcMain.handle("command:copy", guarded((id) => session.copy(id)));
+  ipcMain.handle(
+    "command:retry",
+    guarded((id) => session.retry(id))
+  );
+  ipcMain.handle(
+    "command:restart",
+    guarded((id) => session.restart(id))
+  );
+  ipcMain.handle(
+    "command:apply",
+    guarded((id) => session.apply(id))
+  );
+  ipcMain.handle(
+    "command:copy",
+    guarded((id) => session.copy(id))
+  );
 }
 
 module.exports = { registerCommandIpc, REJECTED, INVALID };

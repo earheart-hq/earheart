@@ -6,7 +6,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 
-const { parseArgs, pickSentences, score, judgePieces, prefixBaseline, markdown } = require("../scripts/eval-long-decode");
+const {
+  parseArgs,
+  pickSentences,
+  score,
+  judgePieces,
+  prefixBaseline,
+  markdown,
+} = require("../scripts/eval-long-decode");
 
 const GATE = { shortWer: 0.05, cap: 60, minRatio: 0.95, maxWerOverShort: 0.03 };
 const good = { hypWords: 900, ratio: 0.99, wer: 0.06, maxPieceSec: 58, failedPieces: 0, alive: true };
@@ -29,15 +36,36 @@ test("eval-long-decode: every way a pieces run can fail is reported", () => {
   ];
   for (const [change, reason] of cases) {
     const reasons = judgePieces({ ...good, ...change }, GATE);
-    assert.ok(reasons.some((r) => reason.test(r)), `${JSON.stringify(change)} → ${JSON.stringify(reasons)}`);
+    assert.ok(
+      reasons.some((r) => reason.test(r)),
+      `${JSON.stringify(change)} → ${JSON.stringify(reasons)}`
+    );
   }
 });
 
 test("eval-long-decode: sentences are distinct, one gender, in order, up to the target", () => {
-  const row = (sentenceId, gender, sec) => ({ sentenceId, gender, numSamples: sec * 16000, raw: sentenceId, file: `${sentenceId}.wav` });
-  const rows = [row("a", "FEMALE", 10), row("a", "FEMALE", 10), row("b", "MALE", 10), row("c", "FEMALE", 10), row("d", "FEMALE", 10)];
-  assert.deepStrictEqual(pickSentences(rows, 15).map((r) => r.sentenceId), ["a", "c"]);
-  assert.deepStrictEqual(pickSentences(rows, 1000).map((r) => r.sentenceId), ["a", "c", "d"]);
+  const row = (sentenceId, gender, sec) => ({
+    sentenceId,
+    gender,
+    numSamples: sec * 16000,
+    raw: sentenceId,
+    file: `${sentenceId}.wav`,
+  });
+  const rows = [
+    row("a", "FEMALE", 10),
+    row("a", "FEMALE", 10),
+    row("b", "MALE", 10),
+    row("c", "FEMALE", 10),
+    row("d", "FEMALE", 10),
+  ];
+  assert.deepStrictEqual(
+    pickSentences(rows, 15).map((r) => r.sentenceId),
+    ["a", "c"]
+  );
+  assert.deepStrictEqual(
+    pickSentences(rows, 1000).map((r) => r.sentenceId),
+    ["a", "c", "d"]
+  );
 });
 
 test("eval-long-decode: score counts words after normalisation", () => {
@@ -139,7 +167,15 @@ test("eval-long-decode: a dictation recording keeps every clip's audio, adds onl
 });
 
 test("eval-long-decode: the table names the recording and marks the before run informational", () => {
-  const row = { audioSec: 155.2, baseline: { wer: 0.042, clips: 15 }, pieces: 24, maxPieceSec: 11, ratio: 0.99, wer: 0.051, reasons: [] };
+  const row = {
+    audioSec: 155.2,
+    baseline: { wer: 0.042, clips: 15 },
+    pieces: 24,
+    maxPieceSec: 11,
+    ratio: 0.99,
+    wer: 0.051,
+    reasons: [],
+  };
   const md = markdown({
     model: "m",
     runs: [
@@ -149,7 +185,11 @@ test("eval-long-decode: the table names the recording and marks the before run i
     ],
   }).split("\n");
   assert.match(md[2], /^\| recording \| audio \|/);
-  assert.match(md[4], /^\| dictation \| 155\.2 s .*\| every pause \+ ≤ 20 s cap \| 67 .*\| \(before\) \|$/, "before never gates, whatever it measured");
+  assert.match(
+    md[4],
+    /^\| dictation \| 155\.2 s .*\| every pause \+ ≤ 20 s cap \| 67 .*\| \(before\) \|$/,
+    "before never gates, whatever it measured"
+  );
   assert.match(md[5], /^\| dictation \| .*\| pauses \+ ≤ 20 s cap \| .*\| pass \|$/);
   assert.match(md[6], /^\| read \| /, "no corpus means the read recordings");
 });

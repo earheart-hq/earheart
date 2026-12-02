@@ -132,10 +132,7 @@ function main() {
   function deepMerge(base, override) {
     const out = { ...base };
     for (const [k, v] of Object.entries(override || {})) {
-      out[k] =
-        v && typeof v === "object" && !Array.isArray(v)
-          ? deepMerge(base[k] || {}, v)
-          : v;
+      out[k] = v && typeof v === "object" && !Array.isArray(v) ? deepMerge(base[k] || {}, v) : v;
     }
     return out;
   }
@@ -148,9 +145,7 @@ function main() {
 
   app.whenReady().then(async () => {
     try {
-      session.defaultSession.setPermissionRequestHandler((wc, permission, cb) =>
-        cb(true)
-      );
+      session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
 
       const windows = require("../main/windows");
       windows.init(); // the overlay's drag/resize handlers, as main.js does
@@ -177,7 +172,7 @@ function main() {
       // to diagnose where the silence-aware commit lands in real captures.
       if (argv["debug-chunks"]) {
         const { wavToFloat32 } = require("../main/util/wav");
-        ipcMain.on("audio:partial", (event, { seq, final, fromSample, wav }) => {
+        ipcMain.on("audio:partial", (_event, { seq, final, fromSample, wav }) => {
           if (!final) return;
           const { samples } = wavToFloat32(Buffer.from(wav));
           let sum = 0;
@@ -191,7 +186,7 @@ function main() {
             `[e2e-chunks] commit seq=${seq} from=${fromSample} frames=${samples.length} rms=${rms.toFixed(4)} tailRms=${Math.sqrt(tsum / tw).toFixed(4)}`
           );
         });
-        ipcMain.on("audio:captured", (event, { sid, wav }) => {
+        ipcMain.on("audio:captured", (_event, { sid, wav }) => {
           const f = path.join(userData, `captured-${sid}.wav`);
           fs.writeFileSync(f, Buffer.from(wav));
           console.log(`[e2e-chunks] captured wav saved: ${f}`);
@@ -247,16 +242,13 @@ function main() {
         await sleep(1500);
       }
 
-      fs.writeFileSync(
-        path.join(userData, "e2e-results.json"),
-        JSON.stringify(results, null, 2)
-      );
+      fs.writeFileSync(path.join(userData, "e2e-results.json"), JSON.stringify(results, null, 2));
       console.log(`[e2e] RESULTS ${JSON.stringify(results.map(({ raw, text, ...r }) => r))}`);
       console.log(`[e2e] transcripts in ${path.join(userData, "e2e-results.json")}`);
       windows.destroyOverlay();
       app.exit(0);
     } catch (err) {
-      console.error("[e2e] failed:", (err && err.stack) || err);
+      console.error("[e2e] failed:", err?.stack || err);
       app.exit(1);
     }
   });

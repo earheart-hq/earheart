@@ -33,8 +33,10 @@ function foldChar(ch) {
   let folded = FOLDED.get(ch);
   if (folded !== undefined) return folded;
   const same = new RegExp(`^${escapeRegExp(ch)}$`, "iu");
-  folded = [ch.toUpperCase().toLowerCase(), ch.toLowerCase()]
-    .find((candidate) => [...candidate].length === 1 && same.test(candidate)) ?? ch;
+  folded =
+    [ch.toUpperCase().toLowerCase(), ch.toLowerCase()].find(
+      (candidate) => [...candidate].length === 1 && same.test(candidate)
+    ) ?? ch;
   FOLDED.set(ch, folded);
   return folded;
 }
@@ -142,12 +144,16 @@ function checkAliasWithIndex(index, heard, term) {
   const heardOwner = index.owned.get(key);
   consider(heardOwner, 0, () => aliasesI18n().t("vocab.alias.heardOwned", { heard: checked.heard, owner: heardOwner }));
   for (const other of index.termOwners.get(key) ?? []) {
-    consider(other, 1, () => aliasesI18n().t("vocab.alias.termClash", { heard: checked.heard, term: canonical, other }));
+    consider(other, 1, () =>
+      aliasesI18n().t("vocab.alias.termClash", { heard: checked.heard, term: canonical, other })
+    );
   }
   // The other direction: a spelling that is itself replaced would undo
   // the user's own correction the next time they say it right.
   const canonicalOwner = index.owned.get(canonicalKey);
-  consider(canonicalOwner, 2, () => aliasesI18n().t("vocab.alias.termReplaced", { term: canonical, owner: canonicalOwner }));
+  consider(canonicalOwner, 2, () =>
+    aliasesI18n().t("vocab.alias.termReplaced", { term: canonical, owner: canonicalOwner })
+  );
   if (clash) throw new Error(clash.message());
   return { key, heard: checked.heard, term: canonical };
 }
@@ -282,7 +288,9 @@ function rememberAlias(records, heard, term) {
 // The Settings textarea: one canonical term per line, its heard forms first.
 //   air heart, ear heart -> Earheart
 function formatAliases(records) {
-  return normalizeAliases(records).map((r) => `${r.heard.join(", ")} -> ${r.term}`).join("\n");
+  return normalizeAliases(records)
+    .map((r) => `${r.heard.join(", ")} -> ${r.term}`)
+    .join("\n");
 }
 
 // Parse the textarea back into records. Throws, naming the line, on anything
@@ -343,7 +351,8 @@ const WORD = "[\\p{L}\\p{M}\\p{N}_]";
 // look like paths (anything with a slash or backslash, or starting with ~).
 // Inline code follows CommonMark: a run of N backticks closes only at the
 // next run of exactly N, so ``a `b` c`` is one span.
-const PROTECTED = /```[\s\S]*?(?:```|$)|(?<!`)(`{1,2})(?!`)[^\n]*?(?<!`)\1(?!`)|\b[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+|[^\s`]*[\\/][^\s`]*|~[^\s`]*/giu;
+const PROTECTED =
+  /```[\s\S]*?(?:```|$)|(?<!`)(`{1,2})(?!`)[^\n]*?(?<!`)\1(?!`)|\b[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+|[^\s`]*[\\/][^\s`]*|~[^\s`]*/giu;
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -376,7 +385,9 @@ function compileAliasMatcher(records) {
   }
   // One capture group per heard form, longest first: the group that matched
   // names the term, so lookup can't disagree with the matcher's own folding.
-  const ordered = [...pairs].sort((a, b) => b.heard.length - a.heard.length || (a.heard < b.heard ? -1 : a.heard > b.heard ? 1 : 0));
+  const ordered = [...pairs].sort(
+    (a, b) => b.heard.length - a.heard.length || (a.heard < b.heard ? -1 : a.heard > b.heard ? 1 : 0)
+  );
   const alternatives = ordered.map((p) => `(${p.heard.split(" ").map(escapeRegExp).join("\\s+")})`);
   const compiled = {
     ordered,

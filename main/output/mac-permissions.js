@@ -9,12 +9,10 @@ const { OSASCRIPT } = require("../util/system-tools");
 // Deep link to System Settings ▸ Privacy & Security ▸ Accessibility. The URL is
 // unchanged across the old System Preferences and the new System Settings, so it
 // resolves on modern macOS (Ventura+).
-const ACCESSIBILITY_PANE_URL =
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+const ACCESSIBILITY_PANE_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 // Privacy & Security ▸ Automation: where a denied "control System Events"
 // decision is undone.
-const AUTOMATION_PANE_URL =
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
+const AUTOMATION_PANE_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
 
 // Probe System Events without sending a keystroke.
 const PROBE_SCRIPT = 'tell application "System Events" to get name';
@@ -250,8 +248,7 @@ async function runPastePermissionRepair({
   // chased from here: resetting it blind could revoke a grant the user has
   // since given. That paste fails with -1743, whose note sends the user to
   // Fix, which resets Automation only on a confirmed denial.
-  const reset =
-    (await p.resetMacPermission(TCC_ACCESSIBILITY)) && (await p.resetMacPermission(TCC_APPLE_EVENTS));
+  const reset = (await p.resetMacPermission(TCC_ACCESSIBILITY)) && (await p.resetMacPermission(TCC_APPLE_EVENTS));
   if (reset) {
     marker.write(version);
     logger.info(`cleared stale auto-paste permissions for ${version}`);

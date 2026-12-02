@@ -24,7 +24,10 @@ test("stt-eval: cardinals, years, and the number shapes N3 models", () => {
   assert.strictEqual(e.intToWords(330117), "three hundred thirty thousand one hundred seventeen");
   // The scale table must reach every safe integer: a bare 16-digit run used to
   // feed quotients of 1000+ into the under-a-thousand speller.
-  assert.strictEqual(e.intToWords(999999999999999), "nine hundred ninety nine trillion nine hundred ninety nine billion nine hundred ninety nine million nine hundred ninety nine thousand nine hundred ninety nine");
+  assert.strictEqual(
+    e.intToWords(999999999999999),
+    "nine hundred ninety nine trillion nine hundred ninety nine billion nine hundred ninety nine million nine hundred ninety nine thousand nine hundred ninety nine"
+  );
   assert.strictEqual(e.intToWords(1e15), "one quadrillion");
   assert.strictEqual(
     e.intToWords(Number.MAX_SAFE_INTEGER),
@@ -88,7 +91,14 @@ test("stt-eval: each normalisation stage does one thing and can be switched off"
   assert.deepStrictEqual(e.normalise(text, { lowercase: false }), ["it's", "twenty", "percent", "Done"]);
   assert.deepStrictEqual(e.normalise(text, { numbers: false }), ["it's", "20", "done"]);
   assert.deepStrictEqual(e.normalise(text, { fillers: false }), ["um", "it's", "twenty", "percent", "done"]);
-  assert.deepStrictEqual(e.normalise(text, { punctuation: false }), ['"um,', "it's", "twenty", "percent", "-", 'done."']);
+  assert.deepStrictEqual(e.normalise(text, { punctuation: false }), [
+    '"um,',
+    "it's",
+    "twenty",
+    "percent",
+    "-",
+    'done."',
+  ]);
   // Verbatim keeps case and punctuation: only N0 (typography) and N5 run.
   assert.deepStrictEqual(e.normalise(text, e.VERBATIM), ['"Um,', "it's", "20%", "-", 'Done."']);
 });
@@ -115,20 +125,29 @@ test("stt-eval: WER identity, empty hypothesis, and hand-worked edits", () => {
   assert.deepStrictEqual(e.editCounts(ref, []), { sub: 0, del: 6, ins: 0, ref: 6, errors: 6 });
   assert.deepStrictEqual(e.editCounts([], ["a", "b"]), { sub: 0, del: 0, ins: 2, ref: 0, errors: 2 });
   // one substitution
-  assert.deepStrictEqual(
-    e.editCounts(ref, ["the", "dog", "sat", "on", "the", "mat"]),
-    { sub: 1, del: 0, ins: 0, ref: 6, errors: 1 }
-  );
+  assert.deepStrictEqual(e.editCounts(ref, ["the", "dog", "sat", "on", "the", "mat"]), {
+    sub: 1,
+    del: 0,
+    ins: 0,
+    ref: 6,
+    errors: 1,
+  });
   // one deletion
-  assert.deepStrictEqual(
-    e.editCounts(ref, ["the", "cat", "on", "the", "mat"]),
-    { sub: 0, del: 1, ins: 0, ref: 6, errors: 1 }
-  );
+  assert.deepStrictEqual(e.editCounts(ref, ["the", "cat", "on", "the", "mat"]), {
+    sub: 0,
+    del: 1,
+    ins: 0,
+    ref: 6,
+    errors: 1,
+  });
   // one insertion
-  assert.deepStrictEqual(
-    e.editCounts(ref, ["the", "cat", "sat", "down", "on", "the", "mat"]),
-    { sub: 0, del: 0, ins: 1, ref: 6, errors: 1 }
-  );
+  assert.deepStrictEqual(e.editCounts(ref, ["the", "cat", "sat", "down", "on", "the", "mat"]), {
+    sub: 0,
+    del: 0,
+    ins: 1,
+    ref: 6,
+    errors: 1,
+  });
   // A shuffled hypothesis of the same words is mostly wrong.
   const shuffled = ["mat", "the", "on", "sat", "cat", "the"];
   assert.ok(e.editCounts(ref, shuffled).errors >= 4);
@@ -227,10 +246,10 @@ test("stt-eval: Q5/Q7 long-form guard is relative to the default", () => {
   const base300 = { wordRatio: 0.45, wer: 0.58 };
   const clip = (label, wordRatio, wer, base, error) => ({ label, wordRatio, wer, base, ...(error ? { error } : {}) });
   // Matching the default's own long-buffer loss is compatible.
-  assert.deepStrictEqual(
-    e.longFormCompatible([clip("60s", 0.95, 0.07, base60), clip("300s", 0.45, 0.58, base300)]),
-    { compatible: true, reasons: [] }
-  );
+  assert.deepStrictEqual(e.longFormCompatible([clip("60s", 0.95, 0.07, base60), clip("300s", 0.45, 0.58, base300)]), {
+    compatible: true,
+    reasons: [],
+  });
   // (a) exactly 0.10 below the default passes; just past it fails.
   assert.strictEqual(e.longFormCompatible([clip("300s", 0.35, 0.58, base300)]).compatible, true);
   assert.strictEqual(e.longFormCompatible([clip("300s", 0.349, 0.58, base300)]).compatible, false);
@@ -241,7 +260,11 @@ test("stt-eval: Q5/Q7 long-form guard is relative to the default", () => {
   const crashed = e.longFormCompatible([clip("300s", 0, 1, base300, "engine process exited")]);
   assert.strictEqual(crashed.compatible, false);
   assert.match(crashed.reasons[0], /failed \(engine process exited\) where the default did not/);
-  assert.strictEqual(e.longFormCompatible([clip("300s", 0, 1, base300)]).compatible, false, "empty output counts as failing");
+  assert.strictEqual(
+    e.longFormCompatible([clip("300s", 0, 1, base300)]).compatible,
+    false,
+    "empty output counts as failing"
+  );
   const bothFailed = { wordRatio: 0, wer: 1, error: "engine process exited" };
   assert.strictEqual(e.longFormCompatible([clip("300s", 0, 1, bothFailed, "engine process exited")]).compatible, true);
   // The absolute 0.9 cut applies at 60 s only.
@@ -257,7 +280,10 @@ test("stt-eval: the speed subset keeps every 4th sentence cluster, all its readi
     clips.push({ sentenceId: String(id), file: `${id}a` }, { sentenceId: String(id), file: `${id}b` });
   }
   // Sorted numerically: 1 2 4 5 7 8 9 10 30 -> indices 0, 4, 8 -> ids 1, 7, 30.
-  assert.deepStrictEqual(e.speedSubset(clips).map((c) => c.file), ["7a", "7b", "1a", "1b", "30a", "30b"]);
+  assert.deepStrictEqual(
+    e.speedSubset(clips).map((c) => c.file),
+    ["7a", "7b", "1a", "1b", "30a", "30b"]
+  );
   assert.deepStrictEqual(e.speedSubset(clips), e.speedSubset([...clips].reverse()).reverse());
   assert.strictEqual(e.SPEED_SUBSET_EVERY, 4);
 });
@@ -266,7 +292,7 @@ test("stt-eval: style rates read the raw hypotheses", () => {
   const r = e.styleRates(["Hello, world.", "um so uh yes", ""]);
   assert.strictEqual(r.punctuationRate, 1 / 3);
   assert.strictEqual(r.capitalisationRate, 1 / 3);
-  assert.strictEqual(r.hesitationsPer1000Words, 2 / 6 * 1000);
+  assert.strictEqual(r.hesitationsPer1000Words, (2 / 6) * 1000);
 });
 
 /* ---------------- corpus plumbing ---------------- */
@@ -290,7 +316,10 @@ test("stt-eval: FLEURS tsv parse and the column cross-check", () => {
     gender: "FEMALE",
   });
   // Row 0's own "normalised" column writes 20% where the raw says "percent".
-  assert.deepStrictEqual(e.tsvColumnMismatches(rows).map((r) => r.file), ["a.wav"]);
+  assert.deepStrictEqual(
+    e.tsvColumnMismatches(rows).map((r) => r.file),
+    ["a.wav"]
+  );
   assert.throws(() => e.parseFleursTsv("a\tb\tc"), /expected 7 fields/);
   assert.throws(() => e.parseFleursTsv("1\ta\tb\tc\td\tx\tMALE"), /bad num_samples/);
 });
@@ -302,7 +331,7 @@ function tarHeader(name, size, type, magic) {
   h.write("0000644\0", 100);
   h.write("0000000\0", 108);
   h.write("0000000\0", 116);
-  h.write(size.toString(8).padStart(11, "0") + "\0", 124);
+  h.write(`${size.toString(8).padStart(11, "0")}\0`, 124);
   h.write("00000000000\0", 136);
   h.write(type, 156);
   if (magic === "gnu") h.write("ustar  \0", 257, "binary");
@@ -310,7 +339,7 @@ function tarHeader(name, size, type, magic) {
   h.fill(0x20, 148, 156);
   let sum = 0;
   for (const b of h) sum += b;
-  h.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+  h.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
   return h;
 }
 
@@ -339,7 +368,10 @@ test("stt-eval: tar reader walks GNU and ustar entries, long names, and pax path
   ]);
   const read = e.bufferReader(tar);
   const entries = [...e.tarEntries(read, tar.length)];
-  assert.deepStrictEqual(entries.map((x) => x.name), ["test/a.wav", long, "test/pax.wav"]);
+  assert.deepStrictEqual(
+    entries.map((x) => x.name),
+    ["test/a.wav", long, "test/pax.wav"]
+  );
   assert.deepStrictEqual(
     entries.map((x) => read(x.offset, x.size).toString()),
     ["hello", "long", "pax"]
@@ -354,7 +386,9 @@ test("stt-eval: tar reader walks GNU and ustar entries, long names, and pax path
 
 function floatWav(samples, sampleRate = 16000, format = 3) {
   const data = Buffer.alloc(samples.length * 4);
-  samples.forEach((s, i) => data.writeFloatLE(s, i * 4));
+  samples.forEach((s, i) => {
+    data.writeFloatLE(s, i * 4);
+  });
   const h = Buffer.alloc(44);
   h.write("RIFF", 0);
   h.writeUInt32LE(36 + data.length, 4);
@@ -495,19 +529,41 @@ test("stt-eval manifest: the corpus and every skipped survey row are pinned down
 const CFG = { baselineId: "base", quietLoad: 4, bracketDrift: 0.1 };
 const MACHINE = { appThreads: 8 };
 const speedRow = (id, role, decodeRtf, endLoad, extra = {}) => ({
-  id, role, arm: "wired", status: "measured", decodeRtf, contended: false,
-  loadavgBefore: [2, 2, 2], loadavgAfter: [endLoad, 2, 2], quietWait: { limit: 4 }, otherRun: { active: false, samples: 5 },
+  id,
+  role,
+  arm: "wired",
+  status: "measured",
+  decodeRtf,
+  contended: false,
+  loadavgBefore: [2, 2, 2],
+  loadavgAfter: [endLoad, 2, 2],
+  quietWait: { limit: 4 },
+  otherRun: { active: false, samples: 5 },
   ...extra,
 });
 const speedFile = (rows) => ({ machine: MACHINE, corpus: { subset: "speed" }, rows });
 // Accuracy rows over 2 utterances of 50 words each, one sentence cluster each.
 const accRow = (id, role, errors, extra = {}) => ({
-  id, role, arm: "wired", status: "measured", errors, ref: 100, perUtteranceErrors: [Math.floor(errors / 2), Math.ceil(errors / 2)],
-  longForm: [{ label: "60s", wordRatio: 0.99, wer: 0.05 }, { label: "300s", wordRatio: 0.45, wer: 0.58 }],
+  id,
+  role,
+  arm: "wired",
+  status: "measured",
+  errors,
+  ref: 100,
+  perUtteranceErrors: [Math.floor(errors / 2), Math.ceil(errors / 2)],
+  longForm: [
+    { label: "60s", wordRatio: 0.99, wer: 0.05 },
+    { label: "300s", wordRatio: 0.45, wer: 0.58 },
+  ],
   ...extra,
 });
 const accResult = (rows) => ({
-  corpus: { utteranceIndex: [{ sentenceId: "1", refWords: 50 }, { sentenceId: "2", refWords: 50 }] },
+  corpus: {
+    utteranceIndex: [
+      { sentenceId: "1", refWords: 50 },
+      { sentenceId: "2", refWords: 50 },
+    ],
+  },
   rows,
 });
 
@@ -517,7 +573,10 @@ test("stt-eval judge: DV10 end-of-decode load makes a row contended, for every r
   const busy = e.speedCleanliness(speedRow("x", "candidate", 0.05, 12.1), res, CFG);
   assert.strictEqual(busy.clean, false);
   assert.match(busy.reason, /end-of-decode 1-min load 12\.1 > 12 \(DV10\)/);
-  assert.match(e.speedCleanliness(speedRow("x", "c", 0.04, 5, { contended: true, otherRun: { active: true } }), res, CFG).reason, /other run seen/);
+  assert.match(
+    e.speedCleanliness(speedRow("x", "c", 0.04, 5, { contended: true, otherRun: { active: true } }), res, CFG).reason,
+    /other run seen/
+  );
   assert.match(e.speedCleanliness(speedRow("x", "c", 0.04, 5, { contended: true }), res, CFG).reason, /quiet gate/);
 });
 
@@ -542,10 +601,27 @@ test("stt-eval judge: the first clean attempt is used, against its own file's de
     speedRow("cand", "candidate", 0.05, 6.7),
     speedRow("base", "bracket-last", 0.05, 8),
   ]);
-  const acc = accResult([accRow("base", "bracket-first", 6), accRow("cand", "candidate", 5), accRow("fast", "candidate", 6)]);
-  e.judge(acc, [{ res: main, name: "speed.json" }, { res: remeasure, name: "remeasure.json" }], CFG);
+  const acc = accResult([
+    accRow("base", "bracket-first", 6),
+    accRow("cand", "candidate", 5),
+    accRow("fast", "candidate", 6),
+  ]);
+  e.judge(
+    acc,
+    [
+      { res: main, name: "speed.json" },
+      { res: remeasure, name: "remeasure.json" },
+    ],
+    CFG
+  );
   const cand = acc.rows[1];
-  assert.deepStrictEqual(cand.speedAttempts.map((a) => [a.file, a.usable, a.used]), [["speed.json", false, false], ["remeasure.json", true, true]]);
+  assert.deepStrictEqual(
+    cand.speedAttempts.map((a) => [a.file, a.usable, a.used]),
+    [
+      ["speed.json", false, false],
+      ["remeasure.json", true, true],
+    ]
+  );
   assert.match(cand.speedAttempts[0].reason, /DV10/);
   // Compared with the re-measure's own default (0.05), not the main pass's (0.0425).
   assert.strictEqual(cand.speed.refDecodeRtf, 0.05);
@@ -555,18 +631,34 @@ test("stt-eval judge: the first clean attempt is used, against its own file's de
   assert.strictEqual(fast.verdict, "eligible (rule a)");
   assert.ok(fast.vsDefault.speedup > 4);
   // The default itself: its first clean attempt, with the re-measure's kept but unused.
-  assert.deepStrictEqual(acc.rows[0].speedAttempts.map((a) => a.used), [true, false]);
+  assert.deepStrictEqual(
+    acc.rows[0].speedAttempts.map((a) => a.used),
+    [true, false]
+  );
 });
 
 test("stt-eval judge: no clean speed means no speed-based verdict; WER alone can still rule a model out", () => {
-  const main = speedFile([speedRow("base", "bracket-first", 0.04, 7), speedRow("slow", "candidate", 0.03, 13), speedRow("bad", "candidate", 0.01, 13), speedRow("base", "bracket-last", 0.04, 7)]);
-  const acc = accResult([accRow("base", "bracket-first", 6), accRow("slow", "candidate", 6), accRow("bad", "candidate", 8)]);
+  const main = speedFile([
+    speedRow("base", "bracket-first", 0.04, 7),
+    speedRow("slow", "candidate", 0.03, 13),
+    speedRow("bad", "candidate", 0.01, 13),
+    speedRow("base", "bracket-last", 0.04, 7),
+  ]);
+  const acc = accResult([
+    accRow("base", "bracket-first", 6),
+    accRow("slow", "candidate", 6),
+    accRow("bad", "candidate", 8),
+  ]);
   e.judge(acc, [{ res: main, name: "speed.json" }], CFG);
   assert.strictEqual(acc.rows[1].verdict, "speed not measured cleanly — no speed-based verdict");
   assert.strictEqual(acc.rows[1].eligible, false);
   assert.match(acc.rows[2].verdict, /WER alone rules out both rules/);
   // An unstable file gives nobody a speed.
-  const unstable = speedFile([speedRow("base", "bracket-first", 0.04, 7), speedRow("slow", "candidate", 0.02, 5), speedRow("base", "bracket-last", 0.05, 7)]);
+  const unstable = speedFile([
+    speedRow("base", "bracket-first", 0.04, 7),
+    speedRow("slow", "candidate", 0.02, 5),
+    speedRow("base", "bracket-last", 0.05, 7),
+  ]);
   const acc2 = accResult([accRow("base", "bracket-first", 6), accRow("slow", "candidate", 6)]);
   e.judge(acc2, [{ res: unstable, name: "u.json" }], CFG);
   assert.strictEqual(acc2.speedClean, false);
@@ -585,7 +677,12 @@ test("stt-eval judge: shipped baselines get no verdict; long-form and the explor
   const acc = accResult([
     accRow("base", "bracket-first", 6),
     accRow("fp32", "baseline", 5),
-    accRow("trunc", "candidate", 6, { longForm: [{ label: "60s", wordRatio: 0.66, wer: 0.35 }, { label: "300s", wordRatio: 0.45, wer: 0.58 }] }),
+    accRow("trunc", "candidate", 6, {
+      longForm: [
+        { label: "60s", wordRatio: 0.66, wer: 0.35 },
+        { label: "300s", wordRatio: 0.45, wer: 0.58 },
+      ],
+    }),
     accRow("base", "calibration", 6),
     accRow("ctc", "candidate", 6, { arm: "exploratory" }),
   ]);
@@ -606,8 +703,19 @@ const runFile = (over = {}) => ({
   schema: 1,
   pass: "accuracy",
   corpus: { commit: "c0", files: [{ sha256: "a" }, { sha256: "b" }], subset: "all", utterances: 647 },
-  machine: { cpu: "Ryzen", logicalCpus: 24, appThreads: 8, platform: "linux 6.17 x64", versions: { electron: "42", sherpaOnnxNode: "1.13.3" }, measuringCode: "h1" },
-  policy: { cpuLock: { file: "/x/cpu-quiet.lock", role: "held for the whole pass" }, otherRunPattern: "bench-cleanup|eval-cleanup", quietLoad: 4 },
+  machine: {
+    cpu: "Ryzen",
+    logicalCpus: 24,
+    appThreads: 8,
+    platform: "linux 6.17 x64",
+    versions: { electron: "42", sherpaOnnxNode: "1.13.3" },
+    measuringCode: "h1",
+  },
+  policy: {
+    cpuLock: { file: "/x/cpu-quiet.lock", role: "held for the whole pass" },
+    otherRunPattern: "bench-cleanup|eval-cleanup",
+    quietLoad: 4,
+  },
   ...over,
 });
 
@@ -627,7 +735,9 @@ test("stt-eval resume: every field that decides a number must match", () => {
     "machine.platform": runFile({ machine: { ...runFile().machine, platform: "darwin 24.0 arm64" } }),
     // Rows measured without the lock may not be reused by a run that reports it.
     policy: runFile({ policy: { ...runFile().policy, cpuLock: null } }),
-    "versions.sherpaOnnxNode": runFile({ machine: { ...runFile().machine, versions: { electron: "42", sherpaOnnxNode: "1.14.0" } } }),
+    "versions.sherpaOnnxNode": runFile({
+      machine: { ...runFile().machine, versions: { electron: "42", sherpaOnnxNode: "1.14.0" } },
+    }),
     "measuring code": runFile({ machine: { ...runFile().machine, measuringCode: "h2" } }),
   };
   for (const [field, previous] of Object.entries(cases)) {
@@ -639,9 +749,17 @@ test("stt-eval resume: every field that decides a number must match", () => {
 });
 
 test("stt-eval resume: every part of the measurement policy must match, and it must be recorded", () => {
-  for (const over of [{ otherRunPattern: "other" }, { quietLoad: Infinity }, { cpuLock: { file: "/y.lock", role: "held for the whole pass" } }]) {
+  for (const over of [
+    { otherRunPattern: "other" },
+    { quietLoad: Infinity },
+    { cpuLock: { file: "/y.lock", role: "held for the whole pass" } },
+  ]) {
     const r = e.resumeCompatibility(runFile({ policy: { ...runFile().policy, ...over } }), runFile());
-    assert.deepStrictEqual(r.problems.map((p) => p.split(":")[0]), ["policy"], JSON.stringify(over));
+    assert.deepStrictEqual(
+      r.problems.map((p) => p.split(":")[0]),
+      ["policy"],
+      JSON.stringify(over)
+    );
   }
   const noPolicy = runFile();
   delete noPolicy.policy;
@@ -659,10 +777,33 @@ test("stt-eval resume: --resume-across-code waives the code hash only", () => {
 });
 
 test("stt-eval resume: a row is reused only for the very files the model pins now", () => {
-  const model = { files: [{ name: "enc", sha256: "1" }, { name: "tok", sha256: "2" }] };
-  const row = { status: "measured", files: [{ name: "tok", sha256: "2", bytes: 9 }, { name: "enc", sha256: "1", bytes: 9 }] };
+  const model = {
+    files: [
+      { name: "enc", sha256: "1" },
+      { name: "tok", sha256: "2" },
+    ],
+  };
+  const row = {
+    status: "measured",
+    files: [
+      { name: "tok", sha256: "2", bytes: 9 },
+      { name: "enc", sha256: "1", bytes: 9 },
+    ],
+  };
   assert.strictEqual(e.rowReusable(row, model), true);
-  assert.strictEqual(e.rowReusable({ ...row, files: [{ name: "enc", sha256: "9" }, { name: "tok", sha256: "2" }] }, model), false);
+  assert.strictEqual(
+    e.rowReusable(
+      {
+        ...row,
+        files: [
+          { name: "enc", sha256: "9" },
+          { name: "tok", sha256: "2" },
+        ],
+      },
+      model
+    ),
+    false
+  );
   assert.strictEqual(e.rowReusable({ ...row, status: "failed" }, model), false);
   assert.strictEqual(e.rowReusable(undefined, model), false);
 });
@@ -671,16 +812,26 @@ test("stt-eval resume: a row is reused only for the very files the model pins no
 
 test("stt-eval plan: a catalogued candidate is planned once, as a candidate, and keeps its verdict", () => {
   const shipped = registry.listModels("stt");
-  const plan = e.planModels(shipped, manifest.CANDIDATES, { baselineId: manifest.BASELINE_ID, exploratory: true, pass: "both" });
+  const plan = e.planModels(shipped, manifest.CANDIDATES, {
+    baselineId: manifest.BASELINE_ID,
+    exploratory: true,
+    pass: "both",
+  });
   const key = (x) => `${x.model.id}|${x.role}`;
   assert.strictEqual(new Set(plan.map(key)).size, plan.length, "no model planned twice in one role");
   const rows110m = plan.filter((x) => x.model.id === "parakeet-tdt-110m-en");
-  assert.deepStrictEqual(rows110m.map((x) => [x.role, x.arm, x.catalogued]), [["candidate", "wired", true]]);
+  assert.deepStrictEqual(
+    rows110m.map((x) => [x.role, x.arm, x.catalogued]),
+    [["candidate", "wired", true]]
+  );
   // It is measured from the catalog payload (identical to its manifest pins).
   assert.strictEqual(rows110m[0].model, registry.getModel("stt", "parakeet-tdt-110m-en"));
   // Shipped models that were never candidates stay verdict-free baselines.
   assert.deepStrictEqual(
-    plan.filter((x) => x.role === "baseline").map((x) => x.model.id).sort(),
+    plan
+      .filter((x) => x.role === "baseline")
+      .map((x) => x.model.id)
+      .sort(),
     ["fluid-speech-pro-int8", "parakeet-tdt-0.6b-v2", "parakeet-tdt-0.6b-v3"]
   );
   // The default opens and (for a timed pass) closes the run; accuracy has no closing run.
@@ -697,10 +848,23 @@ test("stt-eval plan: a catalogued candidate is planned once, as a candidate, and
   ]);
   const accRows = accResult([
     accRow(manifest.BASELINE_ID, "bracket-first", 6),
-    accRow("parakeet-tdt-110m-en", "candidate", 6, { catalogued: true, longForm: [{ label: "60s", wordRatio: 1.006, wer: 0.0432 }, { label: "300s", wordRatio: 0, wer: 1, error: "engine process exited" }] }),
+    accRow("parakeet-tdt-110m-en", "candidate", 6, {
+      catalogued: true,
+      longForm: [
+        { label: "60s", wordRatio: 1.006, wer: 0.0432 },
+        { label: "300s", wordRatio: 0, wer: 1, error: "engine process exited" },
+      ],
+    }),
   ]);
-  accRows.rows[0].longForm = [{ label: "60s", wordRatio: 0.988, wer: 0.0494 }, { label: "300s", wordRatio: 0, wer: 1, error: "engine process exited" }];
-  e.judge(accRows, [{ res: measured, name: "speed.json" }], { baselineId: manifest.BASELINE_ID, quietLoad: 4, bracketDrift: 0.1 });
+  accRows.rows[0].longForm = [
+    { label: "60s", wordRatio: 0.988, wer: 0.0494 },
+    { label: "300s", wordRatio: 0, wer: 1, error: "engine process exited" },
+  ];
+  e.judge(accRows, [{ res: measured, name: "speed.json" }], {
+    baselineId: manifest.BASELINE_ID,
+    quietLoad: 4,
+    bracketDrift: 0.1,
+  });
   assert.strictEqual(accRows.rows[1].verdict, "eligible (rule a)");
   assert.strictEqual(accRows.rows[1].eligible, true);
 });
@@ -708,21 +872,35 @@ test("stt-eval plan: a catalogued candidate is planned once, as a candidate, and
 test("stt-eval plan: --models narrows the plan and the baseline must exist", () => {
   const shipped = registry.listModels("stt");
   const some = e.planModels(shipped, manifest.CANDIDATES, {
-    baselineId: manifest.BASELINE_ID, pass: "speed", models: [manifest.BASELINE_ID, "parakeet-tdt-0.6b-v2-int8"],
+    baselineId: manifest.BASELINE_ID,
+    pass: "speed",
+    models: [manifest.BASELINE_ID, "parakeet-tdt-0.6b-v2-int8"],
   });
-  assert.deepStrictEqual(some.map((x) => `${x.model.id}|${x.role}`), [
-    `${manifest.BASELINE_ID}|bracket-first`, "parakeet-tdt-0.6b-v2-int8|candidate", `${manifest.BASELINE_ID}|bracket-last`,
-  ]);
+  assert.deepStrictEqual(
+    some.map((x) => `${x.model.id}|${x.role}`),
+    [
+      `${manifest.BASELINE_ID}|bracket-first`,
+      "parakeet-tdt-0.6b-v2-int8|candidate",
+      `${manifest.BASELINE_ID}|bracket-last`,
+    ]
+  );
   assert.throws(() => e.planModels(shipped, [], { baselineId: "nope" }), /not in the catalog/);
   // A --models id that plans nothing is an error, not a quietly emptier run:
   // a typo, or an exploratory candidate asked for without --exploratory.
   assert.throws(
-    () => e.planModels(shipped, manifest.CANDIDATES, { baselineId: manifest.BASELINE_ID, models: ["parakeet-tdt-0.6b-v2-int8", "nope"] }),
+    () =>
+      e.planModels(shipped, manifest.CANDIDATES, {
+        baselineId: manifest.BASELINE_ID,
+        models: ["parakeet-tdt-0.6b-v2-int8", "nope"],
+      }),
     (err) => /--models: "nope" is not planned/.test(err.message) && err.message.includes(manifest.BASELINE_ID)
   );
   // An empty selection (--models= or --models ,) plans nothing: an error, not
   // a "partial (development subset)" that exits 0 having measured no model.
-  assert.throws(() => e.planModels(shipped, manifest.CANDIDATES, { baselineId: manifest.BASELINE_ID, models: [] }), /--models selects no model/);
+  assert.throws(
+    () => e.planModels(shipped, manifest.CANDIDATES, { baselineId: manifest.BASELINE_ID, models: [] }),
+    /--models selects no model/
+  );
   // An exploratory candidate asked for without --exploratory: the error says
   // which flag plans it, not just that it is unplanned.
   const exploratory = manifest.CANDIDATES.find((c) => c.arm === "exploratory").id;
@@ -742,7 +920,9 @@ const harness = require("../scripts/eval-stt");
 // The --out file may sit in a folder others can write: the old `<out>.tmp`
 // was followed if a symlink was planted there. The temp is now random and
 // created exclusively, so a planted link's target is never written.
-test("eval-stt: writeJson never writes through a symlink at the old temp name", { skip: process.platform === "win32" && "symlinks" }, async (t) => {
+test("eval-stt: writeJson never writes through a symlink at the old temp name", {
+  skip: process.platform === "win32" && "symlinks",
+}, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stt-out-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, "result.json");
@@ -759,25 +939,68 @@ test("eval-stt: writeJson never writes through a symlink at the old temp name", 
 function passFiles(t, { speedOver = {}, accOver = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stt-combine-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const machine = { cpu: "cpu", logicalCpus: 24, ramGb: 60, platform: "linux", appThreads: 8,
-    versions: { electron: "42", sherpaOnnxNode: "1.13.3" }, gitHead: "abc", measuringCode: "h1" };
-  const corpus = (subset, utterances) => ({ id: "fleurs", source: "google/fleurs", commit: "c0", subset, utterances,
-    referenceWords: 100, audioSec: 20, files: [], utteranceIndex: [{ sentenceId: "1", refWords: 50 }, { sentenceId: "2", refWords: 50 }] });
+  const machine = {
+    cpu: "cpu",
+    logicalCpus: 24,
+    ramGb: 60,
+    platform: "linux",
+    appThreads: 8,
+    versions: { electron: "42", sherpaOnnxNode: "1.13.3" },
+    gitHead: "abc",
+    measuringCode: "h1",
+  };
+  const corpus = (subset, utterances) => ({
+    id: "fleurs",
+    source: "google/fleurs",
+    commit: "c0",
+    subset,
+    utterances,
+    referenceWords: 100,
+    audioSec: 20,
+    files: [],
+    utteranceIndex: [
+      { sentenceId: "1", refWords: 50 },
+      { sentenceId: "2", refWords: 50 },
+    ],
+  });
   const accRowFull = (id, role, errors, extra) => ({
-    ...accRow(id, role, errors, extra), path: "worker", werNorm: errors / 100, werVerbatim: errors / 50,
-    punctuationRate: 1, capitalisationRate: 1, bytes: 500e6, decodeRtf: 0.09, contended: true,
-    coldLoadWallMs: 2000, firstDecodeMs: 500, loadavgBefore: [20, 1, 1], loadavgAfter: [20, 1, 1],
+    ...accRow(id, role, errors, extra),
+    path: "worker",
+    werNorm: errors / 100,
+    werVerbatim: errors / 50,
+    punctuationRate: 1,
+    capitalisationRate: 1,
+    bytes: 500e6,
+    decodeRtf: 0.09,
+    contended: true,
+    coldLoadWallMs: 2000,
+    firstDecodeMs: 500,
+    loadavgBefore: [20, 1, 1],
+    loadavgAfter: [20, 1, 1],
   });
   const acc = {
-    schema: 1, pass: "accuracy", status: "accuracy complete", command: "acc", machine, corpus: corpus("all", 647),
-    rows: [accRowFull("base", "bracket-first", 6), accRowFull("fast", "candidate", 6)], ...accOver,
+    schema: 1,
+    pass: "accuracy",
+    status: "accuracy complete",
+    command: "acc",
+    machine,
+    corpus: corpus("all", 647),
+    rows: [accRowFull("base", "bracket-first", 6), accRowFull("fast", "candidate", 6)],
+    ...accOver,
   };
   const speed = {
-    schema: 1, pass: "speed", status: "speed complete", command: "speed", machine, corpus: corpus("speed subset", 166),
+    schema: 1,
+    pass: "speed",
+    status: "speed complete",
+    command: "speed",
+    machine,
+    corpus: corpus("speed subset", 166),
     cpuLock: { file: "/x/cpu-quiet.lock", role: "held for the whole pass" },
-    rows: [speedRow("base", "bracket-first", 0.0425, 7, { p50Rtf: 0.042, p95Rtf: 0.045 }),
+    rows: [
+      speedRow("base", "bracket-first", 0.0425, 7, { p50Rtf: 0.042, p95Rtf: 0.045 }),
       speedRow("fast", "candidate", 0.0104, 4.5, { p50Rtf: 0.0104, p95Rtf: 0.012 }),
-      speedRow("base", "bracket-last", 0.0429, 8)],
+      speedRow("base", "bracket-last", 0.0429, 8),
+    ],
     ...speedOver,
   };
   const accPath = path.join(dir, "acc.json");
@@ -809,7 +1032,10 @@ test("stt-eval combine: refuses passes that do not belong together", (t) => {
   const cases = [
     [{ speedOver: { pass: "accuracy" } }, /is not a speed pass/],
     [{ accOver: { pass: "speed" } }, /is not an accuracy pass/],
-    [{ speedOver: { machine: { measuringCode: "h2" }, corpus: { commit: "c0", subset: "s" } } }, /different corpus pins or measuring code/],
+    [
+      { speedOver: { machine: { measuringCode: "h2" }, corpus: { commit: "c0", subset: "s" } } },
+      /different corpus pins or measuring code/,
+    ],
   ];
   for (const [over, re] of cases) {
     const { accPath, speedPath } = passFiles(t, over);
@@ -824,8 +1050,16 @@ test("stt-eval combine: refuses passes that do not belong together", (t) => {
 });
 
 test("stt-eval combine: refuses a speed pass measured on another machine or runtime", (t) => {
-  const machine = { cpu: "cpu", logicalCpus: 24, ramGb: 60, platform: "linux", appThreads: 8,
-    versions: { electron: "42", sherpaOnnxNode: "1.13.3" }, gitHead: "abc", measuringCode: "h1" };
+  const machine = {
+    cpu: "cpu",
+    logicalCpus: 24,
+    ramGb: 60,
+    platform: "linux",
+    appThreads: 8,
+    versions: { electron: "42", sherpaOnnxNode: "1.13.3" },
+    gitHead: "abc",
+    measuringCode: "h1",
+  };
   const cases = {
     "machine.cpu": { cpu: "another cpu" },
     "machine.logicalCpus": { logicalCpus: 8 },
@@ -863,13 +1097,29 @@ test("stt-eval combine: no speed pass, or an unusable one, gives no speed-based 
 });
 
 test("stt-eval harness: argument parsing", () => {
-  const o = harness.parseArgs(["--out", "x.json", "--pass=speed", "--limit", "40", "--models", "a,b", "--resume-across-code", "--no-sandbox"]);
-  assert.deepStrictEqual([o.out, o.pass, o.limit, o.models, o.resume, o.resumeAcrossCode], ["x.json", "speed", 40, ["a", "b"], true, true]);
+  const o = harness.parseArgs([
+    "--out",
+    "x.json",
+    "--pass=speed",
+    "--limit",
+    "40",
+    "--models",
+    "a,b",
+    "--resume-across-code",
+    "--no-sandbox",
+  ]);
+  assert.deepStrictEqual(
+    [o.out, o.pass, o.limit, o.models, o.resume, o.resumeAcrossCode],
+    ["x.json", "speed", 40, ["a", "b"], true, true]
+  );
   assert.throws(() => harness.parseArgs(["--pass", "fast"]), /--pass must be/);
   assert.throws(() => harness.parseArgs(["--bogus"]), /unknown argument/);
   // List flags keep their =value as the first entry, in both spellings.
   assert.deepStrictEqual(harness.parseArgs(["--combine=acc.json", "speed.json"]).combine, ["acc.json", "speed.json"]);
-  assert.deepStrictEqual(harness.parseArgs(["--combine", "acc.json", "speed.json"]).combine, ["acc.json", "speed.json"]);
+  assert.deepStrictEqual(harness.parseArgs(["--combine", "acc.json", "speed.json"]).combine, [
+    "acc.json",
+    "speed.json",
+  ]);
   assert.deepStrictEqual(harness.parseArgs(["--discover=o/r", "o/r2@abc", "--keep"]).discover, ["o/r", "o/r2@abc"]);
   // A valued flag without its value is an error, not undefined (or a TypeError).
   assert.throws(() => harness.parseArgs(["--models"]), /--models needs a value/);
@@ -880,9 +1130,15 @@ test("stt-eval harness: argument parsing", () => {
   assert.strictEqual(harness.parseArgs(["--other-run-pattern", ""]).otherRunPattern, "");
   // Numbers that would silently change the run (NaN is falsy: a "full" run;
   // NaN never waits for a quiet machine) are rejected.
-  for (const bad of ["abc", "-1", "2.5", "Infinity"]) assert.throws(() => harness.parseArgs(["--limit", bad]), /--limit needs a non-negative integer/, `--limit ${bad}`);
+  for (const bad of ["abc", "-1", "2.5", "Infinity"])
+    assert.throws(() => harness.parseArgs(["--limit", bad]), /--limit needs a non-negative integer/, `--limit ${bad}`);
   assert.strictEqual(harness.parseArgs(["--limit", "0"]).limit, 0);
-  for (const bad of ["abc", "-1", "NaN"]) assert.throws(() => harness.parseArgs(["--quiet-load", bad]), /--quiet-load needs a non-negative number/, `--quiet-load ${bad}`);
+  for (const bad of ["abc", "-1", "NaN"])
+    assert.throws(
+      () => harness.parseArgs(["--quiet-load", bad]),
+      /--quiet-load needs a non-negative number/,
+      `--quiet-load ${bad}`
+    );
   assert.strictEqual(harness.parseArgs(["--quiet-load", "Infinity"]).quietLoad, Infinity);
   assert.strictEqual(harness.parseArgs(["--quiet-load=2.5"]).quietLoad, 2.5);
 });
@@ -897,7 +1153,12 @@ test("stt-eval harness: a worker request that times out stops the worker; other 
   const realCreateHost = hostModule.createHost;
   let stops = 0;
   let reply = () => Promise.reject(new Error("engine request 'transcribe' timed out"));
-  hostModule.createHost = () => ({ request: () => reply(), stop: () => { stops++; } });
+  hostModule.createHost = () => ({
+    request: () => reply(),
+    stop: () => {
+      stops++;
+    },
+  });
   try {
     const rec = harness.workerRecognizer({ id: "m", sherpa: {} }, "/models/m");
     await assert.rejects(rec.transcribe(Buffer.alloc(0), 10), /timed out/);
@@ -920,7 +1181,14 @@ test("stt-eval harness: an exploratory request that times out kills its utility 
     kill: () => killed.push(true),
   };
   const restore = stubModules({
-    [electronPath]: { utilityProcess: { fork: (file) => { child.file = file; return child; } } },
+    [electronPath]: {
+      utilityProcess: {
+        fork: (file) => {
+          child.file = file;
+          return child;
+        },
+      },
+    },
   });
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
@@ -949,20 +1217,43 @@ test("stt-eval worker config: the exact recognizer config for every sherpa famil
   const common = { tokens: P("tokens.txt"), numThreads: 8, provider: "cpu", debug: false };
   assert.deepStrictEqual(cfg({ encoder: "e", decoder: "d", joiner: "j", tokens: "tokens.txt" }), {
     featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: { transducer: { encoder: P("e"), decoder: P("d"), joiner: P("j") }, ...common, modelType: "nemo_transducer" },
+    modelConfig: {
+      transducer: { encoder: P("e"), decoder: P("d"), joiner: P("j") },
+      ...common,
+      modelType: "nemo_transducer",
+    },
   });
-  assert.deepStrictEqual(cfg({ encoder: "e", decoder: "d", joiner: "j", tokens: "tokens.txt", modelType: "transducer" }).modelConfig.modelType, "transducer");
+  assert.deepStrictEqual(
+    cfg({ encoder: "e", decoder: "d", joiner: "j", tokens: "tokens.txt", modelType: "transducer" }).modelConfig
+      .modelType,
+    "transducer"
+  );
   assert.deepStrictEqual(cfg({ encoder: "e", decoder: "d", tokens: "tokens.txt", modelType: "whisper" }).modelConfig, {
-    whisper: { encoder: P("e"), decoder: P("d") }, ...common, modelType: "whisper",
+    whisper: { encoder: P("e"), decoder: P("d") },
+    ...common,
+    modelType: "whisper",
   });
-  assert.deepStrictEqual(cfg({ family: "moonshine", preprocessor: "p", encoder: "e", uncachedDecoder: "u", cachedDecoder: "c", tokens: "tokens.txt" }).modelConfig, {
-    moonshine: { preprocessor: P("p"), encoder: P("e"), uncachedDecoder: P("u"), cachedDecoder: P("c") }, ...common,
-  });
+  assert.deepStrictEqual(
+    cfg({
+      family: "moonshine",
+      preprocessor: "p",
+      encoder: "e",
+      uncachedDecoder: "u",
+      cachedDecoder: "c",
+      tokens: "tokens.txt",
+    }).modelConfig,
+    {
+      moonshine: { preprocessor: P("p"), encoder: P("e"), uncachedDecoder: P("u"), cachedDecoder: P("c") },
+      ...common,
+    }
+  );
   assert.deepStrictEqual(cfg({ family: "nemoCtc", model: "model.onnx", tokens: "tokens.txt" }).modelConfig, {
-    nemoCtc: { model: P("model.onnx") }, ...common,
+    nemoCtc: { model: P("model.onnx") },
+    ...common,
   });
   assert.deepStrictEqual(cfg({ family: "canary", encoder: "e", decoder: "d", tokens: "tokens.txt" }).modelConfig, {
-    canary: { encoder: P("e"), decoder: P("d"), srcLang: "en", tgtLang: "en", usePnc: 1 }, ...common,
+    canary: { encoder: P("e"), decoder: P("d"), srcLang: "en", tgtLang: "en", usePnc: 1 },
+    ...common,
   });
   assert.throws(() => cfg({ family: "senseVoice", tokens: "t" }), /unknown sherpa family: senseVoice/);
   // Every exploratory manifest entry builds, with every file it names.
@@ -970,7 +1261,11 @@ test("stt-eval worker config: the exact recognizer config for every sherpa famil
     const mc = e.sherpaRecognizerConfig("/m", c.sherpa, rt).modelConfig;
     assert.ok(mc[c.sherpa.family], `${c.id}: ${c.sherpa.family} sub-config`);
     for (const v of Object.values(mc[c.sherpa.family])) {
-      if (typeof v === "string" && v.startsWith(P(""))) assert.ok(c.files.some((f) => P(f.name) === v), `${c.id}: ${v} is downloaded`);
+      if (typeof v === "string" && v.startsWith(P("")))
+        assert.ok(
+          c.files.some((f) => P(f.name) === v),
+          `${c.id}: ${v} is downloaded`
+        );
     }
   }
 });
@@ -994,24 +1289,41 @@ test("stt-eval worker: load reports the app's runtime; transcribe before load fa
   const savedPort = process.parentPort;
   const built = [];
   const restore = stubModules({
-    [sherpaPath]: { OfflineRecognizer: class { constructor(c) { built.push(c); } } },
+    [sherpaPath]: {
+      OfflineRecognizer: class {
+        constructor(c) {
+          built.push(c);
+        }
+      },
+    },
   });
   let onMessage = null;
   const replies = [];
-  process.parentPort = { on: (ev, fn) => { if (ev === "message") onMessage = fn; }, postMessage: (m) => replies.push(m) };
+  process.parentPort = {
+    on: (ev, fn) => {
+      if (ev === "message") onMessage = fn;
+    },
+    postMessage: (m) => replies.push(m),
+  };
   delete require.cache[workerPath];
   try {
     require(workerPath);
-    const send = (data) => new Promise((resolve) => {
-      const seen = replies.length;
-      onMessage({ data });
-      const poll = () => (replies.length > seen ? resolve(replies[seen]) : setImmediate(poll));
-      poll();
-    });
+    const send = (data) =>
+      new Promise((resolve) => {
+        const seen = replies.length;
+        onMessage({ data });
+        const poll = () => (replies.length > seen ? resolve(replies[seen]) : setImmediate(poll));
+        poll();
+      });
     const early = await send({ id: 1, type: "transcribe", wav: Buffer.alloc(0) });
     assert.deepStrictEqual(early, { id: 1, ok: false, error: "STT model not loaded" });
     const threads = Math.max(1, Math.min(8, os.cpus().length - 1));
-    const loaded = await send({ id: 2, type: "load", dir: "/m", sherpa: { family: "nemoCtc", model: "model.onnx", tokens: "tokens.txt" } });
+    const loaded = await send({
+      id: 2,
+      type: "load",
+      dir: "/m",
+      sherpa: { family: "nemoCtc", model: "model.onnx", tokens: "tokens.txt" },
+    });
     assert.deepStrictEqual(loaded, { id: 2, ok: true, result: { ready: true, numThreads: threads, provider: "cpu" } });
     assert.deepStrictEqual(built[0].featConfig, { sampleRate: 16000, featureDim: 80 });
     assert.strictEqual(built[0].modelConfig.numThreads, threads);
@@ -1026,7 +1338,8 @@ test("stt-eval worker: load reports the app's runtime; transcribe before load fa
 
 test("stt-eval harness: a run is only 'complete' if its first/last default runs pass the judge's bracket rule", () => {
   // Every shipped model measured, as runStatus requires; the default opens and closes the run.
-  const shippedRows = registry.listModels("stt")
+  const shippedRows = registry
+    .listModels("stt")
     .filter((m) => m.id !== manifest.BASELINE_ID)
     .map((m) => speedRow(m.id, m.id === "parakeet-tdt-110m-en" ? "candidate" : "baseline", 0.03, 6));
   const run = (lastEndLoad, lastRtf = 0.0429) => ({
@@ -1050,14 +1363,31 @@ test("stt-eval harness: a run is only 'complete' if its first/last default runs 
 });
 
 test("stt-eval harness: a skipped row makes the run incomplete, and only complete or partial runs exit 0", (t) => {
-  const shippedRows = registry.listModels("stt")
+  const shippedRows = registry
+    .listModels("stt")
     .filter((m) => m.id !== manifest.BASELINE_ID)
     .map((m) => speedRow(m.id, "baseline", 0.03, 6));
-  const skipped = { id: "cand", label: "cand", role: "candidate", arm: "wired", path: "worker", status: "skipped", reason: "disk: 2000000000 B needed" };
-  const rows = [speedRow(manifest.BASELINE_ID, "bracket-first", 0.0425, 7), ...shippedRows, skipped, speedRow(manifest.BASELINE_ID, "bracket-last", 0.0429, 8)];
+  const skipped = {
+    id: "cand",
+    label: "cand",
+    role: "candidate",
+    arm: "wired",
+    path: "worker",
+    status: "skipped",
+    reason: "disk: 2000000000 B needed",
+  };
+  const rows = [
+    speedRow(manifest.BASELINE_ID, "bracket-first", 0.0425, 7),
+    ...shippedRows,
+    skipped,
+    speedRow(manifest.BASELINE_ID, "bracket-last", 0.0429, 8),
+  ];
   // Every shipped baseline measured and the brackets clean: without the
   // skipped candidate this is "accuracy complete" / "complete".
-  assert.strictEqual(harness.runStatus({ machine: MACHINE, rows: rows.filter((r) => r !== skipped) }, { pass: "accuracy" }), "accuracy complete");
+  assert.strictEqual(
+    harness.runStatus({ machine: MACHINE, rows: rows.filter((r) => r !== skipped) }, { pass: "accuracy" }),
+    "accuracy complete"
+  );
   assert.strictEqual(harness.runStatus({ machine: MACHINE, rows }, { pass: "accuracy" }), "incomplete");
   assert.strictEqual(harness.runStatus({ machine: MACHINE, rows }, { pass: "both" }), "incomplete");
   assert.strictEqual(harness.runStatus({ machine: MACHINE, rows }, { pass: "speed" }), "incomplete");
@@ -1072,7 +1402,8 @@ test("stt-eval harness: a skipped row makes the run incomplete, and only complet
   // A failed row (the other half of the same condition) is work not done too.
   const failed = { ...skipped, id: "boom", label: "boom", status: "failed", reason: "worker exited 1" };
   const withFailed = { machine: MACHINE, rows: rows.map((r) => (r === skipped ? failed : r)) };
-  for (const pass of ["accuracy", "both", "speed"]) assert.strictEqual(harness.runStatus(withFailed, { pass }), "incomplete", pass);
+  for (const pass of ["accuracy", "both", "speed"])
+    assert.strictEqual(harness.runStatus(withFailed, { pass }), "incomplete", pass);
   acc.rows[acc.rows.length - 1] = failed;
   assert.match(harness.report(acc), /\| boom \| candidate \| worker \| — .*\| failed: worker exited 1 \|/);
 
@@ -1088,20 +1419,46 @@ test("stt-eval harness: a skipped row makes the run incomplete, and only complet
 test("stt-eval judge: a skipped speed row is an unusable attempt, not a crash", (t) => {
   // The disk guard skips a row before any decode, so it has no loadavgAfter;
   // the judge used to read it for every row in a speed file.
-  const skipped = { id: "fast", role: "candidate", arm: "wired", path: "worker", status: "skipped", reason: "disk: 2000000000 B needed" };
-  const speedRows = [speedRow("base", "bracket-first", 0.0425, 7, { p50Rtf: 0.042, p95Rtf: 0.045 }), skipped, speedRow("base", "bracket-last", 0.0429, 8)];
+  const skipped = {
+    id: "fast",
+    role: "candidate",
+    arm: "wired",
+    path: "worker",
+    status: "skipped",
+    reason: "disk: 2000000000 B needed",
+  };
+  const speedRows = [
+    speedRow("base", "bracket-first", 0.0425, 7, { p50Rtf: 0.042, p95Rtf: 0.045 }),
+    skipped,
+    speedRow("base", "bracket-last", 0.0429, 8),
+  ];
   const { accPath, speedPath } = passFiles(t, { speedOver: { rows: speedRows, status: "incomplete" } });
   const combined = harness.combine(accPath, [speedPath], { baselineId: "base" });
   const fast = combined.rows.find((r) => r.id === "fast");
   assert.strictEqual(fast.speed, null);
-  assert.deepStrictEqual(fast.speedAttempts.map((a) => [a.usable, a.reason]), [[false, "skipped: disk: 2000000000 B needed"]]);
+  assert.deepStrictEqual(
+    fast.speedAttempts.map((a) => [a.usable, a.reason]),
+    [[false, "skipped: disk: 2000000000 B needed"]]
+  );
   assert.match(combined.status, /speed: incomplete/);
   assert.match(harness.report(combined), /\| fast \| candidate \|/);
 
   // The default pass judges its own rows the same way (eval-stt.js run()).
   const both = JSON.parse(fs.readFileSync(accPath, "utf8"));
-  both.rows = [{ ...both.rows[0], ...speedRows[0] }, { ...both.rows[1], ...skipped }, { ...both.rows[0], ...speedRows[2] }];
-  assert.doesNotThrow(() => e.judge(both, [{ res: both, name: "this run" }], { baselineId: "base", quietLoad: 4, bracketDrift: 0.1, werSlack: 0.01, minWords: 1 }));
+  both.rows = [
+    { ...both.rows[0], ...speedRows[0] },
+    { ...both.rows[1], ...skipped },
+    { ...both.rows[0], ...speedRows[2] },
+  ];
+  assert.doesNotThrow(() =>
+    e.judge(both, [{ res: both, name: "this run" }], {
+      baselineId: "base",
+      quietLoad: 4,
+      bracketDrift: 0.1,
+      werSlack: 0.01,
+      minWords: 1,
+    })
+  );
   assert.strictEqual(both.rows[1].speedAttempts[0].usable, false);
 });
 

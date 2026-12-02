@@ -11,8 +11,14 @@
 
 import { $, loadedReply } from "./forms/dom.js";
 import {
-  checkOutputMode, numInRange, outputModeChanged, showStyleLabel, sliderStyleId, styleIndex,
-  syncCleanupFields, takeMainOwned,
+  checkOutputMode,
+  numInRange,
+  outputModeChanged,
+  showStyleLabel,
+  sliderStyleId,
+  styleIndex,
+  syncCleanupFields,
+  takeMainOwned,
 } from "./forms/controls.js";
 import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
@@ -41,10 +47,12 @@ steps.forEach(() => {
 
 function showStep(index) {
   stepIndex = Math.max(0, Math.min(steps.length - 1, index));
-  steps.forEach((step, i) => step.classList.toggle("active", i === stepIndex));
-  [...dots.children].forEach((dot, i) =>
-    dot.classList.toggle("active", i === stepIndex)
-  );
+  steps.forEach((step, i) => {
+    step.classList.toggle("active", i === stepIndex);
+  });
+  [...dots.children].forEach((dot, i) => {
+    dot.classList.toggle("active", i === stepIndex);
+  });
   renderStepText();
   $("back").hidden = stepIndex === 0;
   $("next").disabled = false;
@@ -87,11 +95,36 @@ $("next").addEventListener("click", () => {
   }
 });
 
-$("skip").addEventListener("click", async () => {
-  leaving = true; cleanupConsent = null;
+$("skip").addEventListener("click", skipSetup);
+
+// Skip saves the settings as they are; main then opens Settings and closes
+// this window. A failed save ({ ok: false, error }, worded by main) leaves the
+// wizard open: say why next to the buttons and let the user carry on or retry.
+// The downloads Skip cancelled show as cancelled, with Retry: their outcome
+// was ignored while leaving, so they would otherwise stay "downloading".
+let skipFailure = null;
+async function skipSetup() {
+  leaving = true;
+  cleanupConsent = null;
+  const cancelled = [...transfers.values()].filter((t) => t.owned && t.phase === "downloading");
   await Promise.all([...transfers.values()].map(cancelOwned));
-  earheart.invoke("wizard:skip");
-});
+  try {
+    const result = await earheart.invoke("wizard:skip");
+    if (!result) throw new Error(i18n.t("rt.noReply"));
+    if ("error" in result) throw new Error(result.error);
+  } catch (err) {
+    leaving = false;
+    for (const t of cancelled) Object.assign(t, { phase: "failed", cancelled: true, error: "" });
+    updateDownloadCopy();
+    if (!skipFailure) {
+      skipFailure = document.createElement("span");
+      skipFailure.className = "status err";
+      skipFailure.setAttribute("role", "alert");
+      $("next").parentElement.prepend(skipFailure);
+    }
+    skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: err.message });
+  }
+}
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
@@ -156,7 +189,9 @@ function syncCleanupNote() {
   const id = $("cleanup-builtin-model").value;
   const m = modelStatus.cleanup.find((x) => x.id === id);
   $("cleanup-builtin-note").textContent = m
-    ? m.installed ? i18n.t("wizard.modelNoteDownloaded", { note: m.note }) : m.note
+    ? m.installed
+      ? i18n.t("wizard.modelNoteDownloaded", { note: m.note })
+      : m.note
     : "";
 }
 // Bound after the select exists.
@@ -185,7 +220,7 @@ export function collect() {
     ...current,
     output: {
       ...current.output,
-      mode: /** @type {HTMLInputElement} */ (document.querySelector("input[name=\"output-mode\"]:checked")).value,
+      mode: /** @type {HTMLInputElement} */ (document.querySelector('input[name="output-mode"]:checked')).value,
       // As in Settings: the explicit paste-copy mode replaces the legacy
       // restoreClipboard: false, so plain paste always restores.
       restoreClipboard: true,
@@ -231,10 +266,11 @@ export function renderSummary() {
   const next = collect();
   const mic = $("mic-device");
   const speech = modelStatus.stt.find((m) => m.id === next.stt.builtin.model);
-  const outputLabel = {
-    clipboard: i18n.t("wizard.summaryClipboardOnly"),
-    "paste-copy": i18n.t("tray.output.pasteCopy"),
-  }[next.output.mode] || i18n.t("tray.output.paste");
+  const outputLabel =
+    {
+      clipboard: i18n.t("wizard.summaryClipboardOnly"),
+      "paste-copy": i18n.t("tray.output.pasteCopy"),
+    }[next.output.mode] || i18n.t("tray.output.paste");
   // [label, value, accelerator?]
   const rows = [
     [i18n.t("wizard.summaryHotkey"), next.hotkey, true],
@@ -245,7 +281,10 @@ export function renderSummary() {
         ? i18n.t("wizard.summaryLowered", { percent: String(next.audio.duckLevelPercent) })
         : i18n.t("wizard.summaryLeftAsIs"),
     ],
-    [i18n.t("settings.speechtotext"), i18n.t("wizard.summaryBuiltin", { model: speech?.label || next.stt.builtin.model })],
+    [
+      i18n.t("settings.speechtotext"),
+      i18n.t("wizard.summaryBuiltin", { model: speech?.label || next.stt.builtin.model }),
+    ],
   ];
   if (!next.cleanup.enabled) {
     rows.push([i18n.t("settings.cleanup"), i18n.t("wizard.summaryOff")]);
@@ -277,9 +316,9 @@ export function renderSummary() {
   }
 }
 
-document
-  .querySelectorAll("input[name=\"output-mode\"]")
-  .forEach((radio) => radio.addEventListener("change", renderSummary));
+document.querySelectorAll('input[name="output-mode"]').forEach((radio) => {
+  radio.addEventListener("change", renderSummary);
+});
 
 /* ---------- download records outlive their visible rows ---------- */
 const transfers = new Map();
@@ -292,17 +331,29 @@ let leaving = false;
 function neededModels(cfg = collect()) {
   return [
     ...(cfg.stt.engine === "builtin" ? [{ kind: "stt", modelId: cfg.stt.builtin.model }] : []),
-    ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? [{ kind: "cleanup", modelId: cfg.cleanup.builtin.model }] : []),
+    ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin"
+      ? [{ kind: "cleanup", modelId: cfg.cleanup.builtin.model }]
+      : []),
   ];
 }
-export function infoFor(kind, modelId) { return modelStatus?.[kind]?.find((m) => m.id === modelId); }
+export function infoFor(kind, modelId) {
+  return modelStatus?.[kind]?.find((m) => m.id === modelId);
+}
 export function transfer(kind, modelId) {
-  const key = kind + ":" + modelId;
+  const key = `${kind}:${modelId}`;
   if (!transfers.has(key)) {
     const info = infoFor(kind, modelId);
-    transfers.set(key, { kind, modelId, phase: info?.installed ? "ready" : info?.download ? "downloading" : "idle",
-      received: info?.download?.received || 0, total: info?.bytes, generation: 0, owned: false,
-      burden: !info?.installed, promise: null });
+    transfers.set(key, {
+      kind,
+      modelId,
+      phase: info?.installed ? "ready" : info?.download ? "downloading" : "idle",
+      received: info?.download?.received || 0,
+      total: info?.bytes,
+      generation: 0,
+      owned: false,
+      burden: !info?.installed,
+      promise: null,
+    });
   }
   return transfers.get(key);
 }
@@ -320,12 +371,14 @@ function updateDownloadCopy() {
   if (!current || !modelStatus) return;
   const cfg = collect();
   const speech = transfer("stt", cfg.stt.builtin.model);
-  const size = (t) => Number.isFinite(t.total) ? ModelProgress.bytes(Math.max(0, t.total - t.received)) : i18n.t("wizard.sizeUnknown");
-  $("speech-download-hint").textContent = speech.phase === "ready"
-    ? i18n.t("wizard.speechAlreadyDownloaded")
-    : speech.phase === "downloading"
-      ? i18n.t("wizard.speechDownloadingContinue", { progress: ModelProgress.label(speech) })
-      : i18n.t("wizard.speechNeeds", { size: size(speech) });
+  const size = (t) =>
+    Number.isFinite(t.total) ? ModelProgress.bytes(Math.max(0, t.total - t.received)) : i18n.t("wizard.sizeUnknown");
+  $("speech-download-hint").textContent =
+    speech.phase === "ready"
+      ? i18n.t("wizard.speechAlreadyDownloaded")
+      : speech.phase === "downloading"
+        ? i18n.t("wizard.speechDownloadingContinue", { progress: ModelProgress.label(speech) })
+        : i18n.t("wizard.speechNeeds", { size: size(speech) });
   if (stepIndex === 3) {
     $("next").textContent = ["ready", "downloading"].includes(speech.phase)
       ? i18n.t("wizard.next")
@@ -333,9 +386,10 @@ function updateDownloadCopy() {
   }
   if (stepIndex === 5) {
     const cleanup = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
-    $("next").textContent = cleanup && !["ready", "downloading"].includes(cleanup.phase)
-      ? i18n.t("wizard.downloadCleanupSize", { size: size(cleanup) })
-      : i18n.t("wizard.next");
+    $("next").textContent =
+      cleanup && !["ready", "downloading"].includes(cleanup.phase)
+        ? i18n.t("wizard.downloadCleanupSize", { size: size(cleanup) })
+        : i18n.t("wizard.next");
     // Two whole sentences: where speech stands, then what cleanup adds.
     $("download-cost").textContent = [
       speech.phase === "ready"
@@ -352,13 +406,14 @@ function updateDownloadCopy() {
   $("next").disabled = finishing || (!speechReady() && !later);
   $("next").textContent = speechReady() || later ? i18n.t("wizard.finishSetup") : i18n.t("wizard.downloadingSpeech");
   const cleanupPhase = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model).phase : "ready";
-  const cleanupNote = cleanupPhase === "ready"
-    ? ""
-    : cleanupPhase === "downloading"
-      ? i18n.t("wizard.finishCleanupDownloading")
-      : cleanupNeedsRestart()
-        ? i18n.t("wizard.finishCleanupRetry")
-        : i18n.t("wizard.finishCleanupMissing");
+  const cleanupNote =
+    cleanupPhase === "ready"
+      ? ""
+      : cleanupPhase === "downloading"
+        ? i18n.t("wizard.finishCleanupDownloading")
+        : cleanupNeedsRestart()
+          ? i18n.t("wizard.finishCleanupRetry")
+          : i18n.t("wizard.finishCleanupMissing");
   $("finish-hint").textContent = speechReady()
     ? [i18n.t("wizard.finishSaved", { hotkey: displayHotkey(current.hotkey) }), cleanupNote].filter(Boolean).join(" ")
     : later
@@ -366,31 +421,39 @@ function updateDownloadCopy() {
       : speech.phase === "failed"
         ? i18n.t("wizard.finishSpeechFailed")
         : i18n.t("wizard.finishSpeechDownloading");
-  const burden = neededModels(cfg).map((n) => transfer(n.kind, n.modelId)).filter((t) => t.burden);
+  const burden = neededModels(cfg)
+    .map((n) => transfer(n.kind, n.modelId))
+    .filter((t) => t.burden);
   const known = burden.every((t) => Number.isFinite(t.total));
-  const received = burden.reduce((n, t) => n + (t.phase === "ready" && t.total ? t.total : Math.min(t.received, t.total ?? t.received)), 0);
+  const received = burden.reduce(
+    (n, t) => n + (t.phase === "ready" && t.total ? t.total : Math.min(t.received, t.total ?? t.received)),
+    0
+  );
   $("download-total").textContent = !burden.length
     ? i18n.t("wizard.modelsAlreadyDownloaded")
     : known
       ? i18n.t("wizard.downloadTotal", {
-        received: ModelProgress.bytes(received),
-        total: ModelProgress.bytes(burden.reduce((n, t) => n + t.total, 0)),
-      })
+          received: ModelProgress.bytes(received),
+          total: ModelProgress.bytes(burden.reduce((n, t) => n + t.total, 0)),
+        })
       : i18n.t("wizard.downloadTotalUnknown", { received: ModelProgress.bytes(received) });
   for (const [key, row] of dlRows) {
     const t = transfers.get(key);
     const skipped = t.kind === "stt" ? i18n.t("wizard.skippedSpeech") : i18n.t("wizard.skippedCleanup");
-    row.status.textContent = t.phase === "ready"
-      ? i18n.t("wizard.readyCheck")
-      : t.phase === "skipped"
-        ? skipped
-        : t.phase === "failed"
-          ? transferError(t)
-          : t.phase === "downloading"
-            ? ModelProgress.label(t)
-            : t.kind === "cleanup" ? i18n.t("wizard.waitingForSpeech") : i18n.t("wizard.waitingForDownload");
-    row.status.className = "status" + (t.phase === "ready" ? " ok" : t.phase === "failed" ? " err" : "");
-    row.fill.style.width = (t.phase === "ready" ? 100 : ModelProgress.fraction(t) * 100) + "%";
+    row.status.textContent =
+      t.phase === "ready"
+        ? i18n.t("wizard.readyCheck")
+        : t.phase === "skipped"
+          ? skipped
+          : t.phase === "failed"
+            ? transferError(t)
+            : t.phase === "downloading"
+              ? ModelProgress.label(t)
+              : t.kind === "cleanup"
+                ? i18n.t("wizard.waitingForSpeech")
+                : i18n.t("wizard.waitingForDownload");
+    row.status.className = `status${t.phase === "ready" ? " ok" : t.phase === "failed" ? " err" : ""}`;
+    row.fill.style.width = `${t.phase === "ready" ? 100 : ModelProgress.fraction(t) * 100}%`;
     row.retry.hidden = !["failed", "skipped"].includes(t.phase);
   }
 }
@@ -399,15 +462,25 @@ function transferError(t) {
   return t.cancelled ? i18n.t("wizard.downloadCancelled") : t.error || i18n.t("wizard.downloadFailed");
 }
 function announceDownload(t, message) {
-  $("dl-announce").textContent = i18n.t("wizard.downloadAnnounce", { model: infoFor(t.kind, t.modelId)?.label || t.modelId, message });
+  $("dl-announce").textContent = i18n.t("wizard.downloadAnnounce", {
+    model: infoFor(t.kind, t.modelId)?.label || t.modelId,
+    message,
+  });
 }
 function settleDownload(t, result) {
   if (t.phase === "skipped" || leaving || t.phase === "ready") return;
-  if (result.error === "Already downloading") { t.owned = false; return; }
+  if (result.error === "Already downloading") {
+    t.owned = false;
+    return;
+  }
   t.phase = result.ok ? "ready" : "failed";
   t.cancelled = Boolean(result.cancelled);
   t.error = result.cancelled ? "" : result.error || "";
-  if (result.ok) { const info = infoFor(t.kind, t.modelId); if (info) info.installed = true; if (t.total) t.received = t.total; }
+  if (result.ok) {
+    const info = infoFor(t.kind, t.modelId);
+    if (info) info.installed = true;
+    if (t.total) t.received = t.total;
+  }
   announceDownload(t, result.ok ? i18n.t("wizard.ready") : transferError(t));
   updateDownloadCopy();
   maybeStartCleanup();
@@ -420,11 +493,18 @@ async function startDownload(t, retry = false) {
   if (retry && t.promise) await t.promise.catch(() => {});
   t.starting = false;
   if (leaving || generation !== t.generation) return;
-  t.phase = "downloading"; t.owned = true; later = false;
+  t.phase = "downloading";
+  t.owned = true;
+  later = false;
   updateDownloadCopy();
-  t.promise = earheart.invoke("models:download", { kind: t.kind, modelId: t.modelId, owner: downloadOwner })
-    .then((result) => { if (generation === t.generation) settleDownload(t, result); })
-    .catch((err) => { if (generation === t.generation) settleDownload(t, { ok: false, error: err.message }); });
+  t.promise = earheart
+    .invoke("models:download", { kind: t.kind, modelId: t.modelId, owner: downloadOwner })
+    .then((result) => {
+      if (generation === t.generation) settleDownload(t, result);
+    })
+    .catch((err) => {
+      if (generation === t.generation) settleDownload(t, { ok: false, error: err.message });
+    });
 }
 function maybeStartCleanup() {
   if (leaving || later || !cleanupConsent || !speechReady()) return;
@@ -436,48 +516,78 @@ function maybeStartCleanup() {
 }
 function cancelOwned(t) {
   t.generation++;
-  if (t.owned && t.phase === "downloading") return earheart.invoke("models:cancel", { kind: t.kind, modelId: t.modelId, owner: downloadOwner });
+  if (t.owned && t.phase === "downloading")
+    return earheart.invoke("models:cancel", { kind: t.kind, modelId: t.modelId, owner: downloadOwner });
   return Promise.resolve();
 }
 function reconcileCleanup() {
   if (!current || !modelStatus) return;
   const cfg = collect();
-  for (const t of transfers.values()) if (t.kind === "cleanup" && (!cfg.cleanup.enabled || t.modelId !== cfg.cleanup.builtin.model)) {
-    cancelOwned(t); if (t.owned && t.phase !== "ready") t.phase = "skipped";
-  }
+  for (const t of transfers.values())
+    if (t.kind === "cleanup" && (!cfg.cleanup.enabled || t.modelId !== cfg.cleanup.builtin.model)) {
+      cancelOwned(t);
+      if (t.owned && t.phase !== "ready") t.phase = "skipped";
+    }
   if (!cfg.cleanup.enabled || cleanupConsent !== cfg.cleanup.builtin.model) cleanupConsent = null;
   updateDownloadCopy();
 }
 function buildRow(t) {
-  const wrap = document.createElement("div"); wrap.className = "dl-item";
-  const head = document.createElement("div"); head.className = "dl-head";
-  const name = document.createElement("strong"); name.textContent = infoFor(t.kind, t.modelId)?.label || t.modelId;
-  const status = document.createElement("span"); head.append(name, status);
-  const bar = document.createElement("div"); bar.className = "dl-bar";
-  const fill = document.createElement("div"); fill.className = "dl-fill"; bar.append(fill);
-  const retry = document.createElement("button"); retry.className = "ghost"; retry.textContent = i18n.t("rt.retry");
+  const wrap = document.createElement("div");
+  wrap.className = "dl-item";
+  const head = document.createElement("div");
+  head.className = "dl-head";
+  const name = document.createElement("strong");
+  name.textContent = infoFor(t.kind, t.modelId)?.label || t.modelId;
+  const status = document.createElement("span");
+  head.append(name, status);
+  const bar = document.createElement("div");
+  bar.className = "dl-bar";
+  const fill = document.createElement("div");
+  fill.className = "dl-fill";
+  bar.append(fill);
+  const retry = document.createElement("button");
+  retry.className = "ghost";
+  retry.textContent = i18n.t("rt.retry");
   retry.addEventListener("click", () => {
     if (t.kind === "cleanup") cleanupConsent = t.modelId;
-    if (t.kind === "cleanup" && !speechReady()) { t.phase = "idle"; later = false; updateDownloadCopy(); }
-    else startDownload(t, true);
+    if (t.kind === "cleanup" && !speechReady()) {
+      t.phase = "idle";
+      later = false;
+      updateDownloadCopy();
+    } else startDownload(t, true);
   });
-  wrap.append(head, bar, retry); dlRows.set(t.kind + ":" + t.modelId, { status, fill, retry }); return wrap;
+  wrap.append(head, bar, retry);
+  dlRows.set(`${t.kind}:${t.modelId}`, { status, fill, retry });
+  return wrap;
 }
 function enterDownloadStep() {
   dlRows.clear();
   $("download-list").replaceChildren(...neededModels().map((n) => buildRow(transfer(n.kind, n.modelId))));
   $("download-later-row").hidden = neededModels().every((n) => transfer(n.kind, n.modelId).phase === "ready");
-  updateDownloadCopy(); maybeStartCleanup();
+  updateDownloadCopy();
+  maybeStartCleanup();
 }
 earheart.on("models:progress", (p) => {
-  const t = transfer(p.kind, p.modelId); if (["skipped", "ready"].includes(t.phase) || leaving) return;
-  t.phase = "downloading"; t.received = Math.max(0, p.received || 0); if (!t.total && p.total) t.total = p.total;
+  const t = transfer(p.kind, p.modelId);
+  if (["skipped", "ready"].includes(t.phase) || leaving) return;
+  t.phase = "downloading";
+  t.received = Math.max(0, p.received || 0);
+  if (!t.total && p.total) t.total = p.total;
   updateDownloadCopy();
 });
-earheart.on("models:done", (p) => { const t = transfers.get(p.kind + ":" + p.modelId); if (t) settleDownload(t, p); });
+earheart.on("models:done", (p) => {
+  const t = transfers.get(`${p.kind}:${p.modelId}`);
+  if (t) settleDownload(t, p);
+});
 $("download-later").addEventListener("click", () => {
-  later = true; cleanupConsent = null;
-  for (const n of neededModels()) { const t = transfer(n.kind, n.modelId); if (t.phase === "ready") continue; cancelOwned(t); t.phase = "skipped"; }
+  later = true;
+  cleanupConsent = null;
+  for (const n of neededModels()) {
+    const t = transfer(n.kind, n.modelId);
+    if (t.phase === "ready") continue;
+    cancelOwned(t);
+    t.phase = "skipped";
+  }
   $("dl-announce").textContent = i18n.t("rt.downloadsSkippedSpeechIsRequired");
   updateDownloadCopy();
 });
@@ -508,7 +618,9 @@ function applySettingsChange({ previous, current: saved }) {
   baseline.remind = saved.updates.remind !== false;
   if (outputModeChanged(previous, saved)) {
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
-    const shownBefore = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="output-mode"]:checked'))?.value;
+    const shownBefore = /** @type {HTMLInputElement | null} */ (
+      document.querySelector('input[name="output-mode"]:checked')
+    )?.value;
     checkOutputMode(document, displayedOutputMode(saved.output));
     baseline.outputMode = sharedBaseline(saved).outputMode;
     renderSummary();

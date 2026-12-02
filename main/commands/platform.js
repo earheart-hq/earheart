@@ -103,7 +103,10 @@ function createPlatform({
     if (platform === "darwin") {
       return accessibilityTrusted()
         ? { ok: true }
-        : { ok: false, reason: "Accessibility permission is off for Earheart (Settings ▸ General ▸ Fix auto-paste permission)" };
+        : {
+            ok: false,
+            reason: "Accessibility permission is off for Earheart (Settings ▸ General ▸ Fix auto-paste permission)",
+          };
     }
     if (platform === "win32") return { ok: true };
     return linuxCopyCommands().length
@@ -163,9 +166,16 @@ function createPlatform({
 
   async function sendCopy(signal) {
     if (platform === "darwin") {
-      await exec(OSASCRIPT, ["-e", 'tell application "System Events" to keystroke "c" using command down'], { timeout: 5000, signal });
+      await exec(OSASCRIPT, ["-e", 'tell application "System Events" to keystroke "c" using command down'], {
+        timeout: 5000,
+        signal,
+      });
     } else if (platform === "win32") {
-      await powershell(exec, "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')", { timeout: 5000, signal });
+      await powershell(
+        exec,
+        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')",
+        { timeout: 5000, signal }
+      );
     } else {
       let last = null;
       for (const [cmd, args] of linuxCopyCommands()) {
@@ -193,7 +203,10 @@ function createPlatform({
         return String(out).trim() === "released";
       }
       if (platform === "darwin") {
-        const out = await exec(OSASCRIPT, ["-l", "JavaScript", "-e", MAC_MODIFIER_SCRIPT(ms)], { timeout: ms + 4000, signal });
+        const out = await exec(OSASCRIPT, ["-l", "JavaScript", "-e", MAC_MODIFIER_SCRIPT(ms)], {
+          timeout: ms + 4000,
+          signal,
+        });
         return String(out).trim() === "released";
       }
     } catch (err) {
@@ -213,10 +226,14 @@ function createPlatform({
         return pid ? { id: `mac:${pid}`, label: name.join("|") } : null;
       }
       if (platform === "win32") {
-        const out = await powershell(exec, `
+        const out = await powershell(
+          exec,
+          `
 Add-Type -Namespace E -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);'
 $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId($h, [ref]$p)
-"$($h.ToInt64())|$p|$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)"`, { timeout: 8000, signal });
+"$($h.ToInt64())|$p|$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)"`,
+          { timeout: 8000, signal }
+        );
         const [hwnd, pid, name] = String(out).trim().split("|");
         return hwnd && hwnd !== "0" ? { id: `win:${hwnd}:${pid}`, label: name || "" } : null;
       }
@@ -224,7 +241,11 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
         const id = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
         if (!id) return null;
         let label = "";
-        try { label = String(await exec("xdotool", ["getwindowname", id], { timeout: 3000, signal })).trim(); } catch { /* label is cosmetic */ }
+        try {
+          label = String(await exec("xdotool", ["getwindowname", id], { timeout: 3000, signal })).trim();
+        } catch {
+          /* label is cosmetic */
+        }
         return { id: `x11:${id}`, label };
       }
     } catch (err) {
@@ -243,7 +264,16 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
     return macSecureInputActive(exec, signal);
   }
 
-  return { captureSupport, fingerprintSupport, primarySelection, copyTarget, sendCopy, waitForModifiersReleased, fingerprint, secureInputActive };
+  return {
+    captureSupport,
+    fingerprintSupport,
+    primarySelection,
+    copyTarget,
+    sendCopy,
+    waitForModifiersReleased,
+    fingerprint,
+    secureInputActive,
+  };
 }
 
 module.exports = { createPlatform, isTerminal, MODIFIER_WAIT_MS, MAC_FINGERPRINT_SCRIPT };

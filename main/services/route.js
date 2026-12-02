@@ -34,8 +34,8 @@ const TIDIED_STYLES = new Set(["clean", "polished"]);
 function needsBackstop(cfg) {
   if (!TIDIED_STYLES.has(cfg.style)) return false;
   if (cfg.engine !== "builtin") return true;
-  const model = registry.getModel("cleanup", cfg.builtin && cfg.builtin.model);
-  return !model || model.stumbleBackstop !== false;
+  const model = registry.getModel("cleanup", cfg.builtin?.model);
+  return model?.stumbleBackstop !== false;
 }
 
 // `opts.onDecodeMs` only has an effect on the builtin engine (the worker

@@ -51,17 +51,22 @@ async function checkFramedInk({ waitFor, check }) {
     const wizard = windows.openWizard();
     const wizardBg = bgHex(wizard); // before the page has painted anything
     await waitForLoad(wizard.webContents);
-    check(`wizard opens in the ${scheme} ink`, wizardBg === INK[scheme] && (await pageInk(wizard)) === INK[scheme],
-      `native=${wizardBg} page=${await pageInk(wizard)} want=${INK[scheme]}`);
+    check(
+      `wizard opens in the ${scheme} ink`,
+      wizardBg === INK[scheme] && (await pageInk(wizard)) === INK[scheme],
+      `native=${wizardBg} page=${await pageInk(wizard)} want=${INK[scheme]}`
+    );
     windows.closeWizard();
     await waitFor(() => wizard.isDestroyed(), "wizard did not close");
 
     const correction = windows.openCorrection({ text: "a themed draft" });
     const correctionBg = bgHex(correction);
     await waitForLoad(correction.webContents);
-    check(`correction opens in the ${scheme} ink`,
+    check(
+      `correction opens in the ${scheme} ink`,
       correctionBg === INK[scheme] && (await pageInk(correction)) === INK[scheme],
-      `native=${correctionBg} page=${await pageInk(correction)} want=${INK[scheme]}`);
+      `native=${correctionBg} page=${await pageInk(correction)} want=${INK[scheme]}`
+    );
     correction.close();
     await waitFor(() => correction.isDestroyed(), "correction did not close");
   }
@@ -77,11 +82,16 @@ async function checkFramedInk({ waitFor, check }) {
   for (const scheme of ["light", "dark"]) {
     nativeTheme.themeSource = scheme;
     const follows = async (win) => bgHex(win) === INK[scheme] && (await pageInk(win)) === INK[scheme];
-    await waitFor(async () => (await follows(wizard)) && (await follows(correction)),
-      `wizard and correction did not follow a flip to ${scheme}`, 300).catch(() => {});
-    check(`an open wizard and correction window follow a flip to ${scheme}`,
+    await waitFor(
+      async () => (await follows(wizard)) && (await follows(correction)),
+      `wizard and correction did not follow a flip to ${scheme}`,
+      300
+    ).catch(() => {});
+    check(
+      `an open wizard and correction window follow a flip to ${scheme}`,
       (await follows(wizard)) && (await follows(correction)),
-      `wizard=${bgHex(wizard)}/${await pageInk(wizard)} correction=${bgHex(correction)}/${await pageInk(correction)} want=${INK[scheme]}`);
+      `wizard=${bgHex(wizard)}/${await pageInk(wizard)} correction=${bgHex(correction)}/${await pageInk(correction)} want=${INK[scheme]}`
+    );
   }
   windows.closeWizard();
   correction.close();
@@ -97,14 +107,19 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
   const win = windows.openSettings();
   await waitForLoad(win.webContents);
   const run = (code) => win.webContents.executeJavaScript(code, true);
-  await waitFor(() => run(`document.getElementById("appearance").value === "dark"`), "Settings did not show the saved appearance");
+  await waitFor(
+    () => run(`document.getElementById("appearance").value === "dark"`),
+    "Settings did not show the saved appearance"
+  );
   const loadedFonts = await run(`document.fonts.ready.then(() =>
     [...document.fonts].filter(face => face.status === "loaded").map(face => face.family)
   )`);
-  check("Settings loads the bundled heading font",
-    loadedFonts.includes("Outfit"), loadedFonts.join(", "));
-  check("Settings opens in the dark ink", bgHex(win) === INK.dark && (await pageInk(win)) === INK.dark,
-    `native=${bgHex(win)} page=${await pageInk(win)}`);
+  check("Settings loads the bundled heading font", loadedFonts.includes("Outfit"), loadedFonts.join(", "));
+  check(
+    "Settings opens in the dark ink",
+    bgHex(win) === INK.dark && (await pageInk(win)) === INK.dark,
+    `native=${bgHex(win)} page=${await pageInk(win)}`
+  );
 
   let loads = 0;
   win.webContents.on("did-start-loading", () => loads++);
@@ -118,10 +133,14 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
     window.__themeProbe = "kept";
     return true;
   })()`);
-  await waitFor(() => run(`document.querySelector(".tab[aria-current]")?.dataset.tab === "history"`), "scrolling did not light History");
+  await waitFor(
+    () => run(`document.querySelector(".tab[aria-current]")?.dataset.tab === "history"`),
+    "scrolling did not light History"
+  );
   // Scroll anchoring adjusts scrollTop if controls above History reflow.
   // Measure the heading relative to the scroller to catch visible movement.
-  const snapshot = () => run(`JSON.stringify({
+  const snapshot = () =>
+    run(`JSON.stringify({
     historyTop: Math.round(
       document.getElementById("tab-history").getBoundingClientRect().top -
       document.querySelector("main").getBoundingClientRect().top
@@ -156,8 +175,13 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
   for (;;) {
     seen = {
       stored: settings.get().appearance,
-      ...(await waitFor(() => run(`({ status: document.getElementById("save-status").className,
-        saveDisabled: document.getElementById("save").disabled })`), "Save never stored Light (a read failed)", 1)),
+      ...(await waitFor(
+        () =>
+          run(`({ status: document.getElementById("save-status").className,
+        saveDisabled: document.getElementById("save").disabled })`),
+        "Save never stored Light (a read failed)",
+        1
+      )),
     };
     if (seen.stored === "light" && seen.status === "status ok" && !seen.saveDisabled) break;
     if (Date.now() >= stored) throw new Error(`Save never stored Light; last: ${JSON.stringify(seen)}`);
@@ -165,13 +189,21 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
   }
   await waitFor(async () => (await pageInk(win)) === INK.light, "Settings did not re-theme to light after Save", 300);
   const afterSave = await snapshot();
-  check("Save stores the appearance", savedAppearance() === "light" && settings.get().appearance === "light",
-    `file=${savedAppearance()}`);
-  check("Save re-themes Settings: page and native ink are light", (await pageInk(win)) === INK.light && bgHex(win) === INK.light,
-    `page=${await pageInk(win)} native=${bgHex(win)} themeSource=${nativeTheme.themeSource}`);
-  check("the re-theme does not reload Settings: scroll, lit section, expanded entry and page state survive",
+  check(
+    "Save stores the appearance",
+    savedAppearance() === "light" && settings.get().appearance === "light",
+    `file=${savedAppearance()}`
+  );
+  check(
+    "Save re-themes Settings: page and native ink are light",
+    (await pageInk(win)) === INK.light && bgHex(win) === INK.light,
+    `page=${await pageInk(win)} native=${bgHex(win)} themeSource=${nativeTheme.themeSource}`
+  );
+  check(
+    "the re-theme does not reload Settings: scroll, lit section, expanded entry and page state survive",
     loads === 0 && JSON.stringify(afterSave) === JSON.stringify(before),
-    JSON.stringify({ loads, before, afterSave }));
+    JSON.stringify({ loads, before, afterSave })
+  );
 
   // An unsaved edit, then a flip that is not a Save — the OS changing under
   // "system" mode takes the same path (prefers-color-scheme + 'updated').
@@ -186,17 +218,24 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
   await waitFor(async () => (await pageInk(win)) === INK.dark, "Settings did not follow a theme flip", 300);
   await waitFor(() => bgHex(win) === INK.dark, "the native background did not follow the flip", 300);
   const afterFlip = await snapshot();
-  check("a theme flip keeps unsaved edits and the page as it was",
-    loads === 0 && afterFlip.maxSeconds === edited && afterFlip.historyTop === before.historyTop &&
-      afterFlip.active === before.active && afterFlip.expanded && afterFlip.probe === "kept",
-    JSON.stringify({ loads, afterFlip, edited }));
+  check(
+    "a theme flip keeps unsaved edits and the page as it was",
+    loads === 0 &&
+      afterFlip.maxSeconds === edited &&
+      afterFlip.historyTop === before.historyTop &&
+      afterFlip.active === before.active &&
+      afterFlip.expanded &&
+      afterFlip.probe === "kept",
+    JSON.stringify({ loads, afterFlip, edited })
+  );
 
   // States in both palettes: focus outline, error status, disabled key.
   for (const scheme of ["dark", "light"]) {
     nativeTheme.themeSource = scheme;
     await waitFor(async () => (await pageInk(win)) === INK[scheme], `Settings did not turn ${scheme}`, 300);
     const tokens = palettes[scheme];
-    const states = JSON.parse(await run(`(() => {
+    const states = JSON.parse(
+      await run(`(() => {
       const probe = document.createElement("span");
       probe.className = "status err";
       probe.textContent = "x";
@@ -210,14 +249,19 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
       const visible = button.matches(":focus-visible");
       button.blur();
       return JSON.stringify({ err, focus, visible });
-    })()`));
+    })()`)
+    );
     check(`${scheme}: error text wears the palette`, states.err === asRgb(tokens.get("--err")), JSON.stringify(states));
     // A focus ring that is actually drawn: :focus-visible matched, a real
     // outline style and width, in this palette's focus color.
-    check(`${scheme}: the keyboard focus outline is visible and wears the palette`,
-      states.visible && states.focus.style !== "none" && states.focus.width > 0 &&
+    check(
+      `${scheme}: the keyboard focus outline is visible and wears the palette`,
+      states.visible &&
+        states.focus.style !== "none" &&
+        states.focus.width > 0 &&
         states.focus.color === asRgb(tokens.get("--focus")),
-      JSON.stringify(states.focus) + ` visible=${states.visible}`);
+      `${JSON.stringify(states.focus)} visible=${states.visible}`
+    );
   }
 
   // Back to the starting point, the edit undone so Close needs no answer.
@@ -233,8 +277,11 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
     return true;
   })()`);
   await savedThenClose(win, "restoring the dark appearance never reported Saved");
-  check("Saving Dark sets themeSource back", nativeTheme.themeSource === "dark" && savedAppearance() === "dark",
-    `themeSource=${nativeTheme.themeSource}`);
+  check(
+    "Saving Dark sets themeSource back",
+    nativeTheme.themeSource === "dark" && savedAppearance() === "dark",
+    `themeSource=${nativeTheme.themeSource}`
+  );
 }
 
 async function checkTheme(helpers) {

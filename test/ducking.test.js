@@ -16,7 +16,12 @@ const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 // Output devices with integer volumes 0..100. `addressable: false` models
 // macOS: only the default device can be read or written.
-function fakeBackend({ devices = { A: { raw: 80, muted: false } }, def = "A", addressable = true, name = "fake" } = {}) {
+function fakeBackend({
+  devices = { A: { raw: 80, muted: false } },
+  def = "A",
+  addressable = true,
+  name = "fake",
+} = {}) {
   const writes = [];
   const backend = {
     name,
@@ -25,11 +30,13 @@ function fakeBackend({ devices = { A: { raw: 80, muted: false } }, def = "A", ad
     devices,
     failWrite: null,
     failRead: null,
-    setDefault: (d) => { def = d; },
+    setDefault: (d) => {
+      def = d;
+    },
     probe: async () => {},
     async read(device) {
       if (backend.failRead) throw backend.failRead;
-      const id = addressable ? device ?? def : def;
+      const id = addressable ? (device ?? def) : def;
       const d = devices[id];
       if (!d) return null;
       return { device: id, volume: d.raw === null ? null : d.raw / 100, muted: d.muted, raw: d.raw };
@@ -53,10 +60,24 @@ function fakeBackend({ devices = { A: { raw: 80, muted: false } }, def = "A", ad
 
 function memoryStore(initial = null) {
   let value = initial;
-  return { load: () => value, save: (v) => { value = { ...v }; }, clear: () => { value = null; }, peek: () => value };
+  return {
+    load: () => value,
+    save: (v) => {
+      value = { ...v };
+    },
+    clear: () => {
+      value = null;
+    },
+    peek: () => value,
+  };
 }
 
-function setup({ backend = fakeBackend(), store = memoryStore(), config = { enabled: true, levelPercent: 20 }, now } = {}) {
+function setup({
+  backend = fakeBackend(),
+  store = memoryStore(),
+  config = { enabled: true, levelPercent: 20 },
+  now,
+} = {}) {
   const cfg = { ...config };
   const ducker = createDucker({
     backends: [backend],
@@ -79,7 +100,10 @@ test("ducking: stop restores the prior volume and clears the marker", async () =
   await ducker.setCapturing("dictation", false);
   assert.strictEqual(vol(backend), 80);
   assert.strictEqual(store.peek(), null);
-  assert.deepStrictEqual(backend.writes, [["A", 16], ["A", 80]]);
+  assert.deepStrictEqual(backend.writes, [
+    ["A", 16],
+    ["A", 80],
+  ]);
 });
 
 test("ducking: output muted before the take is never touched and stays muted", async () => {
@@ -129,7 +153,9 @@ test("ducking: a user volume change during the take is kept — one step either 
 
 test("ducking: a user change between the set and its readback is theirs — never adopted, never overwritten", async () => {
   const { ducker, backend, store } = setup();
-  backend.afterWrite = () => { backend.devices.A.raw = 30; };
+  backend.afterWrite = () => {
+    backend.devices.A.raw = 30;
+  };
   await ducker.setCapturing("dictation", true);
   const status = await ducker.getStatus();
   assert.strictEqual(status.state, "skipped");
@@ -195,7 +221,10 @@ test("ducking: an output-device switch restores the lowered device, never the ne
   await ducker.setCapturing("dictation", false);
   assert.strictEqual(vol(backend, "A"), 80);
   assert.strictEqual(vol(backend, "B"), 16, "B was at the lowered level by chance and is not touched");
-  assert.deepStrictEqual(backend.writes, [["A", 16], ["A", 80]]);
+  assert.deepStrictEqual(backend.writes, [
+    ["A", 16],
+    ["A", 80],
+  ]);
 });
 
 test("ducking: a lowered device that disappeared is dropped without writing anywhere", async () => {
@@ -236,7 +265,10 @@ test("ducking: default-device-only backend (macOS) never writes the switched-to 
   await ducker.recover();
   assert.strictEqual(vol(backend, "A"), 80);
   assert.strictEqual(store.peek(), null);
-  assert.deepStrictEqual(backend.writes, [["A", 16], ["A", 80]]);
+  assert.deepStrictEqual(backend.writes, [
+    ["A", 16],
+    ["A", 80],
+  ]);
 });
 
 test("ducking: macOS default switching between the set and its readback keeps the marker and restores the original later", async () => {
@@ -244,7 +276,10 @@ test("ducking: macOS default switching between the set and its readback keeps th
     addressable: false,
     devices: { A: { raw: 80, muted: false }, B: { raw: 60, muted: false } },
   });
-  backend.afterWrite = () => { backend.afterWrite = null; backend.setDefault("B"); };
+  backend.afterWrite = () => {
+    backend.afterWrite = null;
+    backend.setDefault("B");
+  };
   const { ducker, store } = setup({ backend });
   await ducker.setCapturing("dictation", true);
   assert.strictEqual(vol(backend, "A"), 16);
@@ -316,8 +351,12 @@ function holdNext(backend, op) {
   const real = backend[op];
   let release;
   let reachedResolve;
-  const reached = new Promise((r) => { reachedResolve = r; });
-  const gate = new Promise((r) => { release = r; });
+  const reached = new Promise((r) => {
+    reachedResolve = r;
+  });
+  const gate = new Promise((r) => {
+    release = r;
+  });
   backend[op] = async (...args) => {
     backend[op] = real;
     reachedResolve();
@@ -352,7 +391,10 @@ test("ducking: stop while the lowering's write is in flight restores right after
   await work;
   await ducker.setCapturing("dictation", false);
   assert.strictEqual(vol(backend), 80);
-  assert.deepStrictEqual(backend.writes, [["A", 16], ["A", 80]]);
+  assert.deepStrictEqual(backend.writes, [
+    ["A", 16],
+    ["A", 80],
+  ]);
   assert.strictEqual(store.peek(), null);
 });
 
@@ -367,7 +409,15 @@ test("ducking: a new take arriving during the restore lowers again once the rest
   await stopping;
   await ducker.setCapturing("dictation", true);
   assert.strictEqual(vol(backend), 16);
-  assert.deepStrictEqual(backend.writes, [["A", 16], ["A", 80], ["A", 16]], "restored, then lowered again from the restored 80");
+  assert.deepStrictEqual(
+    backend.writes,
+    [
+      ["A", 16],
+      ["A", 80],
+      ["A", 16],
+    ],
+    "restored, then lowered again from the restored 80"
+  );
   await ducker.setCapturing("dictation", false);
   assert.strictEqual(vol(backend), 80);
 });
@@ -404,7 +454,10 @@ test("ducking: quit during an in-flight lowering waits for it and restores", asy
 test("ducking: setCapturing returns at once — the caller never waits for the OS tool", async () => {
   const backend = fakeBackend();
   let release;
-  backend.probe = () => new Promise((r) => { release = r; });
+  backend.probe = () =>
+    new Promise((r) => {
+      release = r;
+    });
   const { ducker } = setup({ backend });
   const started = Date.now();
   const work = ducker.setCapturing("dictation", true);
@@ -430,7 +483,12 @@ test("ducking: off by default does nothing; turning it on mid-take lowers, off r
 });
 
 test("ducking: the level setting is a percentage of the volume before, clamped to 0–100", async () => {
-  for (const [levelPercent, expected] of [[50, 40], [0, 0], [250, 80], [undefined, 16]]) {
+  for (const [levelPercent, expected] of [
+    [50, 40],
+    [0, 0],
+    [250, 80],
+    [undefined, 16],
+  ]) {
     const { ducker, backend } = setup({ config: { enabled: true, levelPercent } });
     await ducker.setCapturing("dictation", true);
     assert.strictEqual(vol(backend), expected, `level ${levelPercent}`);
@@ -523,7 +581,13 @@ test("ducking: a probe that failed at launch is tried again later; a missing too
   notUp.probe = async () => {
     if (++notUpProbes === 1) throw new Error("Could not connect to PipeWire");
   };
-  const mixed = createDucker({ backends: [absent, notUp], store: memoryStore(), getConfig: () => ({ enabled: true, levelPercent: 20 }), logger: {}, now: () => clock });
+  const mixed = createDucker({
+    backends: [absent, notUp],
+    store: memoryStore(),
+    getConfig: () => ({ enabled: true, levelPercent: 20 }),
+    logger: {},
+    now: () => clock,
+  });
   await mixed.prepare();
   assert.strictEqual((await mixed.getStatus()).available, false);
   clock += PROBE_RETRY_MS;
@@ -561,7 +625,9 @@ test("ducking: access denied on the write leaves the volume, clears the marker a
 
 test("ducking: no lowering when the restore marker can't be saved (a crash would lose the prior volume)", async () => {
   const store = memoryStore();
-  store.save = () => { throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); };
+  store.save = () => {
+    throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+  };
   const { ducker, backend } = setup({ store });
   await ducker.setCapturing("dictation", true);
   assert.deepStrictEqual(backend.writes, [], "the volume never moved");
@@ -627,15 +693,13 @@ test("ducking: launch recovery restores a crash's lowering only when untouched",
     assert.strictEqual(vol(backend), 17, "the user's later change is kept");
     assert.strictEqual(store.peek(), null);
   }
-  {
-    // Another mechanism wrote it (pactl then, wpctl now) or it is stale: cleared untouched.
-    for (const m of [{ ...marker(), mechanism: "other" }, marker(Date.now() - MARKER_MAX_AGE_MS - 1)]) {
-      const backend = fakeBackend({ devices: { A: { raw: 16, muted: false } } });
-      const { ducker, store } = setup({ backend, store: memoryStore(m) });
-      await ducker.recover();
-      assert.strictEqual(vol(backend), 16);
-      assert.strictEqual(store.peek(), null);
-    }
+  // Another mechanism wrote it (pactl then, wpctl now) or it is stale: cleared untouched.
+  for (const m of [{ ...marker(), mechanism: "other" }, marker(Date.now() - MARKER_MAX_AGE_MS - 1)]) {
+    const backend = fakeBackend({ devices: { A: { raw: 16, muted: false } } });
+    const { ducker, store } = setup({ backend, store: memoryStore(m) });
+    await ducker.recover();
+    assert.strictEqual(vol(backend), 16);
+    assert.strictEqual(store.peek(), null);
   }
   {
     // Recovery runs even with the setting off: the lowering was ours.
@@ -687,7 +751,10 @@ test("ducking: the file store writes atomically and tolerates a missing or corru
 
 test("pactl: argv builders pass the sink and per-channel values as separate arguments", () => {
   assert.deepStrictEqual(b.pactl.defaultSink(), ["pactl", ["get-default-sink"]]);
-  assert.deepStrictEqual(b.pactl.getVolume("alsa_output.pci;rm -rf"), ["pactl", ["get-sink-volume", "alsa_output.pci;rm -rf"]]);
+  assert.deepStrictEqual(b.pactl.getVolume("alsa_output.pci;rm -rf"), [
+    "pactl",
+    ["get-sink-volume", "alsa_output.pci;rm -rf"],
+  ]);
   assert.deepStrictEqual(b.pactl.getMute("s"), ["pactl", ["get-sink-mute", "s"]]);
   assert.deepStrictEqual(b.pactl.setVolume("s", [13107, 9830]), ["pactl", ["set-sink-volume", "s", "13107", "9830"]]);
 });
@@ -712,9 +779,13 @@ test("pactl backend: keeps channel balance, compares exactly, reports a gone sin
     const [op, sink, ...vals] = args;
     if (op === "get-default-sink") return "s1\n";
     if (!sinks[sink]) throw new Error("Failed to get sink information: No such entity");
-    if (op === "get-sink-volume") return `Volume: ${sinks[sink].ch.map((v, i) => `ch${i}: ${v} / 50% / -1 dB`).join(",   ")}\n`;
+    if (op === "get-sink-volume")
+      return `Volume: ${sinks[sink].ch.map((v, i) => `ch${i}: ${v} / 50% / -1 dB`).join(",   ")}\n`;
     if (op === "get-sink-mute") return `Mute: ${sinks[sink].mute}\n`;
-    if (op === "set-sink-volume") { sinks[sink].ch = vals.map(Number); return ""; }
+    if (op === "set-sink-volume") {
+      sinks[sink].ch = vals.map(Number);
+      return "";
+    }
     throw new Error(`unexpected ${op}`);
   };
   const backend = b.createPactlBackend(run);
@@ -727,25 +798,42 @@ test("pactl backend: keeps channel balance, compares exactly, reports a gone sin
   assert.ok(backend.same([8000, 6000], after.raw));
   assert.ok(!backend.same([8000, 6001], after.raw), "one raw step on one channel is a user change");
   assert.strictEqual(await backend.read("gone"), null);
-  await assert.rejects(backend.read(undefined).then(() => { sinks.s1 = undefined; return backend.read(); }));
+  await assert.rejects(
+    backend.read(undefined).then(() => {
+      sinks.s1 = undefined;
+      return backend.read();
+    })
+  );
   assert.ok(calls.every(([cmd]) => cmd === "pactl"));
 });
 
 test("pactl backend + controller: a one-unit change between the set and its readback is the user's", async () => {
   const sink = { ch: [65536, 65536] };
   let nudge = false;
-  const run = async (cmd, [op, , ...vals]) => {
+  const run = async (_cmd, [op, , ...vals]) => {
     if (op === "get-default-sink") return "s1\n";
     if (op === "get-sink-volume") {
-      if (nudge) { nudge = false; sink.ch = [sink.ch[0] + 1, sink.ch[1]]; } // another tool, just after our set
+      if (nudge) {
+        nudge = false;
+        sink.ch = [sink.ch[0] + 1, sink.ch[1]];
+      } // another tool, just after our set
       return `Volume: ${sink.ch.map((v, i) => `c${i}: ${v} / 1% / 0 dB`).join(",   ")}\n`;
     }
     if (op === "get-sink-mute") return "Mute: no\n";
-    if (op === "set-sink-volume") { sink.ch = vals.map(Number); nudge = sink.ch[0] < 65536; return ""; }
+    if (op === "set-sink-volume") {
+      sink.ch = vals.map(Number);
+      nudge = sink.ch[0] < 65536;
+      return "";
+    }
     throw new Error(op);
   };
   const store = memoryStore();
-  const ducker = createDucker({ backends: [b.createPactlBackend(run)], store, getConfig: () => ({ enabled: true, levelPercent: 20 }), logger: {} });
+  const ducker = createDucker({
+    backends: [b.createPactlBackend(run)],
+    store,
+    getConfig: () => ({ enabled: true, levelPercent: 20 }),
+    logger: {},
+  });
   await ducker.setCapturing("dictation", true);
   assert.deepStrictEqual(sink.ch, [13108, 13107]);
   assert.strictEqual((await ducker.getStatus()).detail, "the volume changed while it was being lowered");
@@ -779,7 +867,10 @@ test("wpctl backend: device identity is id plus node name; a reused id or a vani
       return `id ${key}, type PipeWire:Interface:Node\n  * node.name = "${node.name}"\n`;
     }
     if (op === "get-volume") return node ? `Volume: ${node.vol}\n` : `Node '${id}' not found\n`;
-    if (op === "set-volume") { node.vol = Number(value).toFixed(2); return ""; }
+    if (op === "set-volume") {
+      node.vol = Number(value).toFixed(2);
+      return "";
+    }
     throw new Error(op);
   };
   const backend = b.createWpctlBackend(run);
@@ -800,10 +891,11 @@ test("osascript: builders pass the level through argv and parsers read volume, m
   assert.strictEqual(args.at(-1), "16");
   assert.ok(!args.slice(0, -1).join(" ").includes("16"), "the value is not spliced into the script");
   assert.deepStrictEqual(b.osa.devices(), ["system_profiler", ["SPAudioDataType", "-json"]]);
-  assert.deepStrictEqual(
-    b.parseOsaVolume("output volume:44, input volume:75, alert volume:100, output muted:false"),
-    { raw: 44, volume: 0.44, muted: false }
-  );
+  assert.deepStrictEqual(b.parseOsaVolume("output volume:44, input volume:75, alert volume:100, output muted:false"), {
+    raw: 44,
+    volume: 0.44,
+    muted: false,
+  });
   assert.deepStrictEqual(
     b.parseOsaVolume("output volume:missing value, input volume:75, alert volume:100, output muted:missing value"),
     { raw: null, volume: null, muted: false }
@@ -814,14 +906,20 @@ test("osascript: builders pass the level through argv and parsers read volume, m
 
 test("system_profiler: the default output device is the flagged item, named with its transport", () => {
   const json = JSON.stringify({
-    SPAudioDataType: [{
-      _name: "coreaudio_device",
-      _items: [
-        { _name: "MacBook Pro Microphone", coreaudio_default_audio_input_device: "spaudio_yes" },
-        { _name: "MacBook Pro Speakers", coreaudio_default_audio_output_device: "spaudio_yes", coreaudio_device_transport: "coreaudio_device_type_builtin" },
-        { _name: "AirPods", coreaudio_device_transport: "coreaudio_device_type_bluetooth" },
-      ],
-    }],
+    SPAudioDataType: [
+      {
+        _name: "coreaudio_device",
+        _items: [
+          { _name: "MacBook Pro Microphone", coreaudio_default_audio_input_device: "spaudio_yes" },
+          {
+            _name: "MacBook Pro Speakers",
+            coreaudio_default_audio_output_device: "spaudio_yes",
+            coreaudio_device_transport: "coreaudio_device_type_builtin",
+          },
+          { _name: "AirPods", coreaudio_device_transport: "coreaudio_device_type_bluetooth" },
+        ],
+      },
+    ],
   });
   assert.strictEqual(b.parseMacDefaultOutput(json), "MacBook Pro Speakers|coreaudio_device_type_builtin");
   assert.strictEqual(b.parseMacDefaultOutput(JSON.stringify({ SPAudioDataType: [] })), null);
@@ -830,24 +928,42 @@ test("system_profiler: the default output device is the flagged item, named with
 
 // Two identical USB DACs: same name, same transport. osascript would write
 // whichever is the default, so the identity can't guard a restore — refused.
-const twinDacs = (defaultIndex) => JSON.stringify({
-  SPAudioDataType: [{
-    _items: [0, 1].map((i) => ({
-      _name: "USB Audio DAC",
-      coreaudio_device_transport: "coreaudio_device_type_usb",
-      coreaudio_device_output: 2,
-      ...(i === defaultIndex ? { coreaudio_default_audio_output_device: "spaudio_yes" } : {}),
-    })),
-  }],
-});
+const twinDacs = (defaultIndex) =>
+  JSON.stringify({
+    SPAudioDataType: [
+      {
+        _items: [0, 1].map((i) => ({
+          _name: "USB Audio DAC",
+          coreaudio_device_transport: "coreaudio_device_type_usb",
+          coreaudio_device_output: 2,
+          ...(i === defaultIndex ? { coreaudio_default_audio_output_device: "spaudio_yes" } : {}),
+        })),
+      },
+    ],
+  });
 
 test("system_profiler: two outputs sharing a name and transport are refused, not guessed", () => {
   assert.throws(() => b.parseMacDefaultOutput(twinDacs(0)), /two outputs are both named "USB Audio DAC"/);
   // Same name on different transports stays distinguishable.
-  const mixed = JSON.stringify({ SPAudioDataType: [{ _items: [
-    { _name: "Headset", coreaudio_device_transport: "coreaudio_device_type_usb", coreaudio_device_output: 2, coreaudio_default_audio_output_device: "spaudio_yes" },
-    { _name: "Headset", coreaudio_device_transport: "coreaudio_device_type_bluetooth", coreaudio_device_output: 2 },
-  ] }] });
+  const mixed = JSON.stringify({
+    SPAudioDataType: [
+      {
+        _items: [
+          {
+            _name: "Headset",
+            coreaudio_device_transport: "coreaudio_device_type_usb",
+            coreaudio_device_output: 2,
+            coreaudio_default_audio_output_device: "spaudio_yes",
+          },
+          {
+            _name: "Headset",
+            coreaudio_device_transport: "coreaudio_device_type_bluetooth",
+            coreaudio_device_output: 2,
+          },
+        ],
+      },
+    ],
+  });
   assert.strictEqual(b.parseMacDefaultOutput(mixed), "Headset|coreaudio_device_type_usb");
 });
 
@@ -863,7 +979,12 @@ test("macOS backend + controller: with twin outputs nothing is lowered, the stat
     return "";
   };
   const store = memoryStore();
-  const ducker = createDucker({ backends: [b.createMacBackend(run)], store, getConfig: () => ({ enabled: true, levelPercent: 20 }), logger: {} });
+  const ducker = createDucker({
+    backends: [b.createMacBackend(run)],
+    store,
+    getConfig: () => ({ enabled: true, levelPercent: 20 }),
+    logger: {},
+  });
   await ducker.setCapturing("dictation", true);
   const status = await ducker.getStatus();
   assert.strictEqual(status.available, true, "the tool works; this device can't be told apart");
@@ -887,7 +1008,9 @@ function fakeMacTools({ cost = { system_profiler: 0, osascript: 0 } } = {}) {
       tools.calls.push("system_profiler");
       const def = tools.def; // what the profile sees is the default when it starts
       if (delay) await new Promise((r) => setTimeout(r, delay));
-      return JSON.stringify({ SPAudioDataType: [{ _items: [{ _name: def, coreaudio_default_audio_output_device: "spaudio_yes" }] }] });
+      return JSON.stringify({
+        SPAudioDataType: [{ _items: [{ _name: def, coreaudio_default_audio_output_device: "spaudio_yes" }] }],
+      });
     }
     if (args.length === 2) {
       tools.calls.push("get");
@@ -910,13 +1033,21 @@ test("macOS backend: the set goes out at once, and a switch before it shows in t
   const cur = await backend.read();
   assert.strictEqual(cur.device, "Speakers|");
   tools.calls.length = 0;
-  assert.deepStrictEqual(await backend.write("Speakers|", 10), { device: "Speakers|", volume: 0.1, muted: false, raw: 10 });
+  assert.deepStrictEqual(await backend.write("Speakers|", 10), {
+    device: "Speakers|",
+    volume: 0.1,
+    muted: false,
+    raw: 10,
+  });
   assert.strictEqual(tools.calls[0], "set", "no second device lookup before the set (#369)");
   assert.strictEqual(tools.calls[1], "get", "the volume query starts right after the set");
   tools.def = "AirPods";
   const after = await backend.write("Speakers|", 50);
   assert.strictEqual(after.device, "AirPods|", "the readback names the device that took the set");
-  await assert.rejects(b.createMacBackend(async (c) => (c === "system_profiler" ? "{}" : "")).read(), /no default output/);
+  await assert.rejects(
+    b.createMacBackend(async (c) => (c === "system_profiler" ? "{}" : "")).read(),
+    /no default output/
+  );
 });
 
 test("macOS backend + controller: a switch between the restore's read and its set keeps the marker, and the original is restored once back", async () => {
@@ -1005,16 +1136,18 @@ function fakeSpawn({ startMs = 0, requestMs = 0, answer } = {}) {
       write(line) {
         const req = JSON.parse(line);
         child.requests.push(req);
-        ready = ready.then(() => new Promise((r) => setTimeout(r, requestMs))).then(() => {
-          if (child.killed) return;
-          const r = (answer || fallback)(req, fallback);
-          if (r === undefined) return;
-          // Noise first: only the line with the request's id answers it.
-          child.stdout.emit("data", "WARNING: some PowerShell chatter\n");
-          const text = JSON.stringify({ id: req.id, r });
-          child.stdout.emit("data", text.slice(0, 5));
-          child.stdout.emit("data", `${text.slice(5)}\r\n`);
-        });
+        ready = ready
+          .then(() => new Promise((r) => setTimeout(r, requestMs)))
+          .then(() => {
+            if (child.killed) return;
+            const r = (answer || fallback)(req, fallback);
+            if (r === undefined) return;
+            // Noise first: only the line with the request's id answers it.
+            child.stdout.emit("data", "WARNING: some PowerShell chatter\n");
+            const text = JSON.stringify({ id: req.id, r });
+            child.stdout.emit("data", text.slice(0, 5));
+            child.stdout.emit("data", `${text.slice(5)}\r\n`);
+          });
       },
       end() {},
     });
@@ -1036,7 +1169,10 @@ test("Windows helper: one PowerShell answers every request; errors, timeouts and
   assert.strictEqual((await backend.write("{0.0.0.00000000}.{x}", 0.1)).volume, 0.1);
   // Concurrent callers are answered one at a time, in order.
   const both = await Promise.all([backend.read(), backend.write("{0.0.0.00000000}.{x}", 0.2)]);
-  assert.deepStrictEqual(both.map((x) => x.volume), [0.1, 0.2]);
+  assert.deepStrictEqual(
+    both.map((x) => x.volume),
+    [0.1, 0.2]
+  );
   assert.strictEqual(fake.spawned.length, 1, "started once");
   assert.strictEqual(fake.spawned[0].opts.windowsHide, true);
   assert.strictEqual(backend.scale(0.5, 0.2), 0.1);
@@ -1050,7 +1186,9 @@ test("Windows helper: one PowerShell answers every request; errors, timeouts and
   assert.strictEqual(helper.running(), false);
 
   // The shim's own error (no endpoint, access denied) is the rejection's message.
-  const failing = b.createWindowsBackend(b.createWinHelper(fakeSpawn({ answer: () => ({ error: "Element not found. (0x80070490)" }) }).spawn));
+  const failing = b.createWindowsBackend(
+    b.createWinHelper(fakeSpawn({ answer: () => ({ error: "Element not found. (0x80070490)" }) }).spawn)
+  );
   await assert.rejects(failing.read(), /Element not found/);
 
   // A hung helper is killed at the timeout; the next request starts a fresh one.
@@ -1079,10 +1217,18 @@ test("Windows helper: one PowerShell answers every request; errors, timeouts and
   const fresh = h.request("read");
   while (flaky.spawned.length < 3 || !flaky.spawned[2].requests.length) await new Promise((r) => setImmediate(r));
   const freshId = flaky.spawned[2].requests[0].id;
-  flaky.spawned[1].stdout.emit("data", `${JSON.stringify({ id: freshId, r: { device: "{0.0.0.00000000}.{stale}", volume: 0.9, muted: false } })}\n`);
+  flaky.spawned[1].stdout.emit(
+    "data",
+    `${JSON.stringify({ id: freshId, r: { device: "{0.0.0.00000000}.{stale}", volume: 0.9, muted: false } })}\n`
+  );
   // A mismatched id on the live helper is ignored too.
   flaky.spawned[2].stdout.emit("data", `${JSON.stringify({ id: freshId + 100, r: { gone: true } })}\n`);
-  assert.deepStrictEqual(b.parseWinState(await fresh), { device: "{0.0.0.00000000}.{x}", volume: 0.5, muted: false, raw: 0.5 });
+  assert.deepStrictEqual(b.parseWinState(await fresh), {
+    device: "{0.0.0.00000000}.{x}",
+    volume: 0.5,
+    muted: false,
+    raw: 0.5,
+  });
 
   // close() while a request is in flight rejects it; the next one starts afresh.
   const busy = fakeSpawn({ answer: () => undefined });
@@ -1206,7 +1352,14 @@ test("Windows backend + controller: a crash while a stepped device is lowered is
 
 test("Windows backend + controller: a crash between the set and its confirmation still restores a stepped device (#427 M6)", async () => {
   // The marker written before the set holds the asked-for level, not the step.
-  const marker = () => ({ mechanism: "powershell", device: "{0.0.0.00000000}.{stepped}", prior: 0.8, target: 0.16, unconfirmed: true, at: Date.now() });
+  const marker = () => ({
+    mechanism: "powershell",
+    device: "{0.0.0.00000000}.{stepped}",
+    prior: 0.8,
+    target: 0.16,
+    unconfirmed: true,
+    at: Date.now(),
+  });
   const helper = steppedWinHelper(0.15);
   const store = memoryStore(marker());
   await setup({ backend: b.createWindowsBackend(helper), store }).ducker.recover();
@@ -1223,7 +1376,9 @@ test("Windows backend + controller: a crash between the set and its confirmation
 
 test("Windows backend + controller: a user's change between the set and its readback is still theirs on a stepped device", async () => {
   const helper = steppedWinHelper(0.8);
-  helper.afterSet = () => { helper.volume = 0.5; };
+  helper.afterSet = () => {
+    helper.volume = 0.5;
+  };
   const { ducker, store } = setup({ backend: b.createWindowsBackend(helper) });
   await ducker.setCapturing("dictation", true);
   assert.strictEqual((await ducker.getStatus()).detail, "the volume changed while it was being lowered");
@@ -1242,7 +1397,10 @@ test("ducking: a macOS switch after a snapped set restores the original once it 
   backend.matches = (got, asked) => Math.abs(got - asked) <= 3;
   const realWrite = backend.write;
   backend.write = (device, raw) => realWrite(device, Math.round(raw / 6) * 6);
-  backend.afterWrite = () => { backend.afterWrite = null; backend.setDefault("B"); };
+  backend.afterWrite = () => {
+    backend.afterWrite = null;
+    backend.setDefault("B");
+  };
   const { ducker, store } = setup({ backend });
   await ducker.setCapturing("dictation", true);
   assert.strictEqual(vol(backend, "A"), 18, "20% of 78 (16) snapped to 18");
@@ -1315,7 +1473,12 @@ test("ducking: prepare()/close() — warm failures are logged not thrown, off wa
   cold.warm = async () => {
     throw new Error("Add-Type blocked");
   };
-  const warmFail = createDucker({ backends: [cold], store: memoryStore(), getConfig: () => ({ enabled: true }), logger: { info: (m) => infos.push(m), warn() {} } });
+  const warmFail = createDucker({
+    backends: [cold],
+    store: memoryStore(),
+    getConfig: () => ({ enabled: true }),
+    logger: { info: (m) => infos.push(m), warn() {} },
+  });
   await warmFail.prepare();
   assert.match(infos.join("\n"), /could not start fake ahead of time: Add-Type blocked/);
   await warmFail.setCapturing("dictation", true);
@@ -1359,7 +1522,11 @@ test("ducking: once prepared, the volume moves within one tool round trip of the
     tools.setAt = null;
     tools.t0 = Date.now();
     await mac.ducker.setCapturing("dictation", true);
-    assert.deepStrictEqual(tools.calls.slice(0, tools.calls.indexOf("set")).sort(), ["get", "system_profiler"], `take ${take}: one lookup before the set`);
+    assert.deepStrictEqual(
+      tools.calls.slice(0, tools.calls.indexOf("set")).sort(),
+      ["get", "system_profiler"],
+      `take ${take}: one lookup before the set`
+    );
     assert.ok(tools.setAt < MAC_BUDGET, `take ${take}: macOS set after ${tools.setAt} ms (budget ${MAC_BUDGET} ms)`);
     await mac.ducker.setCapturing("dictation", false);
   }
@@ -1382,9 +1549,18 @@ test("ducking: once prepared, the volume moves within one tool round trip of the
 
 test("backend selection: pactl before wpctl on Linux, one each on macOS and Windows, none elsewhere", () => {
   const run = async () => "";
-  assert.deepStrictEqual(b.candidates("linux", run).map((x) => x.name), ["pactl", "wpctl"]);
-  assert.deepStrictEqual(b.candidates("darwin", run).map((x) => x.name), ["osascript"]);
-  assert.deepStrictEqual(b.candidates("win32", run).map((x) => x.name), ["powershell"]);
+  assert.deepStrictEqual(
+    b.candidates("linux", run).map((x) => x.name),
+    ["pactl", "wpctl"]
+  );
+  assert.deepStrictEqual(
+    b.candidates("darwin", run).map((x) => x.name),
+    ["osascript"]
+  );
+  assert.deepStrictEqual(
+    b.candidates("win32", run).map((x) => x.name),
+    ["powershell"]
+  );
   assert.deepStrictEqual(b.candidates("freebsd", run), []);
 });
 
@@ -1402,7 +1578,9 @@ test("real OS: the macOS commands run and parse", { skip: process.platform !== "
   assert.ok(device === null || typeof device === "string");
 });
 
-test("real OS: the Windows helper compiles once and answers repeat reads fast", { skip: process.platform !== "win32" }, async () => {
+test("real OS: the Windows helper compiles once and answers repeat reads fast", {
+  skip: process.platform !== "win32",
+}, async () => {
   const helper = b.createWinHelper(require("node:child_process").spawn, { timeoutMs: 60000 });
   const backend = b.createWindowsBackend(helper);
   const timed = async () => {
@@ -1413,7 +1591,11 @@ test("real OS: the Windows helper compiles once and answers repeat reads fast", 
     } catch (err) {
       // No audio endpoint on the runner (E_NOTFOUND 0x80070490) is fine; a
       // compile or PowerShell parse error is not.
-      assert.doesNotMatch(err.message, /error CS\d+|ParserError|Cannot add type|unexpected PowerShell output|exited/, err.message);
+      assert.doesNotMatch(
+        err.message,
+        /error CS\d+|ParserError|Cannot add type|unexpected PowerShell output|exited/,
+        err.message
+      );
       assert.match(err.message, /0x8|HRESULT|Element not found|not found|no default output/i, err.message);
     }
     return Date.now() - t0;
@@ -1443,10 +1625,20 @@ test("ducking init(): starts the volume tool at launch and hands the call timeou
   const handlers = {};
   const ducking = withStubs(
     {
-      [from("electron")]: { app: { getPath: () => dir }, ipcMain: { handle: (ch, fn) => (handlers[ch] = fromAllowedWindow(ch, fn)) } },
-      [from("../settings")]: { peek: () => Object.freeze({ audio: Object.freeze({ duckOtherAudio: true, duckLevelPercent: 20 }) }) },
+      [from("electron")]: {
+        app: { getPath: () => dir },
+        ipcMain: { handle: (ch, fn) => (handlers[ch] = fromAllowedWindow(ch, fn)) },
+      },
+      [from("../settings")]: {
+        peek: () => Object.freeze({ audio: Object.freeze({ duckOtherAudio: true, duckLevelPercent: 20 }) }),
+      },
       [from("../util/logger")]: { warn() {}, info() {} },
-      [from("./backends")]: { candidates: (platform, run, opts) => ((options = opts), [backend]) },
+      [from("./backends")]: {
+        candidates: (_platform, _run, opts) => {
+          options = opts;
+          return [backend];
+        },
+      },
     },
     [indexPath],
     () => require(indexPath)

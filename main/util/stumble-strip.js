@@ -52,21 +52,128 @@ const NON_ENGLISH_LETTER = /(?![A-Za-z])\p{L}/u;
 // "e.g.", "o'clock").
 const NON_ENGLISH_WORD = new Set([
   // German
-  "ich", "du", "sie", "wir", "ihr", "uns", "euch", "mich", "dich", "sich",
-  "mir", "dir", "ihm", "ihn", "der", "das", "dem", "ein", "eine", "einen",
-  "einem", "einer", "und", "oder", "aber", "nicht", "ist", "sind", "bist",
-  "haben", "habe", "wird", "werden", "zu", "zum", "zur", "von", "auf", "bei",
-  "nach", "noch", "schon", "auch", "wie", "wo", "dass", "wenn", "uhr", "es",
-  "ja", "nein", "gibt", "kann", "muss", "heute", "morgen", "sehr", "jetzt",
-  "dann", "denn", "weil", "damit", "darum", "herum", "geht", "zwei", "drei",
-  "vier", "sechs", "sieben", "acht", "neun", "zehn",
+  "ich",
+  "du",
+  "sie",
+  "wir",
+  "ihr",
+  "uns",
+  "euch",
+  "mich",
+  "dich",
+  "sich",
+  "mir",
+  "dir",
+  "ihm",
+  "ihn",
+  "der",
+  "das",
+  "dem",
+  "ein",
+  "eine",
+  "einen",
+  "einem",
+  "einer",
+  "und",
+  "oder",
+  "aber",
+  "nicht",
+  "ist",
+  "sind",
+  "bist",
+  "haben",
+  "habe",
+  "wird",
+  "werden",
+  "zu",
+  "zum",
+  "zur",
+  "von",
+  "auf",
+  "bei",
+  "nach",
+  "noch",
+  "schon",
+  "auch",
+  "wie",
+  "wo",
+  "dass",
+  "wenn",
+  "uhr",
+  "es",
+  "ja",
+  "nein",
+  "gibt",
+  "kann",
+  "muss",
+  "heute",
+  "morgen",
+  "sehr",
+  "jetzt",
+  "dann",
+  "denn",
+  "weil",
+  "damit",
+  "darum",
+  "herum",
+  "geht",
+  "zwei",
+  "drei",
+  "vier",
+  "sechs",
+  "sieben",
+  "acht",
+  "neun",
+  "zehn",
   // Portuguese
-  "ele", "ela", "eles", "elas", "nos", "voce", "uma", "umas", "uns", "de",
-  "da", "das", "numa", "por", "que", "nao", "mas", "se", "foi", "esta",
-  "estou", "tenho", "tem", "ter", "muito", "isso", "isto", "aqui", "meu",
-  "minha", "seu", "sua", "quando", "como", "mais", "hoje", "obrigado",
-  "obrigada", "dois", "duas", "quatro", "cinco", "seis", "sete", "oito",
-  "nove", "dez", "bom",
+  "ele",
+  "ela",
+  "eles",
+  "elas",
+  "nos",
+  "voce",
+  "uma",
+  "umas",
+  "uns",
+  "de",
+  "da",
+  "das",
+  "numa",
+  "por",
+  "que",
+  "nao",
+  "mas",
+  "se",
+  "foi",
+  "esta",
+  "estou",
+  "tenho",
+  "tem",
+  "ter",
+  "muito",
+  "isso",
+  "isto",
+  "aqui",
+  "meu",
+  "minha",
+  "seu",
+  "sua",
+  "quando",
+  "como",
+  "mais",
+  "hoje",
+  "obrigado",
+  "obrigada",
+  "dois",
+  "duas",
+  "quatro",
+  "cinco",
+  "seis",
+  "sete",
+  "oito",
+  "nove",
+  "dez",
+  "bom",
 ]);
 // A word not opened by an apostrophe: the "em" in "tell 'em" is English.
 const TEXT_WORD = /(?<![\p{L}\p{N}'’])\p{L}+/gu;
@@ -172,7 +279,7 @@ function stripFillers(text) {
   );
 
   out = out
-    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (m, ch) => ch.toUpperCase())
+    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (_m, ch) => ch.toUpperCase())
     .split(CAP)
     .join("");
 
@@ -182,27 +289,87 @@ function stripFillers(text) {
 // Common doubled words that are grammatical in ordinary speech, not stutters.
 // Collapsing these changes the sentence, so they are left exactly as spoken.
 const KEEP_DOUBLED = new Set([
-  "had", "that", "very", "really", "so", "no", "yes", "yeah", "ha", "hah",
-  "bye", "night", "sorry", "hey", "well", "much", "many", "long", "far",
-  "more", "less", "big", "little", "good", "bad", "again",
-  "nous", "vous", "dat", "die", "der", "das", "den", "dem", "que",
+  "had",
+  "that",
+  "very",
+  "really",
+  "so",
+  "no",
+  "yes",
+  "yeah",
+  "ha",
+  "hah",
+  "bye",
+  "night",
+  "sorry",
+  "hey",
+  "well",
+  "much",
+  "many",
+  "long",
+  "far",
+  "more",
+  "less",
+  "big",
+  "little",
+  "good",
+  "bad",
+  "again",
+  "nous",
+  "vous",
+  "dat",
+  "die",
+  "der",
+  "das",
+  "den",
+  "dem",
+  "que",
 ]);
 
 // Digits and number words: a repeat is data ("two two three" is a phone
 // number, not a stumble), never a stutter.
 const NUMBER_WORD = new Set([
-  "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight",
-  "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
-  "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
-  "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand",
-  "million", "billion", "double", "triple",
+  "zero",
+  "oh",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+  "hundred",
+  "thousand",
+  "million",
+  "billion",
+  "double",
+  "triple",
 ]);
 
 // A word followed by itself, separated by spaces only — punctuation between
 // them ("No, no") means the repetition was deliberate. Case-insensitive so
 // "The the" is caught; the callback decides on the casing.
-const REPEAT =
-  /(?<![\p{L}\p{N}'’-])([\p{L}\p{N}][\p{L}\p{N}'’-]*)((?:[^\S\n]+\1)+)(?![\p{L}\p{N}'’-])/giu;
+const REPEAT = /(?<![\p{L}\p{N}'’-])([\p{L}\p{N}][\p{L}\p{N}'’-]*)((?:[^\S\n]+\1)+)(?![\p{L}\p{N}'’-])/giu;
 
 // Spoken symbols: code dictation doubles them on purpose ("dot dot slash" is
 // ../, "equals equals" is ==, "dash dash force" is --force). When the model
@@ -211,9 +378,28 @@ const REPEAT =
 // (docs/cleanup-models.md): every symbol this backstop broke was one of these,
 // and exempting them kept every filler it removed.
 const SYMBOL_WORD = new Set([
-  "dot", "dash", "hyphen", "slash", "backslash", "equals", "underscore",
-  "star", "asterisk", "pipe", "ampersand", "plus", "minus", "colon",
-  "semicolon", "hash", "pound", "bang", "tilde", "caret", "percent", "dollar",
+  "dot",
+  "dash",
+  "hyphen",
+  "slash",
+  "backslash",
+  "equals",
+  "underscore",
+  "star",
+  "asterisk",
+  "pipe",
+  "ampersand",
+  "plus",
+  "minus",
+  "colon",
+  "semicolon",
+  "hash",
+  "pound",
+  "bang",
+  "tilde",
+  "caret",
+  "percent",
+  "dollar",
   "backtick",
 ]);
 
@@ -240,9 +426,7 @@ function collapseRepeats(text) {
   const out = text.replace(REPEAT, (m, word, rest) => {
     if (!collapsible(word)) return m;
     const echoes = rest.trim().split(/[^\S\n]+/);
-    const stutter = echoes.every(
-      (e) => e === e.toLowerCase() || (word === "I" && e === "I")
-    );
+    const stutter = echoes.every((e) => e === e.toLowerCase() || (word === "I" && e === "I"));
     return stutter ? word : m;
   });
   return out.length > 0 ? out : text;
@@ -278,7 +462,7 @@ const QUOTE_CLOSE = /([.!?]+["”'’])$/u;
 const LITERAL_TOKEN = /[^\s]+/gu;
 // What surrounds a token without being part of it: sentence punctuation stays
 // outside, so a path ending a sentence still ends it for the filler pass.
-const TOKEN_EDGES = /^([(\[{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
+const TOKEN_EDGES = /^([([{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
 
 function isLiteralToken(t) {
   return (
@@ -350,6 +534,12 @@ function stripStumbles(text) {
 // cleanup benchmark (scripts/cleanup-metrics.js), which counts exactly what
 // this backstop strips and so must use the same rules, not a copy of them.
 module.exports = {
-  stripStumbles, stripFillers, collapseRepeats, maskLiterals,
-  FILLER, REPEAT, isStrippableFiller, fillerFilter,
+  stripStumbles,
+  stripFillers,
+  collapseRepeats,
+  maskLiterals,
+  FILLER,
+  REPEAT,
+  isStrippableFiller,
+  fillerFilter,
 };

@@ -73,7 +73,9 @@ function getModelReadiness(kind, sttCfg) {
   return { ok: false, reason: "missing", modelId, label: model.label || modelId };
 }
 
-function getSttReadiness(cfg) { return getModelReadiness("stt", cfg); }
+function getSttReadiness(cfg) {
+  return getModelReadiness("stt", cfg);
+}
 
 function getCleanupReadiness(cfg) {
   if (!cfg?.enabled) return { ok: true };
@@ -174,7 +176,7 @@ async function ensureStt(modelId) {
   // say what it is: refuse it here, with the way out, instead of loading it.
   const family =
     model.sherpa && !model.sherpa.joiner
-      ? unsupportedSttFamily([model.id, model.label, model.source && model.source.repo].join(" "))
+      ? unsupportedSttFamily([model.id, model.label, model.source?.repo].join(" "))
       : null;
   if (family) {
     // Coded: written for the user, so a Settings Test shows it (main/ipc.js).
@@ -320,9 +322,7 @@ const cleanupLoad = { inflight: null };
 // different load. `opts.maxRecordingSeconds` sizes the context (cleanupModel).
 async function ensureCleanup(modelId, opts) {
   const model = cleanupModel(modelId, opts);
-  return sharedLoad(cleanupLoad, `${modelId}:${model.contextSize}`, () =>
-    cleanupRequest("load-cleanup", model)
-  );
+  return sharedLoad(cleanupLoad, `${modelId}:${model.contextSize}`, () => cleanupRequest("load-cleanup", model));
 }
 
 // Prefill-ahead: load the cleanup model if needed and evaluate the prompt
@@ -372,9 +372,18 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
   const abort = () => {
     if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});
   };
-  const pending = cleanupRequest("clean", {
-    model, operationId, transcript, systemPrompt, sampling, outputRatio,
-  }, { onProgress });
+  const pending = cleanupRequest(
+    "clean",
+    {
+      model,
+      operationId,
+      transcript,
+      systemPrompt,
+      sampling,
+      outputRatio,
+    },
+    { onProgress }
+  );
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
   try {
@@ -385,7 +394,11 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
     }
     // An answer to the dictation rather than a cleanup of it throws, and the
     // pipeline delivers the raw transcript (main/util/cleanup-output.js).
-    return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });
+    return checkCleanupOutput(transcript, cleaned, {
+      outputRatio,
+      style: cfg.style,
+      formattingStyle: cfg.formattingStyle,
+    });
   } finally {
     signal?.removeEventListener("abort", abort);
   }

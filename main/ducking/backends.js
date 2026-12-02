@@ -75,7 +75,9 @@ const pactl = {
 // → [26214, 26214]. The raw values (the first number after each channel name)
 // are exact, unlike the rounded percentages.
 function parsePactlVolume(text) {
-  const line = String(text).split("\n").find((l) => /^\s*Volume:/.test(l));
+  const line = String(text)
+    .split("\n")
+    .find((l) => /^\s*Volume:/.test(l));
   if (!line) throw new Error(`unexpected pactl volume output: ${String(text).trim().slice(0, 80)}`);
   const channels = [...line.matchAll(/:\s*(\d+)\s*\//g)].map((m) => Number(m[1]));
   if (!channels.length) throw new Error(`unexpected pactl volume output: ${line.trim().slice(0, 80)}`);
@@ -201,7 +203,15 @@ const osa = {
   // The level travels as argv, never spliced into the script text.
   set: (volume) => [
     OSASCRIPT,
-    ["-e", "on run argv", "-e", "set volume output volume (item 1 of argv as integer)", "-e", "end run", String(volume)],
+    [
+      "-e",
+      "on run argv",
+      "-e",
+      "set volume output volume (item 1 of argv as integer)",
+      "-e",
+      "end run",
+      String(volume),
+    ],
   ],
   // Which device is the default output. osascript can't say, and only ever
   // addresses the default, so this is the identity the ownership check uses.
@@ -285,7 +295,7 @@ function createMacBackend(run) {
     // between its answer and the set just the same). A switch before the set
     // shows up here: the readback names the device that is the default now,
     // and the controller keeps the marker for the one it meant.
-    async write(device, raw) {
+    async write(_device, raw) {
       await run(...osa.set(raw));
       // The volume query starts right after the set (alongside the slower
       // device lookup), so a user's change can't slip in behind ours.
@@ -472,8 +482,7 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
     proc.stdout.on("data", (chunk) => {
       if (child !== proc) return;
       buf += chunk;
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
+      for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         let msg;

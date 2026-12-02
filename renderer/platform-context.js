@@ -18,6 +18,7 @@ function platformMatches(token, { platform, wayland }) {
   return token === platform;
 }
 
+// biome-ignore lint/correctness/noUnusedVariables: a classic-script global the pages call
 function showForPlatform(root, context) {
   for (const el of root.querySelectorAll("[data-os]")) {
     el.hidden = !el.dataset.os.split(/\s+/).some((token) => platformMatches(token, context));

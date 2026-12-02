@@ -41,7 +41,10 @@ const gc = global.gc || (() => {});
 // array would set the process's peak RSS before anything is measured.
 function syntheticTake(seconds, seed = 1) {
   let s = seed;
-  const rand = () => ((s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  const rand = () => {
+    s = (s * 1103515245 + 12345) >>> 0;
+    return s / 2 ** 32;
+  };
   const frames = Math.round(seconds * SAMPLE_RATE);
   const wav = Buffer.from(new ArrayBuffer(44 + frames * 2));
   encodeWav(new Int16Array(0), SAMPLE_RATE).copy(wav, 0, 0, 44);
@@ -61,14 +64,14 @@ function syntheticTake(seconds, seed = 1) {
   return wav;
 }
 
-async function measureDecode(wav, run) {
+async function measureDecode(_wav, run) {
   gc();
   const base = process.memoryUsage().arrayBuffers;
   let peak = 0;
   let calls = 0;
   let firstAt = null;
   const startedAt = performance.now();
-  const runTranscribe = async (piece) => {
+  const runTranscribe = async (_piece) => {
     if (firstAt === null) firstAt = performance.now();
     calls++;
     gc();
@@ -114,7 +117,12 @@ async function main() {
     const { createAudioStore } = require("../main/audio-store");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-long-take-"));
     try {
-      const store = createAudioStore({ dir: () => path.join(root, "audio"), safeStorage: fakeSafeStorage, platform: "linux", log: { warn() {} } });
+      const store = createAudioStore({
+        dir: () => path.join(root, "audio"),
+        safeStorage: fakeSafeStorage,
+        platform: "linux",
+        log: { warn() {} },
+      });
       const id = crypto.randomUUID().replaceAll("-", "");
       const startedAt = performance.now();
       const res = store.save(id, wav, { limits: { maxAgeDays: 30, maxMegabytes: 4096 } });
@@ -132,7 +140,14 @@ async function main() {
   }
   const maxRss = process.resourceUsage().maxRSS * 1024;
   console.log(
-    JSON.stringify({ mode, minutes, wavMB: mb(wav.length), ...out, maxRssMB: mb(maxRss), rssGrowthMB: mb(maxRss - rssBefore) })
+    JSON.stringify({
+      mode,
+      minutes,
+      wavMB: mb(wav.length),
+      ...out,
+      maxRssMB: mb(maxRss),
+      rssGrowthMB: mb(maxRss - rssBefore),
+    })
   );
 }
 

@@ -54,16 +54,29 @@ function fakeClipboard({ text = "USER-CLIPBOARD", primary = "", mirror = true } 
 // The real platform over a fake exec. `windowClass` is what xprop reports for
 // the active X11 window; `copies` is what the focused app would put on the
 // clipboard if it were sent a copy (an app's own copy doesn't touch PRIMARY).
-function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"], primary = "", clip = "USER-CLIPBOARD", windowClass = "", comm = "", winProcess = "", copies } = {}) {
+function rig({
+  platform = "linux",
+  wayland = false,
+  tools = ["xdotool", "xprop"],
+  primary = "",
+  clip = "USER-CLIPBOARD",
+  windowClass = "",
+  comm = "",
+  winProcess = "",
+  copies,
+} = {}) {
   const clipboard = fakeClipboard({ text: clip, primary, mirror: platform === "linux" });
   // deliver.forgetOwnPrimary, over the fake.
-  const forgetPrimary = async (text) => { if ((await clipboard.selection.readText()) === text) clipboard.selection.clear(); };
+  const forgetPrimary = async (text) => {
+    if ((await clipboard.selection.readText()) === text) clipboard.selection.clear();
+  };
   const calls = [];
   const exec = async (cmd, args) => {
     calls.push(`${toolName(cmd)} ${decodeArgs(args).join(" ")}`);
     const line = calls.at(-1);
     if (line.includes("getactivewindow")) return "4242\n";
-    if (toolName(cmd) === "xprop") return windowClass ? `WM_CLASS(STRING) = "${windowClass}", "${windowClass}"\n` : "WM_CLASS:  not found.\n";
+    if (toolName(cmd) === "xprop")
+      return windowClass ? `WM_CLASS(STRING) = "${windowClass}", "${windowClass}"\n` : "WM_CLASS:  not found.\n";
     if (line.includes("getwindowpid")) return comm ? "777\n" : "";
     if (line.includes("GetForegroundWindow")) return `394566|8120|${winProcess}\n`;
     if (line.includes("GetAsyncKeyState") || line.includes("modifierFlags")) return "released\n";
@@ -77,7 +90,10 @@ function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"]
     hasCommand: (c) => tools.includes(c),
     accessibilityTrusted: () => true,
     readPrimary: platform === "linux" ? () => clipboard.selection.readText() : null,
-    readFile: (file) => { assert.strictEqual(file, "/proc/777/comm"); return `${comm}\n`; },
+    readFile: (file) => {
+      assert.strictEqual(file, "/proc/777/comm");
+      return `${comm}\n`;
+    },
   });
   const selection = createSelectionCapture({
     clipboard,
@@ -99,7 +115,18 @@ function rig({ platform = "linux", wayland = false, tools = ["xdotool", "xprop"]
 
 /* ---- terminals never get a copy keystroke ---- */
 
-for (const windowClass of ["gnome-terminal-server", "kitty", "Alacritty", "org.wezfurlong.wezterm", "xterm", "konsole", "foot", "com.mitchellh.ghostty", "code", "jetbrains-idea"]) {
+for (const windowClass of [
+  "gnome-terminal-server",
+  "kitty",
+  "Alacritty",
+  "org.wezfurlong.wezterm",
+  "xterm",
+  "konsole",
+  "foot",
+  "com.mitchellh.ghostty",
+  "code",
+  "jetbrains-idea",
+]) {
   test(`X11: nothing in PRIMARY and ${windowClass} focused, no Ctrl+C is sent`, async () => {
     const r = rig({ windowClass, copies: "would have been copied" });
     const result = await r.selection.capture();
@@ -166,7 +193,10 @@ test("macOS sends Cmd+C even to a terminal: Cmd is never an interrupt", async ()
 
 /* ---- Linux reads PRIMARY first ---- */
 
-for (const desktop of [{ wayland: false, tools: ["xdotool", "xprop"] }, { wayland: true, tools: ["wtype"] }]) {
+for (const desktop of [
+  { wayland: false, tools: ["xdotool", "xprop"] },
+  { wayland: true, tools: ["wtype"] },
+]) {
   test(`${desktop.wayland ? "Wayland" : "X11"}: the PRIMARY selection is read first, with no keystroke and no clipboard loan`, async () => {
     const r = rig({ ...desktop, primary: "text selected in the terminal", windowClass: "kitty" });
     assert.deepStrictEqual(await r.selection.capture(), { ok: true, text: "text selected in the terminal" });
@@ -191,7 +221,15 @@ test("Linux: PRIMARY works even with no keystroke tool installed", async () => {
 test("primarySelection is Linux-only and an unreadable PRIMARY is null", async () => {
   assert.strictEqual(await rig({ platform: "darwin" }).p.primarySelection(), null);
   assert.strictEqual(await rig({ platform: "win32" }).p.primarySelection(), null);
-  const broken = createPlatform({ platform: "linux", exec: async () => "", wayland: () => false, hasCommand: () => false, readPrimary: async () => { throw new Error("no display"); } });
+  const broken = createPlatform({
+    platform: "linux",
+    exec: async () => "",
+    wayland: () => false,
+    hasCommand: () => false,
+    readPrimary: async () => {
+      throw new Error("no display");
+    },
+  });
   assert.strictEqual(await broken.primarySelection(), null);
 });
 
@@ -214,11 +252,17 @@ async function commandOver(r) {
     selection: r.selection,
     platform: r.p,
     transform: async () => "RESULT",
-    startRecording: (h) => { handlers = h; return 1; },
+    startRecording: (h) => {
+      handlers = h;
+      return 1;
+    },
     stopRecording() {},
     cancelRecording() {},
     writeClipboard() {},
-    paste: async (text) => { pasted.push(text); return { method: "paste" }; },
+    paste: async (text) => {
+      pasted.push(text);
+      return { method: "paste" };
+    },
     onView() {},
   });
   await session.begin();
@@ -259,6 +303,10 @@ test("X11: a draft over nothing selected in an ordinary app can be applied", asy
   const { session, pasted, view } = await commandOver(r);
   assert.strictEqual(view.mode, "draft");
   assert.strictEqual(view.canApply, true);
-  assert.strictEqual((await session.apply(view.id)).ok, true, "Apply's re-read must not see the restored clipboard as a new selection");
+  assert.strictEqual(
+    (await session.apply(view.id)).ok,
+    true,
+    "Apply's re-read must not see the restored clipboard as a new selection"
+  );
   assert.deepStrictEqual(pasted, ["RESULT"]);
 });

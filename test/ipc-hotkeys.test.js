@@ -60,8 +60,12 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
     [resolveFrom("electron")]: {
       app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
       ipcMain: {
-        handle: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); },
-        on: (channel, fn) => { handlers[channel] = fromAllowedWindow(channel, fn); },
+        handle: (channel, fn) => {
+          handlers[channel] = fromAllowedWindow(channel, fn);
+        },
+        on: (channel, fn) => {
+          handlers[channel] = fromAllowedWindow(channel, fn);
+        },
       },
       shell: {},
     },
@@ -95,9 +99,7 @@ function loadIpcHandlers({ previous, hotkeyResults, saveError = null, getHotkeyS
     require(ipcPath).init({
       applyHotkeys(cfg) {
         calls.applied.push(cfg);
-        return typeof hotkeyResults === "function"
-          ? hotkeyResults(cfg, calls.applied.length)
-          : hotkeyResults;
+        return typeof hotkeyResults === "function" ? hotkeyResults(cfg, calls.applied.length) : hotkeyResults;
       },
       suspendHotkeys(on) {
         calls.suspended.push(on);
@@ -342,7 +344,10 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     });
 
     // Answered, not thrown: a raw write error is never shown (main/ipc.js describeFailure).
-    assert.deepStrictEqual(await handlers[channel]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
+    assert.deepStrictEqual(await handlers[channel]({}, request(attempt)), {
+      ok: false,
+      error: catalogs.en["error.generic"],
+    });
     assert.strictEqual(calls.applied.length, 2);
     assert.deepStrictEqual(calls.applied[0].overlay, working.overlay);
     assert.deepStrictEqual(calls.applied[1], working);
@@ -358,7 +363,7 @@ test("a failed write keeps its error when hotkey rollback reports a failure", as
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
     saveError: new Error("disk full"),
-    hotkeyResults(cfg, call) {
+    hotkeyResults(_cfg, call) {
       return call === 1
         ? { hotkey: { ok: true }, pauseHotkey: { ok: true } }
         : {
@@ -368,7 +373,10 @@ test("a failed write keeps its error when hotkey rollback reports a failure", as
     },
   });
 
-  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
+  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), {
+    ok: false,
+    error: catalogs.en["error.generic"],
+  });
   // The rollback warning, then the write's own error, kept for the log.
   assert.strictEqual(calls.warnings.length, 2);
   assert.match(calls.warnings[0], /could not restore hotkeys.*record restore failed/);
@@ -380,13 +388,16 @@ test("a failed write keeps its error when hotkey rollback throws", async () => {
   const { handlers, calls } = loadIpcHandlers({
     previous: working,
     saveError: new Error("disk full"),
-    hotkeyResults(cfg, call) {
+    hotkeyResults(_cfg, call) {
       if (call === 2) throw new Error("rollback blew up");
       return { hotkey: { ok: true }, pauseHotkey: { ok: true } };
     },
   });
 
-  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), { ok: false, error: catalogs.en["error.generic"] });
+  assert.deepStrictEqual(await handlers["settings:save"]({}, request(attempt)), {
+    ok: false,
+    error: catalogs.en["error.generic"],
+  });
   assert.strictEqual(calls.warnings.length, 2);
   assert.match(calls.warnings[0], /could not restore hotkeys.*rollback blew up/);
   assert.match(calls.warnings[1], /disk full/);
@@ -443,7 +454,8 @@ function fakeSender() {
   return {
     listeners,
     on(name, fn) {
-      (listeners[name] ||= []).push(fn);
+      listeners[name] ||= [];
+      listeners[name].push(fn);
     },
     emit(name) {
       for (const fn of listeners[name] || []) fn();
@@ -526,7 +538,6 @@ test("anything but true ends a capture, so a malformed payload cannot strand the
   assert.deepStrictEqual(calls.suspended, [false, true, false]);
 });
 
-
 test("settings save keeps a rejected correction hotkey off disk but in the reply", async () => {
   const before = { ...working, correctHotkey: "CommandOrControl+Alt+D" };
   const attempt = submitted({ correctHotkey: "CommandOrControl+Alt+K" });
@@ -548,9 +559,14 @@ test("settings save keeps a rejected correction hotkey off disk but in the reply
 test("rejected palette shortcut stays off disk and reports beside its attempted value", async () => {
   const previous = { ...working, paletteHotkey: "Control+Shift+K" };
   const attempted = submitted({ paletteHotkey: working.hotkey });
-  const { handlers, calls } = loadIpcHandlers({ previous, hotkeyResults: {
-    hotkey: { ok: true }, pauseHotkey: { ok: true }, paletteHotkey: { ok: false, error: "already used by record" },
-  } });
+  const { handlers, calls } = loadIpcHandlers({
+    previous,
+    hotkeyResults: {
+      hotkey: { ok: true },
+      pauseHotkey: { ok: true },
+      paletteHotkey: { ok: false, error: "already used by record" },
+    },
+  });
   const reply = await handlers["settings:save"]({}, request(attempted));
   assert.equal(calls.saved[0].paletteHotkey, previous.paletteHotkey);
   assert.equal(reply.settings.paletteHotkey, attempted.paletteHotkey);
@@ -558,9 +574,15 @@ test("rejected palette shortcut stays off disk and reports beside its attempted 
 });
 test("palette shortcut is restored when saving settings fails", async () => {
   const previous = { ...working, paletteHotkey: "Control+Shift+K" };
-  const { handlers, calls } = loadIpcHandlers({ previous, saveError: new Error("read-only"), hotkeyResults: {
-    hotkey: { ok: true }, pauseHotkey: { ok: true }, paletteHotkey: { ok: true },
-  } });
+  const { handlers, calls } = loadIpcHandlers({
+    previous,
+    saveError: new Error("read-only"),
+    hotkeyResults: {
+      hotkey: { ok: true },
+      pauseHotkey: { ok: true },
+      paletteHotkey: { ok: true },
+    },
+  });
   const reply = await handlers["settings:save"]({}, request(submitted({ paletteHotkey: "Control+Alt+K" })));
   assert.deepStrictEqual(reply, { ok: false, error: catalogs.en["error.generic"] });
   assert.equal(calls.applied.at(-1).paletteHotkey, previous.paletteHotkey);

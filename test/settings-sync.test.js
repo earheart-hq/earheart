@@ -3,11 +3,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const {
-  sharedBaseline,
-  displayedOutputMode,
-  followSettingsChanges,
-} = require("../renderer/settings-sync");
+const { sharedBaseline, displayedOutputMode, followSettingsChanges } = require("../renderer/settings-sync");
 
 // A fake preload bridge: capture the settings:changed handler.
 function withFakeBridge(fn) {
@@ -43,8 +39,20 @@ test("changes that arrive before the form loads are applied in order on ready()"
 
 test("sharedBaseline reads the displayed mode and normalizes remind", () => {
   assert.deepStrictEqual(
-    sharedBaseline({ output: { mode: "clipboard", restoreClipboard: true }, updates: { remind: false }, appearance: "light" }),
-    { outputMode: "clipboard", remind: false, dictionary: [], aliases: [], snippets: [], appearance: "light", uiLanguage: undefined }
+    sharedBaseline({
+      output: { mode: "clipboard", restoreClipboard: true },
+      updates: { remind: false },
+      appearance: "light",
+    }),
+    {
+      outputMode: "clipboard",
+      remind: false,
+      dictionary: [],
+      aliases: [],
+      snippets: [],
+      appearance: "light",
+      uiLanguage: undefined,
+    }
   );
   assert.deepStrictEqual(sharedBaseline({ output: { mode: "paste", restoreClipboard: true }, updates: {} }), {
     outputMode: "paste",

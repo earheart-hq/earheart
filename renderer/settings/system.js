@@ -3,19 +3,47 @@
 import { $ } from "../forms/dom.js";
 import { unsavedEdits, withEdits } from "../forms/settings-form.js";
 import {
-  baseline, current, formBaseline, formReady, keyStorage, modelStatus, nextNavigation, platform,
-  savedSetup, setBaseline, setCurrent, setKeyStorage, setSavedSetup, settingsNavigation,
+  baseline,
+  current,
+  formBaseline,
+  formReady,
+  keyStorage,
+  modelStatus,
+  nextNavigation,
+  platform,
+  savedSetup,
+  setBaseline,
+  setCurrent,
+  setKeyStorage,
+  setSavedSetup,
+  settingsNavigation,
 } from "./state.js";
 import {
-  activateTab, adoptKeys, cleanSettings, collect, markClean, populate, renderKeyStorage,
-  renderMicPolicy, renderPromptOffer, renderStyleLabel, renderUrlWarnings, reportDirty,
-  showHotkeys, syncCleanupEnabled, syncStyleMode, updateVocabCount,
+  activateTab,
+  adoptKeys,
+  cleanSettings,
+  collect,
+  markClean,
+  populate,
+  renderKeyStorage,
+  renderMicPolicy,
+  renderPromptOffer,
+  renderStyleLabel,
+  renderUrlWarnings,
+  reportDirty,
+  showHotkeys,
+  syncCleanupEnabled,
+  syncStyleMode,
+  updateVocabCount,
 } from "../settings.js";
+import { invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
 import {
-  invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine,
-} from "./models.js";
-import {
-  HISTORY_PAGE_SIZE, historyQuery, historyRender, renderHistory, setHistoryPage, setHistoryQuery,
+  HISTORY_PAGE_SIZE,
+  historyQuery,
+  historyRender,
+  renderHistory,
+  setHistoryPage,
+  setHistoryQuery,
 } from "./history.js";
 import { renderSnippets, snippetsList } from "./automation.js";
 
@@ -96,10 +124,10 @@ window.addEventListener("focus", async () => {
 export let pendingNavigation = null;
 export function formSnapshot() {
   const fields = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>} */ (
-    document.querySelectorAll("input, select, textarea"));
+    document.querySelectorAll("input, select, textarea")
+  );
   // Only an <input> has `checked`; the others read as undefined, as they always did.
-  return new Map([...fields].map((el) =>
-    [el, { value: el.value, checked: "checked" in el ? el.checked : undefined }]));
+  return new Map([...fields].map((el) => [el, { value: el.value, checked: "checked" in el ? el.checked : undefined }]));
 }
 export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
@@ -127,7 +155,10 @@ export function renderSetupBanner() {
 i18n.onChange(renderSetupBanner);
 export async function navigateSettings(destination) {
   const navigationVersion = nextNavigation();
-  if (!formReady) { pendingNavigation = destination; return; }
+  if (!formReady) {
+    pendingNavigation = destination;
+    return;
+  }
   if (destination.fromWizard) {
     // The wizard saved: show what it saved, and keep every edit made here
     // that isn't saved yet, on screen AND in what Save stores (M1). Edits
@@ -135,7 +166,9 @@ export async function navigateSettings(destination) {
     // hotkeys held only in `current` (compared with cleanSettings), and the
     // snippets (merged by id, like a change saved elsewhere).
     const before = formSnapshot();
-    const dirty = new Map([...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id))));
+    const dirty = new Map(
+      [...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id)))
+    );
     const heldEdits = unsavedEdits(cleanSettings, collect());
     const snippetBase = baseline.snippets;
     const editedSnippets = snippetsList();
@@ -183,8 +216,10 @@ export async function navigateSettings(destination) {
     renderKeyStorage();
     renderUrlWarnings();
     syncCleanupEnabled();
-    renderStyleLabel(); syncStyleMode();
-    syncEngine("stt"); syncEngine("cleanup");
+    renderStyleLabel();
+    syncStyleMode();
+    syncEngine("stt");
+    syncEngine("cleanup");
     reportDirty();
     $("wizard-banner").hidden = false;
   }
@@ -207,12 +242,14 @@ export async function navigateSettings(destination) {
     if (destination.entryId) {
       const page = await earheart.invoke("history:search", { query: historyQuery, limit: 50 });
       if (navigationVersion !== settingsNavigation) return;
-      const index = page.ok ? page.entries.findIndex(item => item.id === destination.entryId) : -1;
+      const index = page.ok ? page.entries.findIndex((item) => item.id === destination.entryId) : -1;
       if (index >= 0) setHistoryPage(Math.floor(index / HISTORY_PAGE_SIZE));
     }
     await renderHistory();
     if (navigationVersion !== settingsNavigation) return;
-    const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(item => item.dataset.id === destination.entryId);
+    const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(
+      (item) => item.dataset.id === destination.entryId
+    );
     if (card) {
       card.tabIndex = -1;
       card.focus();
@@ -226,13 +263,15 @@ export async function navigateSettings(destination) {
     }
   }
   if (destination.model && ["stt", "cleanup"].includes(destination.section)) {
-    const target = $(destination.section + "-model-manage");
+    const target = $(`${destination.section}-model-manage`);
     target?.scrollIntoView({ block: "center" });
     target?.querySelector("button")?.focus({ preventScroll: true });
   }
 }
 earheart.on("settings:navigate", (destination) => navigateSettings(destination));
-$("wizard-banner-dismiss").addEventListener("click", () => { $("wizard-banner").hidden = true; });
+$("wizard-banner-dismiss").addEventListener("click", () => {
+  $("wizard-banner").hidden = true;
+});
 
 /* ---------- updates ---------- */
 
@@ -292,7 +331,7 @@ export function renderUpdateState(u) {
       status.className = "status ok";
       break;
     case "downloading": {
-      const pct = Math.round(((u.progress && u.progress.fraction) || 0) * 100);
+      const pct = Math.round((u.progress?.fraction || 0) * 100);
       $("update-fill").style.width = `${pct}%`;
       action.textContent = i18n.t("rt.cancel");
       status.textContent = i18n.t("rt.downloadingPct", { pct });
@@ -338,5 +377,6 @@ $("update-action").addEventListener("click", async () => {
 $("update-skip").addEventListener("click", () => earheart.invoke("updates:skip"));
 
 earheart.on("updates:state", renderUpdateState);
-i18n.onChange(() => { if (updateState) renderUpdateState(updateState); });
-
+i18n.onChange(() => {
+  if (updateState) renderUpdateState(updateState);
+});

@@ -116,16 +116,10 @@ function containsSpeech(samples, sampleRate) {
   if (!series.length) return false;
   // Whichever bar is easier to clear — min() is how "either one counts" is
   // spelled once the two bars are numbers.
-  const threshold = Math.min(
-    SPEECH_RMS,
-    Math.max(SILENCE_RMS, noiseFloor(series) * SPEECH_OVER_FLOOR)
-  );
+  const threshold = Math.min(SPEECH_RMS, Math.max(SILENCE_RMS, noiseFloor(series) * SPEECH_OVER_FLOOR));
   // Never ask for more windows than the chunk has: a chunk shorter than
   // SPEECH_MIN_SEC would otherwise be unable to report speech by arithmetic.
-  const needed = Math.max(
-    1,
-    Math.min(series.length, Math.round(SPEECH_MIN_SEC / SPEECH_WINDOW_SEC))
-  );
+  const needed = Math.max(1, Math.min(series.length, Math.round(SPEECH_MIN_SEC / SPEECH_WINDOW_SEC)));
   let loud = 0;
   for (const windowRms of series) {
     if (windowRms >= threshold && ++loud >= needed) return true;

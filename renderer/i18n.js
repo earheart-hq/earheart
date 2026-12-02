@@ -12,7 +12,7 @@
 // Values are inserted as text only — never parsed as HTML, never re-scanned
 // for placeholders — so a hostile value cannot inject markup or tokens.
 
-(function (root) {
+((root) => {
   const DEFAULT_LOCALE = "en";
   const GENERIC_MISSING = "Something went wrong.";
   const PLURAL_CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
@@ -69,8 +69,7 @@
   }
 
   const validEntry = (entry) =>
-    typeof entry === "string" ||
-    (entry !== null && typeof entry === "object" && typeof entry.other === "string");
+    typeof entry === "string" || (entry !== null && typeof entry === "object" && typeof entry.other === "string");
 
   function interpolate(text, params, locale) {
     return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {

@@ -68,7 +68,10 @@ test("translator: fallback entries use English plural rules", () => {
   const missingFew = { en: cat.en, ro: { files: { other: "{count} de fișiere" } } };
   const ro = core.createTranslator({ locale: "ro", catalogs: missingFew });
   assert.equal(ro.t("files", { count: 3 }), "3 de fișiere", "`other` covers a missing category");
-  const broken = core.createTranslator({ locale: "ro", catalogs: { en: { b: { one: "{count} item", other: "{count} items" } }, ro: { b: { one: "x" } } } });
+  const broken = core.createTranslator({
+    locale: "ro",
+    catalogs: { en: { b: { one: "{count} item", other: "{count} items" } }, ro: { b: { one: "x" } } },
+  });
   assert.equal(broken.t("b", { count: 1 }), "1 item");
   assert.equal(broken.t("b", { count: 2 }), "2 items");
 });
@@ -88,7 +91,11 @@ test("translator: missing, null and hostile parameters", () => {
   assert.equal(t("hi", null), "Hello ");
   assert.equal(t("hi", { name: "{name}" }), "Hello {name}", "values are not re-expanded");
   assert.equal(t("twice", { a: "{a}" }), "{a}-{a}");
-  assert.equal(t("hi", { name: "<img src=x onerror=alert(1)>" }), "Hello <img src=x onerror=alert(1)>", "inserted as plain text");
+  assert.equal(
+    t("hi", { name: "<img src=x onerror=alert(1)>" }),
+    "Hello <img src=x onerror=alert(1)>",
+    "inserted as plain text"
+  );
   assert.equal(t("hi", { name: "$&$1" }), "Hello $&$1", "no replacement-pattern expansion");
   assert.equal(t("hi", { constructor: "x", name: "ok" }), "Hello ok");
 });
@@ -98,7 +105,9 @@ test("applyDom writes text and attributes without parsing HTML", () => {
   const el = (dataset) => ({
     dataset,
     textContent: "",
-    setAttribute: (k, v) => { attrs[k] = v; },
+    setAttribute: (k, v) => {
+      attrs[k] = v;
+    },
   });
   const a = el({ i18n: "k" });
   const b = el({ i18nAttr: "aria-label:k; title:k" });
@@ -116,7 +125,9 @@ test("applyDom writes text and attributes without parsing HTML", () => {
 test("every locale file is registered in index.js and loaded by each page", () => {
   const all = fs.readdirSync(path.join(RENDERER, "locales")).filter((f) => f.endsWith(".js") && f !== "index.js");
   // A draft awaiting review stays out of the registry and the pages (see ro.js).
-  const drafts = all.filter((f) => fs.readFileSync(path.join(RENDERER, "locales", f), "utf8").includes("NOT REGISTERED"));
+  const drafts = all.filter((f) =>
+    fs.readFileSync(path.join(RENDERER, "locales", f), "utf8").includes("NOT REGISTERED")
+  );
   const files = all.filter((f) => !drafts.includes(f));
   assert.deepEqual(files.map((f) => f.slice(0, -3)).sort(), Object.keys(catalogs).sort());
   for (const f of drafts) {
@@ -142,7 +153,8 @@ test("catalogs match English: keys, placeholders and plural shape", () => {
       assert.ok(core.validEntry(entry), `${tag}:${key} is a string or has \`other\``);
       assert.ok(Object.hasOwn(en, key), `${tag}:${key} is not in English (extra key)`);
       if (typeof entry === "object") {
-        for (const c of Object.keys(entry)) assert.ok(core.PLURAL_CATEGORIES.includes(c), `${tag}:${key} category ${c}`);
+        for (const c of Object.keys(entry))
+          assert.ok(core.PLURAL_CATEGORIES.includes(c), `${tag}:${key} category ${c}`);
       }
       if (tag === "en") continue;
       assert.deepEqual(
@@ -189,9 +201,15 @@ const { untranslated } = require("./helpers/html-text");
 const NOT_COPY = new Set([
   "Earheart", // the brand, alone
   "Esc", // a key name (palette Close button; its accessible name is translated)
-  "https://api.example.com/v1", "llama3.2", // sample URL and model name
-  "{{clipboard}}", "{{date}}", "{{time}}", "{{timezone}}", // snippet tags, inserted literally
-  "top-p", "top-k", "min-p", // sampling parameter names
+  "https://api.example.com/v1",
+  "llama3.2", // sample URL and model name
+  "{{clipboard}}",
+  "{{date}}",
+  "{{time}}",
+  "{{timezone}}", // snippet tags, inserted literally
+  "top-p",
+  "top-k",
+  "min-p", // sampling parameter names
 ]);
 
 test("every page's visible text goes through i18n (data-i18n / data-i18n-attr)", () => {
@@ -213,7 +231,10 @@ test("every page's visible text goes through i18n (data-i18n / data-i18n-attr)",
 test("the coverage scan sees text, attributes and mixed content", () => {
   const found = untranslated(`<p>Hello <code>x</code> <span data-i18n="k">ok</span></p>
     <input placeholder="Type" data-i18n-attr="title:k" title="t" /><b aria-label="Name">x</b><script>"no"</script>`);
-  assert.deepEqual(found.map((f) => `${f.kind}:${f.text}`), ["text:Hello", "text:x", "placeholder:Type", "aria-label:Name", "text:x"]);
+  assert.deepEqual(
+    found.map((f) => `${f.kind}:${f.text}`),
+    ["text:Hello", "text:x", "placeholder:Type", "aria-label:Name", "text:x"]
+  );
 });
 
 test("data-i18n is only on elements without child elements (textContent would erase them)", () => {
@@ -232,8 +253,12 @@ test("main controller: binds to settings, bumps rev, notifies only on change", (
   const listeners = [];
   const settings = {
     cfg: { uiLanguage: "system" },
-    get() { return this.cfg; },
-    onChanged(fn) { listeners.push(fn); },
+    get() {
+      return this.cfg;
+    },
+    onChanged(fn) {
+      listeners.push(fn);
+    },
   };
   i18n.bind({ settings, systemLanguages: () => ["de", "en"] });
   assert.equal(i18n.getLocale(), "en");
@@ -254,7 +279,10 @@ test("a locale change reaches notices and listeners; missing entries fall back t
   const notices = require("../main/setup-notices");
   // A synthetic catalog, not a shipped translation: one entry translated.
   locales.xx = { "meta.name": "Test", "notice.ready.title": "[xx] Ready" };
-  t.after(() => { i18n.setLocale("en"); delete locales.xx; });
+  t.after(() => {
+    i18n.setLocale("en");
+    delete locales.xx;
+  });
 
   const events = [];
   const off = i18n.onChange((s) => events.push(s));
@@ -282,13 +310,34 @@ test("service errors carry a key and clipped scalar params, never a response bod
   const realFetch = global.fetch;
   try {
     for (const [make, expectKey, pattern] of [
-      [async () => ({ ok: false, status: 401, json: async () => ({ error: SECRET }) }), "error.serviceAuth", /401.*API key/],
+      [
+        async () => ({ ok: false, status: 401, json: async () => ({ error: SECRET }) }),
+        "error.serviceAuth",
+        /401.*API key/,
+      ],
       [async () => ({ ok: false, status: 500, text: async () => SECRET }), "error.serviceStatus", /Speech error 500$/],
-      [async () => ({ ok: true, json: async () => { throw new SyntaxError(`Unexpected token ${SECRET}`); } }), "error.serviceBadReply", /isn't JSON/],
-      [async () => { throw new TypeError(`fetch failed ${SECRET}`); }, "error.serviceUnreachable", /Couldn't reach api\.example\.test/],
+      [
+        async () => ({
+          ok: true,
+          json: async () => {
+            throw new SyntaxError(`Unexpected token ${SECRET}`);
+          },
+        }),
+        "error.serviceBadReply",
+        /isn't JSON/,
+      ],
+      [
+        async () => {
+          throw new TypeError(`fetch failed ${SECRET}`);
+        },
+        "error.serviceUnreachable",
+        /Couldn't reach api\.example\.test/,
+      ],
     ]) {
       global.fetch = make;
-      const err = await requestJson("https://api.example.test/v1/x", {}, { service: "Speech", timeoutMs: 1000 }).catch((e) => e);
+      const err = await requestJson("https://api.example.test/v1/x", {}, { service: "Speech", timeoutMs: 1000 }).catch(
+        (e) => e
+      );
       assert.equal(err.i18n.key, expectKey);
       const text = describeError(err);
       assert.match(text, pattern);
@@ -307,7 +356,10 @@ test("Romanian (draft catalog): system and override selection, plurals and fallb
   const notices = require("../main/setup-notices");
   const registry = require("../renderer/locales");
   registry.ro = draftRo; // registered for this test only
-  t.after(() => { i18n.setLocale("en"); delete registry.ro; });
+  t.after(() => {
+    i18n.setLocale("en");
+    delete registry.ro;
+  });
   const r = (o) => core.resolveLocale(o);
   assert.equal(r({ system: ["ro-RO", "en-US"] }), "ro");
   assert.equal(r({ system: ["de", "ro_MD"] }), "ro");
@@ -325,9 +377,12 @@ test("Romanian (draft catalog): system and override selection, plurals and fallb
 
   i18n.setLocale("ro");
   assert.equal(i18n.t("tray.quit"), "Închide Earheart");
-  assert.equal(notices.readyNotice("").body, process.platform === "darwin"
-    ? "Fă clic pe pictograma Earheart din bara de meniu pentru a începe."
-    : "Deschide meniul din bara de sistem pentru a începe.");
+  assert.equal(
+    notices.readyNotice("").body,
+    process.platform === "darwin"
+      ? "Fă clic pe pictograma Earheart din bara de meniu pentru a începe."
+      : "Deschide meniul din bara de sistem pentru a începe."
+  );
   // Dictation settings are not part of the UI catalog.
   assert.ok(!Object.keys(draftRo).some((k) => /^(stt|cleanup)\./.test(k)));
 });

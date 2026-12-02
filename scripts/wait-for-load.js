@@ -20,22 +20,16 @@ function waitForLoad(wc, timeoutMs = 15000) {
     };
     const timer = setTimeout(() => {
       cleanup();
-      reject(
-        new Error(`waitForLoad: page did not finish loading within ${timeoutMs} ms`)
-      );
+      reject(new Error(`waitForLoad: page did not finish loading within ${timeoutMs} ms`));
     }, timeoutMs);
     const onLoad = () => {
       cleanup();
       resolve();
     };
-    const onFail = (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    const onFail = (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === ERR_ABORTED) return;
       cleanup();
-      reject(
-        new Error(
-          `waitForLoad: page failed to load: ${errorDescription} (${errorCode}) ${validatedURL}`
-        )
-      );
+      reject(new Error(`waitForLoad: page failed to load: ${errorDescription} (${errorCode}) ${validatedURL}`));
     };
     wc.on("did-finish-load", onLoad);
     wc.on("did-fail-load", onFail);

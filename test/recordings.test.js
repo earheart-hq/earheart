@@ -14,7 +14,10 @@ const WAV = Buffer.from("RIFF....WAVE");
 
 function deferred() {
   let resolve, reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   return { promise, resolve, reject };
 }
 
@@ -24,14 +27,36 @@ function harness(over = {}) {
   let clock = 1_000;
   const r = createRetranscriber({
     read: over.read || (() => ({ ok: true, wav: WAV })),
-    transcribe: over.transcribe || (async () => { calls.transcribe++; return { text: "new raw" }; }),
-    clean: over.clean || (async (raw) => { calls.clean++; return { text: `Clean ${raw}.`, cleaned: true }; }),
-    setRetry: over.setRetry || ((id, retry) => { stored.push({ id, retry }); return { ok: true, stored: true }; }),
+    transcribe:
+      over.transcribe ||
+      (async () => {
+        calls.transcribe++;
+        return { text: "new raw" };
+      }),
+    clean:
+      over.clean ||
+      (async (raw) => {
+        calls.clean++;
+        return { text: `Clean ${raw}.`, cleaned: true };
+      }),
+    setRetry:
+      over.setRetry ||
+      ((id, retry) => {
+        stored.push({ id, retry });
+        return { ok: true, stored: true };
+      }),
     canStart: over.canStart || (() => true),
     now: () => clock,
     onSettled: () => calls.settled++,
   });
-  return { r, stored, calls, tick: (ms) => { clock += ms; } };
+  return {
+    r,
+    stored,
+    calls,
+    tick: (ms) => {
+      clock += ms;
+    },
+  };
 }
 
 test("a retry stores its result beside the entry and delivers nothing", async () => {
@@ -39,7 +64,19 @@ test("a retry stores its result beside the entry and delivers nothing", async ()
   const res = await r.run(ID);
   assert.equal(res.ok, true);
   assert.equal(res.stored, true);
-  assert.deepEqual(stored, [{ id: ID, retry: { seq: 1000, at: new Date(1000).toISOString(), raw: "new raw", text: "Clean new raw.", cleaned: true, status: "done" } }]);
+  assert.deepEqual(stored, [
+    {
+      id: ID,
+      retry: {
+        seq: 1000,
+        at: new Date(1000).toISOString(),
+        raw: "new raw",
+        text: "Clean new raw.",
+        cleaned: true,
+        status: "done",
+      },
+    },
+  ]);
   assert.equal(calls.transcribe, 1);
   assert.equal(calls.settled, 1);
 });
@@ -83,7 +120,8 @@ test("missing or unreadable audio is an answer, not a stored failure", async () 
 
 test("cancelled by a new dictation: marked cancelled, no text, and retryable", async () => {
   const { r, stored } = harness({
-    transcribe: (wav, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    transcribe: (_wav, signal) =>
+      new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
   });
   const run = r.run(ID);
   assert.equal(r.cancel(), true);
@@ -96,7 +134,12 @@ test("cancelled by a new dictation: marked cancelled, no text, and retryable", a
 
 test("a cancel during cleanup still counts as cancelled", async () => {
   let rr;
-  const { r, stored } = harness({ clean: async (raw) => { rr.cancel(); return { text: "late", cleaned: true }; } });
+  const { r, stored } = harness({
+    clean: async (_raw) => {
+      rr.cancel();
+      return { text: "late", cleaned: true };
+    },
+  });
   rr = r;
   await r.run(ID);
   assert.equal(stored[0].retry.status, "cancelled");
@@ -104,7 +147,11 @@ test("a cancel during cleanup still counts as cancelled", async () => {
 });
 
 test("a failed transcription is marked failed with the reason", async () => {
-  const { r, stored } = harness({ transcribe: async () => { throw new Error("service down"); } });
+  const { r, stored } = harness({
+    transcribe: async () => {
+      throw new Error("service down");
+    },
+  });
   assert.equal((await r.run(ID)).ok, true);
   assert.equal(stored[0].retry.status, "failed");
   assert.equal(stored[0].retry.error, "service down");
@@ -149,7 +196,12 @@ test("export writes the original WAV bytes to the chosen file", (t) => {
 test("a failed export leaves no partial file and returns the code", (t) => {
   const dir = tmp(t);
   const dest = path.join(dir, "dictation.wav");
-  const flaky = { ...fs, renameSync() { throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); } };
+  const flaky = {
+    ...fs,
+    renameSync() {
+      throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    },
+  };
   assert.deepEqual(exportWav(WAV, dest, flaky), { ok: false, error: "ENOSPC" });
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.deepEqual(exportWav(WAV, path.join(dir, "missing-dir", "x.wav")), { ok: false, error: "ENOENT" });
@@ -174,10 +226,14 @@ test("export fails rather than write into a file already at its temp path", (t) 
   const dir = tmp(t);
   const dest = path.join(dir, "dictation.wav");
   let planted = null;
-  const result = exportWav(WAV, dest, plantingAt((file) => {
-    planted = file;
-    fs.writeFileSync(file, "someone else's");
-  }));
+  const result = exportWav(
+    WAV,
+    dest,
+    plantingAt((file) => {
+      planted = file;
+      fs.writeFileSync(file, "someone else's");
+    })
+  );
   assert.deepEqual(result, { ok: false, error: "EEXIST" });
   assert.equal(fs.readFileSync(planted, "utf8"), "someone else's", "untouched, and not ours to remove");
   assert.equal(fs.existsSync(dest), false, "nothing lands under the chosen name");
@@ -191,14 +247,21 @@ test("export never writes through a symlink planted at its temp path", POSIX, (t
   // The name an export used to pick, planted ahead of time…
   fs.symlinkSync(victim, `${dest}.${process.pid}.tmp`);
   // …and a link at the name it picks now.
-  const result = exportWav(WAV, dest, plantingAt((file) => fs.symlinkSync(victim, file)));
+  const result = exportWav(
+    WAV,
+    dest,
+    plantingAt((file) => fs.symlinkSync(victim, file))
+  );
   assert.deepEqual(result, { ok: false, error: "EEXIST" });
   assert.equal(fs.readFileSync(victim, "utf8"), "keep me", "the symlink's target gets no audio");
   assert.equal(fs.statSync(victim).mode & 0o777, 0o644);
   assert.equal(fs.existsSync(dest), false, "nothing lands under the chosen name");
   const left = fs.readdirSync(dir);
   assert.equal(left.length, 2);
-  assert.ok(left.every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()), "the planted links aren't ours to remove");
+  assert.ok(
+    left.every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()),
+    "the planted links aren't ours to remove"
+  );
 });
 
 test("export picks an unpredictable temp name beside the destination", (t) => {
@@ -210,7 +273,10 @@ test("export picks an unpredictable temp name beside the destination", (t) => {
   assert.deepEqual(exportWav(WAV, dest, recording), { ok: true });
   assert.equal(seen.length, 2);
   assert.notEqual(seen[0], seen[1]);
-  assert.ok(seen.every((file) => path.dirname(file) === dir), "the temp sits beside the destination");
+  assert.ok(
+    seen.every((file) => path.dirname(file) === dir),
+    "the temp sits beside the destination"
+  );
   assert.ok(!seen.includes(`${dest}.${process.pid}.tmp`), "not the old pid-derived name");
   assert.deepEqual(fs.readdirSync(dir), ["a.wav"]);
   assert.ok(fs.readFileSync(dest).equals(WAV));

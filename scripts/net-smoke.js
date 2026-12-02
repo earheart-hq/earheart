@@ -98,13 +98,22 @@ async function main() {
     const fail = (url, o = opts) => requestJson(url, POST, o).catch((e) => e);
 
     let err = await fail(`${closedUrl}/v1/x`);
-    check(err.code === "SERVICE_UNREACHABLE" && attemptsFor(err) === 3, `refused is retried (${err.code}: ${err.cause?.message})`);
+    check(
+      err.code === "SERVICE_UNREACHABLE" && attemptsFor(err) === 3,
+      `refused is retried (${err.code}: ${err.cause?.message})`
+    );
 
     err = await fail(`${base}/reset`);
-    check(err.code === "SERVICE_CONNECTION_FAILED" && attemptsFor(err) === 1, `reset after upload is not retried (${err.code}: ${err.cause?.message})`);
+    check(
+      err.code === "SERVICE_CONNECTION_FAILED" && attemptsFor(err) === 1,
+      `reset after upload is not retried (${err.code}: ${err.cause?.message})`
+    );
 
     err = await fail(`${base}/redirect`);
-    check(err.code === "SERVICE_REDIRECT" && leaked === null, `redirect refused, key kept (${err.code}, leaked=${leaked})`);
+    check(
+      err.code === "SERVICE_REDIRECT" && leaked === null,
+      `redirect refused, key kept (${err.code}, leaked=${leaked})`
+    );
 
     err = await fail(`${base}/stall`, { ...opts, timeoutMs: 300 });
     check(err.code === "SERVICE_TIMEOUT", `stalled body is a timeout (${err.code || err.name})`);

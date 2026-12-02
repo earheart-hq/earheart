@@ -1,7 +1,6 @@
 // Earheart entry point: app lifecycle, single-instance handling, and wiring
 // between the hotkey, tray, windows and the dictation pipeline.
 
-const path = require("node:path");
 const { app, dialog, session, Menu, Notification, powerMonitor, ipcMain } = require("electron");
 const settings = require("./settings");
 const history = require("./history");
@@ -27,7 +26,13 @@ const logger = require("./util/logger");
 const deliver = require("./output/deliver");
 const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
-const { createNotifier, announceStartup, announcePromptOffer, startupDownloads, runStartupDownloads } = require("./setup-notices");
+const {
+  createNotifier,
+  announceStartup,
+  announcePromptOffer,
+  startupDownloads,
+  runStartupDownloads,
+} = require("./setup-notices");
 const { installPermissionHandler, disableSpellchecker, appMenuTemplate } = require("./window-guard");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
@@ -219,311 +224,333 @@ function onStartupFailure(err) {
 }
 
 function main() {
-  app.whenReady().then(async () => {
-    // Open the log file and start capturing uncaught errors before anything
-    // else can fail.
-    logger.init();
-    engineChildGone.install(app, logger);
+  app
+    .whenReady()
+    .then(async () => {
+      // Open the log file and start capturing uncaught errors before anything
+      // else can fail.
+      logger.init();
+      engineChildGone.install(app, logger);
 
-    // Check before anything can write the settings file: no file yet means
-    // this is a fresh install and the user gets the setup wizard.
-    const firstRun = settings.isFirstRun();
-    // Decrypt the saved API keys (async-only safeStorage) before anything
-    // reads a key or saves; settings.get() and save() are synchronous after.
-    await settings.init();
-    const cfg = settings.get();
-    // A login launch: --hidden on Windows and Linux, the login item's own
-    // flag on macOS (main/autostart.js).
-    const hidden = startHidden || autostart.wasOpenedAtLogin();
-    // Custom models resolve from here on, for every caller, and follow every
-    // later save (engines/catalog.js).
-    bindCustomModels(settings);
+      // Check before anything can write the settings file: no file yet means
+      // this is a fresh install and the user gets the setup wizard.
+      const firstRun = settings.isFirstRun();
+      // Decrypt the saved API keys (async-only safeStorage) before anything
+      // reads a key or saves; settings.get() and save() are synchronous after.
+      await settings.init();
+      const cfg = settings.get();
+      // A login launch: --hidden on Windows and Linux, the login item's own
+      // flag on macOS (main/autostart.js).
+      const hidden = startHidden || autostart.wasOpenedAtLogin();
+      // Custom models resolve from here on, for every caller, and follow every
+      // later save (engines/catalog.js).
+      bindCustomModels(settings);
 
-    // Refresh the login item's launch command (a moved AppImage) while it is
-    // on both here and in the OS. A login item the user turned off in the OS
-    // stays off: only a save in Settings writes it (main/autostart.js).
-    try {
-      autostart.reconcile(cfg.startOnBoot);
-    } catch (err) {
-      logger.warn(`could not apply start-on-boot: ${err.message}`);
-    }
-
-    // The renderer asks for microphone and clipboard access; grant those to
-    // the app's own pages and nothing else (main/window-guard.js).
-    installPermissionHandler(session.defaultSession);
-    disableSpellchecker(session.defaultSession);
-    // No Reload or DevTools in a release (window-guard.js appMenuTemplate);
-    // development keeps Electron's default menu.
-    if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)));
-
-    // The palette before the first window, so nothing paints in the wrong one.
-    appearance.init();
-    // The UI language, resolved from the saved choice and the OS language
-    // list, before anything app-authored (tray, titles, notices) is shown.
-    i18n.bind({
-      settings,
-      systemLanguages: () => i18n.systemLanguagesOf(app),
-    });
-    windows.init();
-    pipeline.init({ isDownloading: ipc.isDownloading });
-    commands.init({ pipeline });
-    usage.init();
-    // The discard hotkey is held only while there is a dictation to discard
-    // (recording or processing); idle, the combination is the user's again.
-    pipeline.onStateChange((state) => {
-      hotkeys.armDiscard(state !== "idle");
-      syncEnterToStop();
-      // A pending first tap or settle check belongs to the state it saw.
-      doubleTap.reset();
-    });
-    // Lower other apps' playback while the microphone is capturing (opt-in);
-    // settles a lowering a crash left behind first.
-    ducking.init();
-    // Which inputs are Bluetooth/virtual (#339), cached; never blocks a take.
-    micProbe.init(ipcMain);
-    pipeline.onCaptureChange((live) => {
-      ducking.setCapturing("dictation", live);
-      capturing = live;
-      syncEnterToStop();
-    });
-    ipc.init({
-      onCleanupDownloaded: pipeline.onCleanupDownloaded,
-      onHistoryCleared: () => pipeline.clearUndelivered(),
-      onHistoryEntryDeleted: (id) => pipeline.clearUndelivered(id),
-      retranscribe: (id) => pipeline.retranscribe(id),
-      applyHotkeys,
-      canCorrect: () => pipeline.getState() === "idle",
-      canCopy: () => pipeline.getState() !== "processing",
-      canUnloadModels: () => pipeline.getState() === "idle",
-      // A binding another app took during capture is re-applied from the
-      // saved settings, so the status Settings shows names the failure.
-      suspendHotkeys: (on) => {
-        if (hotkeys.suspend(on).length) applyHotkeys(settings.get());
-        commands.suspend(on);
-      },
-      getCommandCapabilities: commands.capabilities,
-      // The tray rebuilds itself on every settings save (main/ipc.js).
-      getHotkeyStatus: () => (lastHotkeyStatus ? { ...lastHotkeyStatus, commandsHotkey: commands.getHotkeyStatus() } : lastHotkeyStatus),
-    });
-    // Main's reactions to a settings change, from every writer (the forms,
-    // the tray, the updater, an overlay drag, the model and correction
-    // handlers): settings.save() emits, so none can skip them. Each is cheap
-    // or keyed on the slice it depends on, since bookkeeping saves land here
-    // too.
-    settings.onChanged(({ previous, current }) => {
-      const changed = (pick) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
-      pipeline.onSettingsChanged();
-      doubleTap.reset();
-      // Only a change to the update preferences re-arms the update timers: the
-      // updater's own bookkeeping saves must not restart its schedule.
-      if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
-      // New limits apply at once (#343), and History redraws so a
-      // recording they removed (even one playing) leaves the page.
-      if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current).length) {
-        windows.sendToSettings("history:changed", { updated: true });
+      // Refresh the login item's launch command (a moved AppImage) while it is
+      // on both here and in the OS. A login item the user turned off in the OS
+      // stays off: only a save in Settings writes it (main/autostart.js).
+      try {
+        autostart.reconcile(cfg.startOnBoot);
+      } catch (err) {
+        logger.warn(`could not apply start-on-boot: ${err.message}`);
       }
-      ducking.refresh();
-      // The command hotkey binds first, and Enter-to-stop re-syncs against
-      // the key it holds now. A command key of Enter must find Enter free: a
-      // take's grab would make its registration fail, so it is released here
-      // and the re-sync then yields to the command key (main/hotkeys armEnter).
-      if (hotkeys.sameAccelerator(current.commands?.hotkey, "Enter")) hotkeys.armEnter(false);
-      commands.applyHotkey(current.commands?.hotkey);
-      syncEnterToStop();
-    });
-    // Kept recordings (#343) past their limits, or whose History entry is
-    // gone, are deleted now and hourly — whether or not keeping is still on.
-    recordings.startPruning(settings.get, () => windows.sendToSettings("history:changed", { updated: true }));
-    windows.createOverlay({
-      onOverlayRendererGone: pipeline.onOverlayRendererGone,
-      // The renderer kept dying and the overlay stopped reloading it (audit
-      // L4): say so, with where the details are.
-      onOverlayCrashLoop: () => {
-        const logPath = logger.getLogPath();
-        notifier.show({
-          title: i18n.t("pipeline.overlayCrashLoop.title"),
-          body: logPath
-            ? i18n.t("pipeline.overlayCrashLoop.body", { path: logPath })
-            : i18n.t("pipeline.overlayCrashLoop.bodyNoLog"),
-        });
-      },
-    });
-    // macOS: after sleep or unlock, re-join the hidden overlay to every Space so
-    // the next dictation shows on the Space the user is on (#353). Deferred to
-    // the next show while a dictation is in progress; no-op elsewhere.
-    wake.init({
-      powerMonitor,
-      isBusy: () => pipeline.getState() !== "idle",
-      rejoin: windows.rejoinOverlayAfterWake,
-    });
-    tray.init(app, pipeline);
-    palette = require("./palette").createPalette({ windows, pipeline, history, settings,
-      actions: { notice: body => commandsNotifier.show({ title: i18n.t("commands.unavailable.title"), body }), lastTranscript: tray.lastTranscript, copyLast: tray.copyLast,
-        correctLast: openLastCorrection, checkUpdates: () => updates.check({ manual: true }), openLog: ipc.openLog } });
-    palette.install(ipcMain);
-    pipeline.setPaletteGuard(palette.dismissForDictation);
-    tray.setOpenCommands(palette.open);
-    // macOS: an update leaves auto-paste's permission grants stale; repair
-    // them before the first dictation rather than during it.
-    if (
-      deliver.shouldRepairAtStartup({
+
+      // The renderer asks for microphone and clipboard access; grant those to
+      // the app's own pages and nothing else (main/window-guard.js).
+      installPermissionHandler(session.defaultSession);
+      disableSpellchecker(session.defaultSession);
+      // No Reload or DevTools in a release (window-guard.js appMenuTemplate);
+      // development keeps Electron's default menu.
+      if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)));
+
+      // The palette before the first window, so nothing paints in the wrong one.
+      appearance.init();
+      // The UI language, resolved from the saved choice and the OS language
+      // list, before anything app-authored (tray, titles, notices) is shown.
+      i18n.bind({
+        settings,
+        systemLanguages: () => i18n.systemLanguagesOf(app),
+      });
+      windows.init();
+      pipeline.init({ isDownloading: ipc.isDownloading });
+      commands.init({ pipeline });
+      usage.init();
+      // The discard hotkey is held only while there is a dictation to discard
+      // (recording or processing); idle, the combination is the user's again.
+      pipeline.onStateChange((state) => {
+        hotkeys.armDiscard(state !== "idle");
+        syncEnterToStop();
+        // A pending first tap or settle check belongs to the state it saw.
+        doubleTap.reset();
+      });
+      // Lower other apps' playback while the microphone is capturing (opt-in);
+      // settles a lowering a crash left behind first.
+      ducking.init();
+      // Which inputs are Bluetooth/virtual (#339), cached; never blocks a take.
+      micProbe.init(ipcMain);
+      pipeline.onCaptureChange((live) => {
+        ducking.setCapturing("dictation", live);
+        capturing = live;
+        syncEnterToStop();
+      });
+      ipc.init({
+        onCleanupDownloaded: pipeline.onCleanupDownloaded,
+        onHistoryCleared: () => pipeline.clearUndelivered(),
+        onHistoryEntryDeleted: (id) => pipeline.clearUndelivered(id),
+        retranscribe: (id) => pipeline.retranscribe(id),
+        applyHotkeys,
+        canCorrect: () => pipeline.getState() === "idle",
+        canCopy: () => pipeline.getState() !== "processing",
+        canUnloadModels: () => pipeline.getState() === "idle",
+        // A binding another app took during capture is re-applied from the
+        // saved settings, so the status Settings shows names the failure.
+        suspendHotkeys: (on) => {
+          if (hotkeys.suspend(on).length) applyHotkeys(settings.get());
+          commands.suspend(on);
+        },
+        getCommandCapabilities: commands.capabilities,
+        // The tray rebuilds itself on every settings save (main/ipc.js).
+        getHotkeyStatus: () =>
+          lastHotkeyStatus ? { ...lastHotkeyStatus, commandsHotkey: commands.getHotkeyStatus() } : lastHotkeyStatus,
+      });
+      // Main's reactions to a settings change, from every writer (the forms,
+      // the tray, the updater, an overlay drag, the model and correction
+      // handlers): settings.save() emits, so none can skip them. Each is cheap
+      // or keyed on the slice it depends on, since bookkeeping saves land here
+      // too.
+      settings.onChanged(({ previous, current }) => {
+        const changed = (pick) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
+        pipeline.onSettingsChanged();
+        doubleTap.reset();
+        // Only a change to the update preferences re-arms the update timers: the
+        // updater's own bookkeeping saves must not restart its schedule.
+        if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
+        // New limits apply at once (#343), and History redraws so a
+        // recording they removed (even one playing) leaves the page.
+        if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current).length) {
+          windows.sendToSettings("history:changed", { updated: true });
+        }
+        ducking.refresh();
+        // The command hotkey binds first, and Enter-to-stop re-syncs against
+        // the key it holds now. A command key of Enter must find Enter free: a
+        // take's grab would make its registration fail, so it is released here
+        // and the re-sync then yields to the command key (main/hotkeys armEnter).
+        if (hotkeys.sameAccelerator(current.commands?.hotkey, "Enter")) hotkeys.armEnter(false);
+        commands.applyHotkey(current.commands?.hotkey);
+        syncEnterToStop();
+      });
+      // Kept recordings (#343) past their limits, or whose History entry is
+      // gone, are deleted now and hourly — whether or not keeping is still on.
+      recordings.startPruning(settings.get, () => windows.sendToSettings("history:changed", { updated: true }));
+      windows.createOverlay({
+        onOverlayRendererGone: pipeline.onOverlayRendererGone,
+        // The renderer kept dying and the overlay stopped reloading it (audit
+        // L4): say so, with where the details are.
+        onOverlayCrashLoop: () => {
+          const logPath = logger.getLogPath();
+          notifier.show({
+            title: i18n.t("pipeline.overlayCrashLoop.title"),
+            body: logPath
+              ? i18n.t("pipeline.overlayCrashLoop.body", { path: logPath })
+              : i18n.t("pipeline.overlayCrashLoop.bodyNoLog"),
+          });
+        },
+      });
+      // macOS: after sleep or unlock, re-join the hidden overlay to every Space so
+      // the next dictation shows on the Space the user is on (#353). Deferred to
+      // the next show while a dictation is in progress; no-op elsewhere.
+      wake.init({
+        powerMonitor,
+        isBusy: () => pipeline.getState() !== "idle",
+        rejoin: windows.rejoinOverlayAfterWake,
+      });
+      tray.init(app, pipeline);
+      palette = require("./palette").createPalette({
+        windows,
+        pipeline,
+        history,
+        settings,
+        actions: {
+          notice: (body) => commandsNotifier.show({ title: i18n.t("commands.unavailable.title"), body }),
+          lastTranscript: tray.lastTranscript,
+          copyLast: tray.copyLast,
+          correctLast: openLastCorrection,
+          checkUpdates: () => updates.check({ manual: true }),
+          openLog: ipc.openLog,
+        },
+      });
+      palette.install(ipcMain);
+      pipeline.setPaletteGuard(palette.dismissForDictation);
+      tray.setOpenCommands(palette.open);
+      // macOS: an update leaves auto-paste's permission grants stale; repair
+      // them before the first dictation rather than during it.
+      if (
+        deliver.shouldRepairAtStartup({
+          smokeTest: isSmokeTest,
+          firstRun,
+          hidden,
+          mode: cfg.output.mode,
+        })
+      ) {
+        deliver.repairPastePermissions().catch((err) => logger.warn("permission repair failed:", err));
+      }
+      if (!isSmokeTest) {
+        // Updates are optional; the hotkeys below are not. A throw here must
+        // never leave the app running with no way to dictate.
+        try {
+          updates.init({
+            onStateChange: () => tray.refresh(),
+            // Ask about an uncopied correction before the installer starts, not
+            // in before-quit, which could only cancel after it is running. A
+            // confirmed editor closes at once, so quitting cannot ask again.
+            confirmInstall: () => {
+              if (!windows.confirmCorrectionClose()) return false;
+              windows.closeCorrection();
+              // Unsaved Settings edits: the page asks Save / Discard / Cancel,
+              // and the install starts again once it has closed the window.
+              return windows.requestSettingsClose({ onClosed: () => updates.installNow() });
+            },
+          });
+        } catch (err) {
+          logger.warn(`update check setup failed: ${err.message}`);
+        }
+      }
+
+      const hotkeyResults = applyHotkeys(cfg);
+      coreStarted = true;
+      if (!hotkeyResults.hotkey.ok) {
+        logger.warn(hotkeyResults.hotkey.error);
+      }
+      if (!hotkeyResults.pauseHotkey.ok) {
+        logger.warn(hotkeyResults.pauseHotkey.error);
+      }
+      if (!hotkeyResults.discardHotkey.ok) {
+        logger.warn(hotkeyResults.discardHotkey.error);
+      }
+
+      if (hotkeyResults.paletteHotkey && !hotkeyResults.paletteHotkey.ok)
+        logger.warn(hotkeyResults.paletteHotkey.error);
+
+      if (hotkeyResults.correctHotkey && !hotkeyResults.correctHotkey.ok) {
+        logger.warn(hotkeyResults.correctHotkey.error);
+      }
+
+      // Selected built-in models missing from disk (a skipped or interrupted
+      // download, a deleted models folder) download now, speech first, through
+      // the same registry Settings shows and cancels (setup-notices.js).
+      const sttReadiness = engines.getSttReadiness(cfg.stt);
+      const downloadPlan = startupDownloads({
         smokeTest: isSmokeTest,
         firstRun,
+        sttReadiness,
+        cleanupReadiness: engines.getCleanupReadiness(cfg.cleanup),
+      });
+      // A returning user lands straight in the tray with a "ready" notice — or,
+      // when the record hotkey didn't register or the speech model isn't
+      // downloaded, a notice (or Settings) saying what to fix, so they find out
+      // before they speak. --hidden (autostart at login) stays silent when
+      // healthy. See announceStartup for the full order.
+      announceStartup({
+        cfg,
         hidden,
-        mode: cfg.output.mode,
-      })
-    ) {
-      deliver.repairPastePermissions().catch((err) => logger.warn("permission repair failed:", err));
-    }
-    if (!isSmokeTest) {
-      // Updates are optional; the hotkeys below are not. A throw here must
-      // never leave the app running with no way to dictate.
-      try {
-        updates.init({
-          onStateChange: () => tray.refresh(),
-          // Ask about an uncopied correction before the installer starts, not
-          // in before-quit, which could only cancel after it is running. A
-          // confirmed editor closes at once, so quitting cannot ask again.
-          confirmInstall: () => {
-            if (!windows.confirmCorrectionClose()) return false;
-            windows.closeCorrection();
-            // Unsaved Settings edits: the page asks Save / Discard / Cancel,
-            // and the install starts again once it has closed the window.
-            return windows.requestSettingsClose({ onClosed: () => updates.installNow() });
+        smokeTest: isSmokeTest,
+        firstRun,
+        hotkeyStatus: hotkeyResults,
+        sttReadiness,
+        sttDownloading: downloadPlan.some((item) => item.kind === "stt"),
+        openWizard: () => windows.openWizard(),
+        openSettings: () => windows.openSettings(),
+        notify: notifier.show,
+      });
+      if (downloadPlan.length) {
+        runStartupDownloads({
+          plan: downloadPlan,
+          download: ipc.startDownload,
+          isSelected: ({ kind, modelId }) => {
+            const selected = settings.get()[kind];
+            return (
+              selected?.engine === "builtin" &&
+              selected.builtin?.model === modelId &&
+              (kind !== "cleanup" || selected.enabled)
+            );
+          },
+          notify: notifier.show,
+          logger,
+          hotkey: cfg.hotkey,
+          hotkeyOk: hotkeyResults.hotkey.ok,
+        });
+      }
+      if (!isSmokeTest && !firstRun && startStats) windows.openSettings({ section: "usage" });
+      if (!isSmokeTest && !firstRun && startPalette) palette.open();
+      // A settings file that couldn't be used was moved aside and the app
+      // started from defaults: say so, and where the old file is, rather than
+      // let the user find their settings silently gone.
+      const settingsProblem = settings.takeLoadProblem?.();
+      if (settingsProblem && !isSmokeTest) {
+        notifier.show(
+          {
+            title: i18n.t("notice.settingsReset.title"),
+            body: settingsProblem.backup
+              ? i18n.t("notice.settingsReset.body", { path: settingsProblem.backup })
+              : i18n.t("notice.settingsReset.kept"),
+          },
+          { critical: true }
+        );
+      }
+      // A new default cleanup prompt is announced once (setup-notices.js).
+      if (!isSmokeTest && !firstRun) {
+        announcePromptOffer({
+          cfg,
+          offer: settings.cleanupPromptOffer(cfg),
+          notify: promptNotifier.show,
+          record: (id) => {
+            try {
+              const now = settings.get();
+              settings.save({ ...now, cleanup: { ...now.cleanup, promptOfferNotified: id } });
+            } catch (err) {
+              logger.warn(`could not record the prompt notice: ${err.message}`);
+            }
           },
         });
-      } catch (err) {
-        logger.warn(`update check setup failed: ${err.message}`);
       }
-    }
 
-    const hotkeyResults = applyHotkeys(cfg);
-    coreStarted = true;
-    if (!hotkeyResults.hotkey.ok) {
-      logger.warn(hotkeyResults.hotkey.error);
-    }
-    if (!hotkeyResults.pauseHotkey.ok) {
-      logger.warn(hotkeyResults.pauseHotkey.error);
-    }
-    if (!hotkeyResults.discardHotkey.ok) {
-      logger.warn(hotkeyResults.discardHotkey.error);
-    }
+      // Wired: answer a second instance that arrived during startup.
+      started = true;
+      if (pendingLaunch) {
+        const argv = pendingLaunch;
+        pendingLaunch = null;
+        onSecondInstance(argv);
+      }
 
-    if (hotkeyResults.paletteHotkey && !hotkeyResults.paletteHotkey.ok) logger.warn(hotkeyResults.paletteHotkey.error);
-
-    if (hotkeyResults.correctHotkey && !hotkeyResults.correctHotkey.ok) {
-      logger.warn(hotkeyResults.correctHotkey.error);
-    }
-
-    // Selected built-in models missing from disk (a skipped or interrupted
-    // download, a deleted models folder) download now, speech first, through
-    // the same registry Settings shows and cancels (setup-notices.js).
-    const sttReadiness = engines.getSttReadiness(cfg.stt);
-    const downloadPlan = startupDownloads({
-      smokeTest: isSmokeTest,
-      firstRun,
-      sttReadiness,
-      cleanupReadiness: engines.getCleanupReadiness(cfg.cleanup),
-    });
-    // A returning user lands straight in the tray with a "ready" notice — or,
-    // when the record hotkey didn't register or the speech model isn't
-    // downloaded, a notice (or Settings) saying what to fix, so they find out
-    // before they speak. --hidden (autostart at login) stays silent when
-    // healthy. See announceStartup for the full order.
-    announceStartup({
-      cfg,
-      hidden,
-      smokeTest: isSmokeTest,
-      firstRun,
-      hotkeyStatus: hotkeyResults,
-      sttReadiness,
-      sttDownloading: downloadPlan.some((item) => item.kind === "stt"),
-      openWizard: () => windows.openWizard(),
-      openSettings: () => windows.openSettings(),
-      notify: notifier.show,
-    });
-    if (downloadPlan.length) {
-      runStartupDownloads({
-        plan: downloadPlan,
-        download: ipc.startDownload,
-        isSelected: ({ kind, modelId }) => {
-          const selected = settings.get()[kind];
-          return selected?.engine === "builtin" && selected.builtin?.model === modelId
-            && (kind !== "cleanup" || selected.enabled);
-        },
-        notify: notifier.show,
-        logger,
-        hotkey: cfg.hotkey,
-        hotkeyOk: hotkeyResults.hotkey.ok,
-      });
-    }
-    if (!isSmokeTest && !firstRun && startStats) windows.openSettings({ section: "usage" });
-    if (!isSmokeTest && !firstRun && startPalette) palette.open();
-    // A settings file that couldn't be used was moved aside and the app
-    // started from defaults: say so, and where the old file is, rather than
-    // let the user find their settings silently gone.
-    const settingsProblem = settings.takeLoadProblem?.();
-    if (settingsProblem && !isSmokeTest) {
-      notifier.show({
-        title: i18n.t("notice.settingsReset.title"),
-        body: settingsProblem.backup
-          ? i18n.t("notice.settingsReset.body", { path: settingsProblem.backup })
-          : i18n.t("notice.settingsReset.kept"),
-      }, { critical: true });
-    }
-    // A new default cleanup prompt is announced once (setup-notices.js).
-    if (!isSmokeTest && !firstRun) {
-      announcePromptOffer({
-        cfg,
-        offer: settings.cleanupPromptOffer(cfg),
-        notify: promptNotifier.show,
-        record: (id) => {
-          try {
-            const now = settings.get();
-            settings.save({ ...now, cleanup: { ...now.cleanup, promptOfferNotified: id } });
-          } catch (err) {
-            logger.warn(`could not record the prompt notice: ${err.message}`);
-          }
-        },
-      });
-    }
-
-    // Wired: answer a second instance that arrived during startup.
-    started = true;
-    if (pendingLaunch) {
-      const argv = pendingLaunch;
-      pendingLaunch = null;
-      onSecondInstance(argv);
-    }
-
-    if (isSmokeTest) {
-      // CI/dev sanity check: boot everything, then exit cleanly.
-      setTimeout(async () => {
-        // --engine-check: also load both native addons in an engine worker of
-        // *this* process. Release CI runs it on the signed bundle, where the
-        // hardened runtime's library validation decides whether they load —
-        // something scripts/engine-smoke.js under the dev Electron can't see.
-        if (process.argv.includes("--engine-check")) {
-          const host = createHost({ serviceName: "earheart-engine-check" });
-          try {
-            const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
-            if (engines?.stt !== true || engines?.cleanup !== true) {
-              throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
+      if (isSmokeTest) {
+        // CI/dev sanity check: boot everything, then exit cleanly.
+        setTimeout(async () => {
+          // --engine-check: also load both native addons in an engine worker of
+          // *this* process. Release CI runs it on the signed bundle, where the
+          // hardened runtime's library validation decides whether they load —
+          // something scripts/engine-smoke.js under the dev Electron can't see.
+          if (process.argv.includes("--engine-check")) {
+            const host = createHost({ serviceName: "earheart-engine-check" });
+            try {
+              const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
+              if (engines?.stt !== true || engines?.cleanup !== true) {
+                throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
+              }
+              console.log("[earheart] engine check OK (stt + cleanup)");
+            } catch (err) {
+              console.error("[earheart] engine check failed:", err?.message ?? err);
+              host.stop();
+              app.exit(1);
+              return;
             }
-            console.log("[earheart] engine check OK (stt + cleanup)");
-          } catch (err) {
-            console.error("[earheart] engine check failed:", err?.message ?? err);
             host.stop();
-            app.exit(1);
-            return;
           }
-          host.stop();
-        }
-        console.log("[earheart] smoke test OK");
-        app.quit();
-      }, 1500);
-    }
-  }).catch(onStartupFailure);
+          console.log("[earheart] smoke test OK");
+          app.quit();
+        }, 1500);
+      }
+    })
+    .catch(onStartupFailure);
 
   // Tray app: stay alive when all windows are closed.
   app.on("window-all-closed", () => {});
@@ -575,7 +602,7 @@ function main() {
 if (!gotLock) {
   app.exit(0);
 } else {
-  app.on("second-instance", (event, argv) => {
+  app.on("second-instance", (_event, argv) => {
     if (started) onSecondInstance(argv);
     else pendingLaunch = argv;
   });

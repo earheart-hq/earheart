@@ -49,17 +49,19 @@ test("cleanupUserTurn keeps the prompt and transcript verbatim", () => {
 });
 
 test("cleanupSamplingOptions forwards every active knob", () => {
-  assert.deepStrictEqual(
-    cleanupSamplingOptions({ temperature: 0.4, topP: 0.9, topK: 40, minP: 0.02 }),
-    { temperature: 0.4, topP: 0.9, topK: 40, minP: 0.02 }
-  );
+  assert.deepStrictEqual(cleanupSamplingOptions({ temperature: 0.4, topP: 0.9, topK: 40, minP: 0.02 }), {
+    temperature: 0.4,
+    topP: 0.9,
+    topK: 40,
+    minP: 0.02,
+  });
 });
 
 test("cleanupSamplingOptions drops topK and minP at 0 (disabled)", () => {
-  assert.deepStrictEqual(
-    cleanupSamplingOptions({ temperature: 0.2, topP: 1, topK: 0, minP: 0 }),
-    { temperature: 0.2, topP: 1 }
-  );
+  assert.deepStrictEqual(cleanupSamplingOptions({ temperature: 0.2, topP: 1, topK: 0, minP: 0 }), {
+    temperature: 0.2,
+    topP: 1,
+  });
 });
 
 test("cleanupSamplingOptions falls back to the engine's default temperature", () => {
@@ -90,7 +92,12 @@ test("the prefill prefix is a strict string prefix of the full turn", () => {
 test("cleanupChatWrapperOptions requests no reasoning through supported wrappers", () => {
   // Wrapper-specific supported controls retain automatic resolution.
   assert.deepStrictEqual(cleanupChatWrapperOptions(), {
-    customWrapperSettings: { gemma4: { reasoning: false }, jinjaTemplate: { reasoning: false }, qwen: { thoughts: "discourage" }, seed: { thinkingBudget: 0 } },
+    customWrapperSettings: {
+      gemma4: { reasoning: false },
+      jinjaTemplate: { reasoning: false },
+      qwen: { thoughts: "discourage" },
+      seed: { thinkingBudget: 0 },
+    },
   });
   // A fresh object each call, so a caller can't mutate the shared setting.
   assert.notStrictEqual(cleanupChatWrapperOptions(), cleanupChatWrapperOptions());
@@ -119,7 +126,10 @@ async function llamaCpp() {
 
 // What the wrapper would send for one user turn, before the model replies.
 function contextFor(wrapper) {
-  const chatHistory = [{ type: "user", text: "Hello" }, { type: "model", response: [] }];
+  const chatHistory = [
+    { type: "user", text: "Hello" },
+    { type: "model", response: [] },
+  ];
   return wrapper.generateContextState({ chatHistory }).contextText.toString();
 }
 
@@ -149,7 +159,8 @@ test("the cleanup options leave every other chat wrapper exactly as auto resolve
 
 test("metadata-based Jinja cleanup disables its optional reasoning branch", async () => {
   const mod = await llamaCpp();
-  const template = "{{ bos_token }}{% if enable_thinking %}REASONING_ON{% else %}REASONING_OFF{% endif %}{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\n{% endfor %}{% if add_generation_prompt %}assistant:{% if enable_thinking %}<think>{% else %}<think></think>{% endif %}{% endif %}";
+  const template =
+    "{{ bos_token }}{% if enable_thinking %}REASONING_ON{% else %}REASONING_OFF{% endif %}{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\n{% endfor %}{% if add_generation_prompt %}assistant:{% if enable_thinking %}<think>{% else %}<think></think>{% endif %}{% endif %}";
   const fileInfo = { metadata: { tokenizer: { chat_template: template } } };
   const auto = mod.resolveChatWrapper({ architecture: "gemma4", fileInfo });
   const cleanup = mod.resolveChatWrapper({ architecture: "gemma4", fileInfo, ...cleanupChatWrapperOptions() });

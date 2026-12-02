@@ -56,7 +56,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
  * @param {() => Promise<void>} [deps.settleClipboard] deliver.settlePendingRestore: a dictation's pending restore, kept first
  */
-function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTimeoutMs = 700, lateCopyMs = LATE_COPY_MS, modifierWaitMs, forgetPrimary = () => {}, settleClipboard = async () => {} }) {
+function createSelectionCapture({
+  clipboard,
+  snapshot,
+  restore,
+  platform,
+  copyTimeoutMs = 700,
+  lateCopyMs = LATE_COPY_MS,
+  modifierWaitMs,
+  forgetPrimary = () => {},
+  settleClipboard = async () => {},
+}) {
   const sentinel = () => `​​earheart-capture-${crypto.randomBytes(8).toString("hex")}`;
   /** @type {Promise<unknown>} */
   let pending = Promise.resolve();
@@ -145,7 +155,10 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
     /** @type {(text: string) => CaptureResult} */
     const checked = (text) => {
       if (text.length > MAX_SELECTION_CHARS) {
-        return fail("too-long", `The selection is longer than ${MAX_SELECTION_CHARS.toLocaleString("en-US")} characters`);
+        return fail(
+          "too-long",
+          `The selection is longer than ${MAX_SELECTION_CHARS.toLocaleString("en-US")} characters`
+        );
       }
       return { ok: true, text };
     };
@@ -168,10 +181,16 @@ function createSelectionCapture({ clipboard, snapshot, restore, platform, copyTi
       }
       if (signal?.aborted) return fail("cancelled", "Cancelled");
       if (!target.ok && target.reason === "terminal") {
-        return fail("terminal", "A terminal has the keyboard and Copy there could stop the running program, so Earheart didn't send it");
+        return fail(
+          "terminal",
+          "A terminal has the keyboard and Copy there could stop the running program, so Earheart didn't send it"
+        );
       }
       if (!target.ok) {
-        return fail("unavailable", "Earheart can't tell which app has the keyboard, so it didn't send Copy (it could stop a program running in a terminal)");
+        return fail(
+          "unavailable",
+          "Earheart can't tell which app has the keyboard, so it didn't send Copy (it could stop a program running in a terminal)"
+        );
       }
     }
 

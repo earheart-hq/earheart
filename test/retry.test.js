@@ -87,7 +87,10 @@ test("retry: a passing failure is retried until it succeeds, backing off between
   assert.deepStrictEqual(seen.sleeps, RETRY_DELAYS_MS);
   assert.deepStrictEqual(
     seen.retries.map(({ attempt, of }) => [attempt, of]),
-    [[2, 3], [3, 3]],
+    [
+      [2, 3],
+      [3, 3],
+    ],
     "each retry says which try it is, out of how many"
   );
   assert.strictEqual(seen.retries[0].err.code, "ENGINE_EXITED", "and why");
@@ -122,7 +125,10 @@ test("retry: a timeout's smaller budget holds when a later try fails another way
   const { promise, seen } = await run([coded("ENGINE_TIMEOUT"), dropped, "never"]);
   await assert.rejects(promise, (err) => err === dropped, "the fallback gets the last error");
   assert.deepStrictEqual(seen.attempts, [1, 2]);
-  assert.deepStrictEqual(seen.retries.map(({ attempt, of }) => [attempt, of]), [[2, 2]]);
+  assert.deepStrictEqual(
+    seen.retries.map(({ attempt, of }) => [attempt, of]),
+    [[2, 2]]
+  );
 });
 
 test("retry: a cancelled dictation is not retried, before or after the pause", async () => {

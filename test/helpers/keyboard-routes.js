@@ -51,8 +51,20 @@ const KEYBOARD_ROUTES = {
 //   main-lifecycle.test.js    flag reaches flagEntry
 //   tray.test.js              the tray item runs entry
 const PANEL_ROUTES = {
-  "take-retry": { channel: "pipeline:retry", entry: "retryFailedTake", flag: "--retry", flagEntry: "retryFailedTake", tray: "Retry failed transcription" },
-  "take-discard": { channel: "pipeline:discard-take", entry: "discardFailedTake", flag: "--discard", flagEntry: "discard", tray: "Discard failed recording" },
+  "take-retry": {
+    channel: "pipeline:retry",
+    entry: "retryFailedTake",
+    flag: "--retry",
+    flagEntry: "retryFailedTake",
+    tray: "Retry failed transcription",
+  },
+  "take-discard": {
+    channel: "pipeline:discard-take",
+    entry: "discardFailedTake",
+    flag: "--discard",
+    flagEntry: "discard",
+    tray: "Discard failed recording",
+  },
 };
 
 module.exports = { KEYBOARD_ROUTES, PANEL_ROUTES };

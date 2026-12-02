@@ -152,8 +152,7 @@ test("save() neither keeps its input nor hands out the cache", (t) => {
 // #427 L2: hot paths (every take, chunk and cleanup call) read through peek(),
 // which hands out one deeply frozen snapshot instead of a fresh deep copy.
 const isDeepFrozen = (value) =>
-  value === null || typeof value !== "object" ||
-  (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
+  value === null || typeof value !== "object" || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 
 test("peek() hands out one deeply frozen snapshot, equal to get(), until the next save", (t) => {
   const settings = loadSettings(makeSettingsDir(t));
@@ -268,14 +267,36 @@ test("save clamps the dictation length and idle unload to the Settings ranges", 
   const minutes = fieldRange("idle-unload");
 
   for (const [input, expected] of [
-    [{ maxSeconds: -5, idle: -1 }, { maxSeconds: seconds.min, idle: minutes.min }],
-    [{ maxSeconds: 99999, idle: 9999 }, { maxSeconds: seconds.max, idle: minutes.max }],
-    [{ maxSeconds: seconds.min - 1, idle: minutes.max + 1 }, { maxSeconds: seconds.min, idle: minutes.max }],
-    [{ maxSeconds: 420.6, idle: 2.4 }, { maxSeconds: 421, idle: 2 }],
-    [{ maxSeconds: NaN, idle: Infinity }, { maxSeconds: 600, idle: 2 }],
-    [{ maxSeconds: 300, idle: 0 }, { maxSeconds: 300, idle: 0 }],
+    [
+      { maxSeconds: -5, idle: -1 },
+      { maxSeconds: seconds.min, idle: minutes.min },
+    ],
+    [
+      { maxSeconds: 99999, idle: 9999 },
+      { maxSeconds: seconds.max, idle: minutes.max },
+    ],
+    [
+      { maxSeconds: seconds.min - 1, idle: minutes.max + 1 },
+      { maxSeconds: seconds.min, idle: minutes.max },
+    ],
+    [
+      { maxSeconds: 420.6, idle: 2.4 },
+      { maxSeconds: 421, idle: 2 },
+    ],
+    [
+      { maxSeconds: NaN, idle: Infinity },
+      { maxSeconds: 600, idle: 2 },
+    ],
+    [
+      { maxSeconds: 300, idle: 0 },
+      { maxSeconds: 300, idle: 0 },
+    ],
   ]) {
-    const next = { hotkey: "Kept", audio: { deviceId: "mic", maxRecordingSeconds: input.maxSeconds }, engines: { idleUnloadMinutes: input.idle } };
+    const next = {
+      hotkey: "Kept",
+      audio: { deviceId: "mic", maxRecordingSeconds: input.maxSeconds },
+      engines: { idleUnloadMinutes: input.idle },
+    };
     const snapshot = JSON.stringify(next);
     const returned = settings.save(next);
     assert.deepStrictEqual(limits(returned), expected, JSON.stringify(input));
@@ -299,7 +320,12 @@ test("save clamps the recording limits and typing speed to exactly their fields'
     ["typing-wpm", "usage", "typingWpm"],
   ]) {
     const { min, max } = fieldRange(id);
-    for (const [input, expected] of [[min, min], [max, max], [min - 1, min], [max + 1, max]]) {
+    for (const [input, expected] of [
+      [min, min],
+      [max, max],
+      [min - 1, min],
+      [max + 1, max],
+    ]) {
       const saved = settings.save({ [section]: { [key]: input } });
       assert.strictEqual(saved[section][key], expected, `#${id} ${input}`);
     }
@@ -311,7 +337,8 @@ test("save clamps the recording limits and typing speed to exactly their fields'
 // anything else reads as "system".
 test("save keeps exactly the system, light and dark appearances", (t) => {
   const settings = loadSettings(makeSettingsDir(t));
-  for (const value of ["system", "light", "dark"]) assert.strictEqual(settings.save({ appearance: value }).appearance, value);
+  for (const value of ["system", "light", "dark"])
+    assert.strictEqual(settings.save({ appearance: value }).appearance, value);
   for (const value of ["sepia", "Dark", "", null, 1]) {
     assert.strictEqual(settings.save({ appearance: "dark" }).appearance, "dark");
     assert.strictEqual(settings.save({ appearance: value }).appearance, "system", String(value));
@@ -323,7 +350,12 @@ test("a hand-edited settings file can't load an out-of-range limit", (t) => {
   const file = path.join(dir, "settings.json");
   // A current-format file: an older one is written back once at the new
   // schema version (see the migration tests below).
-  const raw = JSON.stringify({ schemaVersion: SCHEMA_VERSION, hotkey: "Mine", audio: { maxRecordingSeconds: -5 }, engines: { idleUnloadMinutes: 99999 } });
+  const raw = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    hotkey: "Mine",
+    audio: { maxRecordingSeconds: -5 },
+    engines: { idleUnloadMinutes: 99999 },
+  });
   fs.writeFileSync(file, raw);
   const settings = loadSettings(dir);
 
@@ -346,16 +378,19 @@ test("a legacy dictionary loads unchanged and stored aliases are normalized idem
   assert.deepStrictEqual(legacy.get().cleanup.aliases, []);
 
   warnings.length = 0;
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({
-    cleanup: {
-      dictionary,
-      aliases: [
-        { term: "Earheart", heard: ["air heart"] },
-        { term: "Airheart", heard: ["Air Heart", "airhart"] },
-        { term: "", heard: ["junk"] },
-      ],
-    },
-  }));
+  fs.writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({
+      cleanup: {
+        dictionary,
+        aliases: [
+          { term: "Earheart", heard: ["air heart"] },
+          { term: "Airheart", heard: ["Air Heart", "airhart"] },
+          { term: "", heard: ["junk"] },
+        ],
+      },
+    })
+  );
   const settings = loadSettings(dir);
   const expected = [
     { term: "Earheart", heard: ["air heart"] },
@@ -363,7 +398,10 @@ test("a legacy dictionary loads unchanged and stored aliases are normalized idem
   ];
   assert.deepStrictEqual(settings.get().cleanup.aliases, expected);
   assert.deepStrictEqual(settings.get().cleanup.dictionary, dictionary);
-  assert.ok(warnings.some((w) => /dropped a saved dictionary alias: .*already becomes “Earheart”/.test(w)), warnings.join("\n"));
+  assert.ok(
+    warnings.some((w) => /dropped a saved dictionary alias: .*already becomes “Earheart”/.test(w)),
+    warnings.join("\n")
+  );
   settings.save(settings.get());
   assert.deepStrictEqual(readFile(dir).cleanup.aliases, expected);
   assert.deepStrictEqual(loadSettings(dir).get().cleanup.aliases, expected);
@@ -376,7 +414,13 @@ test("audio ducking is off by default and its level clamps to the #duck-level ra
   assert.strictEqual(settings.DEFAULTS.audio.duckOtherAudio, false, "opt-in");
   assert.strictEqual(settings.DEFAULTS.audio.duckLevelPercent, 20);
   assert.deepStrictEqual(range, { min: 0, max: 80 });
-  for (const [input, expected] of [[-10, range.min], [95, range.max], [33.4, 33], [NaN, 20], [0, 0]]) {
+  for (const [input, expected] of [
+    [-10, range.min],
+    [95, range.max],
+    [33.4, 33],
+    [NaN, 20],
+    [0, 0],
+  ]) {
     const saved = settings.save({ audio: { duckOtherAudio: true, duckLevelPercent: input } });
     assert.strictEqual(saved.audio.duckLevelPercent, expected, String(input));
     assert.strictEqual(saved.audio.duckOtherAudio, true);
@@ -398,7 +442,13 @@ test("record sounds are off by default, survive a reload, and their volume clamp
   assert.strictEqual(settings.DEFAULTS.audio.recordSounds, false, "opt-in");
   assert.strictEqual(settings.DEFAULTS.audio.recordSoundVolumePercent, 60);
   assert.deepStrictEqual(range, { min: 5, max: 100 });
-  for (const [input, expected] of [[0, range.min], [150, range.max], [33.4, 33], [NaN, 60], [100, 100]]) {
+  for (const [input, expected] of [
+    [0, range.min],
+    [150, range.max],
+    [33.4, 33],
+    [NaN, 60],
+    [100, 100],
+  ]) {
     const saved = settings.save({ audio: { recordSounds: true, recordSoundVolumePercent: input } });
     assert.strictEqual(saved.audio.recordSoundVolumePercent, expected, String(input));
     assert.strictEqual(saved.audio.recordSounds, true);
@@ -617,13 +667,22 @@ test("a saved light or dark appearance survives a restart (#348)", (t) => {
 function withSyntheticLocale(t) {
   const locales = require("../renderer/locales");
   locales.ro = { "meta.name": "Română" };
-  t.after(() => { delete locales.ro; });
+  t.after(() => {
+    delete locales.ro;
+  });
 }
 
 test("uiLanguage defaults to system, keeps a shipped tag and reads anything else as system (#349)", (t) => {
   withSyntheticLocale(t);
   assert.strictEqual(loadSettings(makeSettingsDir(t)).get().uiLanguage, "system");
-  for (const [stored, expected] of [["ro", "ro"], ["system", "system"], ["klingon", "system"], ["", "system"], [null, "system"], [5, "system"]]) {
+  for (const [stored, expected] of [
+    ["ro", "ro"],
+    ["system", "system"],
+    ["klingon", "system"],
+    ["", "system"],
+    [null, "system"],
+    [5, "system"],
+  ]) {
     const dir = makeSettingsDir(t);
     fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ uiLanguage: stored }));
     assert.strictEqual(loadSettings(dir).get().uiLanguage, expected, `stored ${JSON.stringify(stored)}`);
@@ -646,7 +705,10 @@ test("a saved UI language survives a restart and never touches dictation setting
 test("automatic microphone selection defaults to manual and old files load with the new keys (#339)", (t) => {
   const dir = makeSettingsDir(t);
   // A settings file from before #339: audio has no mic* keys at all.
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ audio: { deviceId: "usb-1", maxRecordingSeconds: 300 } }));
+  fs.writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({ audio: { deviceId: "usb-1", maxRecordingSeconds: 300 } })
+  );
   const audio = loadSettings(dir).get().audio;
   assert.strictEqual(audio.micMode, "manual");
   assert.strictEqual(audio.micIncludeBluetooth, true);
@@ -661,7 +723,10 @@ test("switching manual → auto → manual keeps the saved microphone; junk valu
   settings.save(withAudio({ deviceId: "usb-1" }));
   settings.save(withAudio({ micMode: "auto", micIncludeBluetooth: false, micIncludeVirtual: false }));
   let audio = settings.get().audio;
-  assert.deepStrictEqual([audio.micMode, audio.micIncludeBluetooth, audio.micIncludeVirtual, audio.deviceId], ["auto", false, false, "usb-1"]);
+  assert.deepStrictEqual(
+    [audio.micMode, audio.micIncludeBluetooth, audio.micIncludeVirtual, audio.deviceId],
+    ["auto", false, false, "usb-1"]
+  );
   settings.save(withAudio({ micMode: "manual" }));
   assert.strictEqual(settings.get().audio.deviceId, "usb-1");
   // The file on disk round-trips through a fresh load.
@@ -669,7 +734,10 @@ test("switching manual → auto → manual keeps the saved microphone; junk valu
   audio = loadSettings(dir).get().audio;
   assert.deepStrictEqual([audio.micMode, audio.micIncludeBluetooth, audio.deviceId], ["auto", false, "usb-1"]);
   // A hand-edited file with nonsense falls back to the defaults.
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ audio: { micMode: "robot", micIncludeBluetooth: "no", micIncludeVirtual: 3 } }));
+  fs.writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({ audio: { micMode: "robot", micIncludeBluetooth: "no", micIncludeVirtual: 3 } })
+  );
   audio = loadSettings(dir).get().audio;
   assert.deepStrictEqual([audio.micMode, audio.micIncludeBluetooth, audio.micIncludeVirtual], ["manual", true, true]);
 });
@@ -679,10 +747,7 @@ test("activation settings default to toggle and are normalised on load and save"
   const settings = loadSettings(dir);
   assert.strictEqual(DEFAULTS.activationMode, "toggle");
   assert.strictEqual(DEFAULTS.doubleTapWindowMs, 500);
-  fs.writeFileSync(
-    path.join(dir, "settings.json"),
-    JSON.stringify({ activationMode: "bogus", doubleTapWindowMs: 5 })
-  );
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ activationMode: "bogus", doubleTapWindowMs: 5 }));
   const loaded = settings.get();
   assert.strictEqual(loaded.activationMode, "toggle");
   assert.strictEqual(loaded.doubleTapWindowMs, 250);
@@ -697,17 +762,20 @@ test("formatting rules (#336): an older file gets the default, bad rules are dro
   fs.writeFileSync(file, JSON.stringify({ hotkey: "Old" }));
   assert.deepStrictEqual(loadSettings(dir).get().formatting, { defaultStyle: "standard", rules: [] });
 
-  fs.writeFileSync(file, JSON.stringify({
-    formatting: {
-      defaultStyle: "chat",
-      rules: [
-        { id: "a", scope: { type: "host", value: "https://www.GitHub.com/x" }, style: "code-safe" },
-        { id: "b", scope: { type: "host", value: "github.com" }, style: "email" },
-        { id: "c", scope: { type: "host", value: "*.evil.com" }, style: "email" },
-        "junk",
-      ],
-    },
-  }));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      formatting: {
+        defaultStyle: "chat",
+        rules: [
+          { id: "a", scope: { type: "host", value: "https://www.GitHub.com/x" }, style: "code-safe" },
+          { id: "b", scope: { type: "host", value: "github.com" }, style: "email" },
+          { id: "c", scope: { type: "host", value: "*.evil.com" }, style: "email" },
+          "junk",
+        ],
+      },
+    })
+  );
   const settings = loadSettings(dir);
   assert.deepStrictEqual(settings.get().formatting, {
     defaultStyle: "chat",
@@ -725,17 +793,23 @@ test("snippets default to none, normalize on load and survive a save and restart
   assert.deepStrictEqual(loadSettings(dir).get().snippets, []);
 
   warnings.length = 0;
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({
-    snippets: [
-      { id: "snp_a", triggers: ["My Address", "home"], content: "1 Main St\r\nTown\n" },
-      { id: "snp_b", triggers: ["my  address"], content: "dup trigger" },
-      { id: "snp_c", triggers: ["x"], content: "" },
-    ],
-  }));
+  fs.writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({
+      snippets: [
+        { id: "snp_a", triggers: ["My Address", "home"], content: "1 Main St\r\nTown\n" },
+        { id: "snp_b", triggers: ["my  address"], content: "dup trigger" },
+        { id: "snp_c", triggers: ["x"], content: "" },
+      ],
+    })
+  );
   const settings = loadSettings(dir);
   const expected = [{ id: "snp_a", triggers: ["My Address", "home"], content: "1 Main St\nTown\n" }];
   assert.deepStrictEqual(settings.get().snippets, expected);
-  assert.ok(warnings.some((w) => /dropped a saved snippet/.test(w)), warnings.join("\n"));
+  assert.ok(
+    warnings.some((w) => /dropped a saved snippet/.test(w)),
+    warnings.join("\n")
+  );
   settings.save(settings.get());
   assert.deepStrictEqual(readFile(dir).snippets, expected);
   assert.deepStrictEqual(loadSettings(dir).get().snippets, expected);

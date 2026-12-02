@@ -64,14 +64,19 @@ test("dictation state: every other (state, event) pair is refused", () => {
       assert.strictEqual(can(state, event), false, `${state} --${event}--> must not exist`);
       assert.throws(
         () => transition(state, event),
-        (err) => err instanceof InvalidTransition && err.state === state && err.event === event,
+        (err) => err instanceof InvalidTransition && err.state === state && err.event === event
       );
       refused += 1;
     }
   }
   assert.ok(refused > 0);
   // Unknown names are refused too, including Object.prototype keys.
-  for (const [state, event] of [["idle", "bogus"], ["nope", "start"], ["idle", "toString"], ["constructor", "start"]]) {
+  for (const [state, event] of [
+    ["idle", "bogus"],
+    ["nope", "start"],
+    ["idle", "toString"],
+    ["constructor", "start"],
+  ]) {
     assert.strictEqual(can(state, event), false);
     assert.throws(() => transition(state, event), InvalidTransition);
   }
@@ -96,18 +101,15 @@ test("dictation state: every state is reachable from idle and can get back to it
 });
 
 test("dictation state: the public phase keeps the three values the app has always seen", () => {
-  assert.deepStrictEqual(
-    Object.fromEntries(STATES.map((s) => [s, phaseOf(s)])),
-    {
-      idle: "idle",
-      retrying: "idle",
-      starting: "recording",
-      recording: "recording",
-      stopping: "recording",
-      processing: "processing",
-      delivering: "processing",
-    },
-  );
+  assert.deepStrictEqual(Object.fromEntries(STATES.map((s) => [s, phaseOf(s)])), {
+    idle: "idle",
+    retrying: "idle",
+    starting: "recording",
+    recording: "recording",
+    stopping: "recording",
+    processing: "processing",
+    delivering: "processing",
+  });
   assert.deepStrictEqual(new Set(Object.values(PHASE)), new Set(["idle", "recording", "processing"]));
 });
 

@@ -178,13 +178,15 @@ function clampToWorkArea(x, y, height = OVERLAY_HEIGHT) {
 function restoreOverlayPosition() {
   const { x, y } = settings.get().overlay ?? {};
   if (typeof x !== "number" || typeof y !== "number") return;
-  const fits = screen.getAllDisplays().some(
-    ({ workArea }) =>
-      x >= workArea.x &&
-      y >= workArea.y &&
-      x + OVERLAY_WIDTH <= workArea.x + workArea.width &&
-      y + OVERLAY_HEIGHT <= workArea.y + workArea.height
-  );
+  const fits = screen
+    .getAllDisplays()
+    .some(
+      ({ workArea }) =>
+        x >= workArea.x &&
+        y >= workArea.y &&
+        x + OVERLAY_WIDTH <= workArea.x + workArea.width &&
+        y + OVERLAY_HEIGHT <= workArea.y + workArea.height
+    );
   if (fits) overlayCustomPosition = { x, y };
 }
 
@@ -211,14 +213,17 @@ function init() {
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
-    const win = getOverlay();
-    if (!win || typeof x !== "number" || typeof y !== "number") return;
-    const [winX, winY] = win.getPosition();
-    overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
-  });
+  ipcMain.on(
+    "overlay:drag-start",
+    (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
+      const win = getOverlay();
+      if (!win || typeof x !== "number" || typeof y !== "number") return;
+      const [winX, winY] = win.getPosition();
+      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
+    }
+  );
 
-  ipcMain.on("overlay:drag", (event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
+  ipcMain.on("overlay:drag", (_event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -255,24 +260,27 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
-    const win = getOverlay();
-    if (!win || typeof height !== "number") return;
-    const [w, h] = win.getSize();
-    const [winX, winY] = win.getPosition();
-    const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
-    // Grow freely, but never taller than the work area leaves room for (with a
-    // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
-    const cap = Math.max(OVERLAY_HEIGHT, workArea.height - 48);
-    const target = Math.max(OVERLAY_HEIGHT, Math.min(Math.round(height), cap));
-    if (target === h) return;
-    // Keep the bottom edge fixed: the top moves up as the window grows. If that
-    // pushes the top above the work area (a tall transcript near the top of the
-    // screen), floor it at the work-area top so the transcript isn't clipped.
-    const bottom = winY + h;
-    const nextY = Math.max(workArea.y, bottom - target);
-    win.setBounds({ x: winX, y: nextY, width: w, height: target });
-  });
+  ipcMain.on(
+    "overlay:resize",
+    (_event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
+      const win = getOverlay();
+      if (!win || typeof height !== "number") return;
+      const [w, h] = win.getSize();
+      const [winX, winY] = win.getPosition();
+      const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
+      // Grow freely, but never taller than the work area leaves room for (with a
+      // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
+      const cap = Math.max(OVERLAY_HEIGHT, workArea.height - 48);
+      const target = Math.max(OVERLAY_HEIGHT, Math.min(Math.round(height), cap));
+      if (target === h) return;
+      // Keep the bottom edge fixed: the top moves up as the window grows. If that
+      // pushes the top above the work area (a tall transcript near the top of the
+      // screen), floor it at the work-area top so the transcript isn't clipped.
+      const bottom = winY + h;
+      const nextY = Math.max(workArea.y, bottom - target);
+      win.setBounds({ x: winX, y: nextY, width: w, height: target });
+    }
+  );
 }
 
 function clearOverlayReload() {
@@ -378,7 +386,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       overlayGaveUp = true;
       overlayRendererReloading = false;
       pendingOverlayStatus = null;
-      logger.error(`overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`);
+      logger.error(
+        `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`
+      );
       try {
         onCrashLoopHook?.();
       } catch (err) {
@@ -418,7 +428,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       return;
     }
     const delay = OVERLAY_RELOAD_BASE_MS * 2 ** (crashes - 1);
-    logger.warn(`overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; reloading in ${delay} ms`);
+    logger.warn(
+      `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; reloading in ${delay} ms`
+    );
     overlayReloadNow = reload;
     overlayReloadTimer = setTimeout(reload, delay);
     overlayReloadTimer.unref?.();
@@ -614,19 +626,19 @@ function setOverlayPinned(pinned) {
 // instead of attaching to a disappearing card.
 function isOverlayVisible() {
   const win = getOverlay();
-  return Boolean(win && win.isVisible() && !overlayHideTimer);
+  return Boolean(win?.isVisible() && !overlayHideTimer);
 }
 
 function hideOverlay() {
   if (overlayPinned) return;
   const win = getOverlay();
-  if (!win || !win.isVisible() || overlayHideTimer) return;
+  if (!win?.isVisible() || overlayHideTimer) return;
   // Let the card fade out before the window actually disappears.
   win.webContents.send("overlay:hide");
   overlayHideTimer = setTimeout(() => {
     overlayHideTimer = null;
     const w = getOverlay();
-    if (w && w.isVisible()) w.hide();
+    if (w?.isVisible()) w.hide();
   }, OVERLAY_FADE_MS);
 }
 
@@ -655,14 +667,26 @@ function sendToOverlay(channel, payload) {
 // A hidden palette reserves its lifecycle before loading. Only its controller
 // may show it after checking the pipeline again.
 function createPaletteWindow() {
-  paletteWindow = createFormWindow("palette", { width: 620, height: 600, minWidth: 420,
-    minHeight: 360, title: t("window.palette.title"), show: false });
+  paletteWindow = createFormWindow("palette", {
+    width: 620,
+    height: 600,
+    minWidth: 420,
+    minHeight: 360,
+    title: t("window.palette.title"),
+    show: false,
+  });
   const win = paletteWindow;
-  win.on("closed", () => { if (paletteWindow === win) paletteWindow = null; });
+  win.on("closed", () => {
+    if (paletteWindow === win) paletteWindow = null;
+  });
   return win;
 }
-function loadPalette(win) { return win.loadFile(path.join(RENDERER, "palette.html")); }
-function paletteCaller(sender) { return alive(settingsWindow) && settingsWindow.webContents === sender; }
+function loadPalette(win) {
+  return win.loadFile(path.join(RENDERER, "palette.html"));
+}
+function paletteCaller(sender) {
+  return alive(settingsWindow) && settingsWindow.webContents === sender;
+}
 function capturePaletteCaller() {
   const win = BrowserWindow.getFocusedWindow();
   return [settingsWindow, wizardWindow, correctionWindow].includes(win) ? win : null;
@@ -678,9 +702,13 @@ function restorePaletteCaller(win) {
  *   where to land: a Settings section, and for history a search and an entry
  */
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
-  const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section) ? section : undefined;
-  const historyDestination = destination === "history" && typeof historyQuery === "string"
-    ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) } : {};
+  const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section)
+    ? section
+    : undefined;
+  const historyDestination =
+    destination === "history" && typeof historyQuery === "string"
+      ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) }
+      : {};
   const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
   const query = {
     ...historyDestination,
@@ -723,7 +751,9 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
   });
   // A page that reloads or dies holds no edits any more.
   for (const gone of ["did-navigate", "render-process-gone"]) {
-    win.webContents.on(gone, () => { if (settingsWindow === win) settingsDirty = false; });
+    win.webContents.on(gone, () => {
+      if (settingsWindow === win) settingsDirty = false;
+    });
   }
   win.on("closed", () => {
     if (settingsWindow !== win) return;
@@ -775,7 +805,10 @@ function openCorrection(entry = null) {
   correctionText = typeof entry?.text === "string" ? entry.text : "";
   correctionDirty = false;
   correctionWindow = createFormWindow("correction", {
-    width: 720, height: 780, minWidth: 520, minHeight: 600,
+    width: 720,
+    height: 780,
+    minWidth: 520,
+    minHeight: 600,
     title: t("window.correction.title"),
   });
   loadPage(correctionWindow, "correction", "correction.html");
@@ -815,8 +848,12 @@ function confirmCorrectionClose() {
   }
 }
 
-function getCorrectionText() { return correctionText; }
-function closeCorrection() { if (alive(correctionWindow)) correctionWindow.close(); }
+function getCorrectionText() {
+  return correctionText;
+}
+function closeCorrection() {
+  if (alive(correctionWindow)) correctionWindow.close();
+}
 
 // The voice command card (#344): input, spoken instruction, result and the
 // Apply / Copy / Cancel controls. Like the overlay it never takes keyboard
@@ -868,7 +905,9 @@ function openCommand({ onClosed } = {}) {
 }
 
 // Sender identity for IPC handlers: the web contents of that role's window.
-function isSettingsSender(sender) { return alive(settingsWindow) && sender === settingsWindow.webContents; }
+function isSettingsSender(sender) {
+  return alive(settingsWindow) && sender === settingsWindow.webContents;
+}
 
 function closeCommand() {
   if (alive(commandWindow)) commandWindow.destroy();

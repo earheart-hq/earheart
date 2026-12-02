@@ -14,8 +14,14 @@ function fakeClipboard(initial = { text: "USER-CLIPBOARD", other: "image-bytes" 
   return {
     state,
     readText: async () => state.text ?? "",
-    async writeText(text) { state.text = text; delete state.other; },
-    clear() { delete state.text; delete state.other; },
+    async writeText(text) {
+      state.text = text;
+      delete state.other;
+    },
+    clear() {
+      delete state.text;
+      delete state.other;
+    },
   };
 }
 
@@ -39,7 +45,11 @@ function rig({ copies, platform = {}, clipboard = fakeClipboard(), copyTimeoutMs
       calls.snapshots++;
       return clipboard.state.text !== undefined || clipboard.state.other !== undefined ? { ...clipboard.state } : null;
     },
-    restore: async (snap) => { calls.restores++; for (const k of Object.keys(clipboard.state)) delete clipboard.state[k]; Object.assign(clipboard.state, snap); },
+    restore: async (snap) => {
+      calls.restores++;
+      for (const k of Object.keys(clipboard.state)) delete clipboard.state[k];
+      Object.assign(clipboard.state, snap);
+    },
     platform: fakePlatform,
     copyTimeoutMs,
     lateCopyMs,
@@ -79,14 +89,22 @@ test("the same text already on the clipboard is not mistaken for 'nothing select
 });
 
 test("a keystroke tool that fails reports unavailable and restores the clipboard", async () => {
-  const r = rig({ copies: () => { throw new Error("xdotool: no display"); } });
+  const r = rig({
+    copies: () => {
+      throw new Error("xdotool: no display");
+    },
+  });
   const result = await r.capture();
   assert.strictEqual(result.reason, "unavailable");
   unchanged(r);
 });
 
 test("a keystroke tool that hangs reports a timeout and restores the clipboard", async () => {
-  const r = rig({ copies: () => { throw Object.assign(new Error("timed out"), { killed: true }); } });
+  const r = rig({
+    copies: () => {
+      throw Object.assign(new Error("timed out"), { killed: true });
+    },
+  });
   const result = await r.capture();
   assert.strictEqual(result.reason, "timeout");
   unchanged(r);
@@ -105,8 +123,14 @@ test("the copy waits for the modifiers before it is sent", async () => {
   const r = rig({
     copies: "words",
     platform: {
-      waitForModifiersReleased: async () => { order.push("released"); return true; },
-      sendCopy: async () => { order.push("copy"); r.clipboard.state.text = "words"; },
+      waitForModifiersReleased: async () => {
+        order.push("released");
+        return true;
+      },
+      sendCopy: async () => {
+        order.push("copy");
+        r.clipboard.state.text = "words";
+      },
     },
   });
   await r.capture();
@@ -155,14 +179,21 @@ test("cancelling before or during the capture leaves the clipboard unchanged", a
 
 test("a cancelled keystroke reports cancelled", async () => {
   const controller = new AbortController();
-  const r = rig({ copies: () => { controller.abort(); throw Object.assign(new Error("aborted"), { aborted: true }); } });
+  const r = rig({
+    copies: () => {
+      controller.abort();
+      throw Object.assign(new Error("aborted"), { aborted: true });
+    },
+  });
   assert.strictEqual((await r.capture(controller.signal)).reason, "cancelled");
   unchanged(r);
 });
 
 test("another app's copy during the capture is never overwritten by the restore", async () => {
   const r = rig({
-    copies: (clipboard) => { clipboard.state.text = "selected"; },
+    copies: (clipboard) => {
+      clipboard.state.text = "selected";
+    },
   });
   // Between the capture and the restore, something else copies.
   const realRead = r.clipboard.readText;
@@ -189,12 +220,16 @@ test("a failing restore doesn't lose the selection", async () => {
   const capture = createSelectionCapture({
     clipboard,
     snapshot: () => ({ text: "x" }),
-    restore: () => { throw new Error("clipboard busy"); },
+    restore: () => {
+      throw new Error("clipboard busy");
+    },
     platform: {
       captureSupport: () => ({ ok: true }),
       secureInputActive: async () => false,
       waitForModifiersReleased: async () => true,
-      sendCopy: async () => { clipboard.state.text = "words"; },
+      sendCopy: async () => {
+        clipboard.state.text = "words";
+      },
     },
     copyTimeoutMs: 50,
     modifierWaitMs: 1,
@@ -204,7 +239,10 @@ test("a failing restore doesn't lose the selection", async () => {
 
 const deferred = () => {
   let resolve, reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   return { promise, resolve, reject };
 };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -240,7 +278,12 @@ test("a replacement capture waits for the aborted capture to restore the clipboa
 
 test("a cancelled queued capture never borrows the clipboard or sends Copy", async () => {
   const copying = deferred();
-  const r = rig({ copies: async (clipboard) => { await copying.promise; clipboard.state.text = "selection"; } });
+  const r = rig({
+    copies: async (clipboard) => {
+      await copying.promise;
+      clipboard.state.text = "selection";
+    },
+  });
   const first = r.capture();
   await tick();
   const controller = new AbortController();
@@ -258,10 +301,12 @@ test("a rejected capture does not strand later clipboard captures", async () => 
   let checks = 0;
   const r = rig({
     copies: "selection",
-    platform: { captureSupport: () => {
-      if (++checks === 1) throw new Error("native probe failed");
-      return { ok: true };
-    } },
+    platform: {
+      captureSupport: () => {
+        if (++checks === 1) throw new Error("native probe failed");
+        return { ok: true };
+      },
+    },
   });
   const first = r.capture();
   const second = r.capture();
@@ -274,7 +319,9 @@ test("a rejected capture does not strand later clipboard captures", async () => 
 // Fake timers: the poll's sleeps and the deadline (Date) are mocked;
 // setImmediate is not, so the promise chain between ticks can be flushed.
 
-const flush = async () => { for (let i = 0; i < 5; i++) await tick(); };
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await tick();
+};
 async function advance(t, ms, step = 25) {
   for (let left = ms; left > 0; left -= step) {
     await flush();
@@ -292,7 +339,11 @@ test("a copy answered after the deadline is undone, and is never the next captur
     // The slow app: the first Copy gets no answer in time; the second one is
     // answered 200 ms after it is sent.
     copies: (clipboard) => {
-      if (++copies === 2) setTimeout(() => { clipboard.state.text = "fresh selection"; delete clipboard.state.other; }, 200);
+      if (++copies === 2)
+        setTimeout(() => {
+          clipboard.state.text = "fresh selection";
+          delete clipboard.state.other;
+        }, 200);
     },
   });
   const first = r.capture();
@@ -345,7 +396,9 @@ test("Windows: an empty read while the app holds the clipboard open is not the a
     copyTimeoutMs: 700,
     copies: (clipboard) => {
       clipboard.state.text = ""; // OpenClipboard held by the copying app
-      setTimeout(() => { clipboard.state.text = "words"; }, 300);
+      setTimeout(() => {
+        clipboard.state.text = "words";
+      }, 300);
     },
   });
   const pending = r.capture();

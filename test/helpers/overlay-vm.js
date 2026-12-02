@@ -19,14 +19,16 @@ const QUANTUM = 128;
 // and arithmetic sees 0. Assigned properties read back.
 function inert() {
   const store = {};
+  // biome-ignore lint/complexity/useArrowFunction: the construct trap needs a constructible target
   return new Proxy(function () {}, {
-    get(target, prop) {
+    get(_target, prop) {
       if (prop === Symbol.toPrimitive) return () => 0;
       if (prop === "then") return undefined;
       if (prop in store) return store[prop];
-      return (store[prop] = inert());
+      store[prop] = inert();
+      return store[prop];
     },
-    set(target, prop, value) {
+    set(_target, prop, value) {
       store[prop] = value;
       return true;
     },
@@ -109,7 +111,7 @@ function createOverlayVm({
           this.port = { onmessage: null, postMessage: (data) => queue.push({ owner, data }) };
         }
       },
-      registerProcessor: (name, cls) => (scope.Processor = cls),
+      registerProcessor: (_name, cls) => (scope.Processor = cls),
     };
     vm.runInNewContext(fs.readFileSync(path.join(RENDERER, "recorder-worklet.js"), "utf8"), scope);
     owner.scope = scope;
@@ -264,7 +266,8 @@ function createOverlayVm({
           mediaCalls.push(constraints?.audio);
           if (getUserMedia) {
             const made = await getUserMedia(constraints, mediaCalls, makeStream);
-            if (!streams.some((s) => s.stream === made)) streams.push({ stream: made, track: made.getAudioTracks()[0] });
+            if (!streams.some((s) => s.stream === made))
+              streams.push({ stream: made, track: made.getAudioTracks()[0] });
             return made;
           }
           // Default mic: the first call gets the initial stream; every later
@@ -295,7 +298,15 @@ function createOverlayVm({
     const translator = core.createTranslator({ locale: "en", catalogs: require("../../renderer/locales") });
     context.i18n = { t: translator.t, locale: "en", onChange: () => () => {} };
   }
-  for (const file of ["chunk-boundary.js", "microphone.js", "mic-policy.js", "record-cues.js", "speech-probe.js", "transcript.js", "overlay.js"]) {
+  for (const file of [
+    "chunk-boundary.js",
+    "microphone.js",
+    "mic-policy.js",
+    "record-cues.js",
+    "speech-probe.js",
+    "transcript.js",
+    "overlay.js",
+  ]) {
     vm.runInContext(fs.readFileSync(path.join(RENDERER, file), "utf8"), context, { filename: file });
   }
 
@@ -308,7 +319,9 @@ function createOverlayVm({
     oscillators,
     contexts,
     queue,
-    get track() { return streams[streams.length - 1].track; },
+    get track() {
+      return streams[streams.length - 1].track;
+    },
     mediaCalls,
     streams,
     makeStream,

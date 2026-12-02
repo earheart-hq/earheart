@@ -1,15 +1,20 @@
 const search = /** @type {HTMLInputElement} */ (document.getElementById("search"));
 const results = document.getElementById("results");
 const status = document.getElementById("status");
-let items = [], selected = -1, generation = 0, executing = false;
+let items = [],
+  selected = -1,
+  generation = 0,
+  executing = false;
 function select(index) {
   selected = index;
   for (const [i, option] of [...results.querySelectorAll('[role="option"]')].entries()) {
     option.setAttribute("aria-selected", String(i === selected));
   }
   const active = document.getElementById(`option-${selected}`);
-  if (active) { search.setAttribute("aria-activedescendant", active.id); active.scrollIntoView({ block: "nearest" }); }
-  else search.removeAttribute("aria-activedescendant");
+  if (active) {
+    search.setAttribute("aria-activedescendant", active.id);
+    active.scrollIntoView({ block: "nearest" });
+  } else search.removeAttribute("aria-activedescendant");
 }
 async function refresh() {
   const version = ++generation;
@@ -26,34 +31,50 @@ async function refresh() {
       if (item.group !== group) {
         group = item.group;
         const heading = document.createElement("div");
-        heading.className = "group"; heading.textContent = group;
-        heading.setAttribute("role", "presentation"); results.append(heading);
+        heading.className = "group";
+        heading.textContent = group;
+        heading.setAttribute("role", "presentation");
+        results.append(heading);
       }
       const option = document.createElement("div");
-      option.id = `option-${i}`; option.className = "option";
+      option.id = `option-${i}`;
+      option.className = "option";
       option.setAttribute("role", "option");
       option.setAttribute("aria-disabled", String(!!item.disabled));
       option.textContent = item.label;
       // Keep the combobox focused; a pointer selection must not blur-close it.
-      option.addEventListener("mousedown", event => event.preventDefault());
-      option.addEventListener("click", () => { select(i); activate(); });
+      option.addEventListener("mousedown", (event) => event.preventDefault());
+      option.addEventListener("click", () => {
+        select(i);
+        activate();
+      });
       results.append(option);
     });
-    const previous = items.findIndex(item => old && item.id === old.id && item.entryId === old.entryId && !item.disabled);
-    select(previous >= 0 ? previous : items.findIndex(item => !item.disabled));
+    const previous = items.findIndex(
+      (item) => old && item.id === old.id && item.entryId === old.entryId && !item.disabled
+    );
+    select(previous >= 0 ? previous : items.findIndex((item) => !item.disabled));
     status.textContent = response.notice;
   } catch (error) {
     if (version !== generation) return;
-    items = []; results.replaceChildren(); select(-1); status.textContent = error.message;
+    items = [];
+    results.replaceChildren();
+    select(-1);
+    status.textContent = error.message;
   }
 }
 async function activate() {
   const item = items[selected];
   if (executing || !item || item.disabled) return;
-  executing = true; ++generation;
+  executing = true;
+  ++generation;
   search.disabled = true;
   try {
-    const response = await earheart.invoke("palette:execute", { id: item.id, entryId: item.entryId, query: search.value });
+    const response = await earheart.invoke("palette:execute", {
+      id: item.id,
+      entryId: item.entryId,
+      query: search.value,
+    });
     if (!response.ok) throw new Error(response.error);
   } catch (error) {
     status.textContent = i18n.t("palette.executeFailed", { message: error.message });
@@ -66,8 +87,11 @@ async function close() {
   if (response && !response.ok) status.textContent = response.error;
 }
 document.getElementById("close").addEventListener("click", close);
-search.addEventListener("input", () => { select(-1); refresh(); });
-document.addEventListener("keydown", event => {
+search.addEventListener("input", () => {
+  select(-1);
+  refresh();
+});
+document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   if (event.key === "Tab") {
     event.preventDefault();
@@ -75,9 +99,13 @@ document.addEventListener("keydown", event => {
     else search.focus();
     return;
   }
-  if (event.key === "Escape") { event.preventDefault(); close(); return; }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+    return;
+  }
   if (event.target !== search || executing) return;
-  const eligible = items.map((item, i) => item.disabled ? -1 : i).filter(i => i >= 0);
+  const eligible = items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
   if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
     event.preventDefault();
     let at = eligible.indexOf(selected);
@@ -85,12 +113,19 @@ document.addEventListener("keydown", event => {
     else if (event.key === "End") at = eligible.length - 1;
     else at = (at + (event.key === "ArrowDown" ? 1 : -1) + eligible.length) % eligible.length;
     select(eligible[at] ?? -1);
-  } else if (event.key === "Enter") { event.preventDefault(); if (!event.repeat) activate(); }
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (!event.repeat) activate();
+  }
 });
 search.focus();
 refresh();
 // Labels and the status come from main in the current language: ask again.
-i18n.onChange(() => { if (!executing) refresh(); });
+i18n.onChange(() => {
+  if (!executing) refresh();
+});
 // Search is bounded and local; refresh saved dictations while open, including
 // deletes made by another window. Generation guards discard older replies.
-setInterval(() => { if (!executing && !document.hidden) refresh(); }, 1500);
+setInterval(() => {
+  if (!executing && !document.hidden) refresh();
+}, 1500);

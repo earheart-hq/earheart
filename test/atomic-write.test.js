@@ -87,7 +87,14 @@ test("writeFileAtomic treats the directory flush as best effort", (t) => {
 });
 
 test("every small userData store writes through the shared helper", () => {
-  for (const file of ["settings.js", "history.js", "usage.js", "util/rtf.js", "audio-store.js", "ducking/controller.js"]) {
+  for (const file of [
+    "settings.js",
+    "history.js",
+    "usage.js",
+    "util/rtf.js",
+    "audio-store.js",
+    "ducking/controller.js",
+  ]) {
     const source = fs.readFileSync(path.join(__dirname, "..", "main", file), "utf8");
     assert.match(source, /writeFileAtomic/, file);
     assert.doesNotMatch(source, /renameSync\(tmp|renameSync\(tempPath/, `${file} keeps its own temp-file rename`);

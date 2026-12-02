@@ -137,7 +137,8 @@ const SnippetsLib = (() => {
         continue;
       }
       const triggers = record.triggers.filter((t) => !owned.has(aliasKeyOf(t)));
-      if (triggers.length !== record.triggers.length) onDrop(`a trigger already owned by another snippet (${record.id})`);
+      if (triggers.length !== record.triggers.length)
+        onDrop(`a trigger already owned by another snippet (${record.id})`);
       if (triggers.length === 0) continue;
       for (const t of triggers) owned.add(aliasKeyOf(t));
       ids.add(record.id);
@@ -220,8 +221,12 @@ const SnippetsLib = (() => {
     const build = (zone) => {
       const f = new Intl.DateTimeFormat("en-CA", {
         ...(zone ? { timeZone: zone } : {}),
-        year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
       });
       const parts = Object.fromEntries(f.formatToParts(now).map((p) => [p.type, p.value]));
       return { parts, zone: zone || f.resolvedOptions().timeZone };
@@ -244,12 +249,17 @@ const SnippetsLib = (() => {
   // One pass over the original text, so inserted text is never re-read.
   function renderSnippet(content, context = {}) {
     if (typeof content !== "string" || !content.includes("{{")) return content;
+    // The clock is read once, on the first time tag, so they all agree.
     let when = null;
+    const parts = () => {
+      when ??= zoneParts(context.now ?? new Date(), context.timeZone);
+      return when;
+    };
     const values = {
       clipboard: () => String(context.clipboard ?? "").slice(0, CLIPBOARD_MAX),
-      date: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).date,
-      time: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).time,
-      timezone: () => (when ??= zoneParts(context.now ?? new Date(), context.timeZone)).timezone,
+      date: () => parts().date,
+      time: () => parts().time,
+      timezone: () => parts().timezone,
     };
     return content.replace(TAG_PATTERN, (whole, name) => {
       const tag = name.trim().toLowerCase();
@@ -259,13 +269,29 @@ const SnippetsLib = (() => {
 
   const usesClipboard = (records) =>
     (Array.isArray(records) ? records : []).some(
-      (r) => typeof r?.content === "string" && [...r.content.matchAll(TAG_PATTERN)].some((m) => m[1].trim().toLowerCase() === "clipboard")
+      (r) =>
+        typeof r?.content === "string" &&
+        [...r.content.matchAll(TAG_PATTERN)].some((m) => m[1].trim().toLowerCase() === "clipboard")
     );
 
   return {
-    SNIPPET_MAX, SNIPPET_TRIGGERS_MAX, SNIPPET_TRIGGER_MAX, SNIPPET_CONTENT_MAX, CLIPBOARD_MAX, SNIPPET_TAGS,
-    newSnippetId, cleanTrigger, triggerProblem, contentProblem, unknownTags,
-    normalizeSnippets, validateSnippets, mergeSnippets, triggerKey, renderSnippet, usesClipboard,
+    SNIPPET_MAX,
+    SNIPPET_TRIGGERS_MAX,
+    SNIPPET_TRIGGER_MAX,
+    SNIPPET_CONTENT_MAX,
+    CLIPBOARD_MAX,
+    SNIPPET_TAGS,
+    newSnippetId,
+    cleanTrigger,
+    triggerProblem,
+    contentProblem,
+    unknownTags,
+    normalizeSnippets,
+    validateSnippets,
+    mergeSnippets,
+    triggerKey,
+    renderSnippet,
+    usesClipboard,
   };
 })();
 

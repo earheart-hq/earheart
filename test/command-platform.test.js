@@ -35,7 +35,13 @@ function make({ platform = "linux", wayland = false, tools = ["xdotool"], answer
   };
   return {
     calls,
-    p: createPlatform({ platform, exec, wayland: () => wayland, hasCommand: (c) => tools.includes(c), accessibilityTrusted: () => trusted }),
+    p: createPlatform({
+      platform,
+      exec,
+      wayland: () => wayland,
+      hasCommand: (c) => tools.includes(c),
+      accessibilityTrusted: () => trusted,
+    }),
   };
 }
 
@@ -58,9 +64,16 @@ test("Wayland can copy through wtype or ydotool but cannot identify a window, so
   await p.sendCopy();
   assert.deepStrictEqual([calls[0].cmd, calls[0].args], ["wtype", ["-M", "ctrl", "-k", "c", "-m", "ctrl"]]);
 
-  const fallback = make({ wayland: true, tools: ["wtype", "ydotool"], answers: { wtype: new Error("compositor refused") } });
+  const fallback = make({
+    wayland: true,
+    tools: ["wtype", "ydotool"],
+    answers: { wtype: new Error("compositor refused") },
+  });
   await fallback.p.sendCopy();
-  assert.deepStrictEqual(fallback.calls.map((c) => c.cmd), ["wtype", "ydotool"]);
+  assert.deepStrictEqual(
+    fallback.calls.map((c) => c.cmd),
+    ["wtype", "ydotool"]
+  );
 });
 
 test("Linux with no keystroke tool can't read a selection and says what to install", async () => {
@@ -85,20 +98,39 @@ test("macOS needs Accessibility, copies with Cmd+C and fingerprints the frontmos
 
   const { p, calls } = make({ platform: "darwin", answers: { "unix id of first": "4242|TextEdit\n" } });
   assert.deepStrictEqual(p.captureSupport(), { ok: true });
-  assert.deepStrictEqual(p.fingerprintSupport(), { ok: true, grain: "app" }, "app-level only; Apply re-reads the selection to compensate");
+  assert.deepStrictEqual(
+    p.fingerprintSupport(),
+    { ok: true, grain: "app" },
+    "app-level only; Apply re-reads the selection to compensate"
+  );
   await p.sendCopy();
   assert.match(calls[0].args.join(" "), /keystroke "c" using command down/);
   assert.deepStrictEqual(await p.fingerprint(), { id: "mac:4242", label: "TextEdit" });
 });
 
 test("macOS reports a secure input field; a failing probe means 'not known'", async () => {
-  assert.strictEqual(await make({ platform: "darwin", answers: { IsSecureEventInputEnabled: "secure\n" } }).p.secureInputActive(), true);
-  assert.strictEqual(await make({ platform: "darwin", answers: { IsSecureEventInputEnabled: "open\n" } }).p.secureInputActive(), false);
-  assert.strictEqual(await make({ platform: "darwin", answers: { IsSecureEventInputEnabled: new Error("no Carbon") } }).p.secureInputActive(), false);
+  assert.strictEqual(
+    await make({ platform: "darwin", answers: { IsSecureEventInputEnabled: "secure\n" } }).p.secureInputActive(),
+    true
+  );
+  assert.strictEqual(
+    await make({ platform: "darwin", answers: { IsSecureEventInputEnabled: "open\n" } }).p.secureInputActive(),
+    false
+  );
+  assert.strictEqual(
+    await make({
+      platform: "darwin",
+      answers: { IsSecureEventInputEnabled: new Error("no Carbon") },
+    }).p.secureInputActive(),
+    false
+  );
 });
 
 test("Windows copies with SendKeys ^c and fingerprints hwnd+pid; modifiers are polled natively", async () => {
-  const { p, calls } = make({ platform: "win32", answers: { "GetForegroundWindow": "394566|8120|notepad\n", "GetAsyncKeyState": "released\n" } });
+  const { p, calls } = make({
+    platform: "win32",
+    answers: { GetForegroundWindow: "394566|8120|notepad\n", GetAsyncKeyState: "released\n" },
+  });
   assert.deepStrictEqual(p.captureSupport(), { ok: true });
   assert.deepStrictEqual(p.fingerprintSupport(), { ok: true, grain: "window" });
   assert.deepStrictEqual(await p.fingerprint(), { id: "win:394566:8120", label: "notepad" });
@@ -119,7 +151,10 @@ test("a modifier probe that fails doesn't block the copy; a cancel does", async 
   assert.strictEqual(await failing.p.waitForModifiersReleased(100), true);
   const controller = new AbortController();
   controller.abort();
-  const cancelled = make({ platform: "win32", answers: { GetAsyncKeyState: Object.assign(new Error("aborted"), { aborted: true }) } });
+  const cancelled = make({
+    platform: "win32",
+    answers: { GetAsyncKeyState: Object.assign(new Error("aborted"), { aborted: true }) },
+  });
   await assert.rejects(cancelled.p.waitForModifiersReleased(100, controller.signal));
 });
 
@@ -137,7 +172,10 @@ test("on Linux, where modifiers can't be queried, a short wait stands in", async
 // osascript prints can only be checked on a Mac; this pins the script.
 test("macOS fingerprint script makes the pid text before joining it", async () => {
   const { MAC_FINGERPRINT_SCRIPT } = require("../main/commands/platform");
-  assert.match(MAC_FINGERPRINT_SCRIPT, /\(\(unix id of first application process whose frontmost is true\) as text\) & "\|" & \(name of/);
+  assert.match(
+    MAC_FINGERPRINT_SCRIPT,
+    /\(\(unix id of first application process whose frontmost is true\) as text\) & "\|" & \(name of/
+  );
   const { p, calls } = make({ platform: "darwin", answers: { "as text": "4242|Visual Studio Code\n" } });
   assert.deepStrictEqual(await p.fingerprint(), { id: "mac:4242", label: "Visual Studio Code" });
   assert.deepStrictEqual(calls[0].args, ["-e", MAC_FINGERPRINT_SCRIPT]);
@@ -146,7 +184,10 @@ test("macOS fingerprint script makes the pid text before joining it", async () =
 // #427 N2 + L4: the OS's own tools by absolute path, and every multi-line or
 // quoted PowerShell script encoded, never squeezed through -Command argv.
 test("Windows and macOS tools run by absolute path; PowerShell scripts reach it intact", async () => {
-  const win = make({ platform: "win32", answers: { GetForegroundWindow: "394566|8120|notepad\n", GetAsyncKeyState: "released\n" } });
+  const win = make({
+    platform: "win32",
+    answers: { GetForegroundWindow: "394566|8120|notepad\n", GetAsyncKeyState: "released\n" },
+  });
   await win.p.fingerprint();
   await win.p.waitForModifiersReleased(500);
   await win.p.sendCopy();
@@ -164,15 +205,25 @@ test("Windows and macOS tools run by absolute path; PowerShell scripts reach it 
     assert.strictEqual(call.args[2], "-EncodedCommand", "multi-line scripts are encoded");
     assert.match(decodeArgs(call.args)[3], /\n/);
   }
-  assert.match(decodeArgs(fingerprintCall.args)[3], /\[DllImport\("user32\.dll"\)\] public static extern IntPtr GetForegroundWindow\(\)/, "quotes survive");
+  assert.match(
+    decodeArgs(fingerprintCall.args)[3],
+    /\[DllImport\("user32\.dll"\)\] public static extern IntPtr GetForegroundWindow\(\)/,
+    "quotes survive"
+  );
   assert.match(decodeArgs(modifierCall.args)[3], /AddMilliseconds\(500\)/);
 
-  const mac = make({ platform: "darwin", answers: { "as text": "1|A\n", modifierFlags: "released\n", IsSecureEventInputEnabled: "open\n" } });
+  const mac = make({
+    platform: "darwin",
+    answers: { "as text": "1|A\n", modifierFlags: "released\n", IsSecureEventInputEnabled: "open\n" },
+  });
   await mac.p.fingerprint();
   await mac.p.waitForModifiersReleased(100);
   await mac.p.sendCopy();
   await mac.p.secureInputActive();
-  assert.deepStrictEqual(mac.calls.map((c) => c.cmd), Array(4).fill("/usr/bin/osascript"));
+  assert.deepStrictEqual(
+    mac.calls.map((c) => c.cmd),
+    Array(4).fill("/usr/bin/osascript")
+  );
 
   // Linux tools differ by distribution, so they stay on PATH.
   const x11 = make({ answers: { getactivewindow: "5\n" } });

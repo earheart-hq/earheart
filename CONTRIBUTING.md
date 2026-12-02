@@ -25,7 +25,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make run` | Run the app in development |
 | `make test` | Run unit tests (`node --test`, 30 s per-test timeout) |
 | `make typecheck` | Type-check the JavaScript with `tsc` (`npm run typecheck`) |
-| `make lint` | Lint with Biome (`npm run lint`) |
+| `make lint` | Lint and format-check with Biome (`npm run lint`; `npm run format` rewrites) |
 | `make coverage` | Run unit tests with Node's built-in coverage report (`npm run test:coverage`) |
 | `make smoke` | Boot the app headlessly and exit (CI-style sanity check) |
 | `make engine-smoke` | Boot the engine worker, round-trip a ping, and load both native addons |

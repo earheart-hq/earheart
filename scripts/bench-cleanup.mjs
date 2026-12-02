@@ -114,7 +114,12 @@ function parseArgs(argv) {
     if (k === "probe") opts.probe = { repo: value(), file: argv[++i] };
     else if (k === "report") opts.report = value();
     else if (k === "rescore") opts.rescore = value();
-    else if (k === "licences") opts.licences = Object.fromEntries(value().split(",").map((kv) => kv.split("=")));
+    else if (k === "licences")
+      opts.licences = Object.fromEntries(
+        value()
+          .split(",")
+          .map((kv) => kv.split("="))
+      );
     else if (k === "baselines") opts.baselines = value().split(",");
     else if (k === "also") opts.also.push(value());
     else if (k === "locked") opts.locked.push(value());
@@ -170,8 +175,9 @@ function sha256File(file) {
   const hash = createHash("sha256");
   const fd = fs.openSync(file, "r");
   const buf = Buffer.allocUnsafe(8 << 20);
-  let n;
-  while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
+  for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) {
+    hash.update(buf.subarray(0, n));
+  }
   fs.closeSync(fd);
   return hash.digest("hex");
 }
@@ -194,7 +200,8 @@ function plan(opts) {
       const { systemPrompt, sampling, outputRatio } = resolveCleanup({ ...DEFAULTS.cleanup, style });
       CORPORA[corpus].forEach((item, index) => {
         const { text: input, literals } = metrics.corpusItem(item);
-        for (const seed of opts.seeds) turns.push({ corpus, style, index, seed, input, literals, systemPrompt, sampling, outputRatio });
+        for (const seed of opts.seeds)
+          turns.push({ corpus, style, index, seed, input, literals, systemPrompt, sampling, outputRatio });
       });
     }
   }
@@ -256,7 +263,9 @@ async function benchModel(modelPath, opts, mod, now = () => performance.now()) {
     startedAt: new Date().toISOString(),
     loadAvgAtStart: os.loadavg().map((x) => Number(x.toFixed(2))),
   };
-  log(`loaded in ${manifest.loadMs} ms · backend ${manifest.backend} · wrapper ${manifest.chatWrapper} · threads ${JSON.stringify(manifest.threads)}`);
+  log(
+    `loaded in ${manifest.loadMs} ms · backend ${manifest.backend} · wrapper ${manifest.chatWrapper} · threads ${JSON.stringify(manifest.threads)}`
+  );
 
   // One clean, timed from the prompt call to its result, after clearing every
   // trace of the previous one (untimed) so no run reuses another's KV cache.
@@ -321,8 +330,8 @@ async function benchModel(modelPath, opts, mod, now = () => performance.now()) {
       score: { ...score, delivered: undefined },
     };
     runs.push(row);
-    fs.appendFileSync(runsFile, JSON.stringify(row) + "\n");
-    fs.writeFileSync(path.join(dir, "raw", `${t.corpus}-${t.style}-${t.index}-s${t.seed}.txt`), r.output + "\n");
+    fs.appendFileSync(runsFile, `${JSON.stringify(row)}\n`);
+    fs.writeFileSync(path.join(dir, "raw", `${t.corpus}-${t.style}-${t.index}-s${t.seed}.txt`), `${r.output}\n`);
     log(
       `${n + 1}/${turns.length} ${t.corpus}/${t.style}#${t.index} s${t.seed}: ${row.wallMs} ms, ` +
         `${row.genTokens} tok, fillers ${score.fillers} repeats ${score.repeats}` +
@@ -335,8 +344,8 @@ async function benchModel(modelPath, opts, mod, now = () => performance.now()) {
   const summary = metrics.summarizeRuns(runs);
   manifest.finishedAt = new Date().toISOString();
   manifest.loadAvgAtEnd = os.loadavg().map((x) => Number(x.toFixed(2)));
-  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  fs.writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ manifest, summary }, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, "summary.json"), `${JSON.stringify({ manifest, summary }, null, 2)}\n`);
 
   return { manifest, summary };
 }
@@ -377,7 +386,12 @@ function markdownRow({ manifest: m, summary }) {
 // verdict survives the fastest clean of every pass (speedEstimates).
 // The files a benchmark run leaves under --out/<id>/.
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
-const readJsonl = (file) => fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const readJsonl = (file) =>
+  fs
+    .readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
 
 // Re-score every saved run under an --out directory from its raw outputs with
 // the current scoring, keeping its timings and manifest. Scoring changes after
@@ -406,8 +420,8 @@ function rescore(dir) {
     }
     const { manifest } = readJson(summaryFile);
     manifest.rescoredAt = new Date().toISOString();
-    fs.writeFileSync(runsFile, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    fs.writeFileSync(summaryFile, JSON.stringify({ manifest, summary: metrics.summarizeRuns(rows) }, null, 2) + "\n");
+    fs.writeFileSync(runsFile, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+    fs.writeFileSync(summaryFile, `${JSON.stringify({ manifest, summary: metrics.summarizeRuns(rows) }, null, 2)}\n`);
     models++;
   }
   return { models, runs };
@@ -443,7 +457,8 @@ function collectPasses(cpu, opts) {
       if (r.manifest.backend !== "cpu") continue;
       const w = r.summary["fluent/clean"].wallMs;
       const load = metrics.classifyPass({ ...r.manifest, runLoads: r.runLoads });
-      (passes[r.manifest.id] ||= []).push({
+      passes[r.manifest.id] ||= [];
+      passes[r.manifest.id].push({
         label: src.label,
         locked: src.locked,
         maxLoad: load.maxLoad,
@@ -497,7 +512,10 @@ function verdictTable(cpu, passes, opts) {
     // The bar reads wall-clock from the summary: hand it the least-contended pass.
     const withSpeed = (x, sp) => ({
       ...x.summary,
-      "fluent/clean": { ...x.summary["fluent/clean"], wallMs: { ...x.summary["fluent/clean"].wallMs, median: sp.median } },
+      "fluent/clean": {
+        ...x.summary["fluent/clean"],
+        wallMs: { ...x.summary["fluent/clean"].wallMs, median: sp.median },
+      },
     });
     const bar = metrics.meetsBar(
       { licence: licence(r.manifest.id), summary: withSpeed(r, cs) },
@@ -546,7 +564,14 @@ function report(opts) {
   const cpu = all.filter((r) => r.manifest.backend === "cpu").sort((a, b) => a.manifest.bytes - b.manifest.bytes);
   const gpu = all.filter((r) => r.manifest.backend !== "cpu").sort((a, b) => a.manifest.bytes - b.manifest.bytes);
   const passes = collectPasses(cpu, opts);
-  const out = [TABLE_HEAD, ...cpu.map(markdownRow), "", ...passesTable(cpu, passes), "", ...verdictTable(cpu, passes, opts)];
+  const out = [
+    TABLE_HEAD,
+    ...cpu.map(markdownRow),
+    "",
+    ...passesTable(cpu, passes),
+    "",
+    ...verdictTable(cpu, passes, opts),
+  ];
   if (gpu.length) out.push("", ...gpuFootnote(gpu));
   if (cpu[0]) out.push("", hardwareLine(cpu[0].manifest));
   return out.join("\n");

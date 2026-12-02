@@ -10,14 +10,54 @@ const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const indexPath = require.resolve("../main/commands/index");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.join(path.dirname(indexPath), "..")] });
-const FRESH = ["../main/commands/index", "../main/commands/platform", "../main/commands/ipc", "../main/commands/session", "../main/commands/selection"]
-  .map((p) => require.resolve(p));
+const FRESH = [
+  "../main/commands/index",
+  "../main/commands/platform",
+  "../main/commands/ipc",
+  "../main/commands/session",
+  "../main/commands/selection",
+].map((p) => require.resolve(p));
 
-function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, readiness = { ok: true }, pipelineState = "idle" } = {}) {
-  const log = { startup: [], registered: new Map(), unregistered: [], routed: [], deliveries: [], opened: 0, closed: 0, fakePlatform: 0, handlers: {}, started: [], sent: [] };
+function load({
+  commands = {},
+  cleanup = {},
+  occupied = [],
+  fakeEdges = false,
+  readiness = { ok: true },
+  pipelineState = "idle",
+} = {}) {
+  const log = {
+    startup: [],
+    registered: new Map(),
+    unregistered: [],
+    routed: [],
+    deliveries: [],
+    opened: 0,
+    closed: 0,
+    fakePlatform: 0,
+    handlers: {},
+    started: [],
+    sent: [],
+  };
   const cfg = {
-    commands: { hotkey: "", engine: "builtin", baseUrl: "", apiKey: "", model: "", timeoutMs: 5000, maxOutputTokens: 512, allowApply: true, ...commands },
-    cleanup: { builtin: { model: "cleanup-model" }, baseUrl: "https://cleanup.example/v1", apiKey: "cleanup-key", engine: "remote", ...cleanup },
+    commands: {
+      hotkey: "",
+      engine: "builtin",
+      baseUrl: "",
+      apiKey: "",
+      model: "",
+      timeoutMs: 5000,
+      maxOutputTokens: 512,
+      allowApply: true,
+      ...commands,
+    },
+    cleanup: {
+      builtin: { model: "cleanup-model" },
+      baseUrl: "https://cleanup.example/v1",
+      apiKey: "cleanup-key",
+      engine: "remote",
+      ...cleanup,
+    },
     output: { pasteDelayMs: 77, mode: "clipboard" },
     audio: { maxRecordingSeconds: 300 },
   };
@@ -26,36 +66,58 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
   const pipeline = {
     getState: () => state,
     onStateChange: (fn) => listeners.push(fn),
-    startCommandRecording: (handlers) => { log.startup.push("record"); log.started.push(handlers); return 5; },
+    startCommandRecording: (handlers) => {
+      log.startup.push("record");
+      log.started.push(handlers);
+      return 5;
+    },
     stopRecording() {},
     cancel() {},
   };
   const stubs = {
     [resolveFrom("electron")]: {
       clipboard: { readText: async () => "", async writeText() {}, clear() {}, read: async () => [{ types: [] }] },
-      ipcMain: { handle: (channel, fn) => { log.handlers[channel] = fromAllowedWindow(channel, fn); } },
+      ipcMain: {
+        handle: (channel, fn) => {
+          log.handlers[channel] = fromAllowedWindow(channel, fn);
+        },
+      },
       globalShortcut: {
         register(accelerator, fn) {
           if (occupied.includes(accelerator)) return false;
           log.registered.set(accelerator, fn);
           return true;
         },
-        unregister(accelerator) { log.unregistered.push(accelerator); log.registered.delete(accelerator); },
+        unregister(accelerator) {
+          log.unregistered.push(accelerator);
+          log.registered.delete(accelerator);
+        },
       },
     },
     [resolveFrom("./settings")]: { get: () => cfg },
     [resolveFrom("./windows")]: {
-      openCommand: () => { log.startup.push("card"); log.opened++; },
-      closeCommand: () => { log.closed++; },
+      openCommand: () => {
+        log.startup.push("card");
+        log.opened++;
+      },
+      closeCommand: () => {
+        log.closed++;
+      },
       sendToCommand: (channel, payload) => log.sent.push([channel, payload]),
       isCommandSender: () => false,
     },
     [resolveFrom("./services/route")]: {
-      transform: async (request, config, signal, opts) => { log.routed.push({ request, config, opts }); return "OUT"; },
+      transform: async (request, config, _signal, opts) => {
+        log.routed.push({ request, config, opts });
+        return "OUT";
+      },
     },
     [resolveFrom("./engines")]: { getCleanupReadiness: () => readiness },
     [resolveFrom("./output/deliver")]: {
-      deliver: async (text, config) => { log.deliveries.push({ text, config }); return { method: "paste" }; },
+      deliver: async (text, config) => {
+        log.deliveries.push({ text, config });
+        return { method: "paste" };
+      },
       snapshotClipboard: () => null,
       restoreSnapshot() {},
       commandExists: () => true,
@@ -66,18 +128,34 @@ function load({ commands = {}, cleanup = {}, occupied = [], fakeEdges = false, r
   };
   if (fakeEdges) {
     stubs[require.resolve("../main/commands/platform")] = {
-      createPlatform: () => (log.fakePlatform++, {
-        captureSupport: () => ({ ok: true }),
-        fingerprintSupport: () => ({ ok: true }),
-        fingerprint: async () => ({ id: "w:1" }),
-      }),
+      createPlatform: () => {
+        log.fakePlatform++;
+        return {
+          captureSupport: () => ({ ok: true }),
+          fingerprintSupport: () => ({ ok: true }),
+          fingerprint: async () => ({ id: "w:1" }),
+        };
+      },
     };
     stubs[require.resolve("../main/commands/selection")] = {
-      createSelectionCapture: () => ({ capture: async () => ({ ok: false, reason: "empty", message: "Nothing is selected" }) }),
+      createSelectionCapture: () => ({
+        capture: async () => ({ ok: false, reason: "empty", message: "Nothing is selected" }),
+      }),
     };
   }
   const commandsModule = withStubs(stubs, FRESH, () => require(indexPath));
-  return { commandsModule, pipeline, log, cfg, setState: (s) => { state = s; listeners.forEach((fn) => fn(s)); } };
+  return {
+    commandsModule,
+    pipeline,
+    log,
+    cfg,
+    setState: (s) => {
+      state = s;
+      listeners.forEach((fn) => {
+        fn(s);
+      });
+    },
+  };
 }
 
 test("init binds the configured hotkey and routes it to a command", async () => {
@@ -128,7 +206,10 @@ test("a command doesn't start while a dictation is running", async () => {
 test("the local engine borrows the cleanup model and the dictation context size, with the command's own budget", async () => {
   const t = load({ commands: { maxOutputTokens: 512 } });
   t.commandsModule.init({ pipeline: t.pipeline });
-  const out = await t.commandsModule.transform({ instruction: "shorten", selection: "text" }, new AbortController().signal);
+  const out = await t.commandsModule.transform(
+    { instruction: "shorten", selection: "text" },
+    new AbortController().signal
+  );
   assert.strictEqual(out, "OUT");
   const [{ request, config, opts }] = t.log.routed;
   assert.deepStrictEqual(request, { instruction: "shorten", selection: "text" });
@@ -148,7 +229,9 @@ test("the local engine says plainly when its model isn't downloaded, without sta
 });
 
 test("the remote engine is given only the command service's own address and key, never the cleanup service's", async () => {
-  const t = load({ commands: { engine: "remote", baseUrl: "https://commands.example/v1", apiKey: "cmd-key", model: "cmd-model" } });
+  const t = load({
+    commands: { engine: "remote", baseUrl: "https://commands.example/v1", apiKey: "cmd-key", model: "cmd-model" },
+  });
   t.commandsModule.init({ pipeline: t.pipeline });
   await t.commandsModule.transform({ instruction: "x", selection: "y" }, new AbortController().signal);
   const { config } = t.log.routed[0];
@@ -163,7 +246,11 @@ test("a remote engine with nothing configured fails closed instead of using the 
   t.commandsModule.init({ pipeline: t.pipeline });
   await t.commandsModule.transform({ instruction: "x" }, new AbortController().signal);
   const { config } = t.log.routed[0];
-  assert.strictEqual(config.baseUrl, "", "main routes with an empty address; the client refuses it (see remote-services tests)");
+  assert.strictEqual(
+    config.baseUrl,
+    "",
+    "main routes with an empty address; the client refuses it (see remote-services tests)"
+  );
 });
 
 test("Apply pastes in paste mode with the clipboard restored, whatever the dictation output mode is", async () => {
@@ -171,7 +258,9 @@ test("Apply pastes in paste mode with the clipboard restored, whatever the dicta
   t.commandsModule.init({ pipeline: t.pipeline });
   const signal = new AbortController().signal;
   await t.commandsModule.paste("final text", signal);
-  assert.deepStrictEqual(t.log.deliveries, [{ text: "final text", config: { mode: "paste", restoreClipboard: true, pasteDelayMs: 77 } }]);
+  assert.deepStrictEqual(t.log.deliveries, [
+    { text: "final text", config: { mode: "paste", restoreClipboard: true, pasteDelayMs: 77 } },
+  ]);
 });
 
 test("a command that ends outside the card (overlay cancel) closes the card", async () => {
@@ -207,7 +296,13 @@ test("recording is dispatched before constructing the command card", async () =>
 // them would only fail at the OS as "in use by another app".
 test("a command hotkey on a dictation hotkey is refused by name, in any spelling", () => {
   const t = load({ commands: { hotkey: "Shift+CmdOrCtrl+Space" } });
-  Object.assign(t.cfg, { hotkey: "CommandOrControl+Shift+Space", pauseHotkey: "Ctrl+Alt+P", discardHotkey: "", correctHotkey: "", paletteHotkey: "Ctrl+Alt+J" });
+  Object.assign(t.cfg, {
+    hotkey: "CommandOrControl+Shift+Space",
+    pauseHotkey: "Ctrl+Alt+P",
+    discardHotkey: "",
+    correctHotkey: "",
+    paletteHotkey: "Ctrl+Alt+J",
+  });
   t.commandsModule.init({ pipeline: t.pipeline });
   const status = t.commandsModule.getHotkeyStatus();
   assert.strictEqual(status.ok, false);
