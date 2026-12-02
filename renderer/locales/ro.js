@@ -174,8 +174,8 @@
 
     // Model downloads and Hugging Face lookups (main/engines/model-manager.js,
     // main/services/hf-models.js), keyed by error code in main/error-text.js.
-    "error.downloadUnreachable": "Nu s-a putut ajunge la serverul de descărcare. Verifică conexiunea la internet, apoi încearcă din nou.",
-    "error.downloadHttp": "Serverul de descărcare a răspuns cu eroarea {status}. Încearcă din nou mai târziu.",
+    "error.downloadUnreachable": "Conexiunea la serverul de descărcare a eșuat. Verifică conexiunea la internet, apoi încearcă din nou.",
+    "error.downloadHttp": "Serverul de descărcare a răspuns cu eroarea {status}.",
     "error.downloadChecksum": "Un fișier descărcat nu corespunde dimensiunii sau sumei de control așteptate, așa că a fost șters. Încearcă din nou descărcarea.",
     "error.hfGated": "Acest depozit este restricționat sau privat — Earheart poate descărca doar modele publice.",
     "error.hfNotFound": "Depozitul modelului nu a fost găsit pe Hugging Face. Verifică numele proprietar/model.",

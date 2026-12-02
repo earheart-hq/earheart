@@ -3227,6 +3227,26 @@ test("download failures carry codes that error-text words specifically", async (
   });
 });
 
+test("a connection lost mid-transfer is coded like an unreachable server", async () => {
+  const { describeError } = require("../main/error-text");
+  const { t } = require("../main/i18n");
+  const { server, base } = await listen((req, res) => {
+    res.setHeader("content-length", 1000);
+    res.flushHeaders();
+    res.write(Buffer.alloc(100), () => res.destroy());
+  });
+  try {
+    await withTmp(async (dir) => {
+      const model = { kind: "cleanup", id: "drop", files: [{ name: "m.gguf", bytes: 1000, url: `${base}/m.gguf` }] };
+      const err = await manager.download(dir, model).catch((e) => e);
+      assert.strictEqual(err.code, "DOWNLOAD_UNREACHABLE", String(err));
+      assert.strictEqual(describeError(err), t("error.downloadUnreachable"));
+    });
+  } finally {
+    server.close();
+  }
+});
+
 test("a cancelled download stays an abort, not an unreachable server", async () => {
   const controller = new AbortController();
   controller.abort();

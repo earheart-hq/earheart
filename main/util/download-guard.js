@@ -105,7 +105,7 @@ async function ensureFreeSpace(dir, neededBytes, { statfs = fsp.statfs } = {}) {
 
 /**
  * A model download failure named by code: DOWNLOAD_UNREACHABLE (the request
- * never got an answer), DOWNLOAD_HTTP (`params.status`, a number) or
+ * never got an answer, or the connection was lost mid-transfer), DOWNLOAD_HTTP (`params.status`, a number) or
  * DOWNLOAD_CHECKSUM (wrong size or hash; the bytes were discarded). The
  * English `message` names the file for the log; a window gets the code's
  * translated text (error-text.js). `cause` keeps a transport error's detail.

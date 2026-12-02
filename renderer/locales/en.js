@@ -205,8 +205,8 @@
 
     // Model downloads and Hugging Face lookups (main/engines/model-manager.js,
     // main/services/hf-models.js), keyed by error code in main/error-text.js.
-    "error.downloadUnreachable": "Couldn't reach the download server. Check your internet connection, then try again.",
-    "error.downloadHttp": "The download server answered with error {status}. Try again later.",
+    "error.downloadUnreachable": "The connection to the download server failed. Check your internet connection, then try again.",
+    "error.downloadHttp": "The download server answered with error {status}.",
     "error.downloadChecksum": "A downloaded file didn't match its expected size or checksum, so it was discarded. Try downloading again.",
     "error.hfGated": "This repository is gated or private — Earheart can only download public models.",
     "error.hfNotFound": "Model repository not found on Hugging Face. Check the owner/model name.",

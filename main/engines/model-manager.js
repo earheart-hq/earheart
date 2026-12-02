@@ -377,6 +377,19 @@ function announcedTotal(res, offset) {
   return Number(length); // 0 is a real size: an empty file
 }
 
+// A response body's chunks, a failure to read them (the connection lost
+// mid-transfer) coded DOWNLOAD_UNREACHABLE. Only the read side: a write
+// failure (ENOSPC) or an oversize body keeps its own error, and a cancel or
+// the idle watchdog's abort passes through.
+async function* bodyChunks(file, body, signal) {
+  try {
+    for await (const chunk of Readable.fromWeb(body)) yield chunk;
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw guard.downloadError("DOWNLOAD_UNREACHABLE", `Download failed for ${file.name}: ${err?.message}`, {}, err);
+  }
+}
+
 // Stream the response into the .part file (appending at a non-zero offset),
 // then check the whole file's size and checksum. `hash` already holds the
 // partial's prefix; a full response starts it over. Bad bytes are discarded.
@@ -403,7 +416,7 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   let streamed = 0;
   try {
     await pipeline(
-      Readable.fromWeb(res.body),
+      bodyChunks(file, res.body, signal),
       makeMeter(
         (n) => {
           onChunk();
