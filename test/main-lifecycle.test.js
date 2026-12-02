@@ -640,6 +640,35 @@ test("a startup failure after the hotkeys keeps the app up and says so in a noti
   assert.match(notices[0].body, /earheart\.log/);
 });
 
+// The app that stays up must keep answering `earheart --toggle` and friends:
+// on Wayland without the shortcuts portal they are the hotkeys.
+test("after a late startup failure, second-instance launches are still answered", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { events, appHandlers } = await loadMain({
+    settingsInit: () => gate,
+    getSttReadiness: () => {
+      throw new Error("models dir unreadable");
+    },
+  });
+  // One arrives while startup is still under way...
+  appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--pause"]);
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(events.some((e) => e.startsWith("error:") && e.includes("models dir unreadable")));
+  assert.deepStrictEqual(
+    events.filter((e) => e === "pipeline.pauseToggle"),
+    ["pipeline.pauseToggle"],
+    "the queued launch is answered"
+  );
+  // ...and one after the failure.
+  events.length = 0;
+  appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--toggle"]);
+  assert.deepStrictEqual(events, ["pipeline.toggle"]);
+});
+
 test("a startup failure in a smoke test exits non-zero without a blocking dialog", async (t) => {
   const errors = [];
   t.mock.method(console, "error", (...args) => errors.push(args.join(" ")));

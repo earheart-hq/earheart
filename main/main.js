@@ -55,6 +55,19 @@ const gotLock = app.requestSingleInstanceLock();
 let started = false;
 let pendingLaunch = null;
 
+// Wired: answer a second instance that arrived during startup, and every
+// later one directly. Reached at the end of startup, or after a late startup
+// failure (onStartupFailure): everything onSecondInstance drives exists once
+// the hotkeys are registered.
+function answerSecondInstances() {
+  started = true;
+  if (pendingLaunch) {
+    const argv = pendingLaunch;
+    pendingLaunch = null;
+    onSecondInstance(argv);
+  }
+}
+
 function onSecondInstance(argv) {
   if (argv.includes("--toggle")) {
     pipeline.toggle();
@@ -196,7 +209,13 @@ function onStartupFailure(err) {
   const logLine = logPath ? `Details are in the log file:\n${logPath}` : "The log file could not be opened.";
   logger.error("startup failed:", err);
   if (coreStarted && !isSmokeTest) {
-    notifier.show({ title: "Earheart: startup incomplete", body: `${message}\n${logLine}` }, { critical: true });
+    try {
+      notifier.show({ title: "Earheart: startup incomplete", body: `${message}\n${logLine}` }, { critical: true });
+    } finally {
+      // The app stays up, so `earheart --toggle` (the Wayland hotkey
+      // fallback) and the other launch flags must keep working.
+      answerSecondInstances();
+    }
     return;
   }
   try {
@@ -514,13 +533,7 @@ function main() {
         });
       }
 
-      // Wired: answer a second instance that arrived during startup.
-      started = true;
-      if (pendingLaunch) {
-        const argv = pendingLaunch;
-        pendingLaunch = null;
-        onSecondInstance(argv);
-      }
+      answerSecondInstances();
 
       if (isSmokeTest) {
         // CI/dev sanity check: boot everything, then exit cleanly.
