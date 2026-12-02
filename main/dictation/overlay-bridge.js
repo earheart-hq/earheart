@@ -33,9 +33,16 @@ function sendProgress(phase, fraction) {
 }
 
 // Run `onReady` once the overlay page has loaded, or `onFail` if that load
-// fails. Exactly one runs (neither, if the load never settles), and each lets
-// go of the other's listener: a listener left behind would fire on the
-// overlay's NEXT load — a renderer-crash reload, minutes later.
+// fails. Exactly one runs, and it lets go of every listener: one left behind
+// would fire on the overlay's NEXT load — a renderer-crash reload, minutes
+// later.
+//
+// did-finish-load fires while isLoading() still reports true, and
+// did-stop-loading ends that same loading state right after (as openSettings
+// in main/windows.js knows). Asked in between, the finish is already past, so
+// a did-stop-loading with no fail before it also means ready. It is also all a
+// renderer that dies mid-load reports; render-process-gone follows at once
+// and ends the take in the pipeline.
 function whenOverlayReady(win, onReady, onFail) {
   const contents = win.webContents;
   if (!contents.isLoading()) {
@@ -43,20 +50,19 @@ function whenOverlayReady(win, onReady, onFail) {
     return;
   }
   let settled = false;
-  const loaded = () => {
-    contents.removeListener("did-fail-load", failed);
-    if (settled) return;
-    settled = true;
-    onReady();
-  };
-  const failed = () => {
+  const settle = (run) => () => {
     contents.removeListener("did-finish-load", loaded);
+    contents.removeListener("did-fail-load", failed);
+    contents.removeListener("did-stop-loading", loaded);
     if (settled) return;
     settled = true;
-    onFail();
+    run();
   };
+  const loaded = settle(onReady);
+  const failed = settle(onFail);
   contents.once("did-finish-load", loaded);
   contents.once("did-fail-load", failed);
+  contents.once("did-stop-loading", loaded);
 }
 
 // Hide the card after `ms`, unless a new session started in the meantime.

@@ -205,10 +205,25 @@ app.whenReady().then(async () => {
       },
     });
     watch(win);
-    await waitForLoad(win.webContents);
     // did-finish-load fires while isLoading() still says true; did-stop-loading
-    // follows in the same tick. Ask only once it has.
-    while (win.webContents.isLoading()) await sleep(5);
+    // follows in the same task. Ask whenOverlayReady from inside that gap: its
+    // did-finish-load is already past, and it must still settle as ready.
+    let gapLoading = null;
+    const gapReady = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("whenOverlayReady asked in the load gap never settled")), 15000);
+      win.webContents.once("did-finish-load", () => {
+        gapLoading = win.webContents.isLoading();
+        whenOverlayReady(
+          win,
+          () => { clearTimeout(timer); resolve("ready"); },
+          () => { clearTimeout(timer); resolve("failed"); }
+        );
+      });
+    });
+    await waitForLoad(win.webContents);
+    const gapOutcome = await gapReady;
+    check("asked between did-finish-load and did-stop-loading, whenOverlayReady settles as ready",
+      gapLoading === true && gapOutcome === "ready", `isLoading=${gapLoading} outcome=${gapOutcome}`);
     const baseline = await dictate();
     check("the overlay records before any crash", baseline.ok, baseline.detail);
 
@@ -293,6 +308,13 @@ app.whenReady().then(async () => {
     check("after dying mid-reload the overlay loads again", recovered !== null && !replacement.webContents.isCrashed());
     const afterMid = await dictate();
     check("and records", afterMid.win === replacement && afterMid.ok, afterMid.detail);
+    // Only this file's own watchers are left: neither the reload that died
+    // (windows.js) nor any wait for it (overlay-bridge) kept a listener.
+    const leftover = ["did-finish-load", "did-fail-load", "did-stop-loading"].map(
+      (name) => `${name}=${replacement.webContents.listenerCount(name)}`
+    );
+    check("no load listener outlives the reload that died", leftover.join(" ") === "did-finish-load=1 did-fail-load=1 did-stop-loading=0",
+      leftover.join(" "));
 
     // Across every crash above, a dying page never reported a failed load:
     // the only listener a crash could misfire is windows.js's own.

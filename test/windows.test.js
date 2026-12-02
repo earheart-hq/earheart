@@ -373,6 +373,22 @@ test("overlay crash loop: crashes spread beyond the window start the count again
   assert.strictEqual(rig.gaveUp, 0);
 });
 
+// A renderer that dies mid-reload reports neither did-finish-load nor
+// did-fail-load for that reload (checked on Electron 45 by
+// scripts/overlay-crash-smoke.js), so its listeners used to stay attached and
+// fire on some later load.
+test("overlay crash loop: a crash mid-reload lets go of that reload's listeners", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  assert.ok(rig.webContentsHandlers["did-finish-load"], "the reload waits for its load");
+  rig.crash(); // before that load finished; this one waits 1 s
+  assert.strictEqual(rig.webContentsHandlers["did-finish-load"], undefined, "the dead reload's finish listener is gone");
+  assert.strictEqual(rig.webContentsHandlers["did-fail-load"], undefined, "and its fail listener");
+  t.mock.timers.tick(1000);
+  assert.strictEqual(rig.reloads(), 2);
+  assert.ok(rig.webContentsHandlers["did-finish-load"], "the new reload waits for its own load");
+});
+
 test("overlay crash loop: a new dictation during the wait reloads now", (t) => {
   const rig = crashLoopRig(t);
   rig.crash();
