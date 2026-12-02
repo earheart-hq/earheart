@@ -65,7 +65,7 @@ function usageLoadError(hadFigures) {
 (function initUsageStats() {
   if (typeof document === "undefined" || typeof earheart === "undefined") return;
   const el = (id) => document.getElementById(id);
-  if (!el("tab-usage")) return;
+  if (!el("usage-card")) return;
 
   function renderDays(days) {
     const list = el("usage-days");

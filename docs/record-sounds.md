@@ -1,7 +1,7 @@
 # Sounds when recording starts and stops
 
-Settings → General → Microphone → **Play sounds when recording starts and
-stops** (off by default). With it on, Earheart plays a short tone when the
+Settings → Microphone & sound → Recording sounds → **Play sounds when
+recording starts and stops** (off by default). With it on, Earheart plays a short tone when the
 microphone is really capturing, another when a take stops, and a lower one
 when the microphone fails. **Sound volume** sets their level (default 60%,
 5–100%); **Play** previews the start and stop tones. Issue #341.

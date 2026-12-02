@@ -13,10 +13,13 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   await waitForLoad(form.webContents);
   const formRun = (code) => form.webContents.executeJavaScript(code, true);
   await waitFor(() => formRun('!!document.getElementById("cleanup-dictionary").value || document.getElementById("version").textContent.startsWith("v")'), "Settings did not initialize");
-  await formRun(`document.querySelector('[data-tab="history"]').click()`);
+  await formRun(`activateTab("activity", { anchor: "group-history" }); true`);
   await waitFor(() => formRun(`Array.from(document.querySelectorAll('#history-list button')).some(b => b.textContent === 'Correct…')`), "history correction action missing");
   await formRun('document.getElementById("cleanup-dictionary").value = "localDraft\\n\\n"; document.getElementById("cleanup-dictionary").focus(); document.getElementById("cleanup-dictionary").setSelectionRange(5, 5)');
   await formRun(`Array.from(document.querySelectorAll('#history-list button')).find(b => b.textContent === 'Correct…').click()`);
+  // The dictionary is edited on the Words page; keep its caret there while
+  // the correction window remembers a word.
+  await formRun('activateTab("words"); document.getElementById("cleanup-dictionary").focus(); document.getElementById("cleanup-dictionary").setSelectionRange(5, 5); true');
   // The real history action has already created it; a repeated open must keep it.
   const win = windows.openCorrection(history.list()[0]);
   if (win.webContents.isLoadingMainFrame()) await waitForLoad(win.webContents);
@@ -104,7 +107,7 @@ async function checkCorrection({ waitFor, check, savedThenClose }) {
   win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
   await waitFor(() => win.isDestroyed(), "copy shortcut did not close editor");
   check("copy shortcut writes the entire corrected prompt", clipboard.readText() === corrected);
-  await formRun('document.getElementById("save").click()');
+  await formRun('(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())');
   await savedThenClose(form, "Settings save never reported Saved");
   check("Settings save retains both remembered words and unsaved edits", settings.get().cleanup.dictionary.includes("kubectl") && settings.get().cleanup.dictionary.includes("localDraft"));
   const cfg = settings.get();

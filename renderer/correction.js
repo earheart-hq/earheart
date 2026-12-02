@@ -82,9 +82,9 @@ async function replace(remember) {
       const result = await earheart.invoke("correction:remember", always ? { spelling: replacement, heard } : { spelling: replacement });
       if (!result.ok) throw new Error(result.error);
       $("dictionary-note").textContent = always
-        ? `“${heard}” will become “${replacement}” in future dictations. Manage aliases in Settings → Cleanup → Always replace.`
+        ? `“${heard}” will become “${replacement}” in future dictations. Manage aliases in Settings → Words → Always replace.`
         : result.cleanupEnabled
-          ? "Remembered spellings guide future cleanup. Manage them in Settings → Dictionary."
+          ? "Remembered spellings guide future cleanup. Manage them in Settings → Words → Dictionary."
           : "Cleanup is off. This spelling is saved, but will only guide future dictations when cleanup is enabled.";
     }
     transcript.value = chosen.text.slice(0, chosen.start) + replacement + chosen.text.slice(chosen.end);

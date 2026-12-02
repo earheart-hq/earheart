@@ -77,7 +77,6 @@ const ROLES = {
       "i18n:get",
       "settings:get",
       "settings:save",
-      "settings:close",
       "ducking:status",
       "mics:classes",
       "wizard:open",

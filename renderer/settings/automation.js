@@ -182,10 +182,8 @@ function closeSnippetEditor() {
 }
 
 // The list is replaced wholesale by a save in flight (current = the saved
-// settings), so changes wait for it.
-const snippetsLocked = () => saveButton.disabled;
-
-$("snippet-new").addEventListener("click", () => { if (!snippetsLocked()) openSnippetEditor(null); });
+// settings), so changes wait for it to land (whenSaved, settings.js).
+$("snippet-new").addEventListener("click", () => whenSaved(() => openSnippetEditor(null)));
 $("snippet-cancel").addEventListener("click", closeSnippetEditor);
 $("snippet-search").addEventListener("input", (event) => {
   snippetQuery = event.target.value;
@@ -201,8 +199,8 @@ for (const button of document.querySelectorAll("[data-snippet-tag]")) {
   });
 }
 
-$("snippet-apply").addEventListener("click", () => {
-  if (!snippetEditing || snippetsLocked()) return;
+$("snippet-apply").addEventListener("click", () => whenSaved(() => {
+  if (!snippetEditing) return;
   const list = snippetsList();
   const draft = snippetDraft();
   const existing = list.find((r) => r.id === snippetEditing.id);
@@ -215,11 +213,13 @@ $("snippet-apply").addEventListener("click", () => {
     return;
   }
   closeSnippetEditor();
-});
+  formChanged();
+}));
 
-$("snippet-delete").addEventListener("click", () => {
-  if (!snippetEditing?.id || snippetsLocked()) return;
+$("snippet-delete").addEventListener("click", () => whenSaved(() => {
+  if (!snippetEditing?.id) return;
   current.snippets = snippetsList().filter((r) => r.id !== snippetEditing.id);
   closeSnippetEditor();
-});
+  formChanged();
+}));
 

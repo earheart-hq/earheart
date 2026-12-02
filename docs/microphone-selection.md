@@ -1,6 +1,6 @@
 # Microphone selection (#339)
 
-Settings → General → Microphone (and the setup wizard) can pick the microphone
+Settings → Microphone & sound → Microphone (and the setup wizard) can pick the microphone
 for you. Two modes:
 
 - **Use the microphone below** (the default, and what every older install does):

@@ -275,8 +275,8 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     await edit(`document.getElementById("cleanup-prompt").value = "Concurrent Settings prompt #373";
       document.getElementById("idle-unload").value = "9";
       document.getElementById("record-sounds").checked = true;
-      document.getElementById("save").click(); undefined`);
-    await waitFor(() => edit('document.getElementById("save-status").className === "status ok" && !document.getElementById("save").disabled'), "concurrent Settings Save did not succeed");
+      (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); undefined`);
+    await waitFor(() => edit('document.getElementById("save-status").classList.contains("ok") && !saving'), "concurrent Settings Save did not succeed");
     check("Settings Save commits while the wizard stays open",
       !win.isDestroyed() && settings.get().cleanup.systemPrompt === "Concurrent Settings prompt #373" && settings.get().engines.idleUnloadMinutes === 9);
     await click("next"); await click("next");

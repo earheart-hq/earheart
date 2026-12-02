@@ -73,21 +73,19 @@
   --err: #f87171; /* status: failed / fault; destructive hover */
   --err-rgb: 248 113 113;
 
-  /* Section wayfinding hues (settings window only — --accent stays the sole
+  /* Page wayfinding hues (settings window only — --accent stays the sole
      brand coral, reserved for the hotkey Capture Exception; these six never
-     appear anywhere the coral could be mistaken for it). Each pairs an index
-     icon with its section's legend icon so the color, not just the glyph,
-     says "you are here" while scrolling. Near-equal OKLCH lightness/chroma so
+     appear anywhere the coral could be mistaken for it). Each pairs a rail
+     icon with its page heading's icon, so the color, not just the glyph,
+     names the page. Near-equal OKLCH lightness/chroma so
      no section reads as more important than another; all ≥4.5:1 on --ink in
      both palettes. */
-  --section-general: #79a7e2; /* blue */
-  --section-live: #9cae65; /* lime */
-  --section-stt: #48b7c2; /* cyan */
-  --section-cleanup: #b49ce1; /* violet */
-  --section-snippets: #e0916a; /* coral */
-  --section-history: #d389ba; /* magenta */
-  --section-usage: #75b683; /* sage */
-  --section-advanced: #c49f4d; /* gold */
+  --section-dictation: #79a7e2; /* blue */
+  --section-sound: #9cae65; /* lime */
+  --section-models: #48b7c2; /* cyan */
+  --section-words: #b49ce1; /* violet */
+  --section-activity: #d389ba; /* magenta */
+  --section-system: #c49f4d; /* gold */
 
   /* Engine-choice state color: what Built-in vs OpenAI-compatible actually
      does with your audio/words, not decoration — teal reads as contained
@@ -134,14 +132,12 @@
     --err: #b91c1c;
     --err-rgb: 185 28 28;
 
-    --section-general: #3e6596;
-    --section-live: #5d6b2b;
-    --section-stt: #14707a;
-    --section-cleanup: #6a578f;
-    --section-snippets: #9a4a25;
-    --section-history: #854e73;
-    --section-usage: #3e6e48;
-    --section-advanced: #7b5f1b;
+    --section-dictation: #3e6596;
+    --section-sound: #5d6b2b;
+    --section-models: #14707a;
+    --section-words: #6a578f;
+    --section-activity: #854e73;
+    --section-system: #7b5f1b;
 
     --state-private: #006869;
     --state-external: #994500;

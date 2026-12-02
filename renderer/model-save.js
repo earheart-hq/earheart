@@ -1,5 +1,6 @@
 // Which built-in models a settings object would use but are not downloaded,
-// speech first. Settings' Save downloads these before it persists anything.
+// speech first. Settings holds these at the saved model while they download
+// (downloadThenSwitch in settings.js), then switches.
 const ModelSave = (() => {
   const KIND_LABELS = { stt: "speech-to-text", cleanup: "cleanup" };
   // [kind, modelId] for each built-in engine the settings would run.

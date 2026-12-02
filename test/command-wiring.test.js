@@ -141,7 +141,7 @@ test("the local engine says plainly when its model isn't downloaded, without sta
   t.commandsModule.init({ pipeline: t.pipeline });
   await assert.rejects(
     t.commandsModule.transform({ instruction: "x" }, new AbortController().signal),
-    /local text model isn't downloaded yet.*Settings → Cleanup/
+    /local text model isn't downloaded yet.*Settings → Models/
   );
   assert.deepStrictEqual(t.log.routed, []);
 });

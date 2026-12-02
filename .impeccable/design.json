@@ -1,192 +1,780 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-07-31T00:00:00Z",
+  "generatedAt": "2026-12-01T15:04:32.165Z",
   "title": "Design System: Earheart",
   "extensions": {
     "colorMeta": {
-      "bar-ink": { "role": "neutral", "displayName": "Bar Ink", "canonical": "#18181b", "tonalRamp": ["oklch(15% 0.006 286)", "oklch(25% 0.006 286)", "oklch(37% 0.006 286)", "oklch(49% 0.006 286)", "oklch(61% 0.006 286)", "oklch(73% 0.006 286)", "oklch(85% 0.006 286)", "oklch(95% 0.006 286)"] },
-      "coral-voice": { "role": "primary", "displayName": "Coral Voice", "canonical": "#fb4d5c", "tonalRamp": ["oklch(15% 0.19 18)", "oklch(27% 0.19 18)", "oklch(39% 0.19 18)", "oklch(51% 0.19 18)", "oklch(63% 0.19 18)", "oklch(75% 0.15 18)", "oklch(86% 0.09 18)", "oklch(95% 0.04 18)"] },
-      "text-primary": { "role": "neutral", "displayName": "Primary Text", "canonical": "#f4f4f5", "tonalRamp": ["oklch(15% 0.002 286)", "oklch(27% 0.002 286)", "oklch(39% 0.002 286)", "oklch(51% 0.002 286)", "oklch(63% 0.002 286)", "oklch(75% 0.002 286)", "oklch(87% 0.002 286)", "oklch(96% 0.002 286)"] },
-      "text-status": { "role": "neutral", "displayName": "Status Text", "canonical": "#d4d4d8", "tonalRamp": ["oklch(15% 0.005 286)", "oklch(27% 0.005 286)", "oklch(39% 0.005 286)", "oklch(51% 0.005 286)", "oklch(63% 0.005 286)", "oklch(75% 0.005 286)", "oklch(87% 0.005 286)", "oklch(95% 0.005 286)"] },
-      "text-dim": { "role": "neutral", "displayName": "Dim Text", "canonical": "#a1a1aa", "tonalRamp": ["oklch(15% 0.01 286)", "oklch(27% 0.01 286)", "oklch(39% 0.01 286)", "oklch(51% 0.01 286)", "oklch(63% 0.01 286)", "oklch(75% 0.01 286)", "oklch(87% 0.01 286)", "oklch(95% 0.01 286)"] },
-      "text-faint": { "role": "neutral", "displayName": "Faint Text", "canonical": "rgba(255, 255, 255, 0.28)" },
-      "hairline-edge": { "role": "neutral", "displayName": "Hairline Edge", "canonical": "rgba(255, 255, 255, 0.1)" },
-      "seam": { "role": "neutral", "displayName": "Seam", "canonical": "rgba(255, 255, 255, 0.08)" },
-      "hover-wash": { "role": "neutral", "displayName": "Hover Wash", "canonical": "rgba(255, 255, 255, 0.08)" },
-      "wash-faint": { "role": "neutral", "displayName": "Faint Wash", "canonical": "rgba(255, 255, 255, 0.04)" },
-      "track": { "role": "neutral", "displayName": "Track", "canonical": "rgba(255, 255, 255, 0.12)" },
-      "field": { "role": "neutral", "displayName": "Field", "canonical": "#101013", "tonalRamp": ["oklch(13% 0.008 286)", "oklch(24% 0.008 286)", "oklch(36% 0.008 286)", "oklch(48% 0.008 286)", "oklch(60% 0.008 286)", "oklch(72% 0.008 286)", "oklch(84% 0.008 286)", "oklch(95% 0.008 286)"] },
-      "field-edge": { "role": "neutral", "displayName": "Field Edge", "canonical": "#6b6b74", "tonalRamp": ["oklch(15% 0.012 286)", "oklch(27% 0.012 286)", "oklch(39% 0.012 286)", "oklch(51% 0.012 286)", "oklch(63% 0.012 286)", "oklch(75% 0.012 286)", "oklch(87% 0.012 286)", "oklch(95% 0.012 286)"] },
-      "tray": { "role": "neutral", "displayName": "Tray", "canonical": "rgba(0, 0, 0, 0.25)" },
-      "delivered-green": { "role": "tertiary", "displayName": "Delivered Green", "canonical": "#34d399", "tonalRamp": ["oklch(15% 0.11 163)", "oklch(27% 0.11 163)", "oklch(39% 0.11 163)", "oklch(51% 0.11 163)", "oklch(63% 0.11 163)", "oklch(75% 0.11 163)", "oklch(87% 0.09 163)", "oklch(95% 0.05 163)"] },
-      "failed-red": { "role": "tertiary", "displayName": "Failed Red", "canonical": "#f87171", "tonalRamp": ["oklch(15% 0.12 22)", "oklch(27% 0.12 22)", "oklch(39% 0.12 22)", "oklch(51% 0.12 22)", "oklch(63% 0.12 22)", "oklch(75% 0.12 22)", "oklch(87% 0.08 22)", "oklch(95% 0.04 22)"] },
-      "idle-gray": { "role": "neutral", "displayName": "Idle Gray", "canonical": "#71717a", "tonalRamp": ["oklch(15% 0.01 286)", "oklch(27% 0.01 286)", "oklch(39% 0.01 286)", "oklch(51% 0.01 286)", "oklch(63% 0.01 286)", "oklch(75% 0.01 286)", "oklch(87% 0.01 286)", "oklch(95% 0.01 286)"] }
+      "bar-ink": {
+        "role": "neutral",
+        "displayName": "Bar Ink",
+        "canonical": "#090b0c",
+        "tonalRamp": [
+          "oklch(15% 0.002 229)",
+          "oklch(26% 0.003 229)",
+          "oklch(37% 0.004 229)",
+          "oklch(48% 0.004 229)",
+          "oklch(59% 0.004 229)",
+          "oklch(70% 0.004 229)",
+          "oklch(82% 0.003 229)",
+          "oklch(95% 0.002 229)"
+        ],
+        "light": "#ffffff"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Mist Surface",
+        "canonical": "#161b1d",
+        "tonalRamp": [
+          "oklch(15% 0.003 224)",
+          "oklch(26% 0.006 224)",
+          "oklch(37% 0.008 224)",
+          "oklch(48% 0.008 224)",
+          "oklch(59% 0.008 224)",
+          "oklch(70% 0.008 224)",
+          "oklch(82% 0.006 224)",
+          "oklch(95% 0.003 224)"
+        ],
+        "light": "#ffffff"
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Rail Sidebar",
+        "canonical": "#161b1d",
+        "tonalRamp": [
+          "oklch(15% 0.003 224)",
+          "oklch(26% 0.006 224)",
+          "oklch(37% 0.008 224)",
+          "oklch(48% 0.008 224)",
+          "oklch(59% 0.008 224)",
+          "oklch(70% 0.008 224)",
+          "oklch(82% 0.006 224)",
+          "oklch(95% 0.003 224)"
+        ],
+        "light": "#f9fbfb"
+      },
+      "menu-active": {
+        "role": "neutral",
+        "displayName": "Active Menu",
+        "canonical": "#22292b",
+        "tonalRamp": [
+          "oklch(15% 0.004 217)",
+          "oklch(26% 0.007 217)",
+          "oklch(37% 0.010 217)",
+          "oklch(48% 0.011 217)",
+          "oklch(59% 0.011 217)",
+          "oklch(70% 0.011 217)",
+          "oklch(82% 0.007 217)",
+          "oklch(95% 0.004 217)"
+        ],
+        "light": "#f1f3f3"
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Mist Teal",
+        "canonical": "#077a70",
+        "tonalRamp": [
+          "oklch(15% 0.034 185)",
+          "oklch(26% 0.059 185)",
+          "oklch(37% 0.084 185)",
+          "oklch(48% 0.091 185)",
+          "oklch(59% 0.091 185)",
+          "oklch(70% 0.091 185)",
+          "oklch(82% 0.063 185)",
+          "oklch(95% 0.034 185)"
+        ],
+        "light": "#00786f"
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Mist Teal Hover",
+        "canonical": "#087e75",
+        "tonalRamp": [
+          "oklch(15% 0.035 186)",
+          "oklch(26% 0.060 186)",
+          "oklch(37% 0.085 186)",
+          "oklch(48% 0.092 186)",
+          "oklch(59% 0.092 186)",
+          "oklch(70% 0.092 186)",
+          "oklch(82% 0.065 186)",
+          "oklch(95% 0.035 186)"
+        ],
+        "light": "#00655e"
+      },
+      "primary-text": {
+        "role": "primary",
+        "displayName": "Teal Foreground",
+        "canonical": "#f0fdfa",
+        "tonalRamp": [
+          "oklch(15% 0.005 181)",
+          "oklch(26% 0.009 181)",
+          "oklch(37% 0.013 181)",
+          "oklch(48% 0.014 181)",
+          "oklch(59% 0.014 181)",
+          "oklch(70% 0.014 181)",
+          "oklch(82% 0.010 181)",
+          "oklch(95% 0.005 181)"
+        ],
+        "light": "#f0fdfa"
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus Teal",
+        "canonical": "#65b9b2",
+        "tonalRamp": [
+          "oklch(15% 0.031 189)",
+          "oklch(26% 0.054 189)",
+          "oklch(37% 0.077 189)",
+          "oklch(48% 0.083 189)",
+          "oklch(59% 0.083 189)",
+          "oklch(70% 0.083 189)",
+          "oklch(82% 0.058 189)",
+          "oklch(95% 0.031 189)"
+        ],
+        "light": "#00786f"
+      },
+      "coral-voice": {
+        "role": "primary",
+        "displayName": "Coral Voice",
+        "canonical": "#fb4d5c",
+        "tonalRamp": [
+          "oklch(15% 0.079 20)",
+          "oklch(26% 0.136 20)",
+          "oklch(37% 0.194 20)",
+          "oklch(48% 0.209 20)",
+          "oklch(59% 0.209 20)",
+          "oklch(70% 0.209 20)",
+          "oklch(82% 0.147 20)",
+          "oklch(95% 0.079 20)"
+        ],
+        "light": "#d42a3c"
+      },
+      "chart": {
+        "role": "secondary",
+        "displayName": "Chart Orange",
+        "canonical": "#ff6900",
+        "tonalRamp": [
+          "oklch(15% 0.076 44)",
+          "oklch(26% 0.131 44)",
+          "oklch(37% 0.187 44)",
+          "oklch(48% 0.202 44)",
+          "oklch(59% 0.202 44)",
+          "oklch(70% 0.202 44)",
+          "oklch(82% 0.141 44)",
+          "oklch(95% 0.076 44)"
+        ],
+        "light": "#ca3500"
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Primary Text",
+        "canonical": "#f9fbfb",
+        "tonalRamp": [
+          "oklch(15% 0.001 197)",
+          "oklch(26% 0.001 197)",
+          "oklch(37% 0.002 197)",
+          "oklch(48% 0.002 197)",
+          "oklch(59% 0.002 197)",
+          "oklch(70% 0.002 197)",
+          "oklch(82% 0.001 197)",
+          "oklch(95% 0.001 197)"
+        ],
+        "light": "#090b0c"
+      },
+      "text-status": {
+        "role": "neutral",
+        "displayName": "Status Text",
+        "canonical": "#d4dbdc",
+        "tonalRamp": [
+          "oklch(15% 0.003 207)",
+          "oklch(26% 0.005 207)",
+          "oklch(37% 0.007 207)",
+          "oklch(48% 0.008 207)",
+          "oklch(59% 0.008 207)",
+          "oklch(70% 0.008 207)",
+          "oklch(82% 0.005 207)",
+          "oklch(95% 0.003 207)"
+        ],
+        "light": "#39474a"
+      },
+      "text-dim": {
+        "role": "neutral",
+        "displayName": "Dim Text",
+        "canonical": "#9ca8ab",
+        "tonalRamp": [
+          "oklch(15% 0.005 214)",
+          "oklch(26% 0.009 214)",
+          "oklch(37% 0.013 214)",
+          "oklch(48% 0.014 214)",
+          "oklch(59% 0.014 214)",
+          "oklch(70% 0.014 214)",
+          "oklch(82% 0.010 214)",
+          "oklch(95% 0.005 214)"
+        ],
+        "light": "#586a6e"
+      },
+      "text-faint": {
+        "role": "neutral",
+        "displayName": "Faint Text",
+        "canonical": "rgba(255, 255, 255, 0.28)",
+        "light": "rgba(0, 0, 0, 0.32)"
+      },
+      "hairline-edge": {
+        "role": "neutral",
+        "displayName": "Hairline Edge",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "light": "#e3e7e8"
+      },
+      "seam": {
+        "role": "neutral",
+        "displayName": "Seam",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "light": "#e3e7e8"
+      },
+      "hover-wash": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "light": "rgba(0, 0, 0, 0.06)"
+      },
+      "wash-faint": {
+        "role": "neutral",
+        "displayName": "Faint Wash",
+        "canonical": "rgba(255, 255, 255, 0.04)",
+        "light": "rgba(0, 0, 0, 0.04)"
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "Track",
+        "canonical": "rgba(255, 255, 255, 0.12)",
+        "light": "rgba(0, 0, 0, 0.1)"
+      },
+      "tray": {
+        "role": "neutral",
+        "displayName": "Tray",
+        "canonical": "rgba(0, 0, 0, 0.25)",
+        "light": "rgba(0, 0, 0, 0.05)"
+      },
+      "scrim": {
+        "role": "neutral",
+        "displayName": "Scrim",
+        "canonical": "rgba(0, 0, 0, 0.5)",
+        "light": "rgba(0, 0, 0, 0.3)"
+      },
+      "step-dot": {
+        "role": "neutral",
+        "displayName": "Step Dot",
+        "canonical": "rgba(255, 255, 255, 0.35)",
+        "light": "rgba(0, 0, 0, 0.45)"
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Field",
+        "canonical": "#111719",
+        "tonalRamp": [
+          "oklch(15% 0.004 220)",
+          "oklch(26% 0.006 220)",
+          "oklch(37% 0.009 220)",
+          "oklch(48% 0.010 220)",
+          "oklch(59% 0.010 220)",
+          "oklch(70% 0.010 220)",
+          "oklch(82% 0.007 220)",
+          "oklch(95% 0.004 220)"
+        ],
+        "light": "#f9fbfb"
+      },
+      "field-edge": {
+        "role": "neutral",
+        "displayName": "Field Edge",
+        "canonical": "#718287",
+        "tonalRamp": [
+          "oklch(15% 0.008 217)",
+          "oklch(26% 0.014 217)",
+          "oklch(37% 0.020 217)",
+          "oklch(48% 0.021 217)",
+          "oklch(59% 0.021 217)",
+          "oklch(70% 0.021 217)",
+          "oklch(82% 0.015 217)",
+          "oklch(95% 0.008 217)"
+        ],
+        "light": "#758187"
+      },
+      "delivered-green": {
+        "role": "tertiary",
+        "displayName": "Delivered Green",
+        "canonical": "#34d399",
+        "tonalRamp": [
+          "oklch(15% 0.058 163)",
+          "oklch(26% 0.100 163)",
+          "oklch(37% 0.142 163)",
+          "oklch(48% 0.153 163)",
+          "oklch(59% 0.153 163)",
+          "oklch(70% 0.153 163)",
+          "oklch(82% 0.107 163)",
+          "oklch(95% 0.058 163)"
+        ],
+        "light": "#047857"
+      },
+      "failed-red": {
+        "role": "tertiary",
+        "displayName": "Failed Red",
+        "canonical": "#f87171",
+        "tonalRamp": [
+          "oklch(15% 0.062 22)",
+          "oklch(26% 0.108 22)",
+          "oklch(37% 0.154 22)",
+          "oklch(48% 0.166 22)",
+          "oklch(59% 0.166 22)",
+          "oklch(70% 0.166 22)",
+          "oklch(82% 0.116 22)",
+          "oklch(95% 0.062 22)"
+        ],
+        "light": "#b91c1c"
+      },
+      "idle-gray": {
+        "role": "neutral",
+        "displayName": "Idle Gray",
+        "canonical": "#71717a",
+        "tonalRamp": [
+          "oklch(15% 0.005 286)",
+          "oklch(26% 0.009 286)",
+          "oklch(37% 0.013 286)",
+          "oklch(48% 0.014 286)",
+          "oklch(59% 0.014 286)",
+          "oklch(70% 0.014 286)",
+          "oklch(82% 0.010 286)",
+          "oklch(95% 0.005 286)"
+        ],
+        "light": "#71717a"
+      },
+      "section-dictation": {
+        "role": "tertiary",
+        "displayName": "Dictation Blue",
+        "canonical": "#79a7e2",
+        "tonalRamp": [
+          "oklch(15% 0.037 255)",
+          "oklch(26% 0.065 255)",
+          "oklch(37% 0.092 255)",
+          "oklch(48% 0.100 255)",
+          "oklch(59% 0.100 255)",
+          "oklch(70% 0.100 255)",
+          "oklch(82% 0.070 255)",
+          "oklch(95% 0.037 255)"
+        ],
+        "light": "#3e6596"
+      },
+      "section-sound": {
+        "role": "tertiary",
+        "displayName": "Sound Lime",
+        "canonical": "#9cae65",
+        "tonalRamp": [
+          "oklch(15% 0.037 120)",
+          "oklch(26% 0.065 120)",
+          "oklch(37% 0.092 120)",
+          "oklch(48% 0.100 120)",
+          "oklch(59% 0.100 120)",
+          "oklch(70% 0.100 120)",
+          "oklch(82% 0.070 120)",
+          "oklch(95% 0.037 120)"
+        ],
+        "light": "#5d6b2b"
+      },
+      "section-models": {
+        "role": "tertiary",
+        "displayName": "Models Cyan",
+        "canonical": "#48b7c2",
+        "tonalRamp": [
+          "oklch(15% 0.038 204)",
+          "oklch(26% 0.065 204)",
+          "oklch(37% 0.093 204)",
+          "oklch(48% 0.100 204)",
+          "oklch(59% 0.100 204)",
+          "oklch(70% 0.100 204)",
+          "oklch(82% 0.070 204)",
+          "oklch(95% 0.038 204)"
+        ],
+        "light": "#14707a"
+      },
+      "section-words": {
+        "role": "tertiary",
+        "displayName": "Words Violet",
+        "canonical": "#b49ce1",
+        "tonalRamp": [
+          "oklch(15% 0.038 300)",
+          "oklch(26% 0.066 300)",
+          "oklch(37% 0.093 300)",
+          "oklch(48% 0.101 300)",
+          "oklch(59% 0.101 300)",
+          "oklch(70% 0.101 300)",
+          "oklch(82% 0.071 300)",
+          "oklch(95% 0.038 300)"
+        ],
+        "light": "#6a578f"
+      },
+      "section-activity": {
+        "role": "tertiary",
+        "displayName": "Activity Magenta",
+        "canonical": "#d389ba",
+        "tonalRamp": [
+          "oklch(15% 0.041 340)",
+          "oklch(26% 0.071 340)",
+          "oklch(37% 0.101 340)",
+          "oklch(48% 0.110 340)",
+          "oklch(59% 0.110 340)",
+          "oklch(70% 0.110 340)",
+          "oklch(82% 0.077 340)",
+          "oklch(95% 0.041 340)"
+        ],
+        "light": "#854e73"
+      },
+      "section-system": {
+        "role": "tertiary",
+        "displayName": "System Gold",
+        "canonical": "#c49f4d",
+        "tonalRamp": [
+          "oklch(15% 0.041 85)",
+          "oklch(26% 0.071 85)",
+          "oklch(37% 0.101 85)",
+          "oklch(48% 0.110 85)",
+          "oklch(59% 0.110 85)",
+          "oklch(70% 0.110 85)",
+          "oklch(82% 0.077 85)",
+          "oklch(95% 0.041 85)"
+        ],
+        "light": "#7b5f1b"
+      },
+      "state-private": {
+        "role": "tertiary",
+        "displayName": "Private Teal",
+        "canonical": "#16bbbc",
+        "tonalRamp": [
+          "oklch(15% 0.045 196)",
+          "oklch(26% 0.078 196)",
+          "oklch(37% 0.111 196)",
+          "oklch(48% 0.120 196)",
+          "oklch(59% 0.120 196)",
+          "oklch(70% 0.120 196)",
+          "oklch(82% 0.084 196)",
+          "oklch(95% 0.045 196)"
+        ],
+        "light": "#006869"
+      },
+      "state-external": {
+        "role": "tertiary",
+        "displayName": "External Amber",
+        "canonical": "#ea9941",
+        "tonalRamp": [
+          "oklch(15% 0.053 65)",
+          "oklch(26% 0.091 65)",
+          "oklch(37% 0.130 65)",
+          "oklch(48% 0.140 65)",
+          "oklch(59% 0.140 65)",
+          "oklch(70% 0.140 65)",
+          "oklch(82% 0.098 65)",
+          "oklch(95% 0.053 65)"
+        ],
+        "light": "#994500"
+      }
     },
     "typographyMeta": {
-      "body": { "displayName": "Transcript Body", "purpose": "The live transcript — the largest type in the system; the words are the interface." },
-      "window-title": { "displayName": "Window Title", "purpose": "Settings header h1, wizard step h2, and settings section legends — the framed windows' largest chrome text." },
-      "settings-body": { "displayName": "Settings Body", "purpose": "The settings/wizard base text: leads, option copy, running prose at a ~62ch measure." },
-      "title": { "displayName": "Section Title", "purpose": "The update prompt's headline and settings card titles — sentence case." },
-      "label": { "displayName": "Status Label", "purpose": "The overlay's one-word status; settings field labels at 13px/550; pill labels at 12-13px." },
-      "hint": { "displayName": "Hint", "purpose": "Settings hints, descriptions, and muted text in Dim Text." },
-      "caption": { "displayName": "Detail Caption", "purpose": "Single-line overlay detail (paste preview, error, hint) and the update note; ellipsized." },
-      "mono-value": { "displayName": "Machine Value Mono", "purpose": "Accelerators, prompt/dictionary textareas, the tabular version numeral — machine notation only, never prose." },
-      "timer": { "displayName": "Timer Mono", "purpose": "Captured-audio time in tabular figures so digits never jitter." },
-      "history-meta": { "displayName": "History Meta Mono", "purpose": "Timestamp rows under history entries, tabular-nums." }
+      "transcript": {
+        "displayName": "Transcript",
+        "purpose": "The live words on the bar; the largest type in the system."
+      },
+      "window-title": {
+        "displayName": "Window Title",
+        "purpose": "Window h1s, wizard step h2s and each settings page title."
+      },
+      "group-title": {
+        "displayName": "Group Title",
+        "purpose": "Settings group headings over inset list cards."
+      },
+      "settings-body": {
+        "displayName": "Settings Body",
+        "purpose": "Base text in Settings and the wizard; running copy at a 62ch measure."
+      },
+      "card-title": {
+        "displayName": "Card Title",
+        "purpose": "The snippet editor card title and the overlay update headline."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Settings row labels, field labels and fold summaries."
+      },
+      "status-word": {
+        "displayName": "Status Word",
+        "purpose": "The overlay's one-word status beside its dot."
+      },
+      "summary": {
+        "displayName": "Page Summary",
+        "purpose": "The one-line Dim summary under a settings page title."
+      },
+      "hint": {
+        "displayName": "Hint",
+        "purpose": "Row hints, group descriptions, the header tagline and save line, the search count."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "The overlay detail line and update note."
+      },
+      "mono-value": {
+        "displayName": "Mono Value",
+        "purpose": "Accelerators, prompt and dictionary textareas, the version numeral."
+      },
+      "timer": {
+        "displayName": "Timer",
+        "purpose": "Captured-audio time in tabular figures; counts down in coral in the last minute."
+      },
+      "mono-meta": {
+        "displayName": "Mono Meta",
+        "purpose": "History timestamps, usage counts and rail match counts."
+      }
     },
     "shadows": [
-      { "name": "capture-bloom", "value": "0 0 6px rgba(251, 77, 92, 0.45)", "purpose": "The recording dot's coral bloom, so the capture dot reads lit, not printed. Its wizard-demo miniature is 0 0 5px rgba(251, 77, 92, 0.5). Never surface elevation." },
-      { "name": "focus-ring", "value": "0 0 0 3px rgba(255, 255, 255, 0.1)", "purpose": "Input focus ring — a 0-blur spread that is an outline-equivalent, not elevation; paired with the border brightening to white." },
-      { "name": "capture-ring", "value": "0 0 0 3px rgba(251, 77, 92, 0.16)", "purpose": "The hotkey field's mid-capture coral ring (The Capture Exception) — 0-blur, outline-equivalent, sanctioned." }
+      {
+        "name": "capture-bloom",
+        "value": "0 0 6px rgb(var(--accent-rgb) / 0.45)",
+        "purpose": "The recording dot's light; the wizard mini-dot uses 0 0 5px at 0.5. Not elevation."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent)",
+        "purpose": "Focused inputs, with a Focus border. 0-blur, an outline-equivalent."
+      },
+      {
+        "name": "capture-ring",
+        "value": "0 0 0 3px rgb(var(--accent-rgb) / 0.16)",
+        "purpose": "A hotkey field mid-capture (The Capture Exception)."
+      },
+      {
+        "name": "chosen-segment-ring",
+        "value": "inset 0 0 0 1px var(--text)",
+        "purpose": "The chosen segment of the segmented control."
+      },
+      {
+        "name": "keycap-lip",
+        "value": "0 1px 0 rgb(var(--fg-rgb) / 0.16)",
+        "purpose": "The wizard demo kbd keycaps' bottom edge. 0-blur, not elevation."
+      }
     ],
     "motion": [
-      { "name": "card-enter", "value": "opacity 0.2s ease, transform 0.2s ease", "purpose": "Overlay card fade/rise-in from translateY(8px) scale(0.98)." },
-      { "name": "card-height", "value": "height 0.18s ease", "purpose": "The overlay card eases its own height so the transcript slides into new space instead of popping." },
-      { "name": "state-change", "value": "background 0.12s ease, color 0.12s ease, border-color 0.12s ease", "purpose": "The universal state transition: keys, pills, tabs, inputs, options. Switches use 0.16s; active presses 0.08s (scale 0.92 keys / 0.97 pills)." },
-      { "name": "progress-fill", "value": "width 0.15s linear", "purpose": "All progress and download fills ease width linearly, driven from JS (incumbent shipped mechanism)." },
-      { "name": "pulse", "value": "opacity 1 → 0.45 keyframes; 2s recording / 1.2s working / 1s warming", "purpose": "Status-dot breathing (the wizard mini-dot matches 2s); goes still under prefers-reduced-motion." },
-      { "name": "scroll-glide", "value": "scroll-behavior: smooth", "purpose": "Settings index clicks glide the page; becomes a jump under prefers-reduced-motion. Reduced motion also collapses all settings/wizard transitions to 0.01ms and forces infinite demo animations to one iteration." }
+      {
+        "name": "card-enter",
+        "value": "opacity 0.2s ease, transform 0.2s ease",
+        "purpose": "Overlay card entrance from translateY(8px) scale(0.98)."
+      },
+      {
+        "name": "card-height",
+        "value": "height 0.18s ease",
+        "purpose": "The overlay card eases its own height as the transcript grows."
+      },
+      {
+        "name": "state-change",
+        "value": "0.12s ease",
+        "purpose": "Keys, buttons, rail entries, inputs and options. Switches use 0.16s, presses 0.08s."
+      },
+      {
+        "name": "fold-chevron",
+        "value": "transform 0.15s ease",
+        "purpose": "The hairline chevron turning from right to down when a fold opens."
+      },
+      {
+        "name": "progress-fill",
+        "value": "width 0.15s linear",
+        "purpose": "All progress and download fills."
+      },
+      {
+        "name": "pulse",
+        "value": "opacity 1 to 0.45; 2s recording, 1.2s working, 1s warming",
+        "purpose": "Status-dot breathing; still under reduced motion."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition-duration: 0.01ms; animation-iteration-count: 1",
+        "purpose": "Framed windows under prefers-reduced-motion."
+      }
     ],
     "breakpoints": [
-      { "name": "compact", "value": "600px", "purpose": "Below this the settings index docks horizontally above the page and the wizard demo stacks vertically." }
+      {
+        "name": "compact",
+        "value": "600px",
+        "purpose": "Below this the settings rail becomes a 56px icon rail, search opens over the page, rows stack, the header drops its tagline, and the wizard demo stacks."
+      }
     ]
   },
   "components": [
     {
-      "name": "Ghost Key (pause)",
-      "kind": "button",
-      "refersTo": "key-ghost",
-      "description": "Quiet circular glyph key; hover wash brightens it, active presses it.",
-      "html": "<button class=\"ds-key-ghost\" aria-label=\"Pause\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5.6 4.2 V11.8 M10.4 4.2 V11.8\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" fill=\"none\"/></svg></button>",
-      "css": ".ds-key-ghost { position: relative; width: 32px; height: 32px; border-radius: 50%; border: none; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; color: #a1a1aa; cursor: pointer; transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-key-ghost::before { content: \"\"; position: absolute; inset: -5px; border-radius: 50%; } .ds-key-ghost:hover { background: rgba(255, 255, 255, 0.08); color: #f4f4f5; } .ds-key-ghost:active { transform: scale(0.92); } .ds-key-ghost:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+      "name": "Settings Rail",
+      "kind": "nav",
+      "refersTo": "rail-entry-active",
+      "description": "200px Sidebar rail: search field on top, then one 6px-radius entry per page with its glyph in the page's wayfinding hue; the active entry takes Active Menu and Primary Text. While searching, entries show mono match counts.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Settings sections\"><div class=\"ds-rail-search\"><svg class=\"ds-rail-search-icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg><input class=\"ds-rail-input\" type=\"search\" placeholder=\"Search settings\" /></div><button class=\"ds-tab ds-tab-active\" aria-current=\"page\"><span class=\"ds-tab-icon\" style=\"color: var(--section-dictation, #79a7e2)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19v3\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/></svg></span>Dictation<span class=\"ds-tab-count\">3</span></button><button class=\"ds-tab\"><span class=\"ds-tab-icon\" style=\"color: var(--section-sound, #9cae65)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z\"/><path d=\"M16 9a5 5 0 0 1 0 6\"/></svg></span>Microphone &amp; sound<span class=\"ds-tab-count\">1</span></button><button class=\"ds-tab\"><span class=\"ds-tab-icon\" style=\"color: var(--section-models, #48b7c2)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"16\" height=\"16\" x=\"4\" y=\"4\" rx=\"2\"/><rect width=\"6\" height=\"6\" x=\"9\" y=\"9\" rx=\"1\"/></svg></span>Models<span class=\"ds-tab-count\"></span></button><button class=\"ds-tab\"><span class=\"ds-tab-icon\" style=\"color: var(--section-activity, #d389ba)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg></span>Activity<span class=\"ds-tab-count\"></span></button></nav>",
+      "css": ".ds-rail { display: flex; flex-direction: column; gap: 2px; width: 200px; background: var(--sidebar, #161b1d); border-right: 1px solid var(--seam, rgba(255,255,255,0.08)); padding: 0 10px 18px 12px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-rail-search { position: relative; padding: 14px 0 10px; } .ds-rail-search-icon { position: absolute; left: 10px; top: 50%; margin-top: -5px; color: var(--text-dim, #9ca8ab); pointer-events: none; } .ds-rail-input { width: 100%; background: var(--field, #111719); color: var(--text, #f9fbfb); border: 1px solid var(--field-edge, #718287); border-radius: 6px; padding: 7px 10px 7px 30px; font: 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; transition: border-color 0.12s ease, box-shadow 0.12s ease; } .ds-rail-input::placeholder { color: var(--text-dim, #9ca8ab); } .ds-rail-input:focus { outline: none; border-color: var(--focus, #65b9b2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus, #65b9b2) 25%, transparent); } .ds-tab { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; background: none; border: none; border-radius: 6px; color: var(--text-dim, #9ca8ab); font: 500 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: left; cursor: pointer; transition: color 0.12s ease, background 0.12s ease; } .ds-tab-icon { display: inline-flex; flex-shrink: 0; } .ds-tab:hover { color: var(--text, #f9fbfb); background: var(--wash-faint, rgba(255,255,255,0.04)); } .ds-tab-active { color: var(--text, #f9fbfb); background: var(--menu-active, #22292b); } .ds-tab:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: -2px; } .ds-tab-count { margin-left: auto; font: 11px ui-monospace, 'Cascadia Code', monospace; font-variant-numeric: tabular-nums; color: var(--text-dim, #9ca8ab); } .ds-tab-count:empty { display: none; }"
     },
     {
-      "name": "Done Key",
-      "kind": "button",
-      "refersTo": "key-done",
-      "description": "The one filled key — white check, the single strongest thing on the bar; disables in place, never leaves its slot.",
-      "html": "<button class=\"ds-key-done\" aria-label=\"Done — transcribe and insert\"><svg viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\"><path d=\"M3.4 8.6 L6.7 11.8 L12.6 4.6\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></button>",
-      "css": ".ds-key-done { position: relative; width: 32px; height: 32px; border-radius: 50%; border: none; padding: 0; display: flex; align-items: center; justify-content: center; background: #f4f4f5; color: #18181b; cursor: pointer; transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-key-done::before { content: \"\"; position: absolute; inset: -5px; border-radius: 50%; } .ds-key-done:hover { background: #ffffff; } .ds-key-done:active { transform: scale(0.92); } .ds-key-done:disabled { background: transparent; color: rgba(255, 255, 255, 0.28); pointer-events: none; } .ds-key-done:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+      "name": "Page Head and Inset List",
+      "kind": "card",
+      "refersTo": "list-card",
+      "description": "A page opens with an 18px hue glyph and a 16px Outfit title over a 12.5px Dim summary; each group is a 14.5px/650 title over a Surface list card whose rows (label and hint left, control right) are divided by seams.",
+      "html": "<div class=\"ds-page\"><h2 class=\"ds-legend\"><span style=\"color: var(--section-dictation, #79a7e2); display: inline-flex\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19v3\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/></svg></span>Dictation</h2><p class=\"ds-summary\">How you start a dictation and where the words go.</p><h3 class=\"ds-group-title\">Other hotkeys</h3><div class=\"ds-list\"><div class=\"ds-row\"><div><div class=\"ds-label\">Global hotkey</div><div class=\"ds-hint\">Press to start dictating, again to stop and transcribe.</div></div><input class=\"ds-input ds-mono\" value=\"Ctrl+Alt+Space\" readonly /></div><div class=\"ds-row\"><div><div class=\"ds-label\">Hotkey activation</div><div class=\"ds-hint\">Two quick presses start hands-free dictation.</div></div><select class=\"ds-input\"><option>Press once to start</option></select></div></div></div>",
+      "css": ".ds-page { background: var(--ink, #090b0c); padding: 22px 28px; max-width: 640px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--text, #f9fbfb); } .ds-legend { display: flex; align-items: center; gap: 10px; margin: 0; font: 650 16px 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; letter-spacing: -0.01em; } .ds-summary { margin: 4px 0 20px; padding-left: 28px; color: var(--text-dim, #9ca8ab); font-size: 12.5px; line-height: 1.5; } .ds-group-title { margin: 0 0 9px 2px; font: 650 14.5px 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; letter-spacing: -0.005em; } .ds-list { background: var(--surface, #161b1d); border: 1px solid var(--edge, rgba(255,255,255,0.1)); border-radius: 0.81rem; overflow: hidden; } .ds-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 20px; margin-top: -1px; padding: 13px 16px; border-top: 1px solid var(--seam, rgba(255,255,255,0.08)); } .ds-label { font-size: 13px; font-weight: 550; } .ds-hint { margin-top: 3px; color: var(--text-dim, #9ca8ab); font-size: 12px; line-height: 1.55; max-width: 62ch; } .ds-input { width: 240px; background: var(--field, #111719); color: var(--text, #f9fbfb); border: 1px solid var(--field-edge, #718287); border-radius: 6px; padding: 9px 12px; font: 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; transition: border-color 0.12s ease, box-shadow 0.12s ease; } .ds-input:focus { outline: none; border-color: var(--focus, #65b9b2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus, #65b9b2) 25%, transparent); } .ds-mono { font-family: ui-monospace, 'Cascadia Code', monospace; letter-spacing: 0.02em; cursor: pointer; }"
     },
     {
-      "name": "Discard Key",
-      "kind": "button",
-      "refersTo": "key-discard-hover",
-      "description": "A plain X, gray until you mean it — red text + red wash on hover names the destructive consequence at the moment of intent (the Destructive Hover Exception). Labeled Discard while cancelling still means nothing is typed; Dismiss from delivery onward.",
-      "html": "<button class=\"ds-key-discard\" aria-label=\"Discard dictation\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M4.3 4.3 L11.7 11.7 M11.7 4.3 L4.3 11.7\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" fill=\"none\"/></svg></button>",
-      "css": ".ds-key-discard { position: relative; width: 32px; height: 32px; border-radius: 50%; border: none; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; color: #a1a1aa; cursor: pointer; transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-key-discard::before { content: \"\"; position: absolute; inset: -5px; border-radius: 50%; } .ds-key-discard:hover { background: rgba(248, 113, 113, 0.12); color: #f87171; } .ds-key-discard:active { transform: scale(0.92); } .ds-key-discard:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+      "name": "More Options Fold",
+      "kind": "custom",
+      "refersTo": "list-row",
+      "description": "The closing fold of a page and the inline fold on a row: a 13px/550 Dim summary led by a hairline chevron drawn from two 1.5px edges, turning down when open.",
+      "html": "<div class=\"ds-folds\"><details class=\"ds-more\"><summary>More options</summary><div class=\"ds-hint\">Rarer controls live here.</div></details><details class=\"ds-more\" open><summary>Recording limits</summary><div class=\"ds-hint\">Kept for 7 days, up to 500 MB.</div></details></div>",
+      "css": ".ds-folds { background: var(--ink, #090b0c); padding: 14px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-more > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; padding: 6px 2px; color: var(--text-dim, #9ca8ab); font-size: 13px; font-weight: 550; border-radius: 6px; transition: color 0.12s ease; } .ds-more > summary::-webkit-details-marker { display: none; } .ds-more > summary::before { content: \"\"; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateX(-1px) rotate(-45deg); transition: transform 0.15s ease; } .ds-more[open] > summary::before { transform: translateY(-2px) rotate(45deg); } .ds-more > summary:hover { color: var(--text, #f9fbfb); } .ds-more > summary:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: 2px; } .ds-hint { color: var(--text-dim, #9ca8ab); font-size: 12px; margin: 4px 0 10px 16px; }"
     },
     {
-      "name": "Settings Pill Buttons",
+      "name": "Header Save Line",
+      "kind": "custom",
+      "refersTo": "save-line",
+      "description": "Settings applies changes as they are made; one 12px line in the header says Saving…, Saved (Delivered Green, clears after 4s) or the failure (Failed Red). An invalid list keeps its last good value and shows a Not applied note under the field.",
+      "html": "<div class=\"ds-head\"><div class=\"ds-title\">Earheart</div><p class=\"ds-save ds-ok\">Saved</p><button class=\"ds-ghost\">Commands…</button></div><div class=\"ds-head\"><div class=\"ds-title\">Earheart</div><p class=\"ds-save ds-err\">Saved, except Always replace</p><button class=\"ds-ghost\">Commands…</button></div><p class=\"ds-note\">Not applied — line 3 needs an arrow (spoken → written)</p>",
+      "css": ".ds-head { display: flex; align-items: center; gap: 13px; padding: 14px 24px 12px; background: var(--ink, #090b0c); border-bottom: 1px solid var(--seam, rgba(255,255,255,0.08)); font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-title { font: 650 16px 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; letter-spacing: -0.01em; color: var(--text, #f9fbfb); } .ds-save { margin: 0 0 0 auto; max-width: 340px; font-size: 12px; line-height: 1.4; color: var(--text-dim, #9ca8ab); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-ok { color: var(--ok, #34d399); } .ds-err { color: var(--err, #f87171); } .ds-ghost { background: transparent; border: 1px solid rgb(var(--fg-rgb, 255 255 255) / 0.14); color: var(--text-dim, #9ca8ab); border-radius: 6px; padding: 8px 14px; font: 500 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor: pointer; transition: background 0.12s ease, color 0.12s ease; } .ds-ghost:hover { background: var(--wash-faint, rgba(255,255,255,0.04)); color: var(--text, #f9fbfb); } .ds-ghost:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: 2px; } .ds-note { margin: 6px 24px; font: 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--err, #f87171); }"
+    },
+    {
+      "name": "Framed-Window Buttons",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The settings/wizard pill tiers: filled white primary (the Done-key grammar), wash-filled standard, hairline ghost, and danger (red only on hover).",
-      "html": "<div class=\"ds-pillrow\"><button class=\"ds-btn ds-btn-primary\">Save</button><button class=\"ds-btn ds-btn-std\">Check now</button><button class=\"ds-btn ds-btn-ghost\">Reset</button><button class=\"ds-btn ds-btn-ghost ds-btn-danger\">Remove model</button></div>",
-      "css": ".ds-pillrow { display: flex; align-items: center; gap: 10px; background: #18181b; padding: 14px; border-radius: 12px; } .ds-btn { border: none; border-radius: 999px; padding: 8px 14px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 500; background: rgba(255, 255, 255, 0.08); color: #f4f4f5; cursor: pointer; white-space: nowrap; transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-btn:hover { background: rgba(255, 255, 255, 0.14); } .ds-btn:active { transform: scale(0.97); } .ds-btn:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; } .ds-btn-primary { background: #f4f4f5; color: #18181b; font-weight: 600; padding: 9px 20px; } .ds-btn-primary:hover { background: #ffffff; } .ds-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #a1a1aa; } .ds-btn-ghost:hover { background: rgba(255, 255, 255, 0.04); color: #f4f4f5; } .ds-btn-danger:hover { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.4); color: #f87171; }"
+      "description": "6px-radius buttons: wash-filled standard, hairline ghost, teal primary, and danger (gray until hover, then red).",
+      "html": "<div class=\"ds-btnrow\"><button class=\"ds-btn ds-btn-primary\">Add snippet</button><button class=\"ds-btn\">Check now</button><button class=\"ds-btn ds-btn-ghost\">Reset</button><button class=\"ds-btn ds-btn-ghost ds-btn-danger\">Remove model</button></div>",
+      "css": ".ds-btnrow { display: flex; align-items: center; gap: 10px; background: var(--ink, #090b0c); padding: 14px; } .ds-btn { border: none; border-radius: 6px; padding: 8px 14px; font: 500 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--wash, rgba(255,255,255,0.08)); color: var(--text, #f9fbfb); cursor: pointer; white-space: nowrap; transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-btn:hover { background: rgb(var(--fg-rgb, 255 255 255) / 0.14); } .ds-btn:active { transform: scale(0.97); } .ds-btn:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: 2px; } .ds-btn-primary { background: var(--primary, #077a70); color: var(--primary-text, #f0fdfa); font-weight: 600; padding: 9px 20px; } .ds-btn-primary:hover { background: var(--primary-hover, #087e75); } .ds-btn-ghost { background: transparent; border: 1px solid rgb(var(--fg-rgb, 255 255 255) / 0.14); color: var(--text-dim, #9ca8ab); } .ds-btn-ghost:hover { background: var(--wash-faint, rgba(255,255,255,0.04)); color: var(--text, #f9fbfb); } .ds-btn-danger:hover { background: rgb(var(--err-rgb, 248 113 113) / 0.12); border-color: rgb(var(--err-rgb, 248 113 113) / 0.4); color: var(--err, #f87171); }"
     },
     {
-      "name": "Solid Input",
+      "name": "Inputs and Capture Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "A solid #101013 well with a 3:1 gray boundary; focus brightens the border to white with a 0-blur ring. The capture variant is The Capture Exception's one coral moment.",
-      "html": "<div class=\"ds-inputs\"><input class=\"ds-input\" placeholder=\"http://localhost:11434\" /><input class=\"ds-input ds-input-capturing\" value=\"Press a key combination…\" readonly /></div>",
-      "css": ".ds-inputs { display: flex; flex-direction: column; gap: 10px; background: #18181b; padding: 14px; border-radius: 12px; min-width: 240px; } .ds-input { width: 100%; background: #101013; color: #f4f4f5; border: 1px solid #6b6b74; border-radius: 8px; padding: 9px 11px; font-size: 13px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease; } .ds-input::placeholder { color: #a1a1aa; } .ds-input:focus { outline: none; border-color: #f4f4f5; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1); } .ds-input-capturing { border-color: rgba(251, 77, 92, 0.55); background: rgba(251, 77, 92, 0.07); box-shadow: 0 0 0 3px rgba(251, 77, 92, 0.16); font-family: ui-monospace, 'Cascadia Code', monospace; letter-spacing: 0.02em; }"
+      "description": "A Field well with a Field Edge boundary; focus turns the edge Focus Teal with a 0-blur ring. A hotkey field mid-capture is The Capture Exception's coral moment.",
+      "html": "<div class=\"ds-inputs\"><input class=\"ds-field\" placeholder=\"http://localhost:11434\" /><input class=\"ds-field ds-capturing\" value=\"Press a key combination…\" readonly /></div>",
+      "css": ".ds-inputs { display: flex; flex-direction: column; gap: 10px; background: var(--surface, #161b1d); padding: 14px; min-width: 260px; } .ds-field { width: 100%; background: var(--field, #111719); color: var(--text, #f9fbfb); border: 1px solid var(--field-edge, #718287); border-radius: 6px; padding: 9px 12px; font: 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease; } .ds-field::placeholder { color: var(--text-dim, #9ca8ab); } .ds-field:focus { outline: none; border-color: var(--focus, #65b9b2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus, #65b9b2) 25%, transparent); } .ds-capturing { font-family: ui-monospace, 'Cascadia Code', monospace; letter-spacing: 0.02em; border-color: rgb(var(--accent-rgb, 251 77 92) / 0.9); background: rgb(var(--accent-rgb, 251 77 92) / 0.07); box-shadow: 0 0 0 3px rgb(var(--accent-rgb, 251 77 92) / 0.16); }"
     },
     {
-      "name": "Sticky Index",
-      "kind": "nav",
-      "refersTo": "tab",
-      "description": "The settings section index: quiet 8px-radius text entries; the one currently in view takes the wash — no markers, no dots.",
-      "html": "<nav class=\"ds-index\" aria-label=\"Settings sections\"><button class=\"ds-index-tab ds-index-active\" aria-current=\"true\">General</button><button class=\"ds-index-tab\">Speech-to-text</button><button class=\"ds-index-tab\">Cleanup</button><button class=\"ds-index-tab\">History</button></nav>",
-      "css": ".ds-index { display: flex; flex-direction: column; gap: 2px; width: 168px; background: #18181b; padding: 15px 10px 18px 12px; border-right: 1px solid rgba(255, 255, 255, 0.08); } .ds-index-tab { display: flex; align-items: center; width: 100%; padding: 8px 12px; background: none; border: none; border-radius: 8px; color: #a1a1aa; font-size: 13px; font-weight: 500; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; text-align: left; cursor: pointer; transition: color 0.12s ease, background 0.12s ease; } .ds-index-tab:hover { color: #f4f4f5; background: rgba(255, 255, 255, 0.04); } .ds-index-active { color: #f4f4f5; background: rgba(255, 255, 255, 0.08); } .ds-index-tab:focus-visible { outline: 2px solid #f4f4f5; outline-offset: -2px; }"
-    },
-    {
-      "name": "White-Wash Card",
-      "kind": "card",
-      "refersTo": "card-wash",
-      "description": "The settings group panel: faint white wash + hairline edge, 12px radius, quiet 13px title; fields inside separate by whitespace only.",
-      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Dictation</div><div class=\"ds-card-label\">Global hotkey</div><div class=\"ds-card-hint\">Press once to start dictating, again to stop and transcribe.</div></div>",
-      "css": ".ds-card { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 16px 18px; min-width: 260px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; } .ds-card-title { font-size: 13px; font-weight: 600; color: #f4f4f5; margin-bottom: 13px; } .ds-card-label { font-size: 13px; font-weight: 550; color: #f4f4f5; margin-bottom: 7px; } .ds-card-hint { font-size: 12px; color: #a1a1aa; line-height: 1.55; }"
-    },
-    {
-      "name": "Segmented Control",
+      "name": "Segmented Control and Engine Badge",
       "kind": "chip",
-      "refersTo": "input",
-      "description": "A pill track holding pill segments; the chosen one takes a white 0.14 wash and brightens — chosen is white.",
-      "html": "<div class=\"ds-seg\"><label class=\"ds-seg-opt ds-seg-on\">Built-in</label><label class=\"ds-seg-opt\">External server</label></div>",
-      "css": ".ds-seg { display: flex; background: #101013; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 3px; gap: 3px; min-width: 240px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; } .ds-seg-opt { flex: 1; display: flex; align-items: center; justify-content: center; padding: 7px 12px; border-radius: 999px; cursor: pointer; color: #a1a1aa; font-size: 13px; font-weight: 500; white-space: nowrap; transition: background 0.12s ease, color 0.12s ease; } .ds-seg-opt:hover { color: #f4f4f5; } .ds-seg-on { background: rgba(255, 255, 255, 0.14); color: #f4f4f5; }"
+      "refersTo": "segmented-chosen",
+      "description": "A Field track with concentric segments; the chosen one takes a 0.14 wash and an inset Primary Text ring. Below it the engine state badge names the consequence in Private Teal or External Amber.",
+      "html": "<div class=\"ds-segwrap\"><div class=\"ds-seg\"><label class=\"ds-seg-opt ds-seg-on\">Built-in</label><label class=\"ds-seg-opt\">OpenAI-compatible</label></div><span class=\"ds-badge ds-badge-private\"><svg class=\"ds-badge-icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"6\"/><line x1=\"12\" y1=\"18\" x2=\"12\" y2=\"22\"/><line x1=\"2\" y1=\"12\" x2=\"6\" y2=\"12\"/><line x1=\"18\" y1=\"12\" x2=\"22\" y2=\"12\"/></svg>Runs on this device — your audio never leaves it</span><span class=\"ds-badge ds-badge-external\"><svg class=\"ds-badge-icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 3h7v7\"/><line x1=\"21\" y1=\"3\" x2=\"10\" y2=\"14\"/><path d=\"M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5\"/></svg>Sends audio to the endpoint below</span></div>",
+      "css": ".ds-segwrap { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; background: var(--surface, #161b1d); padding: 14px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; min-width: 280px; } .ds-seg { display: flex; align-self: stretch; background: var(--field, #111719); border: 1px solid var(--edge, rgba(255,255,255,0.1)); border-radius: 6px; padding: 3px; gap: 3px; } .ds-seg-opt { flex: 1; display: flex; justify-content: center; padding: 7px 12px; border-radius: 3px; color: var(--text-dim, #9ca8ab); font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.12s ease, color 0.12s ease; } .ds-seg-opt:hover { color: var(--text, #f9fbfb); } .ds-seg-on { background: rgb(var(--fg-rgb, 255 255 255) / 0.14); color: var(--text, #f9fbfb); box-shadow: inset 0 0 0 1px var(--text, #f9fbfb); } .ds-badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 10px; border-radius: 999px; border: 1px solid; font-size: 12px; line-height: 1.4; } .ds-badge-icon { flex-shrink: 0; } .ds-badge-private { color: var(--state-private, #16bbbc); background: color-mix(in oklch, var(--state-private, #16bbbc) 12%, transparent); border-color: color-mix(in oklch, var(--state-private, #16bbbc) 38%, transparent); } .ds-badge-external { color: var(--state-external, #ea9941); background: color-mix(in oklch, var(--state-external, #ea9941) 12%, transparent); border-color: color-mix(in oklch, var(--state-external, #ea9941) 38%, transparent); }"
     },
     {
-      "name": "Toggle Switch Row",
+      "name": "Switch Row",
       "kind": "input",
-      "refersTo": "card-wash",
-      "description": "Label + description left, switch right; engaging it fills the track solid white and the knob goes ink — the filled-white 'this is on' grammar.",
-      "html": "<label class=\"ds-toggle\"><span class=\"ds-toggle-text\"><span class=\"ds-toggle-t\">Check for updates automatically</span><span class=\"ds-toggle-d\">Looks once a day and shows a quiet note on the bar.</span></span><span class=\"ds-switch ds-switch-on\"><span class=\"ds-knob\"></span></span></label>",
-      "css": ".ds-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; background: #18181b; padding: 14px; border-radius: 12px; min-width: 300px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; } .ds-toggle-text { display: flex; flex-direction: column; gap: 3px; } .ds-toggle-t { font-size: 13px; font-weight: 500; color: #f4f4f5; } .ds-toggle-d { font-size: 12px; color: #a1a1aa; line-height: 1.5; } .ds-switch { position: relative; width: 40px; height: 22px; flex-shrink: 0; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.1); transition: background 0.16s ease, border-color 0.16s ease; } .ds-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #a1a1aa; transition: transform 0.16s ease, background 0.16s ease; } .ds-switch-on { background: #f4f4f5; border-color: #f4f4f5; } .ds-switch-on .ds-knob { transform: translateX(18px); background: #18181b; }"
+      "refersTo": "list-row",
+      "description": "Label and hint left, a 40x22 switch right; checked fills the track with the teal primary pair.",
+      "html": "<label class=\"ds-toggle\"><span><span class=\"ds-t\">Live transcript</span><span class=\"ds-d\">Show the words on the bar as you speak.</span></span><input type=\"checkbox\" class=\"ds-switch\" checked /></label>",
+      "css": ".ds-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--surface, #161b1d); padding: 13px 16px; min-width: 320px; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--text, #f9fbfb); cursor: pointer; } .ds-toggle > span { display: flex; flex-direction: column; gap: 3px; } .ds-t { font-size: 13px; font-weight: 550; } .ds-d { font-size: 12px; color: var(--text-dim, #9ca8ab); line-height: 1.5; } .ds-switch { appearance: none; position: relative; width: 40px; height: 22px; flex-shrink: 0; margin: 0; border-radius: 11px; border: 1px solid var(--field-edge, #718287); background: rgb(var(--fg-rgb, 255 255 255) / 0.1); cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease; } .ds-switch::after { content: \"\"; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-dim, #9ca8ab); transition: transform 0.16s ease, background 0.16s ease; } .ds-switch:checked { background: var(--primary, #077a70); border-color: var(--primary, #077a70); } .ds-switch:checked::after { transform: translateX(18px); background: var(--primary-text, #f0fdfa); } .ds-switch:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: 2px; }"
     },
     {
-      "name": "Status Dot + Word",
+      "name": "Overlay Keys",
+      "kind": "button",
+      "refersTo": "key-done",
+      "description": "32px circular keys with invisible 42px hit halos: ghost pause, teal Done, and discard that turns red only on hover.",
+      "html": "<div class=\"ds-keys\"><button class=\"ds-key\" aria-label=\"Pause\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5.6 4.2V11.8M10.4 4.2V11.8\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" fill=\"none\"/></svg></button><button class=\"ds-key ds-key-done\" aria-label=\"Done\"><svg viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\"><path d=\"M3.4 8.6L6.7 11.8L12.6 4.6\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></button><button class=\"ds-key ds-key-discard\" aria-label=\"Discard\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M4.3 4.3L11.7 11.7M11.7 4.3L4.3 11.7\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" fill=\"none\"/></svg></button></div>",
+      "css": ".ds-keys { display: flex; align-items: center; gap: 6px; background: var(--ink, #090b0c); padding: 8px 12px; border-radius: 0.81rem; border: 1px solid var(--edge, rgba(255,255,255,0.1)); } .ds-key { position: relative; width: 32px; height: 32px; border-radius: 50%; border: none; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; color: var(--text-dim, #9ca8ab); cursor: pointer; transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease; } .ds-key::before { content: \"\"; position: absolute; inset: -5px; border-radius: 50%; } .ds-key:hover { background: var(--wash, rgba(255,255,255,0.08)); color: var(--text, #f9fbfb); } .ds-key:active { transform: scale(0.92); } .ds-key:focus-visible { outline: 2px solid var(--focus, #65b9b2); outline-offset: 2px; } .ds-key-done { background: var(--primary, #077a70); color: var(--primary-text, #f0fdfa); } .ds-key-done:hover { background: var(--primary-hover, #087e75); color: var(--primary-text, #f0fdfa); } .ds-key-discard { margin-left: 10px; } .ds-key-discard:hover { background: rgb(var(--err-rgb, 248 113 113) / 0.12); color: var(--err, #f87171); }"
+    },
+    {
+      "name": "Status Dot and Word",
       "kind": "custom",
-      "refersTo": "card",
-      "description": "The state said as an 8px dot and one word; recording shows the filled pulsing coral dot with its bloom — the Filled Dot Contract.",
-      "html": "<div class=\"ds-status ds-status-recording\"><span class=\"ds-status-dot\" aria-hidden=\"true\"></span><span class=\"ds-status-text\">Listening…</span></div>",
-      "css": ".ds-status { display: inline-flex; align-items: center; gap: 7px; background: #18181b; padding: 8px 12px; border-radius: 8px; } .ds-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #71717a; flex-shrink: 0; } .ds-status-recording .ds-status-dot { background: #fb4d5c; box-shadow: 0 0 6px rgba(251, 77, 92, 0.45); animation: ds-pulse 2s ease-in-out infinite; } .ds-status-text { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12.5px; font-weight: 550; color: #d4d4d8; white-space: nowrap; } @keyframes ds-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }"
-    },
-    {
-      "name": "Progress Track",
-      "kind": "custom",
-      "refersTo": "card",
-      "description": "Hairline tracks: 3px coral dictation fill on the overlay, 6px white download fills on settings/wizard (One Voice Rule); all ease width 0.15s linear.",
-      "html": "<div class=\"ds-progress-demo\"><div class=\"ds-progress\"><div class=\"ds-progress-fill\" style=\"width: 62%\"></div></div><div class=\"ds-dlbar\"><div class=\"ds-dl-fill\" style=\"width: 38%\"></div></div></div>",
-      "css": ".ds-progress-demo { display: flex; flex-direction: column; gap: 10px; background: #18181b; padding: 12px; border-radius: 8px; min-width: 180px; } .ds-progress { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); overflow: hidden; } .ds-progress-fill { height: 100%; border-radius: 2px; background: #fb4d5c; transition: width 0.15s linear; } .ds-dlbar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; } .ds-dl-fill { height: 100%; border-radius: 3px; background: #f4f4f5; transition: width 0.15s linear; }"
-    },
-    {
-      "name": "Update Panel",
-      "kind": "card",
-      "refersTo": "update-panel",
-      "description": "The quiet in-card note the app uses to talk about itself — entirely neutral-white grammar, no coral; the same grammar as the settings banner. Carries the what's-new list: Caption-weight bullets in Text Dim with Text Faint markers, closed by a markerless Text Faint line counting what didn't fit.",
-      "html": "<div class=\"ds-update\"><div class=\"ds-update-head\"><span class=\"ds-update-title\">Earheart 0.23.0 is available</span></div><div class=\"ds-update-note\">You're on 0.22.0. It takes a few seconds.</div><ul class=\"ds-update-notes\"><li>Paginate the settings history list</li><li>Revive the dead Open error log button</li><li class=\"more\">and 2 more changes — see Settings</li></ul><div class=\"ds-update-actions\"><button class=\"ds-update-primary\">Update now</button><button class=\"ds-update-quiet\">Skip this version</button></div></div>",
-      "css": ".ds-update { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1); background: #1f1f23; max-width: 320px; } .ds-update-title { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 600; color: #f4f4f5; } .ds-update-note { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 11.5px; color: #a1a1aa; } .ds-update-notes { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 11.5px; color: #a1a1aa; } .ds-update-notes li { display: flex; gap: 6px; } .ds-update-notes li::before { content: \"•\"; color: #71717a; flex: none; } .ds-update-notes li.more { color: #71717a; } .ds-update-notes li.more::before { content: \"\"; } .ds-update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; } .ds-update-primary { height: 26px; padding: 0 11px; border: none; border-radius: 13px; background: #f4f4f5; color: #18181b; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 0.12s ease; } .ds-update-primary:hover { background: #ffffff; } .ds-update-quiet { height: 26px; padding: 0 11px; border: none; border-radius: 13px; background: transparent; color: #a1a1aa; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.12s ease, color 0.12s ease; } .ds-update-quiet:hover { background: rgba(255, 255, 255, 0.08); color: #f4f4f5; }"
+      "refersTo": "key-ghost",
+      "description": "An 8px dot and one word; the filled, pulsing coral dot with its bloom means audio is being captured right now (the Filled Dot Contract).",
+      "html": "<div class=\"ds-status\"><span class=\"ds-dot\" aria-hidden=\"true\"></span><span class=\"ds-word\">Listening…</span></div>",
+      "css": ".ds-status { display: inline-flex; align-items: center; gap: 7px; background: var(--ink, #090b0c); padding: 8px 12px; } .ds-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #fb4d5c); box-shadow: 0 0 6px rgb(var(--accent-rgb, 251 77 92) / 0.45); animation: ds-pulse 2s ease-in-out infinite; } .ds-word { font: 550 12.5px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--text-mid, #d4dbdc); } @keyframes ds-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } } @media (prefers-reduced-motion: reduce) { .ds-dot { animation: none; } }"
     }
   ],
   "narrative": {
     "northStar": "The Quiet Transcription Bar",
-    "overview": "Earheart is a clean minimal dictation bar played straight — the category canon of Wispr Flow and superwhisper, held to craft-bar standard. The live words ARE the interface: a solid near-black strip pinned low on the screen, hairline-edged, with the transcript growing upward above a single control row. Every control is a glyph the whole world already reads (pause, check, X); nothing on the bar needs a manual, a legend, or a label.\n\nOne color speaks: a coral accent lifted from the app icon's waveform-heart, and it means exactly one thing — \"Earheart is working with your voice.\" The capture dot, the live waveform, and the dictation progress fill wear it; beyond the bar it appears only in two sanctioned capture moments (see The Capture Exception). Everything else is white and gray on near-black, with green and red confined to miniature status signals. The world explicitly refuses the hardware metaphor: no tape, no lamps, no legends, no eject. The previous \"Tape Transport\" service-panel system and the earlier violet/rose \"On-Air Lamp\" system are both fully retired; neither may resurface.\n\nScope note: the world now covers every surface. The overlay (renderer/overlay.*), the settings window (renderer/settings.*), and the setup wizard (renderer/wizard.*, which layers on settings.css) all speak this language; the framed windows extend the bar's grammar with white-wash cards, solid inputs, and pill buttons. The main process paints framed windows in Bar Ink before load (INK_COLOR in main/windows.js), which must stay in sync with --ink. The shared palette (--ink, --accent and the other bar materials) is declared once, in renderer/tokens.css, which every page loads before its own sheet; overlay.css and settings.css add only their own derivatives. The retired Tape Transport and On-Air Lamp systems survive only as historical notes.",
+    "overview": "Earheart is a clean, minimal dictation bar, played straight in the manner of Wispr Flow and superwhisper and held to a craft standard. The live words are the interface. A solid near-black strip with a hairline edge sits low on the screen, and the transcript grows upward above a single row of controls. Every key on the bar is a glyph people already know (pause, check, X), so nothing on it needs a label, a legend or a manual.\n\nThe framed windows (Settings, the setup wizard, Commands, Voice command and Correct transcript) extend the same materials: solid Bar Ink, Mist surfaces with hairline edges, teal for the primary action and checked state, the system UI face for text, Outfit for headings, and monoline Lucide glyphs. The base is shadcn preset b2xar39I1o (Maia shapes, Mist surfaces, teal). Outfit loads offline from `renderer/fonts/`. Settings is a desktop settings pane done precisely: six job pages, one shown at a time, chosen from a hue-glyph rail with a search field at the top. Each page leads with the controls people come to change and folds the rest away. Changes apply as they are made.\n\nCoral is the voice. It marks the capture dot, the waveform and the dictation progress, and nothing else, apart from one sanctioned moment in the framed windows. Settings adds two local colour families: six wayfinding hues that name a page, and two consequence hues that say where an engine sends your data. Green and red stay miniature. The hardware metaphor (tape, lamps, labels under keys, eject) is retired and does not return.",
     "keyCharacteristics": [
-      "Solid neutral near-black surfaces; nothing translucent under text",
-      "One coral accent, reserved exclusively for the voice being heard or captured",
-      "Universally-read glyphs in circular ghost keys; one filled white Done key",
-      "Chosen things are white: washes, radio cores, switch tracks, the Save pill",
-      "Hairline edges and subtle white washes instead of shadows",
-      "The live transcript is the hero; chrome stays quiet around it"
+      "Solid near-black surfaces; nothing translucent under text.",
+      "One coral accent, reserved for the voice being heard or captured.",
+      "Familiar glyphs in circular ghost keys, plus one teal Done key.",
+      "Teal for the primary action and the checked state, with the focus colour for rings.",
+      "Hairline edges, seams and soft washes instead of shadows.",
+      "The transcript is the largest type in the system; chrome stays quiet around it.",
+      "Settings: six pages, inset lists divided by seams, live apply and no Save button."
     ],
     "rules": [
-      { "name": "The One Voice Rule", "body": "Coral is spent only on the dictation itself — the capture dot, the waveform, the dictation progress fill. When the app talks about itself (the update prompt, model downloads), it uses the neutral white grammar: filled white primary pill, white download-bar fill. Never spend coral on non-voice surfaces.", "section": "colors" },
-      { "name": "The Capture Exception", "body": "On the settings window coral appears exactly once: a hotkey field mid-capture (.capturing — coral border rgba(251, 77, 92, 0.55), coral wash rgba(251, 77, 92, 0.07), 0-blur coral ring rgba(251, 77, 92, 0.16)), because the field is literally capturing the user's key press. The wizard's mini-bar demo is the only other sanctioned non-overlay coral: it is a depiction of the real bar, not a new use. No third use exists.", "section": "colors" },
-      { "name": "The Tiny Dot Rule", "body": "Green and red stay miniature: 8px status dots on the overlay, single lines of 13px status text on settings/wizard (.status.ok / .status.err) — never fills, washes, or large surfaces. One deliberate carve-out: the Destructive Hover Exception. Destructive controls (the overlay's discard key, button.danger pills) are gray at rest and take Failed Red text plus a red wash (rgba(248, 113, 113, 0.12), pills add a rgba(248, 113, 113, 0.4) border) on hover only — red names the consequence at the moment of intent, never at rest.", "section": "colors" },
-      { "name": "The Pending Text Rule", "body": "Streaming, not-yet-settled words render in Dim Text and brighten to Primary Text when cleanup settles them — the universal \"pending\" signal, done with color alone, no italics or spinners.", "section": "typography" },
-      { "name": "The Machine Values Rule", "body": "Monospace is for machine notation only: accelerators, timestamps, the version numeral, dictionary and prompt textareas, code and kbd. Prose is never mono — the hotkey fields' prose placeholders (\"Click, then press…\") explicitly render in the body face even though the field itself is mono.", "section": "typography" },
-      { "name": "The No Surface Shadow Rule", "body": "No blurred or offset box-shadow on any surface, card, key, or pill — ever. Two device classes are explicitly not elevation and are sanctioned: (1) the recording dot's coral bloom (box-shadow: 0 0 6px rgba(251, 77, 92, 0.45); its wizard-demo miniature uses 0 0 5px rgba(251, 77, 92, 0.5)) — a light-emission cue on a tiny dot; and (2) 0-blur box-shadow spreads used as rings — the input focus ring (0 0 0 3px rgba(255, 255, 255, 0.1)) and the hotkey capture ring (0 0 0 3px rgba(251, 77, 92, 0.16)). Zero-blur spreads are outline-equivalents that hug the border; they cast nothing. True drop shadows remain banned everywhere.", "section": "elevation" },
-      { "name": "The Solid Ground Rule", "body": "Text never sits on translucency over the desktop. The bar is solid Bar Ink; framed windows are painted Bar Ink before load; in-window washes are safe because the solid ink is beneath them.", "section": "elevation" },
-      { "name": "The Keys Keep Their Slots Rule", "body": "Keys disable and fade but never leave the row; the row never reflows and no key ever jumps under the cursor.", "section": "components" },
-      { "name": "The Filled Dot Contract", "body": "The filled pulsing coral dot + moving waveform + running timer together mean \"audio is captured right now.\" Mic warm-up is a pulsing hollow coral ring; paused is a steady hollow coral ring. Never show the filled dot before samples actually flow. Under prefers-reduced-motion the warming ring dims to 55% opacity instead of pulsing \u2014 dimmer = not capturing yet, full = paused.", "section": "components" }
+      {
+        "name": "The One Voice Rule",
+        "body": "Coral is spent only on the dictation itself: the capture dot, the waveform, the dictation progress fill and the last-minute countdown. When the app talks about itself, its download bars fill with Primary Text and its primary action is teal.",
+        "section": "colors"
+      },
+      {
+        "name": "The Capture Exception",
+        "body": "In the framed windows coral appears in exactly two places. The first is a hotkey field mid-capture (`.capturing`: coral border at 0.9 alpha so the edge holds 3:1 against its own wash and ring in both palettes, a coral wash at 0.07 and a 0-blur coral ring at 0.16), because the field is literally capturing a key press. The second is the wizard's mini-bar demo, which depicts the real bar. No third use exists.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tiny Dot Rule",
+        "body": "Green and red stay miniature: 8px status dots on the overlay, and single lines of 12–13px status text in the framed windows (the header save line, a row's `.status`, a \"Not applied — …\" note). They are never fills, washes or large surfaces. The one carve-out is the Destructive Hover Exception: destructive controls (the overlay's discard key and `button.danger`) are gray at rest and take Failed Red text and a red wash only on hover, so red names the consequence at the moment of intent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Wayfinding Hue Rule",
+        "body": "The six page hues live on the settings rail glyphs and the matching page-title glyphs, and nowhere else. Each hue stays fixed for its page through hover, active and search. \"You are here\" is shown by Active Menu and Primary Text on the label, never by the hue. Labels, cards, edges and controls stay neutral; the hue rides the glyph alone. A new page takes a new hue at the same OKLCH lightness and chroma, never a brighter one.",
+        "section": "colors"
+      },
+      {
+        "name": "The Consequence Color Rule",
+        "body": "Colour may name a consequence at the moment the user chooses it. The engine state badge is the only sanctioned case. It wears Private Teal or External Amber end to end (glyph, text, a 12% wash and a 38% edge, all mixed from one variable), because reading the colour is reading the answer. The choice controls themselves (the segmented control, radios and switches) keep the shared control colours, and the colour never travels alone: the glyph and the sentence say the same thing.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pending Text Rule",
+        "body": "Streaming, not-yet-settled words render in Dim Text and brighten to Primary Text when cleanup settles them. The \"pending\" signal is done with colour alone: no italics, no spinners.",
+        "section": "typography"
+      },
+      {
+        "name": "The Machine Values Rule",
+        "body": "Monospace is for machine notation only: accelerators, timestamps, counts, the version numeral, the dictionary and prompt textareas, `code` and `kbd`. Prose is never mono. The hotkey fields' placeholders (\"Click, then press…\") render in the body face even though the field itself is mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Surface Shadow Rule",
+        "body": "No blurred drop shadow on any surface, card, key, pill or dialog, ever. The shadow vocabulary above is the complete list of sanctioned `box-shadow` uses, and none of them is elevation: the coral bloom is light coming from a tiny dot, and the rest are 0-blur rings or a 1px lip that hug their own border and cast nothing.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Solid Ground Rule",
+        "body": "Text never sits on translucency over the desktop. The bar is solid Bar Ink, framed windows are painted Bar Ink before load, and in-window washes are safe because solid ink sits beneath them.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Keys Keep Their Slots Rule",
+        "body": "Keys disable and fade but never leave the row; the row never reflows.",
+        "section": "components"
+      },
+      {
+        "name": "The Filled Dot Contract",
+        "body": "The filled, pulsing coral dot, the moving waveform and the running timer together mean \"audio is being captured right now\". Mic warm-up is a pulsing hollow coral ring, and paused is a steady hollow ring. Never show the filled dot before samples actually flow. When reduced motion stops the pulse, the warming ring dims to 55% instead.",
+        "section": "components"
+      }
     ],
     "dos": [
-      "Do keep every surface under text solid; every window is opaque Bar Ink (#18181b) — the overlay by its own paint, framed windows via INK_COLOR in main/windows.js, kept in sync with --ink.",
-      "Do reserve Coral Voice (#fb4d5c) for the dictation itself — capture dot, waveform, dictation progress — plus only the two Capture Exception moments (a hotkey field mid-capture; the wizard's mini-bar demo). Keep WAVE_COLOR in overlay.js in sync with --accent.",
-      "Do use the filled-white grammar (Done key, Save / Get started pill, switch-on track, radio core, download fill) for the single strongest action, the chosen state, or the app talking about itself.",
-      "Do keep keys in their slots across all states — disable and fade, never remove or reflow.",
-      "Do honor the Filled Dot Contract: filled pulsing coral dot only while samples flow; pulsing hollow ring for warm-up (a 55%-dim ring when reduced motion stills the pulse); steady hollow ring for paused.",
-      "Do extend hit areas invisibly (::before halos to ~42px; radios and segments stretched over their whole row) instead of enlarging painted controls.",
-      "Do set machine values in mono (accelerators, timestamps, version, dictionary/prompt textareas) and keep prose — including the hotkey fields' placeholders — in the body face."
+      "Do keep every surface under text solid: every window is opaque Bar Ink (#090b0c dark, #ffffff light), and `INK_COLORS` in `main/windows.js` stays in sync with `--ink`.",
+      "Do reserve Coral Voice for the dictation itself (capture dot, waveform, dictation progress, countdown) and the two Capture Exception moments, and declare it only as `--accent` in `tokens.css`.",
+      "Do use teal for the primary action and the checked state, Focus Teal for rings, and Chart Orange only for the Usage bars.",
+      "Do show Settings as six job pages, one at a time, chosen from the rail. Each page opens with its page head, leads with the controls people come to change, and folds the rest into \"More options\".",
+      "Do build settings groups as a 14.5px group title over an inset list card whose rows are divided by seams, with the label and hint on the left and the control on the right, stacking below 600px.",
+      "Do apply changes as they are made and report them on the one header save line. Keep an invalid list's last good value and say \"Not applied — …\" under the field.",
+      "Do keep search filtering rows in place across every page, with match counts on the rail.",
+      "Do keep each wayfinding hue on its rail glyph and page-title glyph across all states.",
+      "Do keep keys in their slots across all states: disable and fade, never remove or reflow.",
+      "Do honour the Filled Dot Contract.",
+      "Do extend hit areas invisibly (`::before` halos, radios stretched over their row) instead of enlarging painted controls.",
+      "Do set machine values in mono and keep prose, including the hotkey placeholders, in the body face."
     ],
     "donts": [
-      "Don't put blurred or offset drop shadows on any surface, key, or pill; the sanctioned exceptions are the recording dot's coral bloom (and its wizard-demo miniature) and 0-blur focus/capture rings, which are outline-equivalents, not elevation.",
-      "Don't use green or red beyond miniature status signals (8px overlay dots, one-line settings status text) — except the Destructive Hover Exception on the discard key and button.danger pills, red on hover only.",
-      "Don't reintroduce the hardware metaphor: no tape reels, lamps, legends, labels-under-keys, or eject glyphs; the retired Tape Transport and On-Air Lamp systems are historical notes only and may not resurface on any surface.",
-      "Don't spend coral outside the voice and the two Capture Exception moments; a third non-overlay coral use is a defect, not a precedent.",
-      "Don't make chrome text larger than the transcript (15px) on the bar, or larger than the 16px window title on framed windows; the words stay the biggest thing in the system.",
-      "Don't hide sections behind tabs on the settings page; the page is one scrolling column and the index is a map, not a shuffle."
+      "Don't put a blurred drop shadow on any surface, key, pill or dialog. The only sanctioned `box-shadow` uses are the ones in the Shadow Vocabulary.",
+      "Don't use green or red beyond miniature status signals, except the Destructive Hover Exception, which is red on hover only.",
+      "Don't spend coral outside the voice and the two Capture Exception moments. A third coral use in a framed window is a defect, not a precedent.",
+      "Don't add a third settings hue family, or bring the wayfinding or consequence hues to the overlay, the wizard or the other windows.",
+      "Don't add a Save button or a commit footer to Settings.",
+      "Don't write a colour literal outside `renderer/tokens.css`, add a token to one palette only, or animate the switch between palettes.",
+      "Don't make chrome text larger than the transcript (15px) on the bar, or larger than the 16px window title in framed windows.",
+      "Don't reintroduce the hardware metaphor: no tape reels, lamps, labels under keys or eject glyphs."
     ]
   }
 }

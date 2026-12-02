@@ -355,8 +355,8 @@ function updateDownloadCopy() {
       ? " Optional cleanup keeps downloading in the background; dictation works with raw transcripts until it is ready."
       : cleanupNeedsRestart()
         ? " Optional cleanup didn't finish downloading; Finish setup retries it in the background, and dictation works with raw transcripts until it is ready."
-        : " Optional cleanup is not downloaded; dictations use raw transcripts. Download or retry it in Settings → Cleanup.") : "") : later
-    ? "Dictation won't work until you download speech in Settings → Speech-to-text. Cleanup is optional; without it you get raw transcripts."
+        : " Optional cleanup is not downloaded; dictations use raw transcripts. Download or retry it in Settings → Models.") : "") : later
+    ? "Dictation won't work until you download speech in Settings → Models. Cleanup is optional; without it you get raw transcripts."
     : speech.phase === "failed"
       ? "Retry the speech download to enable dictation, or choose Download later and get speech in Settings."
       : "Speech is downloading. Finish setup when it is ready; optional cleanup follows, and dictation works without cleanup.";

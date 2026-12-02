@@ -104,7 +104,7 @@ test("settings controls keep authored colors above non-text contrast minimums", 
 });
 
 test("the Appearance select offers exactly system, light and dark (#348)", () => {
-  const select = html.match(/<select id="appearance">([\s\S]*?)<\/select>/);
+  const select = html.match(/<select id="appearance"[^>]*>([\s\S]*?)<\/select>/);
   assert.ok(select, "settings.html must have <select id=\"appearance\">");
   const values = [...select[1].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
   // The first option is what a fresh profile shows: the "system" default.
@@ -169,9 +169,9 @@ test("each section's aria-labelledby points at its own existing legend", () => {
   assert.deepStrictEqual(broken, [], `mislabelled sections: ${broken.join(", ")}`);
 });
 
-test("the always-visible History section stays live (no active-tab guard)", () => {
-  // Every section renders at once now, so renderHistory must run at init and
-  // unconditionally on history:changed — a re-added "only when the History
+test("History stays live while its page is hidden (no active-page guard)", () => {
+  // History renders whether or not Activity is showing, so renderHistory must
+  // run at init and unconditionally on history:changed — a re-added "only when the History
   // tab is active" guard (the old model's shape) would leave the list stale
   // for the whole session. Pins the call sites, not renderHistory itself.
   const normalized = js.replace(/\s+/g, " ");
@@ -603,7 +603,7 @@ for (const [page, source] of [["settings", js], ["wizard", wizardJs]]) {
 // The save button's request, not just collect(): main reconciles shared
 // fields against `baseline` (main/ipc.js commitSettings), so a save that drops
 // it silently lets a stale form value overwrite a tray change.
-test("the Settings save button sends { settings, baseline }", () => {
+test("a Settings save sends { settings, baseline }", () => {
   assert.match(js, /earheart\.invoke\("settings:save", \{ settings: current, baseline \}\)/);
 });
 
@@ -774,15 +774,29 @@ test("a coupled hotkey rollback gets a neutral save banner", () => {
   assert.strictEqual(context.hotkeySaveMessage(ok, bad), "Saved, but the pause hotkey could not be registered");
 });
 
-test("Live transcript is its own section, between General and Speech-to-text", () => {
-  // The index order is the page order; the live-preview toggle is what you see
-  // first while dictating, so it sits ahead of the engine settings.
-  const order = [...html.matchAll(/<section id="tab-([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order.slice(0, 3), ["general", "live", "stt"]);
+test("Settings is six job pages, Dictation first, listed in the rail in page order", () => {
+  // The rail order is the page order; Dictation (hotkey, where the text
+  // goes, the live transcript) is what people come to change most, so it
+  // opens first.
+  const order = [...html.matchAll(/<section id="tab-([a-z]+)"[^>]*class="panel/g)].map((m) => m[1]);
+  assert.deepStrictEqual(order, ["dictation", "sound", "models", "words", "activity", "system"]);
   const navOrder = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(navOrder, order, "the index must list sections in page order");
-  const live = html.slice(html.indexOf('<section id="tab-live"'), html.indexOf('<section id="tab-stt"'));
-  assert.match(live, /id="stt-live-preview"/, "the live-preview toggle belongs to the Live transcript section");
+  assert.deepStrictEqual(navOrder, order, "the rail must list pages in page order");
+  // Only the first page shows before settings.js runs; the rest wait hidden.
+  for (const name of order.slice(1)) assert.match(html, new RegExp(`<section id="tab-${name}"[^>]*\\shidden`), name);
+  const dictation = html.slice(html.indexOf('<section id="tab-dictation"'), html.indexOf('<section id="tab-sound"'));
+  for (const id of ["hotkey", "activation-mode", "output-single-line", "stt-live-preview"]) {
+    assert.match(dictation, new RegExp(`id="${id}"`), `${id} belongs on the Dictation page`);
+  }
+  // Every section name main sends (windows.openSettings) still lands somewhere.
+  const places = js.slice(js.indexOf("const SECTION_PLACES"), js.indexOf("function openSection"));
+  for (const section of ["general", "live", "stt", "cleanup", "snippets", "history", "usage", "advanced"]) {
+    const entry = places.match(new RegExp(`\\b${section}: \\[([^\\]]+)\\]`));
+    assert.ok(entry, `SECTION_PLACES must map ${section}`);
+    const [page, anchor] = entry[1].split(",").map((v) => v.trim().replace(/"/g, ""));
+    assert.ok(order.includes(page), `${section} → ${page} must be a page`);
+    if (anchor) assert.ok(htmlIds.has(anchor), `${section} → #${anchor} must exist`);
+  }
 });
 
 test("the cleanup Test connection row lives inside the external-engine fields", () => {
@@ -790,8 +804,8 @@ test("the cleanup Test connection row lives inside the external-engine fields", 
   // fields instead of needing its own toggle in syncEngine.
   const start = html.indexOf('<div id="cleanup-external-fields">');
   const row = html.indexOf('id="cleanup-test-row"');
-  const builtinCardEnd = html.indexOf('>Cleanup style</div>');
-  assert.ok(start !== -1 && row > start && row < builtinCardEnd);
+  const cleanupGroupEnd = html.indexOf('id="runtime-card"');
+  assert.ok(start !== -1 && row > start && row < cleanupGroupEnd);
 });
 
 // A hotkey that failed to register at launch must be visible the moment
@@ -811,28 +825,51 @@ test("the init IIFE renders the hotkey registration status before other awaits",
   );
 });
 
-test("Save writes the hotkey rows through the shared status renderer", () => {
-  const save = js.slice(js.indexOf('saveButton.addEventListener("click"'), js.indexOf("/* ---------- connection tests"));
+test("a save writes the hotkey rows through the shared status renderer", () => {
+  const save = js.slice(js.indexOf("async function saveSettings()"));
   assert.match(save, /renderHotkeyStatus\(/);
   assert.doesNotMatch(save, /hotkeyStatus\.textContent|pauseHotkeyStatus\.textContent/);
 });
 
-// #298: a window that closed itself after Save read as a crash. Save must keep
-// Settings open; only the footer's Close button invokes settings:close.
-test("Save never closes Settings; the footer's Close button does", () => {
-  const save = js.slice(js.indexOf("async function saveSettings()"), js.indexOf("/* ---------- connection tests"));
-  assert.ok(save.length > 0, "saveSettings must exist");
-  assert.doesNotMatch(save, /settings:close/, "Save must not close the window");
-  const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0] ?? "";
-  assert.match(footer, /<button id="close"[^>]*>Close<\/button>\s*<button id="save" class="primary"[^>]*>Save<\/button>/);
-  assert.match(js, /\$\("close"\)\.addEventListener\("click", \(\) => earheart\.invoke\("settings:close"\)\)/);
-  assert.equal(js.match(/settings:close/g).length, 1, "only the Close button closes Settings");
-  // With the window staying open, a failed Save's clear-timer must not wipe
-  // the next Save's "Saved".
-  // \r?\n: Windows checkouts carry CRLF.
-  assert.match(save, /^async function saveSettings\(\) \{\r?\n  const save = \$\("save-status"\);\r?\n  clearTimeout\(saveStatusTimer\);/);
-  assert.match(save, /saveStatusTimer = setTimeout\(/);
-  assert.doesNotMatch(save.replace(/saveStatusTimer = setTimeout\(/g, ""), /\bsetTimeout\(/);
+// Changes apply as they are made: no Save or Close button, and nothing in
+// the page closes the window (#298: a window that closed itself read as a
+// crash). The OS frame closes it.
+test("changes apply live: no Save or Close button, and the page never closes Settings", () => {
+  assert.doesNotMatch(html, /id="save"|id="close"|<footer>/);
+  assert.doesNotMatch(js, /settings:close/);
+  assert.match(html, /<p id="save-status" class="status save-line" role="status" aria-live="polite">/);
+  // Every interaction compares the form with what was last sent and
+  // schedules a save; leaving a text field or closing the window flushes it.
+  const live = js.slice(js.indexOf("/* ---------- live apply"));
+  assert.match(live, /for \(const type of \["input", "change", "click", "keyup"\]\)/);
+  assert.match(live, /document\.addEventListener\("focusout"/);
+  assert.match(live, /window\.addEventListener\("beforeunload"/);
+  // One save at a time; a change made meanwhile waits for it.
+  assert.match(live, /if \(saving\) \{\s*saveQueued = true;/);
+  // What the window opened with is not a change.
+  const init = js.slice(js.lastIndexOf("(async () =>"));
+  assert.ok(init.indexOf("lastSent = formSignature();") < init.indexOf("formReady = true;"));
+});
+
+// A list that doesn't parse, or a model still to download, never blocks the
+// rest of a save: it goes as the last good value and says so.
+test("invalid lists and missing models hold their last good value instead of blocking the save", () => {
+  const save = js.slice(js.indexOf("async function saveSettings()"));
+  const lists = js.slice(js.indexOf("function holdUnparsedLists"), js.indexOf("function holdMissingModels"));
+  assert.match(lists, /next\.cleanup\.aliases = current\.cleanup\.aliases;/);
+  assert.match(lists, /next\.cleanup\.dictionary = current\.cleanup\.dictionary;/);
+  assert.match(js, /next\[model\.kind\]\.builtin = \{ \.\.\.next\[model\.kind\]\.builtin, model: current\[model\.kind\]\.builtin\.model \};/);
+  // The save and the close-time send hold back the same things.
+  for (const fn of ["saveSettings", "sendBeforeClosing"]) {
+    const body = js.slice(js.indexOf(`function ${fn}(`));
+    assert.match(body.slice(0, body.indexOf("\n}\n")), /holdUnparsedLists\(next\)/, fn);
+  }
+  assert.match(save, /for \(const model of starting\) downloadThenSwitch\(model\);/);
+  // A switch that failed is held, not restarted by an unrelated save.
+  assert.match(js, /failedSwitches\.add\(key\);/);
+  for (const id of ["cleanup-aliases-error", "cleanup-dictionary-error"]) {
+    assert.match(html, new RegExp(`<p id="${id}" class="status err" role="alert" hidden></p>`), id);
+  }
 });
 
 // The Performance limits: the HTML min/max are the ranges, but nothing binds
@@ -1022,15 +1059,16 @@ test("every id usage-stats.js references exists in settings.html", () => {
   for (const id of ["usage-enabled", "typing-wpm", "usage-off-hint"]) assert.ok(js.includes(`$("${id}")`), id);
 });
 
-test("usage-stats.js loads before settings.js, and the Usage section sits between History and Advanced", () => {
+test("usage-stats.js loads before settings.js, and Usage follows History on the Activity page", () => {
   const own = html.indexOf('src="settings.js"');
   const usage = html.indexOf('src="usage-stats.js"');
   assert.ok(usage !== -1 && usage < own);
-  const order = [...html.matchAll(/<section id="tab-([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order.slice(order.indexOf("history"), order.indexOf("history") + 3), ["history", "usage", "advanced"]);
-  // A new section takes its own wayfinding hue (DESIGN.md).
-  assert.ok(definesRule('[data-tab="usage"] .tab-icon'));
-  assert.match(tokensCss, /--section-usage:\s*#[0-9a-f]{6}/);
+  const activity = html.slice(html.indexOf('<section id="tab-activity"'), html.indexOf('<section id="tab-system"'));
+  assert.ok(activity.indexOf('id="group-history"') !== -1);
+  assert.ok(activity.indexOf('id="group-history"') < activity.indexOf('id="group-usage"'));
+  // Each page takes its own wayfinding hue (DESIGN.md).
+  assert.ok(definesRule('[data-tab="activity"] .tab-icon'));
+  assert.match(tokensCss, /--section-activity:\s*#[0-9a-f]{6}/);
 });
 
 test("the Usage section never parses text as HTML and uses no colour literals", () => {
@@ -1092,13 +1130,13 @@ test("the Usage figures say the time saved is an estimate against the stated bas
   assert.match(html, /Estimate: typing these words at <span id="usage-baseline">40<\/span> WPM, minus the time you spent speaking them\. Not measured\./);
 });
 
-test("snippets.js loads before settings.js, and the Snippets section sits between Cleanup and History (#334)", () => {
+test("snippets.js loads before settings.js, and Snippets sit on the Words page (#334)", () => {
   assert.ok(html.indexOf('src="aliases.js"') < html.indexOf('src="snippets.js"'), "snippets.js needs aliases.js's aliasKey");
   assert.ok(html.indexOf('src="snippets.js"') < html.indexOf('src="settings.js"'));
-  const order = [...html.matchAll(/<section id="tab-([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order.slice(order.indexOf("cleanup"), order.indexOf("cleanup") + 3), ["cleanup", "snippets", "history"]);
-  assert.ok(definesRule('[data-tab="snippets"] .tab-icon'));
-  assert.match(tokensCss, /--section-snippets:\s*#[0-9a-f]{6}/);
+  const words = html.slice(html.indexOf('<section id="tab-words"'), html.indexOf('<section id="tab-activity"'));
+  assert.match(words, /id="group-snippets"/);
+  assert.ok(definesRule('[data-tab="words"] .tab-icon'));
+  assert.match(tokensCss, /--section-words:\s*#[0-9a-f]{6}/);
   // Every tag button inserts a tag the renderer knows.
   const { SNIPPET_TAGS } = require("../renderer/snippets");
   const buttons = [...html.matchAll(/data-snippet-tag="([a-z]+)"/g)].map((m) => m[1]);

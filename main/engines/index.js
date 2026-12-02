@@ -141,7 +141,7 @@ async function ensureStt(modelId) {
   if (family) {
     throw new Error(
       `"${model.label || modelId}" is a ${family} model, which Earheart can't run. ` +
-        "Remove it in Settings → Speech-to-text and add a Parakeet or Whisper model instead."
+        "Remove it in Settings → Models and add a Parakeet or Whisper model instead."
     );
   }
   if (!manager.isInstalled(modelsDir(), model)) {

@@ -5,7 +5,7 @@ a chat site, an email composer, a terminal, a coding agent. This is separate
 from the cleanup style (Verbatim / Clean / Polished), which decides *how much*
 the cleanup edits. Formatting decides *capitalization and punctuation* only.
 
-Settings → Cleanup → **Formatting by destination** holds a default style and a
+Settings → Words → **Formatting by destination** holds a default style and a
 list of rules.
 
 ## Styles

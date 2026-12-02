@@ -250,7 +250,7 @@ function registerSettingsIpc(deps, hooks) {
       // under the API key fields. Status only — never a key or ciphertext.
       keyStorage: settings.keyStorage(),
       // A new default system prompt this user hasn't decided on yet, if any
-      // (settings.cleanupPromptOffer): Settings → Cleanup offers it.
+      // (settings.cleanupPromptOffer): Settings → Words → System prompt offers it.
       promptOffer: settings.cleanupPromptOffer(cfg),
       // Formatting styles for the destination rules (#336): id/label/hint.
       formattingStyles: FORMATTING_STYLES.map(({ id, label, hint }) => ({ id, label, hint })),
@@ -369,19 +369,13 @@ function registerSettingsIpc(deps, hooks) {
     return response;
   });
 
-  // Close the settings window: the footer's Close button. Save never closes it
-  // (#298), so the saved result stays readable.
-  ipcMain.handle("settings:close", () => {
-    windows.closeSettings();
-  });
-
-  // Settings → Advanced: re-run the setup wizard on demand. The wizard
+  // Settings → System → Help: re-run the setup wizard on demand. The wizard
   // itself doesn't change anything until it is completed.
   ipcMain.handle("wizard:open", () => {
     windows.openWizard();
   });
 
-  // Settings → General: report whether auto-paste is allowed, and which
+  // Settings → Dictation: report whether auto-paste is allowed, and which
   // permission blocks it, so the UI can re-check silently.
   ipcMain.handle("permissions:accessibility-check", () => deliver.checkPastePermissions());
 

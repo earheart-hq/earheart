@@ -87,7 +87,7 @@ function createCommandSession(deps) {
 
   function applyState() {
     if (!cmd || cmd.output === null) return { ok: false, reason: null };
-    if (!cmd.config.allowApply) return { ok: false, reason: "Apply is turned off in Settings → Commands. Copy the result instead." };
+    if (!cmd.config.allowApply) return { ok: false, reason: "Apply is turned off in Settings → Dictation → Voice commands. Copy the result instead." };
     if (!cmd.target) return { ok: false, reason: cmd.targetNote || "This window can't be identified, so the result can only be copied." };
     return { ok: true };
   }

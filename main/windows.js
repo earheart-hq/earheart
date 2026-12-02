@@ -529,7 +529,7 @@ function restorePaletteCaller(win) {
 }
 
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
-  const destination = ["general", "live", "stt", "cleanup", "history", "usage", "advanced"].includes(section) ? section : undefined;
+  const destination = ["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(section) ? section : undefined;
   const historyDestination = destination === "history" && typeof historyQuery === "string"
     ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) } : {};
   const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };

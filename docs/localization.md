@@ -1,7 +1,7 @@
 # Localization
 
-Earheart's interface language is a setting of its own (**Settings → General →
-Language**, stored as top-level `uiLanguage`: `"system"` or a locale tag). It is
+Earheart's interface language is a setting of its own (**Settings → System →
+Interface language**, stored as top-level `uiLanguage`: `"system"` or a locale tag). It is
 independent of the dictation language (`stt.language`): changing it never
 touches speech recognition, cleanup prompts, vocabulary, aliases or stored
 transcripts.

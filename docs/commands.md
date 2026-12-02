@@ -9,7 +9,7 @@ prompt still says the transcript is dictated speech, never instructions, and
 nothing you say in a normal dictation is run as one. A command only starts from
 its own entry points:
 
-- the **Voice command hotkey** (Settings → General → Voice commands; unset by
+- the **Voice command hotkey** (Settings → Dictation → Voice commands; unset by
   default)
 - the tray item **Voice command…**
 - `earheart --command` (bind it in your desktop settings where global hotkeys
@@ -67,9 +67,9 @@ unchanged target.
 
 - **Local (default).** Selection and instruction stay on this computer. The
   local engine borrows the Cleanup model, so it must be downloaded (Settings →
-  Cleanup). A long selection grows the model's context up to its limit; beyond
+  Models). A long selection grows the model's context up to its limit; beyond
   that the command fails before generating.
-- **Remote (explicit).** Settings → General → Voice commands → *A remote
+- **Remote (explicit).** Settings → Dictation → Voice commands → *A remote
   service I name here*. Your **selected text and what you say** are sent to
   that service, and only to it: there is no fallback to the Cleanup or
   Speech-to-text service. Requests use the same transport and plain-language
@@ -112,7 +112,7 @@ the card shows exactly what was read.
 
 ## Settings
 
-Settings → General → Voice commands: the hotkey, the writing model (this
+Settings → Dictation → Voice commands: the hotkey, the writing model (this
 computer, or a remote service with URL, key and model), and **Let me replace the
 selection from the result card** (turn off for Copy only). The output length and
 timeout live in `settings.json` under `commands` (`maxOutputTokens` 64–8192,
