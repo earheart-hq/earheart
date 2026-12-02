@@ -25,6 +25,8 @@ const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const pipelinePath = require.resolve("../main/pipeline");
 const recordingsPath = require.resolve("../main/recordings");
 const dir = path.dirname(pipelinePath);
+const dictationDir = path.join(dir, "dictation");
+const dictationPaths = fs.readdirSync(dictationDir).filter((f) => f.endsWith(".js")).map((f) => path.join(dictationDir, f));
 const resolveFrom = (spec) => require.resolve(spec, { paths: [dir] });
 
 // Load main/pipeline.js against fakes for everything it pulls in. `engines` and
@@ -59,13 +61,15 @@ function loadPipelineWith({ engines, settings, overrides = {} }) {
   for (const [spec, stub] of Object.entries(overrides)) stubs[resolveFrom(spec)] = stub;
 
   // main/recordings.js holds the History and electron it was loaded with (and
-  // its store), so each pipeline gets its own copy, bound to these stubs.
-  return withStubs(stubs, [pipelinePath, recordingsPath], () => require(pipelinePath));
+  // its store), so each pipeline gets its own copy, bound to these stubs. So
+  // does every piece of the pipeline under main/dictation/: each requires its
+  // neighbours at load, so each is loaded afresh against these stubs too.
+  return withStubs(stubs, [pipelinePath, recordingsPath, ...dictationPaths], () => require(pipelinePath));
 }
 
 const MINUTES = 2;
 const WINDOW_MS = MINUTES * 60 * 1000;
-const RETRY_MS = 15000; // must match IDLE_UNLOAD_RETRY_MS in main/pipeline.js
+const RETRY_MS = 15000; // must match IDLE_UNLOAD_RETRY_MS in main/dictation/idle-eviction.js
 
 // A settings fake whose idle window the test can change mid-run, as a real save
 // would. Everything else is whatever the pipeline happens to read.
@@ -271,6 +275,7 @@ function dictationRig({
     settingsEvents: [],
     settingsPayloads: [],
     overlaySent: [],
+    overlayDetached: [],
     hidden: 0,
     cleanCancels: 0,
     lastStart: null,
@@ -347,6 +352,9 @@ function dictationRig({
                 if (event === "did-finish-load") loading(fn);
                 if (event === "did-fail-load") loading.fail?.(fn);
               },
+              // Detaching is recorded, not enforced: a test can still fire a
+              // callback the pipeline let go of, as a leaked one would fire.
+              removeListener: (event) => log.overlayDetached.push(event),
             },
           };
         },
@@ -1837,6 +1845,194 @@ test("pipeline: a retry runs once its overlay finishes loading, and a failed loa
   assert.ok(rig.log.overlaySent.includes("pipeline:take-released"), "the overlay hears the take went");
 });
 
+// Audit M4: whichever of did-finish-load / did-fail-load fires, the other used
+// to stay attached. A retry whose load failed then ran on the overlay's NEXT
+// load (a renderer crash reload minutes later) and pasted the held take into
+// whatever app had focus by then.
+test("pipeline: a retry whose overlay load failed never runs on a later load", async () => {
+  const stt = flakyStt();
+  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  await rig.dictate(speechWav(5));
+  let finishLoad;
+  let failLoad;
+  const loading = (fn) => { finishLoad = fn; };
+  loading.fail = (fn) => { failLoad = fn; };
+  rig.overlayLoading(loading);
+  assert.strictEqual(rig.pipeline.retryFailedTake(), true);
+  failLoad();
+  rig.overlayLoading(null);
+  stt.down = false;
+  // Later: the overlay reloads (a renderer crash) and that load finishes.
+  finishLoad();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.deepStrictEqual(rig.log.delivered, [], "nothing pasted behind the user's back");
+  assert.ok(rig.pipeline.getFailedTake(), "the take is still held for a deliberate retry");
+  assert.ok(rig.log.overlayDetached.includes("did-finish-load"), "the failed load let go of its finish listener");
+  assert.strictEqual(await retried(rig), true);
+  assert.deepStrictEqual(rig.log.delivered, ["the whole explanation"]);
+});
+
+test("pipeline: a finished overlay load lets go of its fail listener", () => {
+  const rig = dictationRig({ transcribe: async () => "unused" });
+  let finishLoad;
+  let failLoad;
+  const loading = (fn) => { finishLoad = fn; };
+  loading.fail = (fn) => { failLoad = fn; };
+  rig.overlayLoading(loading);
+  rig.pipeline.toggle();
+  rig.overlayLoading(null);
+  finishLoad();
+  assert.ok(rig.log.overlaySent.includes("record:start"));
+  assert.ok(rig.log.overlayDetached.includes("did-fail-load"));
+  // A stray failure afterwards (the next navigation) can't end this take.
+  failLoad();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  rig.pipeline.cancel();
+});
+
+// Audit M4: a dictation waiting on a loading overlay had no did-fail-load path
+// at all, so a failed load left the app in "recording" with no overlay: the
+// hotkey sent record:stop into nothing and the grabs and ducking stayed held.
+test("pipeline: a failed overlay load ends the take instead of stranding it in recording", () => {
+  const rig = dictationRig({ transcribe: async () => "unused" });
+  const states = [];
+  rig.pipeline.onStateChange((state) => states.push(state));
+  let failLoad;
+  const loading = () => {};
+  loading.fail = (fn) => { failLoad = fn; };
+  rig.overlayLoading(loading);
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  failLoad();
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.deepStrictEqual(states, ["recording", "idle"]);
+  assert.ok(!rig.log.overlaySent.includes("record:start"), "nothing was sent into the failed page");
+  // The overlay can't show a card, so a system notice says what happened.
+  assert.strictEqual(rig.log.notifications.length, 1);
+  assert.match(rig.log.notifications[0].title, /recording/i);
+  // The next press starts afresh.
+  rig.overlayLoading(null);
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  assert.ok(rig.log.overlaySent.includes("record:start"));
+  rig.pipeline.cancel();
+});
+
+// A stop pressed while the overlay is still loading used to be sent into the
+// loading page and lost, so recording began after the user had stopped it.
+// Nothing has been recorded yet, so the take is simply called off.
+test("pipeline: a stop before the overlay has loaded calls the take off", () => {
+  const rig = dictationRig({ transcribe: async () => "unused" });
+  let finishLoad;
+  rig.overlayLoading((fn) => { finishLoad = fn; });
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  rig.pipeline.toggle(); // stop, before the overlay is ready
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  rig.overlayLoading(null);
+  finishLoad();
+  assert.ok(!rig.log.overlaySent.includes("record:start"), "the recording never starts afterwards");
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+});
+
+test("pipeline: a failed overlay load ends a command take with an error", () => {
+  const rig = dictationRig({ transcribe: async () => "unused" });
+  const ends = [];
+  let failLoad;
+  const loading = () => {};
+  loading.fail = (fn) => { failLoad = fn; };
+  rig.overlayLoading(loading);
+  const sid = rig.pipeline.startCommandRecording({ onTranscript() {}, onEnd: (...args) => ends.push(args) });
+  failLoad();
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.deepStrictEqual(ends.map(([s, reason]) => [s, reason]), [[sid, "error"]]);
+});
+
+// Audit M5: record:stop was the only thing sent, and only the overlay's answer
+// brought the app back. A renderer that hangs without crashing left it in
+// "recording" (grabs held, audio ducked) until the user found tray → Cancel.
+const STOP_WATCHDOG_MS = 15000; // must match the pipeline's stop watchdog
+
+test("pipeline: a stop the overlay never answers is abandoned with an error", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rig = dictationRig({ engine: "remote", transcribe: async () => "too late" });
+  rig.pipeline.toggle();
+  const sid = rig.log.lastStart.sid;
+  rig.pipeline.toggle(); // stop
+  assert.strictEqual(rig.pipeline.getState(), "recording", "waiting for the overlay's answer");
+  t.mock.timers.tick(STOP_WATCHDOG_MS - 1);
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  t.mock.timers.tick(1);
+  assert.strictEqual(rig.pipeline.getState(), "idle");
+  assert.ok(rig.log.overlaySent.includes("record:cancel"), "the overlay is told to let go of the mic");
+  assert.ok(rig.log.statuses.includes("error"));
+  assert.strictEqual(rig.log.notifications.length, 1, "a hung overlay may not show its card");
+  // A late answer from the hung renderer is stale.
+  rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
+  assert.strictEqual(rig.log.transcribe.length, 0);
+  // And the hotkey works again.
+  rig.pipeline.toggle();
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  rig.pipeline.cancel();
+});
+
+test("pipeline: the stop watchdog ends a command take with an error", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rig = dictationRig({ engine: "remote", transcribe: async () => "unused" });
+  const ends = [];
+  const sid = rig.pipeline.startCommandRecording({ onTranscript() {}, onEnd: (...args) => ends.push(args) });
+  rig.pipeline.stopRecording();
+  t.mock.timers.tick(STOP_WATCHDOG_MS);
+  assert.deepStrictEqual(ends.map(([s, reason]) => [s, reason]), [[sid, "error"]]);
+});
+
+test("pipeline: an answered stop disarms the watchdog, however long processing takes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let finish;
+  const rig = dictationRig({
+    engine: "remote",
+    transcribe: () => new Promise((resolve) => { finish = resolve; }),
+  });
+  rig.pipeline.toggle();
+  const sid = rig.log.lastStart.sid;
+  rig.pipeline.toggle(); // stop
+  rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(rig.pipeline.getState(), "processing");
+  t.mock.timers.tick(STOP_WATCHDOG_MS * 2);
+  assert.strictEqual(rig.pipeline.getState(), "processing", "a slow transcription is not a hung overlay");
+  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  finish("slow words");
+  await idle;
+  assert.deepStrictEqual(rig.log.delivered, ["slow words"]);
+  assert.ok(!rig.log.overlaySent.includes("record:cancel"));
+
+  // The overlay's other answers disarm it too.
+  for (const answer of ["record:cancelled", "record:error"]) {
+    rig.pipeline.toggle();
+    rig.pipeline.toggle();
+    rig.handlers[answer]({}, { sid: rig.log.lastStart.sid, message: "mic gone" });
+    assert.strictEqual(rig.pipeline.getState(), "idle");
+    rig.pipeline.toggle(); // the next take must not be cut short by the old timer
+    t.mock.timers.tick(STOP_WATCHDOG_MS);
+    assert.strictEqual(rig.pipeline.getState(), "recording", `after ${answer}`);
+    rig.pipeline.cancel();
+  }
+});
+
+test("pipeline: pressing stop again doesn't push the watchdog back", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rig = dictationRig({ engine: "remote", transcribe: async () => "unused" });
+  rig.pipeline.toggle();
+  rig.pipeline.toggle(); // stop
+  t.mock.timers.tick(STOP_WATCHDOG_MS - 1);
+  rig.pipeline.toggle(); // impatient second press
+  assert.strictEqual(rig.pipeline.getState(), "recording");
+  t.mock.timers.tick(1);
+  assert.strictEqual(rig.pipeline.getState(), "idle", "the first stop's deadline holds");
+});
+
 test("pipeline: discard releases the held take, from the overlay or earheart --discard", async () => {
   const stt = flakyStt();
   const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
@@ -2589,7 +2785,7 @@ test("pipeline: only a delivered dictation counts — retranscribe and the live 
     const count = (source.match(/usage\.record\(/g) || []).length;
     if (count) callers.push([String(file), count]);
   }
-  assert.deepStrictEqual(callers, [["pipeline.js", 1]]);
+  assert.deepStrictEqual(callers, [[path.join("dictation", "process-take.js"), 1]]);
 });
 
 test("pipeline: a take is counted only once its delivery has finished", async () => {

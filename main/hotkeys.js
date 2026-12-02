@@ -395,6 +395,20 @@ function commandHotkeyClash(cfg, key) {
   return slot ? usedBy(slot.id, key) : null;
 }
 
+/**
+ * A warning for a voice command hotkey that is allowed but costs something,
+ * or null. Plain Enter is not refused while Enter-to-stop is on: that grab is
+ * held only during a take and yields to any configured Enter (armEnter), so
+ * the command key binds and Enter-to-stop is what goes quiet.
+ * @param {Record<string, any>} cfg
+ * @param {string} key
+ * @returns {string | null}
+ */
+function commandHotkeyNotice(cfg, key) {
+  if (!cfg?.enterToStop || !sameAccelerator(key, "Enter")) return null;
+  return "Enter-to-stop is skipped while the voice command hotkey is Enter.";
+}
+
 // The optional palette slot never takes part in a handoff: it may not take any
 // key another slot holds or asks for (an idle discard key included), and no
 // slot may take the key it holds. So it is its own one-slot transaction, and a
@@ -827,4 +841,5 @@ module.exports = {
   unregisterAll,
   sameAccelerator,
   commandHotkeyClash,
+  commandHotkeyNotice,
 };

@@ -132,7 +132,8 @@ entry, not to a dictation:
   `safeStorage`.
 - `main/recordings.js` decides when audio is kept, runs pruning and export,
   and holds the retranscriber.
-- `main/pipeline.js` keeps a dictation's audio after `history.add` and wires
+- `main/dictation/process-take.js` keeps a dictation's audio after `history.add`;
+  `main/dictation/retranscribe.js` wires
   `retranscribe()` to the engines without delivery.
 - `main/ipc.js` handles `history:audio-get`, `history:audio-export`,
   `history:retranscribe`, `recordings:status` and `recordings:clear`, which

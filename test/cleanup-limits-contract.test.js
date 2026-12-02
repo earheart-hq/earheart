@@ -104,7 +104,7 @@ test("every cleanup call in main/ passes the max dictation length", () => {
     calls += [...text.matchAll(ENTRY)].length;
     for (const m of missingLimits(text)) missing.push(`${path.relative(MAIN, file)}:${m.line} ${m.ref}`);
   }
-  assert.deepStrictEqual(missing, [], "pass cleanupLimits() (main/pipeline.js) or { maxRecordingSeconds }");
+  assert.deepStrictEqual(missing, [], "pass cleanupLimits() (main/dictation/cleanup-readiness.js) or { maxRecordingSeconds }");
   // The guard is live: the pipeline's and IPC's cleanup calls are all seen.
   assert.ok(calls >= 5, `expected the known cleanup call sites, saw ${calls}`);
 });
