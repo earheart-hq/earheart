@@ -2049,13 +2049,13 @@ test("transcribe/clean reject early on an already-aborted signal without touchin
 
   await assert.rejects(
     () => facade.transcribe(Buffer.from("wav"), STT_CFG, AbortSignal.abort()),
-    /abort/i
+    { code: "CANCELLED", message: "aborted" }
   );
   assert.strictEqual(stt.calls.length, 0, "no STT worker request for a pre-aborted transcribe");
 
   await assert.rejects(
     () => facade.clean("hello", CLEANUP_CFG, AbortSignal.abort()),
-    /abort/i
+    { code: "CANCELLED", message: "aborted" }
   );
   assert.strictEqual(cleanup.calls.length, 0, "no cleanup worker request for a pre-aborted clean");
 });
@@ -2295,7 +2295,7 @@ test("engines cleanup snapshots each selected model and cancellation reaches a c
   const cfg = { builtin: { model: registry.DEFAULT_CLEANUP_MODEL }, style: "clean" };
   const controller = new AbortController();
   const pending = facade.clean("hello", cfg, controller.signal);
-  const rejected = assert.rejects(pending, /abort/);
+  const rejected = assert.rejects(pending, { code: "CANCELLED", message: "aborted" });
   cfg.builtin.model = "changed-after-submission";
   controller.abort();
   const clean = requests.find((request) => request.type === "clean");
@@ -2767,7 +2767,7 @@ test("engines.transform refuses an empty reply and a missing model", async () =>
   await assert.rejects(facade.transform({ instruction: "x" }, {}, undefined, { cleanupModelId: "no-such-model" }));
   const aborted = new AbortController();
   aborted.abort();
-  await assert.rejects(facade.transform({ instruction: "x" }, {}, aborted.signal, opts), /aborted/);
+  await assert.rejects(facade.transform({ instruction: "x" }, {}, aborted.signal, opts), { code: "CANCELLED", message: "aborted" });
 });
 
 test("engines.transform cancels only its own worker operation", async () => {
@@ -2786,7 +2786,7 @@ test("engines.transform cancels only its own worker operation", async () => {
   const operationId = requests.find((r) => r.type === "transform").args.operationId;
   assert.deepStrictEqual(requests.find((r) => r.type === "cancel-clean").args, { operationId });
   release("late");
-  await assert.rejects(pending, /aborted/);
+  await assert.rejects(pending, { code: "CANCELLED", message: "aborted" });
 });
 
 /* ---------------- removing a model a worker holds ---------------- */

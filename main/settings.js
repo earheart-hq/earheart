@@ -708,6 +708,37 @@ function get() {
   return clone(load());
 }
 
+// Read-only view for hot paths (#427 L2): every take, live-preview chunk and
+// cleanup call reads settings, and get() deep-copies the whole config —
+// prompt, snippets, custom models — each time. peek() hands out one deeply
+// frozen copy, made once per saved state and replaced (never changed) by the
+// next save, so a reader can hold on to it for a whole take.
+//
+// get() stays the editable copy: callers edit its result and pass it to
+// save(), and no main-process file runs in strict mode, so a write to a frozen
+// object would be silently dropped there rather than throw. A caller that only
+// reads, on a path that runs often, uses peek(); anything that edits uses get().
+let snapshot = null;
+let snapshotOf = null;
+
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function peek() {
+  const current = load();
+  // Before init() load() merges afresh on every call, so nothing is reused.
+  if (current !== snapshotOf) {
+    snapshot = deepFreeze(clone(current));
+    snapshotOf = current;
+  }
+  return snapshot;
+}
+
 // Listeners told after every successful save, with detached `previous` and
 // `current` snapshots. One registration covers every writer (forms, tray,
 // updater, overlay drag, model handlers), so a new writer can't forget to tell
@@ -749,6 +780,7 @@ function isFirstRun() {
 module.exports = {
   init,
   get,
+  peek,
   save,
   sealKeys,
   onChanged,

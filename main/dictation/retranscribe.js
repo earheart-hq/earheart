@@ -10,6 +10,7 @@ const recordings = require("../recordings");
 const windows = require("../windows");
 const logger = require("../util/logger");
 const { withRetry } = require("../util/retry");
+const { cancelledError } = require("../util/cancelled");
 const { transcribeChunked } = require("../chunked-decode");
 const { expandTranscript } = require("../text-expansions");
 const { transcribeRemoteTake } = require("./transcribe");
@@ -22,7 +23,7 @@ async function transcribeKept(wav, sttCfg, signal) {
   const stale = () => signal.aborted;
   if (sttCfg.engine !== "builtin") {
     const result = await transcribeRemoteTake(wav, sttCfg, signal, stale);
-    if (result.stale) throw new Error("cancelled");
+    if (result.stale) throw cancelledError("cancelled");
     return { text: result.text, partial: false };
   }
   await withRetry(() => engines.ensureStt(sttCfg.builtin.model), { stale });
@@ -32,7 +33,7 @@ async function transcribeKept(wav, sttCfg, signal) {
     stale,
     log: logger,
   });
-  if (result.stale) throw new Error("cancelled");
+  if (result.stale) throw cancelledError("cancelled");
   return { text: result.text, partial: result.partial };
 }
 
@@ -63,7 +64,7 @@ async function cleanKept(raw, settingsCfg, signal) {
     finish,
     stale: () => signal.aborted,
   });
-  if (expansion?.stale) throw new Error("cancelled");
+  if (expansion?.stale) throw cancelledError("cancelled");
   if (expansion) return expansion;
   const { text, cleaned } = await cleanOne(raw);
   return { text: finish(text), cleaned };

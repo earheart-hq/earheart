@@ -73,10 +73,25 @@ const RETRY_MS = 15000; // must match IDLE_UNLOAD_RETRY_MS in main/dictation/idl
 
 // A settings fake whose idle window the test can change mid-run, as a real save
 // would. Everything else is whatever the pipeline happens to read.
+// Like settings.peek(), a deeply frozen copy of the current value (#427 L2), so
+// a pipeline write to what it reads fails here as it would in the app; the
+// test itself keeps editing `value` as a save would replace it.
+function frozenCopy(value) {
+  const deepFreeze = (v) => {
+    if (v && typeof v === "object") {
+      for (const key of Object.keys(v)) deepFreeze(v[key]);
+      Object.freeze(v);
+    }
+    return v;
+  };
+  return deepFreeze(structuredClone(value));
+}
+
 function fakeSettings(minutes = MINUTES) {
   const value = { engines: { idleUnloadMinutes: minutes } };
   return {
     get: () => value,
+    peek: () => frozenCopy(value),
     set idleUnloadMinutes(m) {
       value.engines.idleUnloadMinutes = m;
     },
@@ -256,6 +271,10 @@ function dictationRig({
   detector = { supported: false, detect: async () => ({ supported: false, app: null, host: null }) },
   // The system clipboard a snippet's {{clipboard}} tag reads (#334).
   clipboardText = "",
+  // settings.peek() hands out a deeply frozen snapshot (#427 L2). By default the
+  // rig hands out `cfg` itself, so a test can plant odd values (a throwing
+  // getter) and check identity; true hands out a frozen copy per read instead.
+  frozenSettings = false,
 } = {}) {
   const clipboardState = { text: clipboardText, reads: 0 };
   const saved = []; // the History list, newest first, with the ids add() returned
@@ -316,7 +335,7 @@ function dictationRig({
       getSttReadiness: (sttCfg) => sttReadiness(sttCfg),
       getCleanupReadiness: (cfg) => cleanupReadiness(cfg),
     },
-    settings: { get: () => cfg },
+    settings: { get: () => cfg, peek: () => (frozenSettings ? frozenCopy(cfg) : cfg) },
     overrides: {
       "./context-detector": { createContextDetector: () => detector },
       electron: {
@@ -1493,6 +1512,40 @@ test("pipeline: a broken snapshot decodes the whole recording and does not reuse
   assert.strictEqual(rig.log.history[0].incomplete, undefined);
 });
 
+// A step between "processing" and the take's try/finally that throws (here the
+// take's formatting, whose destination lookup hands back something unreadable)
+// must still end the take: back to idle with an error card, never stuck in
+// "processing" where the hotkey is ignored, and no unhandled rejection.
+test("pipeline: a take whose setup throws still returns to idle and shows the error", async () => {
+  // Only the first take's lookup is unreadable; the next take is a normal one.
+  let lookups = 0;
+  const detector = {
+    supported: true,
+    detect: async () => (lookups++ === 0 ? { get app() { throw new Error("unreadable destination"); } } : { app: null }),
+  };
+  const rig = dictationRig({ detector, transcribe: async () => "never decoded" });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    rig.pipeline.toggle();
+    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+    const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
+    assert.strictEqual(outcome, "idle", `the take is left in "${rig.pipeline.getState()}"`);
+    assert.ok(rig.log.statuses.includes("error"), "the failure is shown on the overlay");
+    assert.deepStrictEqual(rig.log.delivered, []);
+    assert.ok(rig.log.logs.some(([level, label]) => level === "error" && label === "pipeline failed:"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(unhandled, []);
+    rig.pipeline.toggle();
+    assert.strictEqual(rig.pipeline.getState(), "recording", "the next press records again");
+    rig.pipeline.cancel();
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
 test("pipeline: an empty or stale audio:captured payload is ignored, not thrown", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   rig.pipeline.toggle();
@@ -1592,15 +1645,40 @@ test("pipeline: cleanup warm-up failures are logged without blocking recording",
   rig.pipeline.cancel();
 });
 
-for (const error of [new Error("cleanup cancelled"), Object.assign(new Error("aborted"), { name: "AbortError" })]) {
-  test(`pipeline: expected warm-up cancellation stays quiet (${error.name})`, async () => {
+// Told apart by code or AbortError, not by wording (the messages here are not
+// the ones the engines use).
+for (const error of [
+  Object.assign(new Error("cleanup operation stopped"), { code: "CLEANUP_CANCELLED" }),
+  Object.assign(new Error("request stopped"), { code: "CANCELLED" }),
+  Object.assign(new Error("aborted"), { name: "AbortError" }),
+]) {
+  test(`pipeline: expected warm-up cancellation stays quiet (${error.name}: ${error.message})`, async () => {
     const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw error; } });
     rig.pipeline.toggle();
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
     rig.pipeline.cancel();
   });
+
+  test(`pipeline: a cancelled background warm-up after a download stays quiet (${error.name}: ${error.message})`, async () => {
+    const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw error; } });
+    rig.cfg.cleanup.builtin = { model: "fresh" };
+    rig.pipeline.onCleanupDownloaded("fresh");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(rig.log.warmups, ["cleanup"], "the idle reconcile primed the new model");
+    assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
+  });
 }
+
+test("pipeline: a failed background warm-up after a download is logged", async () => {
+  const err = new Error("model load failed");
+  const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw err; } });
+  rig.cfg.cleanup.builtin = { model: "fresh" };
+  rig.pipeline.onCleanupDownloaded("fresh");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(rig.log.logs.some(([level, label, , error]) =>
+    level === "warn" && label === "cleanup warm-up failed:" && error === err));
+});
 
 test("pipeline: missing optional cleanup bypasses phases and calls, retaining raw history with one notice per launch", async () => {
   let calls = 0;
@@ -3321,4 +3399,32 @@ test("pipeline: a retranscription expands snippets exactly as a dictation does (
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   assert.strictEqual(res.retry.text, dictated.log.delivered[0]);
   assert.strictEqual(res.retry.raw, "please send my address air heart");
+});
+
+// #427 L2: the take reads settings through peek(), a deeply frozen snapshot.
+// Nothing on its path (snippets, cleanup, aliases, History, usage, the cleanup
+// warm-up) may write to what it read: a dropped write or a
+// TypeError swallowed into a warning would change what the user gets.
+test("pipeline: a whole take runs on frozen settings without writing to them", async () => {
+  const seen = [];
+  const rig = dictationRig({
+    cleanup: true,
+    frozenSettings: true,
+    transcribe: async () => "please send my address air heart then sign off",
+    clean: async (words, cleanupCfg) => {
+      assert.ok(Object.isFrozen(cleanupCfg.aliases), "the take's cleanup settings come from the snapshot");
+      seen.push(words);
+      return `<${words}>`;
+    },
+  });
+  rig.cfg.snippets = SNIPPETS;
+  rig.cfg.cleanup.aliases = ALIASES;
+  await rig.dictate(speechWav(1));
+  assert.deepStrictEqual(seen, ["please send", "air heart then"]);
+  assert.strictEqual(rig.log.delivered.length, 1);
+  assert.ok(rig.log.delivered[0].includes("Earheart then"), rig.log.delivered[0]);
+  assert.strictEqual(rig.log.usage.length, 1);
+  assert.strictEqual(rig.log.history.length, 1);
+  assert.deepStrictEqual(rig.log.logs, [], "no warning or error: nothing failed on a frozen read");
+  assert.deepStrictEqual(rig.cfg.cleanup.aliases, ALIASES);
 });
