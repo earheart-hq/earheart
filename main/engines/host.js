@@ -47,6 +47,16 @@ function engineError(message, code, extra) {
   return Object.assign(new Error(message), { code }, extra);
 }
 
+// The error a worker reported, rebuilt with the `code` and `name` it sent
+// (engine-worker.js reply); anything that isn't a string is left out.
+function workerError(msg) {
+  /** @type {Error & { code?: string }} */
+  const err = new Error(msg.error || "engine error");
+  if (typeof msg.code === "string") err.code = msg.code;
+  if (typeof msg.name === "string") err.name = msg.name;
+  return err;
+}
+
 // How much of the worker's stderr to keep for the exit log. Native runtimes
 // print their last words there (llama.cpp and ONNX Runtime errors), and a
 // packaged app has no console to read them from.
@@ -168,7 +178,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
       }
       pending.delete(msg.id);
       if (msg.ok) entry.resolve(msg.result);
-      else entry.reject(new Error(msg.error || "engine error"));
+      else entry.reject(workerError(msg));
     });
     proc.on("exit", (code) => {
       if (child !== proc) return; // stop() already handled this one

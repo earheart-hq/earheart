@@ -382,6 +382,27 @@ test("host: failures carry stable codes, and a worker exit keeps its exit code",
   await assert.rejects(failed, (err) => err.message === "STT model not loaded" && err.code === undefined);
 });
 
+test("host: a worker-reported error keeps its code and name across the process boundary", async () => {
+  // Callers classify a failure by err.code / err.name (a cancelled cleanup is
+  // an AbortError, a cut-off transform TRANSFORM_TRUNCATED), not by matching
+  // the English message, so both have to survive the trip.
+  const { child, host } = setup();
+  const failed = host.request("clean", {});
+  child.emit("message", {
+    id: child.sent[0].id, ok: false, error: "cleanup cancelled", code: "CLEANUP_CANCELLED", name: "AbortError",
+  });
+  await assert.rejects(failed, (err) => {
+    assert.strictEqual(err.message, "cleanup cancelled");
+    assert.strictEqual(err.code, "CLEANUP_CANCELLED");
+    assert.strictEqual(err.name, "AbortError");
+    return true;
+  });
+  // Only strings are taken: a malformed field can't become an engine code.
+  const odd = host.request("clean", {});
+  child.emit("message", { id: child.sent[1].id, ok: false, error: "x", code: { evil: 1 }, name: 7 });
+  await assert.rejects(odd, (err) => err.code === undefined && err.name === "Error");
+});
+
 test("the loadcheck deadline covers Metal init on the macOS CI runner with headroom", () => {
   // scripts/engine-smoke.js and --engine-check share it. Measured: 34.9 s for
   // getLlama({ gpu: "metal" }) on macos-latest (llama.cpp v0.5.0 compiles its

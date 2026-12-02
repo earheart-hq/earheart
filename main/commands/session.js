@@ -21,12 +21,18 @@ const {
   MAX_INSTRUCTION_CHARS,
   TRANSFORM_TRUNCATED_MESSAGE,
   TRANSFORM_EMPTY_MESSAGE,
+  transformError,
 } = require("../util/transform-turn");
 
 const BUSY = new Set(["capturing", "recording", "transcribing", "transforming", "applying"]);
 
+// By name and code first (the engine worker sends both); the messages are a
+// fallback for errors thrown without them.
 const isAbort = (err) =>
-  err?.name === "AbortError" || err?.message === "aborted" || err?.message === "cleanup cancelled";
+  err?.name === "AbortError" ||
+  err?.code === "CLEANUP_CANCELLED" ||
+  err?.message === "aborted" ||
+  err?.message === "cleanup cancelled";
 
 /** How a transform error is shown and whether another try could help. */
 function classify(err, { timedOut, timeoutMs }) {
@@ -37,8 +43,12 @@ function classify(err, { timedOut, timeoutMs }) {
     return { kind: "failed", message: "The command was interrupted. Retry when dictation has finished." };
   }
   const message = String(err?.message || "The command failed");
-  if (message === TRANSFORM_TRUNCATED_MESSAGE) return { kind: "truncated", message };
-  if (message === TRANSFORM_EMPTY_MESSAGE) return { kind: "empty", message: "The model returned no text" };
+  if (err?.code === "TRANSFORM_TRUNCATED" || message === TRANSFORM_TRUNCATED_MESSAGE) {
+    return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
+  }
+  if (err?.code === "TRANSFORM_EMPTY" || message === TRANSFORM_EMPTY_MESSAGE) {
+    return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
+  }
   if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message };
   return { kind: "failed", message };
 }
@@ -277,7 +287,7 @@ function createCommandSession(deps) {
       const text = await deps.transform({ instruction: c.instruction, selection: c.selection }, signal);
       // A cancel, a retry or a newer command got here first: this result is dead.
       if (cmd !== c || c.run !== token || signal.aborted) return;
-      if (typeof text !== "string" || text.trim() === "") throw new Error(TRANSFORM_EMPTY_MESSAGE);
+      if (typeof text !== "string" || text.trim() === "") throw transformError("TRANSFORM_EMPTY");
       log.info(`command ${c.id}: result ready`);
       set({ phase: "ready", output: text });
     } catch (err) {

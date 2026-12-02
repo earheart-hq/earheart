@@ -219,6 +219,23 @@ test("cleanup worker: targeted cancellation reaches active generation and releas
   assert.deepEqual(w.events.filter((event) => event.startsWith("prompt:")), ["prompt:A", "prompt:B"]);
 });
 
+test("cleanup worker: a cancelled op replies with a code and AbortError name, not just text", async () => {
+  const promptGate = deferred();
+  const promptStarted = deferred();
+  const w = worker({ promptGate, promptStarted });
+  const active = w.send("clean", { ...turn("A"), operationId: 7 });
+  await promptStarted.promise;
+  const queued = w.send("clean", { ...turn("B"), operationId: 8 });
+  await w.send("cancel-clean", { operationId: 8 });
+  promptGate.resolve();
+  assert.equal((await active).ok, true);
+  const cancelled = await queued;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.error, "cleanup cancelled", "the message stays as callers know it");
+  assert.equal(cancelled.code, "CLEANUP_CANCELLED");
+  assert.equal(cancelled.name, "AbortError");
+});
+
 test("cleanup worker: model switches wait for active prefill to finish", async () => {
   const preloadGate = deferred();
   const preloadStarted = deferred();
@@ -458,6 +475,7 @@ test("transform: hitting the output cap is an error, never a partial result", as
   const reply = await w.send("transform", command("A"));
   assert.equal(reply.ok, false);
   assert.match(reply.error, /length limit/);
+  assert.equal(reply.code, "TRANSFORM_TRUNCATED");
 });
 
 test("transform: an empty or whitespace-only reply is an error", async () => {
@@ -466,6 +484,7 @@ test("transform: an empty or whitespace-only reply is an error", async () => {
     const reply = await w.send("transform", command("A"));
     assert.equal(reply.ok, false);
     assert.match(reply.error, /returned no text/);
+    assert.equal(reply.code, "TRANSFORM_EMPTY");
   }
 });
 
