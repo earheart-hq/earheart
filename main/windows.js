@@ -57,12 +57,32 @@ let overlayHideTimer = null;
 let overlayPinned = false; // update prompt holds the card on screen
 let overlayRendererReloading = false;
 let pendingOverlayStatus = null;
+// Told when the overlay's renderer dies. Kept here, not per window: the
+// pipeline recreates the overlay without arguments.
+let overlayRendererGone = null;
+// Renderer crashes inside the last OVERLAY_CRASH_WINDOW_MS. Past
+// OVERLAY_CRASH_BURST of them the reload waits, so a renderer that dies on
+// load (a GPU driver bug) can't spin the CPU in a reload loop.
+const OVERLAY_CRASH_WINDOW_MS = 60 * 1000;
+const OVERLAY_CRASH_BURST = 3;
+const OVERLAY_CRASH_BACKOFF_MS = 30 * 1000;
+let overlayCrashes = [];
+let overlayReloadTimer = null;
 // The wake event (#353) whose all-Spaces re-join could not run when it fired,
 // because a dictation was in progress or the card was on screen. The next show
 // performs it while the window is still hidden. See rejoinOverlayAfterWake().
 let overlayWakeRejoin = null;
 
 const alive = (win) => Boolean(win && !win.isDestroyed());
+
+// Load a page without leaving a floating promise: a window closed or
+// re-navigated mid-load rejects with ERR_ABORTED, which would otherwise end
+// up as an unhandled rejection in the log, hiding a real load failure.
+function loadPage(win, role, file, options) {
+  Promise.resolve(win.loadFile(path.join(RENDERER, file), options)).catch((err) =>
+    logger.warn(`${role} window: page load failed: ${err?.message || err}`)
+  );
+}
 
 // Every app window goes through here: the same preload with this window's role
 // (preload.js gives each role only the IPC channels its page uses; the role
@@ -212,7 +232,12 @@ function init() {
   ipcMain.on("overlay:drag-end", () => {
     overlayDragOrigin = null;
     if (!overlayCustomPosition) return;
-    settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    try {
+      settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    } catch (err) {
+      // The card stays where it was dragged for this session.
+      logger.warn(`could not save the overlay position: ${err.message}`);
+    }
   });
 
   // The live transcript grows the overlay's content upward (the card stays pinned
@@ -243,6 +268,7 @@ function init() {
 
 /** @param {{onOverlayRendererGone?: () => void}} [opts] called when the overlay's renderer dies, before it reloads */
 function createOverlay({ onOverlayRendererGone } = {}) {
+  if (onOverlayRendererGone) overlayRendererGone = onOverlayRendererGone;
   if (alive(overlayWindow)) return overlayWindow;
   restoreOverlayPosition();
   const { x, y } = overlayPosition();
@@ -289,7 +315,7 @@ function createOverlay({ onOverlayRendererGone } = {}) {
   // re-asserts the bit on every show and depends on this call having stayed on that
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  overlayWindow.loadFile(path.join(RENDERER, "overlay.html"));
+  loadPage(overlayWindow, "overlay", "overlay.html");
   overlayWindow.webContents.on("render-process-gone", () => {
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
@@ -298,18 +324,45 @@ function createOverlay({ onOverlayRendererGone } = {}) {
     overlayRendererReloading = true;
     pendingOverlayStatus = null;
     const win = overlayWindow;
-    onOverlayRendererGone?.();
+    overlayRendererGone?.();
     if (!alive(win)) return;
+    let settled = false;
     win.webContents.once("did-finish-load", () => {
+      if (settled) return;
+      settled = true;
       overlayRendererReloading = false;
       if (!pendingOverlayStatus) return;
       const { channel, payload } = pendingOverlayStatus;
       pendingOverlayStatus = null;
       if (alive(win)) win.webContents.send(channel, payload);
     });
-    win.webContents.reload();
+    // A reload that fails leaves no page to replay into; holding later error
+    // cards for it would swallow every one of them.
+    win.webContents.once("did-fail-load", () => {
+      if (settled) return;
+      settled = true;
+      overlayRendererReloading = false;
+      pendingOverlayStatus = null;
+    });
+    const now = Date.now();
+    overlayCrashes = [...overlayCrashes.filter((at) => now - at < OVERLAY_CRASH_WINDOW_MS), now];
+    if (overlayCrashes.length <= OVERLAY_CRASH_BURST) {
+      win.webContents.reload();
+      return;
+    }
+    if (overlayReloadTimer) return;
+    logger.error(
+      `overlay renderer crashed ${overlayCrashes.length} times in a minute; reloading it in ${OVERLAY_CRASH_BACKOFF_MS / 1000} s`
+    );
+    overlayReloadTimer = setTimeout(() => {
+      overlayReloadTimer = null;
+      if (alive(win)) win.webContents.reload();
+    }, OVERLAY_CRASH_BACKOFF_MS);
+    overlayReloadTimer.unref?.();
   });
   overlayWindow.on("closed", () => {
+    clearTimeout(overlayReloadTimer);
+    overlayReloadTimer = null;
     overlayRendererReloading = false;
     pendingOverlayStatus = null;
     overlayWakeRejoin = null;
@@ -561,7 +614,7 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     ...(fromWizard ? { wizard: "1" } : {}),
     ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
   };
-  const load = (win) => win.loadFile(path.join(RENDERER, "settings.html"), Object.keys(query).length ? { query } : undefined);
+  const load = (win) => loadPage(win, "settings", "settings.html", Object.keys(query).length ? { query } : undefined);
   if (alive(settingsWindow)) {
     if (fromWizard || destination) {
       const target = settingsWindow;
@@ -652,7 +705,7 @@ function openCorrection(entry = null) {
     width: 720, height: 780, minWidth: 520, minHeight: 600,
     title: t("window.correction.title"),
   });
-  correctionWindow.loadFile(path.join(RENDERER, "correction.html"));
+  loadPage(correctionWindow, "correction", "correction.html");
   correctionWindow.on("close", (event) => {
     if (!confirmCorrectionClose()) event.preventDefault();
   });
@@ -729,7 +782,7 @@ function openCommand({ onClosed } = {}) {
     webPreferences: { backgroundThrottling: false },
   });
   commandWindow.setAlwaysOnTop(true, "screen-saver");
-  commandWindow.loadFile(path.join(RENDERER, "command.html"));
+  loadPage(commandWindow, "command", "command.html");
   commandWindow.once("ready-to-show", () => {
     if (alive(commandWindow)) commandWindow.showInactive();
   });
@@ -768,7 +821,7 @@ function openWizard() {
     minHeight: 560,
     title: t("window.wizard.title"),
   });
-  wizardWindow.loadFile(path.join(RENDERER, "wizard.html"));
+  loadPage(wizardWindow, "wizard", "wizard.html");
   wizardWindow.on("closed", () => {
     wizardWindow = null;
   });
@@ -781,12 +834,6 @@ function closeWizard() {
 
 function closeSettings() {
   if (alive(settingsWindow)) settingsWindow.close();
-}
-
-// True when `contents` is the Settings window's own page: the agent:* handlers
-// (#345) accept requests from nowhere else.
-function isSettingsContents(contents) {
-  return alive(settingsWindow) && settingsWindow.webContents === contents;
 }
 
 function sendToSettings(channel, payload) {
@@ -834,7 +881,6 @@ function refreshInk() {
 }
 
 module.exports = {
-  isSettingsContents,
   init,
   INK_COLORS,
   inkColor,

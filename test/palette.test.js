@@ -102,6 +102,11 @@ test("stale availability prevents copying; failed actions remain single-dispatch
   f.win.emit("blur");
   assert.equal(f.palette.isOpen(), false);
 });
+test("every Settings section openSettings accepts can be navigated to, Usage included", async () => {
+  const f = fixture(); f.palette.open(); await f.loaded();
+  await f.palette.execute(f.win.webContents, { id: "nav-usage" });
+  assert.deepEqual(f.destinations, [{ section: "usage" }]);
+});
 test("navigation History and Open History preserve their distinct query semantics", async () => {
   for (const id of ["nav-history", "history-search"]) {
     const f = fixture(); f.palette.open(); await f.loaded();

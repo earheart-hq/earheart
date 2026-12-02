@@ -129,15 +129,21 @@ function transformContextNeed(promptTokens, maxTokens) {
   return promptTokens + maxTokens + TRANSFORM_CONTEXT_SLACK_TOKENS;
 }
 
+// The command output budget's range; settings-schema.js clamps the saved
+// value with the same one.
+const TRANSFORM_MAX_TOKENS = { min: 64, max: 8192, fallback: 1024 };
+
 /** The user's output budget, clamped; a non-number takes the default. */
 function transformMaxTokens(value) {
-  return Number.isFinite(value) ? Math.round(Math.min(8192, Math.max(64, value))) : 1024;
+  const { min, max, fallback } = TRANSFORM_MAX_TOKENS;
+  return Number.isFinite(value) ? Math.round(Math.min(max, Math.max(min, value))) : fallback;
 }
 
 module.exports = {
   MAX_SELECTION_CHARS,
   MAX_INSTRUCTION_CHARS,
   TRANSFORM_TEMPERATURE,
+  TRANSFORM_MAX_TOKENS,
   TRANSFORM_TRUNCATED_MESSAGE,
   TRANSFORM_EMPTY_MESSAGE,
   transformError,

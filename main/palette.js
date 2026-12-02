@@ -3,7 +3,7 @@ const { guardIpc } = require("./ipc-guard");
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
 const NAVIGATION = [
   ["general", "General"], ["live", "Live preview"], ["stt", "Speech-to-text"],
-  ["cleanup", "Cleanup"], ["history", "History"], ["advanced", "Advanced"],
+  ["cleanup", "Cleanup"], ["history", "History"], ["usage", "Usage"], ["advanced", "Advanced"],
 ];
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");
@@ -113,7 +113,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     };
     ipcMain.handle("palette:open", answer(sender => {
       if (!windows.paletteCaller(sender)) throw new Error("Open Commands from Settings.");
-      return { ok: open(), error: "Finish the current dictation before opening Commands." };
+      return open() ? { ok: true } : { ok: false, error: "Finish the current dictation before opening Commands." };
     }));
     ipcMain.handle("palette:query", answer((sender, value) => ({ ok: true, ...query(sender, value) })));
     ipcMain.handle("palette:execute", answer(execute));

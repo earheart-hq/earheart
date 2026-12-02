@@ -8,6 +8,9 @@ const path = require("node:path");
 const logger = require("./util/logger");
 
 let cached = null;
+// The file is there but couldn't be read (EACCES, a lock): it may hold
+// transcripts, so nothing is written over it this session (as in usage.js).
+let readOnly = false;
 
 function historyPath() {
   return path.join(app.getPath("userData"), "history.json");
@@ -68,10 +71,12 @@ function load() {
   if (cached) return cached;
   const file = historyPath();
   let corrupt = false;
+  let droppedRows = false;
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
     if (Array.isArray(parsed)) {
       cached = validEntries(parsed);
+      droppedRows = cached.length < parsed.length;
       if (assignIds(cached)) scheduleFlush();
     } else {
       cached = [];
@@ -80,21 +85,29 @@ function load() {
   } catch (err) {
     cached = [];
     corrupt = err instanceof SyntaxError;
-  }
-  if (corrupt) {
-    let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
-    let suffix = 0;
-    while (fs.existsSync(backup)) {
-      backup = `${file}.corrupt-${Date.now()}-${process.pid}-${++suffix}`;
-    }
-    try {
-      fs.renameSync(file, backup);
-      logger.warn("corrupt history preserved at", backup);
-    } catch (renameErr) {
-      logger.warn("corrupt history backup failed:", renameErr.message);
+    if (!corrupt && err.code !== "ENOENT") {
+      readOnly = true;
+      logger.warn("history unreadable; not saving over it this session:", err.code || err.message);
     }
   }
+  // A file only partly usable is kept whole before the next write drops what
+  // didn't load: moved aside when nothing in it parsed, copied when some rows did.
+  if (corrupt || droppedRows) preserve(file, corrupt ? fs.renameSync : fs.copyFileSync);
   return cached;
+}
+
+function preserve(file, keep) {
+  let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
+  let suffix = 0;
+  while (fs.existsSync(backup)) {
+    backup = `${file}.corrupt-${Date.now()}-${process.pid}-${++suffix}`;
+  }
+  try {
+    keep(file, backup);
+    logger.warn("corrupt history preserved at", backup);
+  } catch (err) {
+    logger.warn("corrupt history backup failed:", err.message);
+  }
 }
 
 // Persistence is deferred one event-loop turn and coalesced: add() returns
@@ -111,6 +124,9 @@ let flushScheduled = false;
 // Replace history.json with `items` through a temp file + rename. Throws on
 // failure, after removing the temp file.
 function writeAtomic(items) {
+  if (readOnly) {
+    throw Object.assign(new Error("history.json could not be read, so it is not written over"), { code: "EREADONLY" });
+  }
   const file = historyPath();
   const tmp = `${file}.${process.pid}.tmp`;
   try {
@@ -156,8 +172,9 @@ function add(entry, cfg) {
   return id;
 }
 
+// A copy: callers only read it, and a copy keeps it that way.
 function list() {
-  return load();
+  return load().slice();
 }
 
 /* ---- Search ---- */
@@ -291,6 +308,7 @@ function clear() {
     }
   }
   cached = [];
+  readOnly = false; // the unreadable file is gone, at the user's request
   // Cancel any pending flush so it can't recreate the file after the delete.
   flushScheduled = false;
   return { ok: true };

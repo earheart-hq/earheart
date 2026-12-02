@@ -749,9 +749,6 @@ function notifyChanged(previous) {
   }
 }
 
-// True until settings are saved for the first time. Used to show the setup
-// wizard exactly once: both finishing and skipping the wizard persist the
-// settings file.
 // The output mode delivery actually performs. Legacy files expressed "paste &
 // keep on clipboard" as paste mode with clipboard restore off, which behaves
 // as paste-copy (main/output/deliver.js restores only for paste + restore).
@@ -761,6 +758,9 @@ function effectiveOutputMode(output) {
   return output.mode === "paste" && !output.restoreClipboard ? "paste-copy" : output.mode;
 }
 
+// True until settings are saved for the first time. Used to show the setup
+// wizard exactly once: both finishing and skipping the wizard persist the
+// settings file.
 function isFirstRun() {
   return !fs.existsSync(settingsPath());
 }

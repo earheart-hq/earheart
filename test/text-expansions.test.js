@@ -1,7 +1,7 @@
 // The matcher and orchestration for spoken snippets (#334).
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { planExpansion, expandTranscript, MAX_EXPANSIONS } = require("../main/text-expansions");
+const { planExpansion, expandTranscript, matcherFor, MAX_EXPANSIONS } = require("../main/text-expansions");
 
 const rec = (id, triggers, content) => ({ id, triggers, content });
 const text = (plan) => plan.segments.map((s) => (s.type === "text" ? `~${s.text}` : `[${s.id}]`)).join("");
@@ -111,4 +111,18 @@ test("expandTranscript: clipboard text is inserted once and not expanded", async
   const snippets = [rec("q", ["quote"], "> {{clipboard}}"), rec("d", ["dee"], "D")];
   const out = await expandTranscript("quote", snippets, { context: { clipboard: "dee {{clipboard}} {{date}}" } });
   assert.strictEqual(out.text, "> dee {{clipboard}} {{date}}");
+});
+
+test("the compiled matcher is reused across settings copies with the same snippets", () => {
+  // settings.get() hands out a fresh deep copy every call, so a cache keyed on
+  // the array's identity never hit and the regex was rebuilt every dictation
+  // (#427 audit 01 L1). Equal content shares a matcher; any edit gets its own.
+  const snippets = [rec("a", ["my address"], "X")];
+  const copy = () => structuredClone(snippets);
+  assert.strictEqual(matcherFor(copy()), matcherFor(copy()));
+  const edited = copy();
+  edited[0].content = "Y";
+  const matcher = matcherFor(edited);
+  assert.notStrictEqual(matcher, matcherFor(copy()));
+  assert.strictEqual(matcher.triggers[0].record.content, "Y", "never a stale record");
 });

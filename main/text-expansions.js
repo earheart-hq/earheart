@@ -26,9 +26,11 @@ const TRAILING_PUNCTUATION = /^[\s.,!?;:…]*$/u;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Compiled matchers are cached per snippets array identity: settings.get()
-// hands out one array until the next save.
-const matchers = new WeakMap();
+// The last compiled matcher, keyed on the snippets' content: settings.get()
+// hands out a fresh copy on every call, so array identity never repeats. The
+// matcher holds the records themselves, so the key covers every field, not
+// just the triggers — an edited snippet never expands to its old content.
+let cached = { key: "", matcher: null };
 
 function buildMatcher(snippets) {
   const triggers = [];
@@ -44,8 +46,9 @@ function buildMatcher(snippets) {
 
 function matcherFor(snippets) {
   if (!Array.isArray(snippets) || snippets.length === 0) return null;
-  if (!matchers.has(snippets)) matchers.set(snippets, buildMatcher(snippets));
-  return matchers.get(snippets);
+  const key = JSON.stringify(snippets);
+  if (cached.key !== key) cached = { key, matcher: buildMatcher(snippets) };
+  return cached.matcher;
 }
 
 // Split `raw` into [{ type: "text", text } | { type: "snippet", id, content }].
@@ -138,4 +141,4 @@ async function expandTranscript(raw, snippets, { context = {}, clean = null, fin
   return { text: parts.join(""), cleaned };
 }
 
-module.exports = { MAX_EXPANSIONS, planExpansion, expandTranscript };
+module.exports = { MAX_EXPANSIONS, planExpansion, expandTranscript, matcherFor };
