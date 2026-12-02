@@ -8,7 +8,8 @@
 //      TEXT (markup in any of them stays inert), with the remote-service
 //      privacy line only for a remote command.
 //   3. Apply and Copy follow the session: a drifted target leaves only Copy and
-//      says why; a good target pastes the RESULT, once, never the instruction.
+//      says why; a good target pastes the RESULT, once, never the instruction;
+//      a failed Copy or a refused Apply shows its error.
 //   4. A failed transform keeps the selection and the instruction on screen
 //      with no Apply and no Copy.
 //   5. Cancel at every stage closes the card; a late result after Cancel never
@@ -75,7 +76,7 @@ app.whenReady().then(async () => {
     windows.init();
 
     // A session over fakes, shown in the real window.
-    const state = { pasted: [], copied: [], focus: { id: "x11:1" }, transform: async () => OUTPUT, remote: false, handlers: null, cancels: 0 };
+    const state = { pasted: [], copied: [], focus: { id: "x11:1" }, transform: async () => OUTPUT, remote: false, handlers: null, cancels: 0, copyFails: false, refuse: false };
     const session = createCommandSession({
       getConfig: () => ({ engine: state.remote ? "remote" : "builtin", timeoutMs: 5000, allowApply: true }),
       selection: { capture: async () => ({ ok: true, text: SELECTION }) },
@@ -88,7 +89,10 @@ app.whenReady().then(async () => {
       startRecording: (handlers) => { state.handlers = handlers; return 7; },
       stopRecording() {},
       cancelRecording: () => { state.cancels++; },
-      writeClipboard: async (text) => { state.copied.push(text); },
+      writeClipboard: async (text) => {
+        if (state.copyFails) throw new Error("clipboard unavailable");
+        state.copied.push(text);
+      },
       paste: async (text) => { state.pasted.push(text); return { method: "paste" }; },
       onView: (view) => { if (view) windows.sendToCommand("command:state", view); else windows.closeCommand(); },
     });
@@ -96,7 +100,8 @@ app.whenReady().then(async () => {
     registerCommandIpc({
       ipcMain: { handle: (channel, fn) => { handlers.set(channel, fn); ipcMain.handle(channel, fn); } },
       session,
-      isCommandSender: windows.isCommandSender,
+      // `refuse` stands in for main refusing the card's own request.
+      isCommandSender: (sender) => !state.refuse && windows.isCommandSender(sender),
       closeWindow: () => windows.closeCommand(),
     });
 
@@ -167,6 +172,23 @@ app.whenReady().then(async () => {
     await sleep(100);
     check("Apply pastes the result exactly once", state.pasted.length === 1 && state.pasted[0] === OUTPUT, JSON.stringify(state.pasted));
     check("the instruction is never pasted", !state.pasted.includes(INSTRUCTION));
+
+    // A failure whose reply carries only an error is shown, never a silent
+    // no-op: a Copy that throws in main, then an Apply main refuses.
+    const notice = 'document.getElementById("notice").hidden ? "" : document.getElementById("notice").textContent';
+    state.copyFails = true;
+    await run('document.getElementById("copy").click()');
+    await waitFor(async () => (await run(notice)) === "The command failed" && await run('!document.getElementById("copy").disabled'), "a failed Copy showed nothing");
+    check("a failed Copy shows its error", true);
+    state.copyFails = false;
+    await session.begin();
+    state.handlers.onTranscript(7, INSTRUCTION);
+    await waitFor(() => run('document.getElementById("output").textContent.length > 0 && !document.getElementById("apply").disabled'), "third result never rendered");
+    state.refuse = true;
+    await run('document.getElementById("apply").click()');
+    await waitFor(async () => (await run(notice)) === REJECTED.error && await run('!document.getElementById("apply").disabled'), "a refused Apply showed nothing");
+    state.refuse = false;
+    check("a refused Apply shows its error and pastes nothing", state.pasted.length === 1);
 
     // ---- 4: a failed transform ----
     state.transform = async () => { throw new Error("The model returned no text"); };

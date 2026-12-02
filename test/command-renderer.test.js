@@ -84,3 +84,93 @@ test("Cancel works while Speak again is waiting for the selection", async (t) =>
   assert.equal(r.calls.cancels, 1);
   assert.equal(r.session.peek(), null);
 });
+
+// The card alone, over a scripted bridge: what a button's reply puts on screen.
+// `reply` answers the action channels; command:state pushes a view.
+function card(reply) {
+  const nodes = new Map();
+  const element = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      hidden: false, disabled: false, textContent: "",
+      addEventListener(_event, fn) { this.click = fn; },
+    });
+    return nodes.get(id);
+  };
+  const listeners = {};
+  vm.runInNewContext(fs.readFileSync(require.resolve("../renderer/command.js"), "utf8"), {
+    document: { getElementById: element },
+    i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
+    earheart: {
+      on: (channel, fn) => { listeners[channel] = fn; },
+      invoke: (channel, payload) => channel === "command:get"
+        ? Promise.resolve({ ok: true, view: null }) : reply(channel, payload),
+    },
+  });
+  const push = (view) => listeners["command:state"](view);
+  const notice = () => (element("notice").hidden ? "" : element("notice").textContent);
+  return { element, push, notice };
+}
+
+const READY = {
+  id: 3, mode: "rewrite", phase: "ready", selection: "old", instruction: "fix it", output: "new",
+  selectionPending: false, remote: false, error: null, captureNote: null, notice: null,
+  applyNote: null, canApply: true, canCopy: true, canRetry: false,
+};
+
+test("a failure that carries only an error is shown, not dropped", async () => {
+  const c = card(async () => ({ ok: false, error: "The command failed" }));
+  c.push(READY);
+  await c.element("copy").click();
+  assert.equal(c.notice(), "The command failed");
+  await c.element("apply").click();
+  assert.equal(c.notice(), "The command failed");
+});
+
+test("a reply's reason is shown even when the view carries no notice", async () => {
+  const c = card(async () => ({ ok: false, blocked: true, reason: "Apply is off" }));
+  c.push(READY);
+  await c.element("apply").click();
+  assert.equal(c.notice(), "Apply is off");
+});
+
+test("a reply with both a reason and an error shows both, once each", async () => {
+  const c = card(async () => ({ ok: false, reason: "Nothing was replaced.", error: "The command failed" }));
+  c.push(READY);
+  await c.element("apply").click();
+  assert.equal(c.notice(), "Nothing was replaced. The command failed");
+  const same = card(async () => ({ ok: false, reason: "Same", error: "Same" }));
+  same.push(READY);
+  await same.element("apply").click();
+  assert.equal(same.notice(), "Same");
+});
+
+test("a rejected request says the action failed", async () => {
+  const c = card(async () => { throw new Error("gone"); });
+  c.push(READY);
+  await c.element("copy").click();
+  assert.equal(c.notice(), "That didn't work. Try again.");
+});
+
+test("a failed Copy replaces an earlier success notice", async () => {
+  const c = card(async () => ({ ok: false, error: "The command failed" }));
+  c.push({ ...READY, notice: "Copied to the clipboard" });
+  await c.element("copy").click();
+  assert.equal(c.notice(), "The command failed");
+});
+
+test("the next view from main clears a reply's error", async () => {
+  const c = card(async () => ({ ok: false, error: "The command failed" }));
+  c.push(READY);
+  await c.element("copy").click();
+  c.push({ ...READY, notice: "Copied to the clipboard" });
+  assert.equal(c.notice(), "Copied to the clipboard");
+  c.push(READY);
+  assert.equal(c.notice(), "");
+});
+
+test("a quiet failure (stale, cancelled) adds no text", async () => {
+  const c = card(async () => ({ ok: false, stale: true }));
+  c.push(READY);
+  await c.element("apply").click();
+  assert.equal(c.notice(), "");
+});

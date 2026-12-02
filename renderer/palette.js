@@ -60,7 +60,11 @@ async function activate() {
     document.getElementById("close").focus();
   }
 }
-async function close() { await earheart.invoke("palette:close"); }
+// A close main refuses answers { ok: false, error }: say so, don't sit there.
+async function close() {
+  const response = await earheart.invoke("palette:close");
+  if (response && !response.ok) status.textContent = response.error;
+}
 document.getElementById("close").addEventListener("click", close);
 search.addEventListener("input", () => { select(-1); refresh(); });
 document.addEventListener("keydown", event => {

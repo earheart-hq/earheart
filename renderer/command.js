@@ -23,6 +23,10 @@ const PHASES = {
 const BUSY = ["capturing", "recording", "transcribing", "transforming", "applying"];
 let view = null;
 let pending = false;
+// What the last button's failed reply said (its reason and/or error). It
+// outlives the redraw that ends the action and gives way to the next view
+// main pushes, so a refusal or a failure is never a silent no-op.
+let replyNote = "";
 
 function show(id, visible) {
   $(id).hidden = !visible;
@@ -50,7 +54,7 @@ function render(next) {
 
   $("error").textContent = view.error ? view.error.message : "";
   show("error", Boolean(view.error));
-  const note = view.notice || view.applyNote || "";
+  const note = replyNote || view.notice || view.applyNote || "";
   $("notice").textContent = note;
   show("notice", Boolean(note));
 
@@ -65,22 +69,26 @@ function render(next) {
   $("cancel").textContent = busy ? i18n.t("command.cancel") : i18n.t("command.close");
 }
 
+// A failed reply's own words: the session's reason, the handler's or the IPC
+// guard's error, or both. A quiet failure (stale, cancelled) has neither.
+/** @param {IpcCommandResult | undefined} result */
+function failureText(result) {
+  if (!result || result.ok !== false) return "";
+  return [...new Set([result.reason, result.error].filter(Boolean))].join(" ");
+}
+
 // Serialize ordinary actions so a double click cannot apply twice. Stop and
 // Cancel must work even while Speak again is waiting for selection capture;
 // those interrupts neither take nor release the ordinary action's guard.
 async function act(call, { interrupt = false } = {}) {
   if (!view || (pending && !interrupt)) return;
   if (!interrupt) pending = true;
+  replyNote = "";
   render(view);
   try {
-    const result = await call({ id: view.id });
-    if (result && result.ok === false && result.reason) {
-      $("notice").textContent = result.reason;
-      show("notice", true);
-    }
+    replyNote = failureText(await call({ id: view.id }));
   } catch {
-    $("notice").textContent = i18n.t("command.actionFailed");
-    show("notice", true);
+    replyNote = i18n.t("command.actionFailed");
   } finally {
     if (!interrupt) pending = false;
     if (view) render(view);
@@ -99,7 +107,10 @@ $("retry").addEventListener("click", () => act((payload) => earheart.invoke("com
 $("copy").addEventListener("click", () => act((payload) => earheart.invoke("command:copy", payload)));
 $("apply").addEventListener("click", () => act((payload) => earheart.invoke("command:apply", payload)));
 
-earheart.on("command:state", render);
+earheart.on("command:state", (next) => {
+  replyNote = "";
+  render(next);
+});
 // A language change re-applies the static copy first, then this redraws the
 // text the card sets itself.
 i18n.onChange(() => { if (view) render(view); });

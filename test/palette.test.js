@@ -155,3 +155,34 @@ test("an action failing after blur releases its reservation without restoring fo
   assert.equal(f.palette.isOpen(), false);
   assert.deepEqual(f.restored, []);
 });
+
+// The palette page (renderer/palette.js) over a minimal DOM and a scripted bridge.
+function palettePage(invoke) {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const node = () => ({
+    textContent: "", disabled: false, listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    setAttribute() {}, removeAttribute() {}, focus() {}, replaceChildren() {}, append() {},
+    querySelectorAll: () => [],
+  });
+  const nodes = { search: node(), results: node(), status: node(), close: node() };
+  const document = { ...node(), hidden: false, getElementById: (id) => nodes[id] ?? null, createElement: node };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../renderer/palette.js"), "utf8"), {
+    document, earheart: { invoke }, setInterval: () => 0,
+    i18n: { t: require("../renderer/i18n").createTranslator().t, onChange: () => () => {} },
+  });
+  return { nodes, document };
+}
+
+test("a refused palette close shows its error instead of doing nothing", async () => {
+  const p = palettePage(async (channel) => channel === "palette:query"
+    ? { ok: true, items: [], notice: "" } : { ok: false, error: "Not available from this window" });
+  await new Promise((resolve) => setImmediate(resolve));
+  await p.nodes.close.listeners.click();
+  assert.equal(p.nodes.status.textContent, "Not available from this window");
+  p.nodes.status.textContent = "";
+  p.document.listeners.keydown({ key: "Escape", target: p.nodes.search, preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.nodes.status.textContent, "Not available from this window");
+});
