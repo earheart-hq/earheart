@@ -47,7 +47,8 @@ const { registerRuntimeIpc } = require("./ipc/runtime");
 
 // Codes of errors whose English message was written for the user at the
 // throw site (a refusal with the way out), so a window shows it as is. Any
-// other failure is worded by error-text.js: keyed text, or the generic text.
+// other failure is worded by error-text.js: keyed text (its CODE_KEYS cover
+// the coded download and Hugging Face failures, translated), or the generic text.
 const USER_FACING_CODES = new Set([
   "MODEL_IN_USE", // engines/index.js
   "MODEL_UNAVAILABLE", // engines/index.js

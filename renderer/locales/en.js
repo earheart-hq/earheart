@@ -203,6 +203,16 @@
     "error.diskSpace": "Not enough free disk space: the download needs about {needed} more and only {available} is free. Free up some space, then try again.",
     "error.diskFull": "The disk filled up during the download. Free up some space, then try again.",
 
+    // Model downloads and Hugging Face lookups (main/engines/model-manager.js,
+    // main/services/hf-models.js), keyed by error code in main/error-text.js.
+    "error.downloadUnreachable": "Couldn't reach the download server. Check your internet connection, then try again.",
+    "error.downloadHttp": "The download server answered with error {status}. Try again later.",
+    "error.downloadChecksum": "A downloaded file didn't match its expected size or checksum, so it was discarded. Try downloading again.",
+    "error.hfGated": "This repository is gated or private — Earheart can only download public models.",
+    "error.hfNotFound": "Model repository not found on Hugging Face. Check the owner/model name.",
+    "error.hfRateLimited": "Hugging Face is limiting requests right now. Wait a few minutes, then try again.",
+    "error.hfHttp": "Hugging Face answered with error {status}. Try again later.",
+
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",

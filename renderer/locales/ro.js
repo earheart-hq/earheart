@@ -171,6 +171,16 @@
     "error.downloadStalled": "Descărcarea nu a mai primit date timp de {seconds} s. Verifică conexiunea, apoi încearcă din nou.",
     "error.diskSpace": "Spațiu liber insuficient pe disc: descărcarea mai are nevoie de aproximativ {needed}, iar liber este doar {available}. Eliberează spațiu, apoi încearcă din nou.",
     "error.diskFull": "Discul s-a umplut în timpul descărcării. Eliberează spațiu, apoi încearcă din nou.",
+
+    // Model downloads and Hugging Face lookups (main/engines/model-manager.js,
+    // main/services/hf-models.js), keyed by error code in main/error-text.js.
+    "error.downloadUnreachable": "Nu s-a putut ajunge la serverul de descărcare. Verifică conexiunea la internet, apoi încearcă din nou.",
+    "error.downloadHttp": "Serverul de descărcare a răspuns cu eroarea {status}. Încearcă din nou mai târziu.",
+    "error.downloadChecksum": "Un fișier descărcat nu corespunde dimensiunii sau sumei de control așteptate, așa că a fost șters. Încearcă din nou descărcarea.",
+    "error.hfGated": "Acest depozit este restricționat sau privat — Earheart poate descărca doar modele publice.",
+    "error.hfNotFound": "Depozitul modelului nu a fost găsit pe Hugging Face. Verifică numele proprietar/model.",
+    "error.hfRateLimited": "Hugging Face limitează cererile în acest moment. Așteaptă câteva minute, apoi încearcă din nou.",
+    "error.hfHttp": "Hugging Face a răspuns cu eroarea {status}. Încearcă din nou mai târziu.",
     "overlay.pause": "Pauză",
     "overlay.resume": "Reia",
     "overlay.dismiss": "Închide",

@@ -124,6 +124,9 @@ ipcMain.handle = (channel, handler) => {
   return registerHandler(channel, handler);
 };
 const engines = require("../main/engines");
+// Download failures as model-manager.js throws them: coded, so windows show
+// their translated text (error-text.js).
+const { downloadError } = require("../main/util/download-guard");
 const { registry } = engines;
 
 // The microphone picker calls getUserMedia on focus; the fake device keeps that
@@ -1647,15 +1650,16 @@ app.whenReady().then(async () => {
       () => downloads.get(`stt:${failedModel}`),
       "failed download did not reach the engine"
     );
-    failedDownload.reject(new Error("offline"));
+    failedDownload.reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for model.onnx: offline"));
     await sleep(150);
     const failedState = await js(`JSON.stringify({
       button: document.querySelector("#stt-model-manage button")?.textContent,
       status: document.querySelector("#stt-model-manage .status")?.textContent,
       announcement: document.getElementById("model-dl-announce").textContent,
     })`).then(JSON.parse);
-    // A raw transfer error is for the log; the row shows the generic text (error-text.js).
-    const failedText = require("../main/i18n").t("error.generic");
+    // The raw transfer error is for the log; the row shows its code's
+    // translated text (error-text.js).
+    const failedText = require("../main/i18n").t("error.downloadUnreachable");
     check(
       "failed downloads retain an error and retry action",
       failedState.button === "Retry download" &&
@@ -2602,21 +2606,21 @@ app.whenReady().then(async () => {
         let callsBefore = downloadCalls.length;
         await run(`document.getElementById("save").click(); true`);
         await waitFor(() => downloadCalls.length > callsBefore, "Save did not start the cleanup download");
-        downloads.get(`cleanup:${saveCleanupModel}`).reject(new Error("checksum mismatch"));
+        downloads.get(`cleanup:${saveCleanupModel}`).reject(downloadError("DOWNLOAD_CHECKSUM", "Checksum mismatch for model.gguf"));
         const failed = await waitFor(
           // The row settles on models:done after its own status refresh.
           () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
           "a failed download never reported Not saved"
         );
-        // The raw transfer error is for the log; the form shows the generic
-        // text (error-text.js).
-        const genericError = require("../main/i18n").t("error.generic");
+        // The raw transfer error is for the log; the form shows its code's
+        // translated text (error-text.js).
+        const checksumError = require("../main/i18n").t("error.downloadChecksum");
         check(
           "a failed Save-triggered download shows the error and saves nothing",
-          failed.save.includes(genericError) && failed.saveClass === "status err" &&
+          failed.save.includes(checksumError) && failed.saveClass === "status err" &&
             !failed.saveDisabled && !saveWin.isDestroyed() &&
             saveCount === savesBefore && savedJson().cleanup.builtin.model === savedCleanup &&
-            failed.row === genericError && failed.buttons.includes("Retry download"),
+            failed.row === checksumError && failed.buttons.includes("Retry download"),
           JSON.stringify(failed)
         );
 
@@ -2684,14 +2688,14 @@ app.whenReady().then(async () => {
           sequence.calls.join() === `stt:${sttTwo},cleanup:${cleanupSwitched}` && sequence.saves === 0,
           JSON.stringify(sequence)
         );
-        downloads.get(`cleanup:${cleanupSwitched}`).reject(new Error("offline"));
+        downloads.get(`cleanup:${cleanupSwitched}`).reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for model.gguf: offline"));
         const failedSecond = await waitFor(
           () => state("cleanup").then((s) => s.save.startsWith("Not saved") && !s.buttons.includes("Cancel") && s),
           "a failed second download never reported Not saved"
         );
         check(
           "a failed second download saves neither model",
-          failedSecond.save.includes(require("../main/i18n").t("error.generic")) && saveCount === savesBefore &&
+          failedSecond.save.includes(require("../main/i18n").t("error.downloadUnreachable")) && saveCount === savesBefore &&
             savedJson().stt.builtin.model === before.stt.builtin.model &&
             savedJson().cleanup.builtin.model === before.cleanup.builtin.model,
           JSON.stringify({ failedSecond, saved: savedJson().stt.builtin.model })

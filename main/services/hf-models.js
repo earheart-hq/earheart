@@ -25,6 +25,11 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 // text, its message going to the log (main/ipc.js).
 const refused = (message) => Object.assign(new Error(message), { code: "HF_REFUSED" });
 
+// A failure Settings words by its code, translated (main/error-text.js):
+// HF_GATED, HF_NOT_FOUND, HF_RATE_LIMITED, or HF_HTTP with `params.status`.
+// The English message is for the log.
+const coded = (code, message, params = {}) => Object.assign(new Error(message), { code, params });
+
 // Where "Browse Hugging Face" sends the user: the model hub narrowed to repos
 // the discoverers below can turn into a working model, trending first.
 //
@@ -127,12 +132,8 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
     : timeout.signal;
   // Our own timer fired (not the caller's signal): report the timeout instead
   // of the error the abort surfaced as.
-  // `authored: false` marks a message that quotes a foreign error: it stays
-  // uncoded, so a window gets the generic text and the log the message.
-  const failure = (message, { authored = true } = {}) => {
-    if (timeout.signal.aborted && !signal?.aborted) return refused("Hugging Face request timed out");
-    return authored ? refused(message) : new Error(message);
-  };
+  const timedOut = () => timeout.signal.aborted && !signal?.aborted;
+  const failure = (message) => refused(timedOut() ? "Hugging Face request timed out" : message);
   // Two catches on purpose: one try around both phases would re-translate the
   // gated / not-found / HTTP status errors thrown between them.
   try {
@@ -143,15 +144,28 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
         headers: { Accept: "application/json" },
       });
     } catch (err) {
-      throw failure(`Could not reach Hugging Face: ${err.message}`, { authored: false });
+      if (timedOut()) throw failure("");
+      // The message quotes the foreign error, so it is for the log; a window
+      // gets the transport text by its key (error-text.js). The caller's own
+      // cancel stays uncoded.
+      const unreachable = new Error(`Could not reach Hugging Face: ${err.message}`, { cause: err });
+      if (signal?.aborted) throw unreachable;
+      throw Object.assign(unreachable, {
+        code: "SERVICE_UNREACHABLE",
+        i18n: { key: "error.serviceUnreachable", params: { host: new URL(url).host } },
+      });
     }
     if (res.status === 401 || res.status === 403) {
-      throw refused(
+      throw coded(
+        "HF_GATED",
         "This repository is gated or private — Earheart can only download public models"
       );
     }
-    if (res.status === 404) throw refused("Model repository not found on Hugging Face");
-    if (!res.ok) throw refused(`Hugging Face returned HTTP ${res.status}`);
+    if (res.status === 404) throw coded("HF_NOT_FOUND", "Model repository not found on Hugging Face");
+    if (res.status === 429) {
+      throw coded("HF_RATE_LIMITED", "Hugging Face returned HTTP 429", { status: 429 });
+    }
+    if (!res.ok) throw coded("HF_HTTP", `Hugging Face returned HTTP ${res.status}`, { status: res.status });
     try {
       const body = await res.json();
       return { body, next: nextLink(res.headers?.get?.("link")) };
@@ -180,7 +194,7 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
     timeoutMs
   );
   if (info.gated) {
-    throw refused("This repository is gated — Earheart can only download public models");
+    throw coded("HF_GATED", "This repository is gated — Earheart can only download public models");
   }
   // The commit everything below is pinned to. Never fall back to the ref or a
   // branch name: a branch can move between listing and download, or between a

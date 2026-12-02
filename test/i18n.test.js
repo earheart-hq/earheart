@@ -331,3 +331,28 @@ test("Romanian (draft catalog): system and override selection, plurals and fallb
   // Dictation settings are not part of the UI catalog.
   assert.ok(!Object.keys(draftRo).some((k) => /^(stt|cleanup)\./.test(k)));
 });
+
+test("every download and Hugging Face error code has its text in every catalog, with the same placeholders", () => {
+  const { describeError } = require("../main/error-text");
+  const keys = {
+    DOWNLOAD_UNREACHABLE: "error.downloadUnreachable",
+    DOWNLOAD_HTTP: "error.downloadHttp",
+    DOWNLOAD_CHECKSUM: "error.downloadChecksum",
+    HF_GATED: "error.hfGated",
+    HF_NOT_FOUND: "error.hfNotFound",
+    HF_RATE_LIMITED: "error.hfRateLimited",
+    HF_HTTP: "error.hfHttp",
+  };
+  const placeholders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  for (const [code, key] of Object.entries(keys)) {
+    for (const [tag, catalog] of Object.entries(catalogs)) {
+      assert.ok(typeof catalog[key] === "string" && catalog[key], `${tag} is missing ${key}`);
+      assert.deepEqual(placeholders(catalog[key]), placeholders(catalogs.en[key]), `${tag}:${key}`);
+    }
+    const text = describeError(Object.assign(new Error("raw"), { code, params: { status: 503 } }));
+    assert.equal(text, core.createTranslator({ locale: "en" }).t(key, { status: "503" }), code);
+  }
+  // A status that isn't a number is not ours: the generic text.
+  const odd = Object.assign(new Error("raw"), { code: "DOWNLOAD_HTTP", params: { status: "<b>" } });
+  assert.equal(describeError(odd), catalogs.en["error.generic"]);
+});

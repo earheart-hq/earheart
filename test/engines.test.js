@@ -3182,3 +3182,58 @@ test("manager.remove deletes the completion marker before the files", async () =
     assert.strictEqual(manager.isInstalled(dir, model), false);
   });
 });
+
+// A failed download names its cause by code, so a window shows specific,
+// translated text (main/error-text.js) and never the raw message.
+test("download failures carry codes that error-text words specifically", async () => {
+  const { describeError } = require("../main/error-text");
+  const { t } = require("../main/i18n");
+  const good = Buffer.from("trustworthy bytes");
+  const { server, base } = await listen((req, res) => {
+    const status = Number(req.url.slice(1));
+    if (status >= 400) {
+      res.statusCode = status;
+      res.end("raw body");
+      return;
+    }
+    res.setHeader("content-length", good.length);
+    res.end(good);
+  });
+  const model = (id, url, extra = {}) => ({
+    kind: "cleanup", id, files: [{ name: "m.gguf", bytes: good.length, url, ...extra }],
+  });
+  try {
+    await withTmp(async (dir) => {
+      for (const status of [503, 404]) {
+        const err = await manager.download(dir, model(`h${status}`, `${base}/${status}`)).catch((e) => e);
+        assert.strictEqual(err.code, "DOWNLOAD_HTTP");
+        assert.strictEqual(err.params.status, status);
+        assert.match(err.message, new RegExp(`HTTP ${status}`), "the log keeps the English detail");
+        assert.strictEqual(describeError(err), t("error.downloadHttp", { status: String(status) }));
+      }
+      const bad = await manager.download(dir, model("bad", `${base}/m`, { sha256: "deadbeef" })).catch((e) => e);
+      assert.strictEqual(bad.code, "DOWNLOAD_CHECKSUM");
+      assert.match(bad.message, /Checksum mismatch for m\.gguf/);
+      assert.strictEqual(describeError(bad), t("error.downloadChecksum"));
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  // Nothing listens on the port any more: the request never leaves.
+  await withTmp(async (dir) => {
+    const err = await manager.download(dir, model("gone", `${base}/m`)).catch((e) => e);
+    assert.strictEqual(err.code, "DOWNLOAD_UNREACHABLE");
+    assert.strictEqual(describeError(err), t("error.downloadUnreachable"));
+  });
+});
+
+test("a cancelled download stays an abort, not an unreachable server", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await withTmp(async (dir) => {
+    const model = { kind: "cleanup", id: "c", files: [{ name: "m.gguf", bytes: 1, url: "http://127.0.0.1:9/m" }] };
+    const err = await manager.download(dir, model, { signal: controller.signal }).catch((e) => e);
+    assert.notStrictEqual(err?.code, "DOWNLOAD_UNREACHABLE");
+    assert.strictEqual(err?.name, "AbortError");
+  });
+});
