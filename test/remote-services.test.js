@@ -393,6 +393,14 @@ test("stripThinking removes reasoning blocks", () => {
   assert.strictEqual(stripThinking("reasoning</THINK>Answer"), "Answer");
   // A paired block before a lone closer: the order of the rules decides this.
   assert.strictEqual(stripThinking("<think>a</think>more reasoning</think>Answer"), "Answer");
+  // R1 reasoning closed, then a second, paired block: both are reasoning.
+  assert.strictEqual(stripThinking("reasoning</think>\n\n<think>more</think>Answer."), "Answer.");
+  assert.strictEqual(stripThinking("a</think><think>b</think>\n<think>c</think>Answer."), "Answer.");
+  // R1 reasoning, then an answer that mentions a pair of tags: the mention stays.
+  assert.strictEqual(
+    stripThinking("reasoning</think>Wrap it in <think> and </think>."),
+    "Wrap it in <think> and </think>."
+  );
 });
 
 test("stripThinking keeps tags the text merely mentions", () => {
