@@ -30,11 +30,13 @@ const {
   cleanupError,
   CLEAN_CONTEXT_MAX,
 } = require("../util/clean-budget");
+const { transformContextNeed, transformError } = require("../util/transform-turn");
 const {
-  transformContextNeed,
-  transformError,
-} = require("../util/transform-turn");
-const { cleanupUserTurn, cleanupTurnPrefix, cleanupSamplingOptions, cleanupChatWrapper } = require("../util/cleanup-turn");
+  cleanupUserTurn,
+  cleanupTurnPrefix,
+  cleanupSamplingOptions,
+  cleanupChatWrapper,
+} = require("../util/cleanup-turn");
 
 const port = process.parentPort;
 
@@ -321,9 +323,7 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
       lastErr = err;
       await disposeCleanup();
       if (gpu !== false) {
-        console.error(
-          `[engine-worker] cleanup load on GPU failed (${err.message}); retrying on CPU`
-        );
+        console.error(`[engine-worker] cleanup load on GPU failed (${err.message}); retrying on CPU`);
         failedOnGpu = true;
         // Release the failed backend (driver and VRAM state) before the CPU
         // retry builds its own.
@@ -547,9 +547,10 @@ async function fitTransformContext(turnTokens, maxTokens) {
   if (need <= available) return;
   let wanted = Math.max(CLEAN_CONTEXT_MIN, 2 ** Math.ceil(Math.log2(need)));
   const trained = llamaModel.trainContextSize;
-  const ceiling = Number.isFinite(trained) && trained > 0
-    ? Math.min(CLEAN_CONTEXT_MAX, 2 ** Math.floor(Math.log2(trained)))
-    : CLEAN_CONTEXT_MAX;
+  const ceiling =
+    Number.isFinite(trained) && trained > 0
+      ? Math.min(CLEAN_CONTEXT_MAX, 2 ** Math.floor(Math.log2(trained)))
+      : CLEAN_CONTEXT_MAX;
   wanted = Math.min(wanted, Math.max(ceiling, available));
   if (need > wanted) {
     throw new Error(
@@ -659,7 +660,7 @@ async function loadcheck() {
     engines.stt = true;
   } catch (err) {
     engines.stt = false;
-    engines.sttError = String((err?.message) || err);
+    engines.sttError = String(err?.message || err);
   }
   try {
     const { getLlama } = await import("node-llama-cpp");
@@ -673,7 +674,7 @@ async function loadcheck() {
     engines.cleanup = true;
   } catch (err) {
     engines.cleanup = false;
-    engines.cleanupError = String((err?.message) || err);
+    engines.cleanupError = String(err?.message || err);
   }
   return engines;
 }

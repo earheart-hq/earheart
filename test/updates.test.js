@@ -79,7 +79,18 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes
 
 function loadUpdates(
   t,
-  { stored, isPackaged = false, dictation = "recording", feedOpts, execImpl, spawnError, verifyMacSignature, realFeedGate = false, guard, shell = {} } = {}
+  {
+    stored,
+    isPackaged = false,
+    dictation = "recording",
+    feedOpts,
+    execImpl,
+    spawnError,
+    verifyMacSignature,
+    realFeedGate = false,
+    guard,
+    shell = {},
+  } = {}
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -246,7 +257,11 @@ test("opening the releases page that fails is logged, not an unhandled rejection
   delete process.env.APPIMAGE;
   const ctx = loadUpdates(t, {
     isPackaged: true,
-    shell: { openExternal: async () => { throw new Error("no browser"); } },
+    shell: {
+      openExternal: async () => {
+        throw new Error("no browser");
+      },
+    },
   });
   const unhandled = [];
   const onUnhandled = (err) => unhandled.push(err);
@@ -257,7 +272,10 @@ test("opening the releases page that fails is logged, not an unhandled rejection
   ctx.updates.startUpdate();
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepStrictEqual(unhandled, []);
-  assert.ok(ctx.logs.warn.some((line) => line.includes("no browser")), "the failure is logged");
+  assert.ok(
+    ctx.logs.warn.some((line) => line.includes("no browser")),
+    "the failure is logged"
+  );
 });
 
 // --- AC4: download and verify against a real file:// feed -----------------
@@ -349,10 +367,10 @@ test("a disk that fills during an update download is reported in plain words", a
   fs.createWriteStream = (file, ...rest) =>
     String(file).endsWith(".part")
       ? new Writable({
-        write(_chunk, _enc, cb) {
-          cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
-        },
-      })
+          write(_chunk, _enc, cb) {
+            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+          },
+        })
       : createWriteStream(file, ...rest);
   t.after(() => {
     fs.createWriteStream = createWriteStream;
@@ -1102,7 +1120,13 @@ test("a confirmation that throws or answers non-true counts as no", POSIX, async
   const appImage = asAppImage(t);
   const ctx = loadUpdates(t, { isPackaged: true });
   appImage(ctx.root);
-  const answers = [() => { throw new Error("dialog failed"); }, () => undefined, () => "yes"];
+  const answers = [
+    () => {
+      throw new Error("dialog failed");
+    },
+    () => undefined,
+    () => "yes",
+  ];
   ctx.updates.init({ confirmInstall: () => answers.shift()() });
   await download(ctx.updates);
 
@@ -1111,7 +1135,10 @@ test("a confirmation that throws or answers non-true counts as no", POSIX, async
   assert.strictEqual(ctx.updates.getState().status, "ready");
   assert.strictEqual(ctx.calls.spawn.length, 0);
   assert.strictEqual(ctx.calls.quit, 0);
-  assert.ok(ctx.logs.warn.some((line) => line.includes("dialog failed")), ctx.logs.warn.join("\n"));
+  assert.ok(
+    ctx.logs.warn.some((line) => line.includes("dialog failed")),
+    ctx.logs.warn.join("\n")
+  );
 });
 
 test("a download that finishes while idle asks before installing straight away", POSIX, async (t) => {

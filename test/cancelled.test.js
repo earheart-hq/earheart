@@ -61,16 +61,20 @@ test("transcribeLive throws a coded cancellation when its signal is aborted", as
   const { encodeWav } = require("../main/util/wav");
   const transcribePath = require.resolve("../main/dictation/transcribe");
   const from = (spec) => require.resolve(spec, { paths: [path.dirname(transcribePath)] });
-  const { transcribeLive } = withStubs({
-    [from("electron")]: { app: { getPath: () => os.tmpdir() } },
-    [from("../windows")]: { sendToOverlay() {} },
-    [from("../engines")]: { restartStt() {} },
-    [from("../services/route")]: { transcribe: async () => "never" },
-    [from("../util/logger")]: { info() {}, warn() {}, error() {} },
-  }, [transcribePath, from("./overlay-bridge")], () => require(transcribePath));
-  const samples = new Int16Array(16000).map((_, i) => (i % 2 ? 8000 : -8000));
-  await assert.rejects(
-    transcribeLive(encodeWav(samples, 16000), { engine: "builtin" }, AbortSignal.abort()),
-    { code: "CANCELLED", message: "aborted" }
+  const { transcribeLive } = withStubs(
+    {
+      [from("electron")]: { app: { getPath: () => os.tmpdir() } },
+      [from("../windows")]: { sendToOverlay() {} },
+      [from("../engines")]: { restartStt() {} },
+      [from("../services/route")]: { transcribe: async () => "never" },
+      [from("../util/logger")]: { info() {}, warn() {}, error() {} },
+    },
+    [transcribePath, from("./overlay-bridge")],
+    () => require(transcribePath)
   );
+  const samples = new Int16Array(16000).map((_, i) => (i % 2 ? 8000 : -8000));
+  await assert.rejects(transcribeLive(encodeWav(samples, 16000), { engine: "builtin" }, AbortSignal.abort()), {
+    code: "CANCELLED",
+    message: "aborted",
+  });
 });

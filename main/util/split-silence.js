@@ -138,11 +138,7 @@ function pauseSpansFromMerged(merged, sampleRate, hop, minPauseSec = MIN_PAUSE_S
 // silence on each side). A quiet run touching the start or end of the buffer
 // separates nothing: not a pause. Each span also carries `parts`: its truly
 // quiet runs, more than one when it absorbed noise.
-function pauseSpans(
-  samples,
-  sampleRate,
-  { minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 } = {}
-) {
+function pauseSpans(samples, sampleRate, { minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
   const { runs, hop } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
   return pauseSpansFromMerged(runs, sampleRate, hop, minPauseSec);
 }
@@ -289,7 +285,9 @@ function splitPoints(
 ) {
   const max = Math.floor(maxSec * sampleRate);
   if (!(max > 0)) throw new Error(`splitPoints: maxSec must be positive (got ${maxSec})`);
-  let pauses = Number.isFinite(minPauseSec) ? pauseSpans(samples, sampleRate, { minPauseSec, quietRms, minSoundSec }) : [];
+  let pauses = Number.isFinite(minPauseSec)
+    ? pauseSpans(samples, sampleRate, { minPauseSec, quietRms, minSoundSec })
+    : [];
   if (minUtteranceSec > 0 && pauses.length) {
     const groups = utteranceGroups(samples, pauses, {
       minUtterance: minUtteranceSec * sampleRate,
@@ -328,7 +326,16 @@ function fitCap(
   sampleRate,
   from,
   to,
-  { maxSec, minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0, keepPauseSec = Infinity, lookbackSec = 10, windowSec = 0.3, hopSec = 0.05 }
+  {
+    maxSec,
+    minPauseSec = MIN_PAUSE_SEC,
+    quietRms = QUIET_RMS,
+    minSoundSec = 0,
+    keepPauseSec = Infinity,
+    lookbackSec = 10,
+    windowSec = 0.3,
+    hopSec = 0.05,
+  }
 ) {
   const max = Math.floor(maxSec * sampleRate);
   if (to - from <= max) return [];
@@ -381,7 +388,11 @@ function squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPause
  * @param {{keepPauseSec: number, minPauseSec?: number, quietRms?: number, minSoundSec?: number}} opts
  * @returns {Float32Array}
  */
-function squeezePauses(samples, sampleRate, { keepPauseSec, minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 }) {
+function squeezePauses(
+  samples,
+  sampleRate,
+  { keepPauseSec, minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 }
+) {
   if (!Number.isFinite(keepPauseSec)) return samples;
   const merged = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
   return squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPauseSec });

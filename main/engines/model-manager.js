@@ -36,10 +36,7 @@ function modelDir(baseDir, model) {
 }
 
 function filePath(baseDir, model, file) {
-  return path.join(
-    modelDir(baseDir, model),
-    assertPathSegment(file.name, "filename")
-  );
+  return path.join(modelDir(baseDir, model), assertPathSegment(file.name, "filename"));
 }
 
 function partialPaths(dest) {
@@ -59,9 +56,7 @@ function partialPaths(dest) {
 function definitionFingerprint(model) {
   const files = (model.files || [])
     .map((f) =>
-      f.sha256
-        ? { name: f.name, sha256: f.sha256 }
-        : { name: f.name, url: f.url ?? null, bytes: f.bytes ?? null }
+      f.sha256 ? { name: f.name, sha256: f.sha256 } : { name: f.name, url: f.url ?? null, bytes: f.bytes ?? null }
     )
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return crypto.createHash("sha256").update(JSON.stringify(files)).digest("hex");
@@ -82,7 +77,7 @@ function readMarker(dir) {
   try {
     const parsed = JSON.parse(raw);
     return {
-      sizes: (parsed?.files) || {},
+      sizes: parsed?.files || {},
       fingerprint: typeof parsed?.fingerprint === "string" ? parsed.fingerprint : undefined,
     };
   } catch {
@@ -201,10 +196,7 @@ async function verifyFile(filename, file, signal) {
 }
 
 async function discardPartial(paths) {
-  await Promise.all([
-    fsp.rm(paths.part, { force: true }),
-    fsp.rm(paths.meta, { force: true }),
-  ]);
+  await Promise.all([fsp.rm(paths.part, { force: true }), fsp.rm(paths.meta, { force: true })]);
 }
 
 async function readPartial(dest, file) {
@@ -212,10 +204,7 @@ async function readPartial(dest, file) {
   let stat;
   let meta;
   try {
-    [stat, meta] = await Promise.all([
-      fsp.stat(paths.part),
-      fsp.readFile(paths.meta, "utf8").then(JSON.parse),
-    ]);
+    [stat, meta] = await Promise.all([fsp.stat(paths.part), fsp.readFile(paths.meta, "utf8").then(JSON.parse)]);
   } catch {
     await discardPartial(paths);
     return null;
@@ -470,7 +459,13 @@ async function downloadFile(baseDir, model, file, { partial, onSize, signal, idl
   try {
     const { res, offset } = await openResumableFetch(paths, file, partial, watchdog.signal);
     await streamAndVerify(paths, file, {
-      res, offset, hash, onSize, onChunk: watchdog.touch, signal: watchdog.signal, statfs,
+      res,
+      offset,
+      hash,
+      onSize,
+      onChunk: watchdog.touch,
+      signal: watchdog.signal,
+      statfs,
     });
   } catch (err) {
     if (watchdog.stalled) throw guard.stalledError(idleTimeoutMs);
@@ -508,11 +503,7 @@ async function download(baseDir, model, opts = {}) {
 }
 
 /** @param {string} baseDir @param {any} model @param {any} opts */
-async function downloadModel(
-  baseDir,
-  model,
-  { onProgress, signal, idleTimeoutMs = guard.DOWNLOAD_IDLE_MS, statfs }
-) {
+async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs = guard.DOWNLOAD_IDLE_MS, statfs }) {
   // Every file lands in one flat directory: two with the same name (from
   // different folders of a repo) would overwrite each other — case-blind,
   // as the macOS and Windows filesystems are.
@@ -589,10 +580,7 @@ async function downloadModel(
   }
   signal?.throwIfAborted();
   const marker = path.join(modelDir(baseDir, model), MARKER);
-  await fsp.writeFile(
-    marker,
-    JSON.stringify({ files: sizes, fingerprint: definitionFingerprint(model) })
-  );
+  await fsp.writeFile(marker, JSON.stringify({ files: sizes, fingerprint: definitionFingerprint(model) }));
   if (signal?.aborted) {
     await fsp.rm(marker, { force: true });
     signal.throwIfAborted();

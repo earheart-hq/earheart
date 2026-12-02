@@ -165,10 +165,8 @@ const HINTS = {
     "macOS is running Earheart from a temporary location. Move Earheart.app to " +
     "/Applications and open it once from there (approve it under Privacy & " +
     "Security if macOS asks) — after that, in-app updates handle it automatically.",
-  "win-portable":
-    "This is the portable build — download the new version from the releases page.",
-  "linux-pkg":
-    "Earheart was installed as a package — download the new .deb from the releases page.",
+  "win-portable": "This is the portable build — download the new version from the releases page.",
+  "linux-pkg": "Earheart was installed as a package — download the new .deb from the releases page.",
 };
 
 function init(callbacks = {}) {
@@ -209,9 +207,7 @@ function init(callbacks = {}) {
 function localNotes() {
   try {
     return releaseNotes.displayEntries(
-      releaseNotes.parseChangelog(
-        fs.readFileSync(path.join(app.getAppPath(), "CHANGELOG.md"), "utf8")
-      )
+      releaseNotes.parseChangelog(fs.readFileSync(path.join(app.getAppPath(), "CHANGELOG.md"), "utf8"))
     );
   } catch (err) {
     logger.info(`no packaged changelog to read: ${err.message}`);
@@ -346,11 +342,9 @@ async function check({ manual = false } = {}) {
 
 // Electron's own reading of the OS version ("12.7.4" on macOS); empty under
 // plain Node, where nothing is gated.
-const systemVersion = () =>
-  typeof process.getSystemVersion === "function" ? process.getSystemVersion() : "";
+const systemVersion = () => (typeof process.getSystemVersion === "function" ? process.getSystemVersion() : "");
 
-const macosTooOld = () =>
-  feed.macosTooOld({ platform: process.platform, systemVersion: systemVersion() });
+const macosTooOld = () => feed.macosTooOld({ platform: process.platform, systemVersion: systemVersion() });
 
 // The version the too-old-macOS notice has already been shown for this run.
 let osNoticeVersion = null;
@@ -537,7 +531,9 @@ function stopReminding() {
 async function startUpdate() {
   if (state.method === "open-releases") {
     // Not awaited (callers fire and forget): a browser that won't open is logged.
-    shell.openExternal(feed.RELEASES_PAGE).catch((err) => logger.warn(`could not open the releases page: ${err?.message}`));
+    shell
+      .openExternal(feed.RELEASES_PAGE)
+      .catch((err) => logger.warn(`could not open the releases page: ${err?.message}`));
     hidePrompt(); // the browser has it from here
     return;
   }
@@ -557,9 +553,7 @@ async function startUpdate() {
     const aborted = downloadController.signal.aborted;
     downloadController = null;
     setState(
-      aborted
-        ? { status: "available", progress: null }
-        : { status: "error", error: err.message, progress: null }
+      aborted ? { status: "available", progress: null } : { status: "error", error: err.message, progress: null }
     );
     if (!aborted) logger.error(`update download failed: ${err.message}`);
     return;
@@ -600,8 +594,7 @@ const hasUid = () => typeof process.getuid === "function";
 const ownedByUs = (st) => !hasUid() || st.uid === process.getuid();
 
 // A real directory (not a symlink), ours, and closed to group/other.
-const isPrivateDir = (st) =>
-  st.isDirectory() && ownedByUs(st) && (!hasUid() || !(st.mode & 0o077));
+const isPrivateDir = (st) => st.isDirectory() && ownedByUs(st) && (!hasUid() || !(st.mode & 0o077));
 
 /**
  * The staging dir, created 0700. Anything else found at its path — a symlink
@@ -731,12 +724,14 @@ async function isVerified(file, sha512) {
     // rather than hash whatever it points at.
     if (!(await fsp.lstat(file)).isFile()) return false;
     const hash = crypto.createHash("sha512");
-    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
-      const stream = fs.createReadStream(file);
-      stream.on("data", (chunk) => hash.update(chunk));
-      stream.on("end", resolve);
-      stream.on("error", reject);
-    }));
+    await /** @type {Promise<void>} */ (
+      new Promise((resolve, reject) => {
+        const stream = fs.createReadStream(file);
+        stream.on("data", (chunk) => hash.update(chunk));
+        stream.on("end", resolve);
+        stream.on("error", reject);
+      })
+    );
     return hash.digest("base64") === sha512;
   } catch {
     return false;
@@ -850,9 +845,7 @@ async function installMac(zipPath) {
   try {
     fs.accessSync(path.dirname(bundle), fs.constants.W_OK);
   } catch {
-    throw new Error(
-      `Can't write to ${path.dirname(bundle)} — download the update manually from the releases page`
-    );
+    throw new Error(`Can't write to ${path.dirname(bundle)} — download the update manually from the releases page`);
   }
 
   const staging = path.join(path.dirname(zipPath), "staging");
@@ -870,13 +863,9 @@ async function installMac(zipPath) {
     throw new Error("Update archive did not contain the app bundle");
   }
   const plist = fs.readFileSync(path.join(newBundle, "Contents", "Info.plist"), "utf8");
-  const version = plist.match(
-    /CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/
-  );
+  const version = plist.match(/CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
   if (!version || version[1] !== state.latest) {
-    throw new Error(
-      `Downloaded app reports version ${version ? version[1] : "unknown"}, expected ${state.latest}`
-    );
+    throw new Error(`Downloaded app reports version ${version ? version[1] : "unknown"}, expected ${state.latest}`);
   }
 
   // Only Earheart's own Developer ID build is swapped in. A bundle that fails
@@ -885,9 +874,9 @@ async function installMac(zipPath) {
 
   // Our own download carries no quarantine flag (Electron doesn't opt into
   // LSFileQuarantineEnabled), but stripping it here costs nothing.
-  await execFileAsync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle], { timeout: EXTRACT_TIMEOUT_MS }).catch(
-    () => {}
-  );
+  await execFileAsync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle], {
+    timeout: EXTRACT_TIMEOUT_MS,
+  }).catch(() => {});
 
   await runDetachedScript(path.dirname(zipPath), "swap.sh", MAC_SWAP_SCRIPT, [bundle, newBundle]);
   app.quit();
@@ -928,9 +917,7 @@ async function installLinux(newAppImage) {
     try {
       fs.rmSync(part, { force: true });
     } catch {}
-    throw new Error(
-      `Can't replace ${target} (${err.message}) — download the update manually from the releases page`
-    );
+    throw new Error(`Can't replace ${target} (${err.message}) — download the update manually from the releases page`);
   }
 
   await runDetachedScript(path.dirname(newAppImage), "relaunch.sh", LINUX_RELAUNCH_SCRIPT, [target]);
@@ -985,10 +972,7 @@ async function sweepUpdateDir(dir) {
   for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
     const version = entry.name.match(/\d+\.\d+\.\d+/);
     const pending =
-      entry.isFile() &&
-      !entry.name.endsWith(".part") &&
-      version &&
-      feed.compareVersions(version[0], state.current) > 0;
+      entry.isFile() && !entry.name.endsWith(".part") && version && feed.compareVersions(version[0], state.current) > 0;
     if (pending) continue;
     // One at a time: a just-finished Windows installer may still be running.
     await fsp

@@ -49,7 +49,9 @@ async function cleanKept(raw, settingsCfg, signal) {
   const cleanOne = async (words) => {
     if (!ready) return { text: words, cleaned: false };
     try {
-      const text = await withRetry(() => route.clean(words, cleanupCfg, signal, cleanupLimits()), { stale: () => signal.aborted });
+      const text = await withRetry(() => route.clean(words, cleanupCfg, signal, cleanupLimits()), {
+        stale: () => signal.aborted,
+      });
       return { text, cleaned: true };
     } catch (err) {
       if (signal.aborted) throw err;

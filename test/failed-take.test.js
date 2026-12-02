@@ -103,7 +103,11 @@ test("failed take: discard releases it and reports whether there was one", () =>
 });
 
 test("failed take: a throwing listener never costs the recording", () => {
-  const { take } = holder({ onChange: () => { throw new Error("tray gone"); } });
+  const { take } = holder({
+    onChange: () => {
+      throw new Error("tray gone");
+    },
+  });
   const recording = wav(1);
   assert.doesNotThrow(() => take.keep(recording));
   assert.equal(take.take(), recording);

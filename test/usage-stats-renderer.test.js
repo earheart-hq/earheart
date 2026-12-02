@@ -122,13 +122,25 @@ for (const [name, failure] of [
     let reply = failure;
     const s = loadSection({ replies: [() => reply] });
     await s.settle();
-    assert.deepEqual(s.shown(), { takes: "—", words: "—", speech: "—", streak: "—", status: "Usage statistics could not be loaded." });
+    assert.deepEqual(s.shown(), {
+      takes: "—",
+      words: "—",
+      speech: "—",
+      streak: "—",
+      status: "Usage statistics could not be loaded.",
+    });
     assert.equal(s.el("usage-empty").hidden, true, "no 'nothing counted' claim either");
 
     reply = { ok: true, summary: SUMMARY };
     s.listeners["usage:changed"]();
     await s.settle();
-    assert.deepEqual(s.shown(), { takes: "12", words: (1840).toLocaleString(), speech: "12 min", streak: "2 days", status: null });
+    assert.deepEqual(s.shown(), {
+      takes: "12",
+      words: (1840).toLocaleString(),
+      speech: "12 min",
+      streak: "2 days",
+      status: null,
+    });
   });
 }
 
@@ -141,7 +153,13 @@ test("usage renderer: load failure → recovery → failure keeps the numbers bu
   reply = { ok: true, summary: SUMMARY };
   s.listeners["usage:changed"]();
   await s.settle();
-  assert.deepEqual(s.shown(), { takes: "12", words: (1840).toLocaleString(), speech: "12 min", streak: "2 days", status: null });
+  assert.deepEqual(s.shown(), {
+    takes: "12",
+    words: (1840).toLocaleString(),
+    speech: "12 min",
+    streak: "2 days",
+    status: null,
+  });
   assert.equal(s.el("usage-days").children.length, 2);
 
   reply = { ok: false, error: "unavailable" };
@@ -177,7 +195,9 @@ for (const [name, refusal, message] of [
   ["rejected", new Error("bridge gone"), "Could not reset: bridge gone"],
 ]) {
   test(`usage renderer: a ${name} Reset shows the error and keeps the counts`, async () => {
-    const s = loadSection({ replies: [(channel) => (channel === "usage:reset" ? refusal : { ok: true, summary: SUMMARY })] });
+    const s = loadSection({
+      replies: [(channel) => (channel === "usage:reset" ? refusal : { ok: true, summary: SUMMARY })],
+    });
     await s.settle();
     await s.el("usage-reset").listeners.click();
     await s.settle();

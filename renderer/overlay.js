@@ -226,17 +226,13 @@ const WAVE_GAIN = 6; // level → amplitude gain, shared by both paint sites
 // appearance. Re-read when the scheme flips; a frozen take repaints at once.
 let waveColor = "";
 function readWaveColor() {
-  waveColor = getComputedStyle(document.documentElement)
-    .getPropertyValue("--accent")
-    .trim();
+  waveColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
 }
 readWaveColor();
-window
-  .matchMedia("(prefers-color-scheme: dark)")
-  .addEventListener("change", () => {
-    readWaveColor();
-    drawMeter();
-  });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  readWaveColor();
+  drawMeter();
+});
 let waveHistory = []; // newest first: waveHistory[0] sits at the right edge
 let wavePushAt = 0; // rAF timestamp of the last written column
 
@@ -329,8 +325,7 @@ function setStatus(status, title, detail) {
   // counts). Disable it for keyboard and assistive tech too, not just
   // visually — the unlit-key style and pointer-events guard live in
   // overlay.css.
-  stopBtn.disabled =
-    status !== "recording" && status !== "starting" && status !== "paused";
+  stopBtn.disabled = status !== "recording" && status !== "starting" && status !== "paused";
   // The pause key latches a live take and releases it; anywhere else it is
   // inert. Its label follows the action it would perform.
   pauseBtn.disabled = status !== "recording" && status !== "paused";
@@ -343,18 +338,13 @@ function setStatus(status, title, detail) {
   pauseBtn.setAttribute("aria-pressed", String(status === "paused"));
   detailText.textContent = detail || "";
   card.toggleAttribute("data-detail", Boolean(detail));
-  detailText.title =
-    detail && detailText.scrollHeight > 32 ? detail : "";
+  detailText.title = detail && detailText.scrollHeight > 32 ? detail : "";
   // The X key's label follows the action it would perform, like pause above.
   // It reads "Dismiss" once nothing can be discarded anymore: in the terminal
   // states the take is settled, and during delivery the paste is already in
   // flight — pipeline:cancel cannot un-type it. Everywhere earlier the
   // promise holds: cancelling before delivery really means nothing is typed.
-  const settled =
-    status === "delivering" ||
-    status === "done" ||
-    status === "empty" ||
-    status === "error";
+  const settled = status === "delivering" || status === "done" || status === "empty" || status === "error";
   cancelBtn.title = settled
     ? tr("overlay.dismiss")
     : tr(discardHotkeyLabel ? "overlay.discardTitleHotkey" : "overlay.discardTitle", { hotkey: discardHotkeyLabel });
@@ -644,9 +634,7 @@ function sendPartial() {
   const chunkSamples = (livePreview.chunkSeconds || 10) * SAMPLE_RATE;
   const liveSamples = total - from;
   const windowSamples = Math.floor(QUIET_WINDOW_SEC * SAMPLE_RATE);
-  const paused =
-    liveSamples >= chunkSamples &&
-    trailingRms(recording.chunks, windowSamples) < QUIET_RMS;
+  const paused = liveSamples >= chunkSamples && trailingRms(recording.chunks, windowSamples) < QUIET_RMS;
   const forced = !paused && liveSamples >= chunkSamples * 2;
   const final = paused || forced;
   if (!final && !livePreview.display) return;
@@ -751,10 +739,7 @@ function micLive() {
   // visible timer so the two never disagree: a slow-to-wake device must not
   // eat dictation time, and a mic that never delivers is the watchdog's
   // error to report — not a premature empty "Nothing heard".
-  recording.maxTimerId = setTimeout(
-    () => stopRecording(),
-    recording.maxSeconds * 1000
-  );
+  recording.maxTimerId = setTimeout(() => stopRecording(), recording.maxSeconds * 1000);
   setStatus("recording", listeningTitle(recording), recording.microphoneNotice || "");
   reportCapture(true);
 }
@@ -847,7 +832,9 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   const myGeneration = ++generation;
   const isCurrent = () => myGeneration === generation;
   const stopStream = (stream) => {
-    stream?.getTracks().forEach((track) => { track.stop(); });
+    stream?.getTracks().forEach((track) => {
+      track.stop();
+    });
   };
   currentSid = sid;
   destinationEl.hidden = true;
@@ -906,8 +893,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         // A saved USB/Bluetooth device can disappear between sessions. Retry
         // once with the system default instead of making every dictation fail.
         if (!wanted || !isMissingMicrophone(err)) throw err;
-        microphoneNotice =
-          mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
+        microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: microphoneConstraints(),
         });
@@ -918,10 +904,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         return stream;
       }
     })();
-    let [stream, context] = await Promise.all([
-      streamPromise,
-      ensureAudioEngine(),
-    ]);
+    let [stream, context] = await Promise.all([streamPromise, ensureAudioEngine()]);
     if (myGeneration !== generation || !stream) {
       // Cancelled while the microphone was being opened: shut it down. The
       // shared context stays parked (whoever superseded us manages it).
@@ -957,7 +940,10 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
     function connect(context, activeStream = stream) {
       // Keep the normal resume/graph setup overlap. Probe only after the
       // resume promise resolves; its rejection still uses the main watchdog.
-      const resumedAt = context.resume().then(() => performance.now(), () => null);
+      const resumedAt = context.resume().then(
+        () => performance.now(),
+        () => null
+      );
       let source;
       let recorder;
       try {
@@ -1043,7 +1029,12 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         track?.addEventListener("ended", () => onTrackEnded(track));
 
         return {
-          source, recorder, chunks, chunkOffsets, sampleCount: 0, resumedAt,
+          source,
+          recorder,
+          chunks,
+          chunkOffsets,
+          sampleCount: 0,
+          resumedAt,
           // Bound to this graph's recorder, so a clock rebuild swaps it too.
           onTrackLost: (ended) => onTrackEnded(ended ?? recording?.stream.getAudioTracks()[0]),
         };
@@ -1136,9 +1127,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       maxTimerId: null,
       // Set by updateTimer() once the last minute before the cap begins.
       capWarned: false,
-      partialTimerId: livePreview
-        ? setInterval(sendPartial, livePreview.intervalMs || 1200)
-        : null,
+      partialTimerId: livePreview ? setInterval(sendPartial, livePreview.intervalMs || 1200) : null,
     };
     const rec = recording;
     watchMicClock(rec, context, graph.resumedAt, () => recoverClock(rec));
@@ -1219,7 +1208,9 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
       next = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
     }
     if (!stillCurrent()) {
-      next.getTracks().forEach((t) => { t.stop(); });
+      next.getTracks().forEach((t) => {
+        t.stop();
+      });
       return;
     }
     const [track] = next.getAudioTracks();
@@ -1231,7 +1222,9 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     try {
       rec.source.disconnect();
     } catch {}
-    rec.stream.getTracks().forEach((t) => { t.stop(); });
+    rec.stream.getTracks().forEach((t) => {
+      t.stop();
+    });
     rec.source = source;
     rec.stream = next;
     rec.inputLatency = track.getSettings?.().latency;
@@ -1241,7 +1234,9 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     next = null;
     rememberMicrophoneLabels();
   } catch {
-    next?.getTracks().forEach((t) => { t.stop(); });
+    next?.getTracks().forEach((t) => {
+      t.stop();
+    });
     fail(tr("overlay.micLostKept"));
   }
 }
@@ -1284,27 +1279,29 @@ function teardown({ collectTail = false } = {}) {
   // Tear down the session's graph but keep the shared context: disconnect the
   // nodes, retire the worklet processor, release the microphone.
   if (collectTail) {
-    rec.flushed = new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
-      let fallback = null;
-      const done = () => {
-        clearTimeout(fallback);
-        rec.recorder.port.onmessage = null;
-        resolve();
-      };
-      fallback = setTimeout(done, STOP_FLUSH_TIMEOUT_MS);
-      rec.recorder.port.onmessage = (event) => {
-        if (event.data.flushed) done();
-        // Only sample messages join the tail — a {drained} confirm from a
-        // pause immediately before the stop carries no audio. The tail goes
-        // through the same start-cue guard as live posts: a stop right after
-        // the guard ended must keep what follows it, never what the cue
-        // covered (once the guard is spent this passes everything).
-        else if (event.data.samples) {
-          const { kept } = ingestPost(rec, event.data, () => 0);
-          if (kept.length > 0) pushChunk(rec, kept);
-        }
-      };
-    });
+    rec.flushed = new Promise(
+      /** @param {(value?: void) => void} resolve */ (resolve) => {
+        let fallback = null;
+        const done = () => {
+          clearTimeout(fallback);
+          rec.recorder.port.onmessage = null;
+          resolve();
+        };
+        fallback = setTimeout(done, STOP_FLUSH_TIMEOUT_MS);
+        rec.recorder.port.onmessage = (event) => {
+          if (event.data.flushed) done();
+          // Only sample messages join the tail — a {drained} confirm from a
+          // pause immediately before the stop carries no audio. The tail goes
+          // through the same start-cue guard as live posts: a stop right after
+          // the guard ended must keep what follows it, never what the cue
+          // covered (once the guard is spent this passes everything).
+          else if (event.data.samples) {
+            const { kept } = ingestPost(rec, event.data, () => 0);
+            if (kept.length > 0) pushChunk(rec, kept);
+          }
+        };
+      }
+    );
   } else {
     rec.recorder.port.onmessage = null;
   }
@@ -1317,7 +1314,9 @@ function teardown({ collectTail = false } = {}) {
   try {
     rec.recorder.disconnect();
   } catch {}
-  rec.stream.getTracks().forEach((track) => { track.stop(); });
+  rec.stream.getTracks().forEach((track) => {
+    track.stop();
+  });
   audioContext?.suspend().catch(() => {});
   return rec;
 }
@@ -1359,9 +1358,7 @@ function cancelRecording() {
   if (rec) {
     earheart.send("record:cancelled", { sid });
   } else {
-    const settled = ["delivering", "done", "empty", "error"].includes(
-      card.dataset.status
-    );
+    const settled = ["delivering", "done", "empty", "error"].includes(card.dataset.status);
     earheart.send("pipeline:cancel", settled ? { dismiss: true } : undefined);
   }
 }
@@ -1388,13 +1385,17 @@ function togglePause() {
     }
     // Mute at the track so nothing is even delivered; the onmessage guard
     // discards any chunk already in flight.
-    recording.stream.getAudioTracks().forEach((track) => { track.enabled = false; });
+    recording.stream.getAudioTracks().forEach((track) => {
+      track.enabled = false;
+    });
     setStatus("paused", tr("overlay.paused"), recording.microphoneNotice || tr("overlay.pressPlay"));
     reportCapture(false);
   } else {
     recording.pausedMs += Date.now() - recording.pausedAt;
     recording.pausedAt = null;
-    recording.stream.getAudioTracks().forEach((track) => { track.enabled = true; });
+    recording.stream.getAudioTracks().forEach((track) => {
+      track.enabled = true;
+    });
     const remainingMs = recording.maxSeconds * 1000 - capturedMs(recording);
     if (remainingMs <= 0) {
       // The take was already at the cap when it paused; finish it.
@@ -1501,11 +1502,12 @@ function onPipelineStatus({ status, detail }) {
       // A note means auto-paste was attempted and failed: say so in the
       // title, and put the reason or what to do where the preview would go —
       // the text is on the clipboard either way.
-      const delivered = detail?.method === "clipboard-changed"
-        ? tr(DONE_TITLE_KEY["clipboard-changed"])
-        : detail?.note
-          ? tr("overlay.done.pasteFailed")
-          : tr(DONE_TITLE_KEY[detail?.method] ?? "overlay.done.paste");
+      const delivered =
+        detail?.method === "clipboard-changed"
+          ? tr(DONE_TITLE_KEY["clipboard-changed"])
+          : detail?.note
+            ? tr("overlay.done.pasteFailed")
+            : tr(DONE_TITLE_KEY[detail?.method] ?? "overlay.done.paste");
       // Some of the speech never made it into the transcript (the engine
       // stopped part-way). The OS notification that said so is gone in
       // seconds; the card is what the user is still looking at, so the title
@@ -1530,7 +1532,9 @@ function onPipelineStatus({ status, detail }) {
       if (detail?.failedTake) {
         const minutes = Math.floor(detail.failedTake.expiresInSec / 60);
         const remaining = minutes < 1 ? tr("overlay.lessThanMinute") : tr("overlay.minutes", { count: minutes });
-        takeNote.textContent = tr(detail.failedTake.earlier ? "overlay.earlierKept" : "overlay.recordingKept", { remaining });
+        takeNote.textContent = tr(detail.failedTake.earlier ? "overlay.earlierKept" : "overlay.recordingKept", {
+          remaining,
+        });
         takeActions.hidden = false;
         // ✕ only dismisses the card; next to a Discard pill, say what stays.
         // The tray icon is the menu bar icon on macOS.

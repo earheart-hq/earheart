@@ -31,7 +31,11 @@ function fakeWindow({ loading }) {
 
 function watch(win) {
   const calls = [];
-  whenOverlayReady(win, () => calls.push("ready"), () => calls.push("fail"));
+  whenOverlayReady(
+    win,
+    () => calls.push("ready"),
+    () => calls.push("fail")
+  );
   return calls;
 }
 

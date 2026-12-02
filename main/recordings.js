@@ -29,7 +29,7 @@ function getStore() {
   store = createAudioStore({
     dir: () => path.join(app.getPath("userData"), "audio"),
     // safeStorage answers only after `ready`; before it, nothing is secure.
-    safeStorage: () => (typeof app?.isReady === "function" && app.isReady() ? electron.safeStorage ?? null : null),
+    safeStorage: () => (typeof app?.isReady === "function" && app.isReady() ? (electron.safeStorage ?? null) : null),
     log: logger,
   });
   return store;

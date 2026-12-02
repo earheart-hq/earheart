@@ -41,8 +41,7 @@ function warn(message) {
   }
 }
 
-const samePath = (a, b) =>
-  process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+const samePath = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 // Whether `url` is `role`'s own page: a file:// URL of renderer/<page>, with
 // any query or fragment (Settings opens on ?section=…).

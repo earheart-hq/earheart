@@ -27,7 +27,10 @@ test("manual release aggregates every pending merge and uses the largest bump", 
   const result = manualRelease(prs);
   assert.equal(result.bump, "major");
   assert.equal(result.number, 103);
-  assert.deepEqual(result.entries.map((pr) => pr.number), [101, 102, 103]);
+  assert.deepEqual(
+    result.entries.map((pr) => pr.number),
+    [101, 102, 103]
+  );
   assert.equal(manualRelease(prs.slice(0, 2)).bump, "minor");
   assert.equal(manualRelease(prs.slice(0, 1)).bump, "patch");
   assert.equal(manualRelease([]), null);
@@ -43,21 +46,30 @@ test("manual CLI and changelog writer preserve every PR in one version", () => {
     }
     const input = path.join(directory, "prs.json");
     const batch = path.join(directory, "batch.json");
-    fs.writeFileSync(input, JSON.stringify(withMergeTitles([
-      { number: 101, title: "docs: explain setup" },
-      { number: 102, title: "fix: preserve $(literal) words" },
-    ])));
+    fs.writeFileSync(
+      input,
+      JSON.stringify(
+        withMergeTitles([
+          { number: 101, title: "docs: explain setup" },
+          { number: 102, title: "fix: preserve $(literal) words" },
+        ])
+      )
+    );
     const selected = runCli("manual", "--prs", input);
     assert.equal(selected.status, 0, selected.stderr);
     fs.writeFileSync(batch, selected.stdout);
-    const written = spawnSync(process.execPath, [path.join(directory, "scripts/changelog.js"),
-      "--version", "1.2.3", "--batch", batch, "--date", "2026-09-24"], { encoding: "utf8" });
+    const written = spawnSync(
+      process.execPath,
+      [path.join(directory, "scripts/changelog.js"), "--version", "1.2.3", "--batch", batch, "--date", "2026-09-24"],
+      { encoding: "utf8" }
+    );
     assert.equal(written.status, 0, written.stderr);
     const entries = releaseNotes.parseChangelog(fs.readFileSync(path.join(directory, "CHANGELOG.md"), "utf8"));
     assert.equal(entries.length, 1);
-    assert.deepEqual(entries[0].items.map((item) => item.text), [
-      "Explain setup (#101)", "Preserve $(literal) words (#102)",
-    ]);
+    assert.deepEqual(
+      entries[0].items.map((item) => item.text),
+      ["Explain setup (#101)", "Preserve $(literal) words (#102)"]
+    );
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -73,15 +85,12 @@ function withMergeTitles(prs) {
 
 function pendingNumbers(prs) {
   return pendingReleases({ prs: withMergeTitles(prs), changelog: BOUNDARY_CHANGELOG }).releases.map(
-    (release) => release.number,
+    (release) => release.number
   );
 }
 
 test("release title regex matches the PR-title contract", () => {
-  assert.equal(
-    TITLE_RE.source,
-    "^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\\([^)]+\\))?!?: .+",
-  );
+  assert.equal(TITLE_RE.source, "^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\\([^)]+\\))?!?: .+");
 });
 
 test("bumpFor validates before sizing a release", () => {
@@ -186,9 +195,7 @@ test("pendingReleases skips released and valid no-release PRs and warns on inval
   ];
 
   const result = pendingReleases({ prs: withMergeTitles(prs), changelog });
-  assert.deepStrictEqual(result.releases, [
-    { number: 104, title: "fix: pending", bump: "patch" },
-  ]);
+  assert.deepStrictEqual(result.releases, [{ number: 104, title: "fix: pending", bump: "patch" }]);
   assert.deepStrictEqual(result.warnings, [
     "PR #103 has an invalid Conventional Commits title; no release was created",
     "PR #105 has no readable release note; no release was created",
@@ -245,7 +252,7 @@ test("pendingReleases uses the latest merge in a multi-item newest entry", () =>
 
   assert.deepStrictEqual(
     pendingReleases({ prs, changelog }).releases.map((release) => release.number),
-    [105],
+    [105]
   );
 });
 
@@ -256,31 +263,24 @@ test("pendingReleases fails visibly when the changelog boundary cannot be resolv
         prs: [{ number: 101, title: "fix: current", mergedAt: "2026-09-22T11:00:00Z" }],
         changelog: BOUNDARY_CHANGELOG,
       }),
-    /boundary PR #100 was not found/,
+    /boundary PR #100 was not found/
   );
-  assert.throws(
-    () => pendingReleases({ prs: [], changelog: "# Changelog\n" }),
-    /no numbered release boundary/,
-  );
+  assert.throws(() => pendingReleases({ prs: [], changelog: "# Changelog\n" }), /no numbered release boundary/);
   assert.throws(
     () =>
       pendingReleases({
-        prs: withMergeTitles([
-          { number: 102, title: "fix: one marker", mergedAt: "2026-09-22T10:02:00Z" },
-        ]),
+        prs: withMergeTitles([{ number: 102, title: "fix: one marker", mergedAt: "2026-09-22T10:02:00Z" }]),
         changelog: "## v1.2.0\n\n- One (#102)\n- Missing (#104)\n",
       }),
-    /boundary PR #104 was not found/,
+    /boundary PR #104 was not found/
   );
   assert.throws(
     () =>
       pendingReleases({
-        prs: [
-          { number: 100, title: "fix: old boundary", mergedAt: "2026-09-21T10:00:00Z" },
-        ],
+        prs: [{ number: 100, title: "fix: old boundary", mergedAt: "2026-09-21T10:00:00Z" }],
         changelog: "## v1.1.0\n\n- Manual entry\n\n## v1.0.0\n\n- Old boundary (#100)\n",
       }),
-    /no numbered release boundary/,
+    /no numbered release boundary/
   );
 });
 
@@ -330,7 +330,7 @@ test("pendingReleases fails visibly without merge-title provenance", () => {
 
   assert.throws(
     () => pendingReleases({ prs, changelog: BOUNDARY_CHANGELOG }),
-    /PR #101 is missing merge-title provenance/,
+    /PR #101 is missing merge-title provenance/
   );
 });
 
@@ -354,7 +354,7 @@ test("auto-release CLI keeps candidates and releases as JSONL and warnings on st
   const candidates = selected.stdout.trim().split("\n").map(JSON.parse);
   assert.deepStrictEqual(
     candidates.map((candidate) => candidate.number),
-    [101, 102],
+    [101, 102]
   );
   fs.writeFileSync(candidatesFile, JSON.stringify(candidates));
 

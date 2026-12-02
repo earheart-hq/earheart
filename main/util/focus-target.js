@@ -14,26 +14,106 @@ const { OSASCRIPT } = require("./system-tools");
 // hence "gnome-terminal-") or the Windows process name.
 const TERMINAL_EMULATORS = new Set([
   // Linux
-  "gnome-terminal", "gnome-terminal-", "gnome-terminal-server", "kgx", "ptyxis", "konsole",
-  "xterm", "uxterm", "urxvt", "rxvt", "urxvtd", "st", "st-256color", "kitty", "alacritty",
-  "foot", "footclient", "wezterm", "wezterm-gui", "org.wezfurlong.wezterm", "tilix", "terminator",
-  "xfce4-terminal", "lxterminal", "qterminal", "mate-terminal", "terminology", "sakura", "guake",
-  "tilda", "yakuake", "ghostty", "com.mitchellh.ghostty", "warp", "warp-terminal", "dev.warp.warp",
-  "hyper", "tabby", "cool-retro-term", "contour", "rio", "blackbox", "deepin-terminal",
-  "cosmic-term", "x-terminal-emulator", "eterm", "wave", "waveterm", "termite",
+  "gnome-terminal",
+  "gnome-terminal-",
+  "gnome-terminal-server",
+  "kgx",
+  "ptyxis",
+  "konsole",
+  "xterm",
+  "uxterm",
+  "urxvt",
+  "rxvt",
+  "urxvtd",
+  "st",
+  "st-256color",
+  "kitty",
+  "alacritty",
+  "foot",
+  "footclient",
+  "wezterm",
+  "wezterm-gui",
+  "org.wezfurlong.wezterm",
+  "tilix",
+  "terminator",
+  "xfce4-terminal",
+  "lxterminal",
+  "qterminal",
+  "mate-terminal",
+  "terminology",
+  "sakura",
+  "guake",
+  "tilda",
+  "yakuake",
+  "ghostty",
+  "com.mitchellh.ghostty",
+  "warp",
+  "warp-terminal",
+  "dev.warp.warp",
+  "hyper",
+  "tabby",
+  "cool-retro-term",
+  "contour",
+  "rio",
+  "blackbox",
+  "deepin-terminal",
+  "cosmic-term",
+  "x-terminal-emulator",
+  "eterm",
+  "wave",
+  "waveterm",
+  "termite",
   // Windows
-  "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wsl", "wslhost",
-  "bash", "mintty", "conemu", "conemu64", "conemuc", "conemuc64", "cmder", "fluentterminal",
+  "windowsterminal",
+  "openconsole",
+  "conhost",
+  "cmd",
+  "powershell",
+  "pwsh",
+  "wsl",
+  "wslhost",
+  "bash",
+  "mintty",
+  "conemu",
+  "conemu64",
+  "conemuc",
+  "conemuc64",
+  "cmder",
+  "fluentterminal",
 ]);
 // Editors with an integrated terminal, whose pane can't be told apart from
 // the editor's own text.
 const TERMINAL_HOSTS = new Set([
-  "code", "code-oss", "codium", "vscodium", "code - insiders", "cursor", "windsurf", "zed", "zed-editor",
+  "code",
+  "code-oss",
+  "codium",
+  "vscodium",
+  "code - insiders",
+  "cursor",
+  "windsurf",
+  "zed",
+  "zed-editor",
 ]);
 // JetBrains IDEs: WM_CLASS "jetbrains-idea" on Linux, idea64.exe on Windows.
-const TERMINAL_HOST_PREFIXES = ["jetbrains-", "idea", "pycharm", "webstorm", "goland", "clion", "phpstorm", "rider", "rubymine", "datagrip", "rustrover"];
+const TERMINAL_HOST_PREFIXES = [
+  "jetbrains-",
+  "idea",
+  "pycharm",
+  "webstorm",
+  "goland",
+  "clion",
+  "phpstorm",
+  "rider",
+  "rubymine",
+  "datagrip",
+  "rustrover",
+];
 
-const normalize = (raw) => String(raw || "").trim().toLowerCase().replace(/\.exe$/, "");
+const normalize = (raw) =>
+  String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.exe$/, "");
 
 /**
  * "terminal" when one of the focused window's names is a terminal emulator,
@@ -96,8 +176,11 @@ async function x11Identity({ exec, hasCommand, readFile }, signal) {
  */
 async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
   try {
-    const out = await exec(OSASCRIPT, ["-l", "JavaScript", "-e",
-      "ObjC.import('Carbon'); $.IsSecureEventInputEnabled() ? 'secure' : 'open'"], { timeout, signal });
+    const out = await exec(
+      OSASCRIPT,
+      ["-l", "JavaScript", "-e", "ObjC.import('Carbon'); $.IsSecureEventInputEnabled() ? 'secure' : 'open'"],
+      { timeout, signal }
+    );
     return String(out).trim() === "secure";
   } catch (err) {
     if (signal?.aborted || err.aborted) throw err;

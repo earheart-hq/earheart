@@ -59,7 +59,12 @@ function parseColor(value) {
   let m = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
   if (m) {
     const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
-    return { r: parseInt(hex.slice(0, 2), 16), g: parseInt(hex.slice(2, 4), 16), b: parseInt(hex.slice(4, 6), 16), a: 1 };
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+      a: 1,
+    };
   }
   m = v.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/);
   if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
@@ -124,7 +129,12 @@ const TEXT = 4.5;
 const UI = 3;
 const PAIRS = [
   ["--text", ["ink", "card", "field", "hover", "tray", "capture fill"], TEXT, "primary text"],
-  ["--text", ["selected segment", "chosen option", "button on card", "button hover on card", "button hover in tray"], TEXT, "text on a selected / chosen / pill fill"],
+  [
+    "--text",
+    ["selected segment", "chosen option", "button on card", "button hover on card", "button hover in tray"],
+    TEXT,
+    "text on a selected / chosen / pill fill",
+  ],
   // The field's coral fill extends under its border (background-clip:
   // border-box), so the edge is painted over the fill — then compared with
   // the fill inside it and the ring outside it.
@@ -197,10 +207,7 @@ function measure(tokens) {
 function report(palettes = readPalettes()) {
   const dark = measure(palettes.dark);
   const light = measure(palettes.light);
-  const lines = [
-    "| Foreground | On | Use | Need | Dark | Light |",
-    "| --- | --- | --- | --- | --- | --- |",
-  ];
+  const lines = ["| Foreground | On | Use | Need | Dark | Light |", "| --- | --- | --- | --- | --- | --- |"];
   dark.forEach((d, i) => {
     const l = light[i];
     const cell = (r) => `${r.ratio.toFixed(2)} ${r.ratio >= r.min ? "✓" : "✗"} (${r.fgHex} on ${r.bgHex})`;

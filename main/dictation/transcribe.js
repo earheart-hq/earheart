@@ -27,9 +27,7 @@ const STT_PROGRESS_TICK_MS = 120;
 
 function getSttRtf() {
   if (!sttRtf) {
-    sttRtf = createPersistedRtfEstimator(
-      path.join(app.getPath("userData"), "stt-rtf.json")
-    );
+    sttRtf = createPersistedRtfEstimator(path.join(app.getPath("userData"), "stt-rtf.json"));
   }
   return sttRtf;
 }
@@ -52,7 +50,6 @@ function decodePlan(wav, assembly) {
   }
   return { ...plan, salvageText: assembly.committedRaw, salvageChunks: assembly.chunks || [] };
 }
-
 
 // Remote STT for a take or a kept recording: one request, or pieces of at
 // most 5 minutes for a longer take (chunked-decode.js transcribeRemote). Each
@@ -88,10 +85,7 @@ function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
 // { text, partial }.
 async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
   const rtf = sttCfg.engine === "builtin" ? getSttRtf() : null;
-  const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(
-    wav,
-    rtf ? assembly : null
-  );
+  const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, rtf ? assembly : null);
   if (rtf) {
     // Load the model BEFORE starting the clock: a cold load (first dictation,
     // post-idle-unload, worker restart) takes seconds and would both freeze
@@ -131,7 +125,13 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly) {
     if (!rtf) {
       // Remote STT: one upload, as the HTTP API expects (pieces for a take
       // too long for one) — another one if the service blinked.
-      const { text } = await transcribeRemoteTake(decodeWav, sttCfg, signal, stale, retryNotice("transcribing", "STT request"));
+      const { text } = await transcribeRemoteTake(
+        decodeWav,
+        sttCfg,
+        signal,
+        stale,
+        retryNotice("transcribing", "STT request")
+      );
       return { text, partial: false };
     }
     // The RTF sample comes from the worker's own decode timing, not wall
@@ -190,6 +190,5 @@ async function transcribeLive(wav, sttCfg, signal) {
   }
   return result.text;
 }
-
 
 module.exports = { transcribeWithEstimate, transcribeRemoteTake, transcribeLive, decodePlan };

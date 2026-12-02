@@ -75,7 +75,8 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
       calls.push(["loadFile", file, options]);
       // Electron rejects with ERR_ABORTED when a load is cut off by a close
       // or another navigation.
-      if (loadFails) return Promise.reject(Object.assign(new Error("ERR_ABORTED (-3) loading"), { code: "ERR_ABORTED" }));
+      if (loadFails)
+        return Promise.reject(Object.assign(new Error("ERR_ABORTED (-3) loading"), { code: "ERR_ABORTED" }));
       return Promise.resolve();
     }
     setBounds(bounds) {
@@ -132,11 +133,19 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
     destroy() {
       calls.push(["destroy"]);
     }
-    on(name, handler) { this.handlers[name] = handler; }
-    once(name, handler) { this.handlers[name] = handler; }
+    on(name, handler) {
+      this.handlers[name] = handler;
+    }
+    once(name, handler) {
+      this.handlers[name] = handler;
+    }
     close() {
       let prevented = false;
-      this.handlers.close?.({ preventDefault: () => { prevented = true; } });
+      this.handlers.close?.({
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
       if (!prevented) {
         this.closed = true;
         this.handlers.closed?.();
@@ -174,17 +183,19 @@ function loadWindows({
   // distance to its work area — a fair stand-in for Electron's choice.
   const nearest = ({ x, y }) => {
     const dist = (a) =>
-      Math.hypot(
-        Math.max(a.x - x, 0, x - (a.x + a.width)),
-        Math.max(a.y - y, 0, y - (a.y + a.height))
-      );
+      Math.hypot(Math.max(a.x - x, 0, x - (a.x + a.width)), Math.max(a.y - y, 0, y - (a.y + a.height)));
     return displays.reduce((best, a) => (dist(a) < dist(best) ? a : best));
   };
   const electron = {
     app: { isPackaged },
     nativeTheme,
     BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
-    dialog: { showMessageBoxSync: (_win, options) => { calls.push(["confirm", options]); return confirm(); } },
+    dialog: {
+      showMessageBoxSync: (_win, options) => {
+        calls.push(["confirm", options]);
+        return confirm();
+      },
+    },
     ipcMain: {
       on: (channel, handler) => {
         ipc[channel] = fromAllowedWindow(channel, handler);
@@ -286,9 +297,7 @@ test("overlay renderer loss replays the exact error status after reload", () => 
   );
   webContentsHandlers["did-finish-load"]();
 
-  const replay = calls.find(
-    ([name, channel]) => name === "send" && channel === "pipeline:status"
-  );
+  const replay = calls.find(([name, channel]) => name === "send" && channel === "pipeline:status");
   assert.deepStrictEqual(replay, ["send", "pipeline:status", status]);
 });
 
@@ -329,7 +338,11 @@ test("overlay crash loop: later crashes in the window back off before reloading"
   rig.crash();
   assert.strictEqual(rig.reloads(), 1, "the first crash reloads at once");
   rig.loaded();
-  for (const [n, delay] of [[2, 1000], [3, 2000], [4, 4000]]) {
+  for (const [n, delay] of [
+    [2, 1000],
+    [3, 2000],
+    [4, 4000],
+  ]) {
     rig.crash();
     assert.strictEqual(rig.reloads(), n - 1, `crash ${n} doesn't reload at once`);
     t.mock.timers.tick(delay - 1);
@@ -382,7 +395,11 @@ test("overlay crash loop: a crash mid-reload lets go of that reload's listeners"
   rig.crash();
   assert.ok(rig.webContentsHandlers["did-finish-load"], "the reload waits for its load");
   rig.crash(); // before that load finished; this one waits 1 s
-  assert.strictEqual(rig.webContentsHandlers["did-finish-load"], undefined, "the dead reload's finish listener is gone");
+  assert.strictEqual(
+    rig.webContentsHandlers["did-finish-load"],
+    undefined,
+    "the dead reload's finish listener is gone"
+  );
   assert.strictEqual(rig.webContentsHandlers["did-fail-load"], undefined, "and its fail listener");
   t.mock.timers.tick(1000);
   assert.strictEqual(rig.reloads(), 2);
@@ -493,12 +510,7 @@ test("win32: showOverlay() makes no all-Spaces call and keeps the topmost-band s
     during
       .filter(([n]) => n === "setAlwaysOnTop" || n === "moveTop" || n === "showInactive")
       .map(([n, ...args]) => [n, ...args]),
-    [
-      ["showInactive"],
-      ["setAlwaysOnTop", false],
-      ["setAlwaysOnTop", true, "screen-saver"],
-      ["moveTop"],
-    ],
+    [["showInactive"], ["setAlwaysOnTop", false], ["setAlwaysOnTop", true, "screen-saver"], ["moveTop"]],
     "the Windows topmost-band refresh must still run, in order, after showInactive()"
   );
 });
@@ -698,7 +710,10 @@ test("darwin: an idle wake toggles the hidden overlay off then on, skipping the 
     [false, ALL_SPACES],
     [true, ALL_SPACES],
   ]);
-  assert.deepStrictEqual(names(during).filter((n) => TEARDOWN.includes(n)), []);
+  assert.deepStrictEqual(
+    names(during).filter((n) => TEARDOWN.includes(n)),
+    []
+  );
   assert.deepStrictEqual(infos, ["overlay re-joined all Spaces after resume (now true)"]);
   assert.deepStrictEqual(warnings, []);
 
@@ -898,7 +913,10 @@ test("the overlay keeps backgroundThrottling off; the forms keep their framed op
 // mismatch is a flash of the wrong ink before the stylesheet lands (#348).
 test("Settings and the wizard are created in their palette's --ink", () => {
   const palettes = require("../scripts/theme-contrast").readPalettes();
-  for (const [scheme, dark] of [["dark", true], ["light", false]]) {
+  for (const [scheme, dark] of [
+    ["dark", true],
+    ["light", false],
+  ]) {
     const { windows, calls } = loadWindows({ nativeTheme: { shouldUseDarkColors: dark } });
     windows.openSettings();
     windows.openWizard();
@@ -928,14 +946,15 @@ test("re-opening Settings from the wizard pushes navigation without reloading dr
   const loadsBefore = countOf(calls, "loadFile");
   windows.openSettings({ fromWizard: true, section: "stt", model: true });
   assert.strictEqual(countOf(calls, "loadFile"), loadsBefore);
-  assert.deepStrictEqual(calls.findLast(([name]) => name === "send"),
-    ["send", "settings:navigate", { fromWizard: true, section: "stt", model: true }]);
+  assert.deepStrictEqual(
+    calls.findLast(([name]) => name === "send"),
+    ["send", "settings:navigate", { fromWizard: true, section: "stt", model: true }]
+  );
 });
 test("Settings validates initial destination and exposes model targeting", () => {
   const { windows, calls } = loadWindows();
   windows.openSettings({ section: "cleanup", model: true });
-  assert.deepStrictEqual(calls.find(([name]) => name === "loadFile")[2],
-    { query: { section: "cleanup", model: "1" } });
+  assert.deepStrictEqual(calls.find(([name]) => name === "loadFile")[2], { query: { section: "cleanup", model: "1" } });
 });
 
 /* ---------------- overlay placement ---------------- */
@@ -1048,7 +1067,10 @@ test("overlay resize is capped by the work area and floored at the base height",
   // upward from a fixed bottom edge.
   ipc["overlay:resize"]({}, { height: 5000 });
   assert.deepStrictEqual(lastOf(calls, "setBounds")[1], {
-    x: 710, y: bottom - (1080 - 48), width: 500, height: 1080 - 48,
+    x: 710,
+    y: bottom - (1080 - 48),
+    width: 500,
+    height: 1080 - 48,
   });
 
   // Shrinking below the base card is floored at the base height.
@@ -1074,7 +1096,6 @@ test("overlay growth near the top of the screen is floored at the work-area top"
   // window extends downward instead.
   assert.deepStrictEqual(lastOf(calls, "setBounds")[1], { x: 710, y: 0, width: 500, height: 400 });
 });
-
 
 test("uncopied corrections require confirmation on native close and quit", () => {
   let response = 0;
@@ -1109,7 +1130,12 @@ test("opening another transcript keeps the active draft and explains why", () =>
   const first = windows.openCorrection({ text: "first" });
   assert.strictEqual(windows.openCorrection({ text: "second" }), first);
   assert.strictEqual(windows.getCorrectionText(), "first");
-  assert.ok(calls.some(([name, channel, text]) => name === "send" && channel === "correction:notice" && text.includes("current correction is still open")));
+  assert.ok(
+    calls.some(
+      ([name, channel, text]) =>
+        name === "send" && channel === "correction:notice" && text.includes("current correction is still open")
+    )
+  );
 });
 
 // #204: the overlay's IPC handlers are registered by init() from the
@@ -1122,11 +1148,18 @@ test("requiring windows.js registers no IPC handler until init(), which is idemp
   assert.deepStrictEqual(channels, ["overlay:drag", "overlay:drag-end", "overlay:drag-start", "overlay:resize"]);
   const handlers = channels.map((c) => ipc[c]);
   windows.init();
-  assert.deepStrictEqual(channels.map((c) => ipc[c]), handlers, "a second init registers nothing new");
+  assert.deepStrictEqual(
+    channels.map((c) => ipc[c]),
+    handlers,
+    "a second init registers nothing new"
+  );
 });
 
 test("each framed window is created in the current palette's ink (#348)", () => {
-  for (const [dark, ink] of [[true, "#090b0c"], [false, "#ffffff"]]) {
+  for (const [dark, ink] of [
+    [true, "#090b0c"],
+    [false, "#ffffff"],
+  ]) {
     const { windows, calls } = loadWindows({ nativeTheme: { shouldUseDarkColors: dark } });
     windows.openSettings();
     windows.openWizard();
@@ -1151,8 +1184,11 @@ test("refreshInk repaints only the open framed windows, never the overlay (#348)
   const correction = windows.openCorrection({ text: "draft" });
   nativeTheme.shouldUseDarkColors = false;
   windows.refreshInk();
-  assert.deepStrictEqual(painted(), ["#ffffff", "#ffffff", "#ffffff"],
-    "Settings, the wizard and the correction window repaint; the transparent overlay does not");
+  assert.deepStrictEqual(
+    painted(),
+    ["#ffffff", "#ffffff", "#ffffff"],
+    "Settings, the wizard and the correction window repaint; the transparent overlay does not"
+  );
 
   // A window destroyed under its reference (closed, or destroyed before its
   // closed handler ran) is skipped, and the others still repaint.
@@ -1172,9 +1208,20 @@ test("History navigation requested during Settings load reaches its ready docume
   windows.openSettings({ section: "history", query: "", entryId: "selected" });
   assert.equal(calls.filter(([name, channel]) => name === "send" && channel === "settings:navigate").length, 0);
   webContentsHandlers["did-stop-loading"]();
-  assert.deepEqual(calls.findLast(([name]) => name === "send"), ["send", "settings:navigate", {
-    fromWizard: false, section: "history", model: false, query: "", entryId: "selected",
-  }]);
+  assert.deepEqual(
+    calls.findLast(([name]) => name === "send"),
+    [
+      "send",
+      "settings:navigate",
+      {
+        fromWizard: false,
+        section: "history",
+        model: false,
+        query: "",
+        entryId: "selected",
+      },
+    ]
+  );
 });
 
 // M2 (epic #427): Settings closed with unsaved edits asks first. The question
@@ -1189,8 +1236,14 @@ test("Settings with unsaved edits asks its page before closing, from the X or Cl
   const before = calls.length;
   win.close();
   assert.strictEqual(win.isDestroyed(), false, "the close is held");
-  assert.deepStrictEqual(calls.slice(before).filter(([name]) => name === "send"), [["send", "settings:close-request", undefined]]);
-  assert.ok(["show", "focus"].every((name) => calls.slice(before).some(([call]) => call === name)), "the question is brought forward");
+  assert.deepStrictEqual(
+    calls.slice(before).filter(([name]) => name === "send"),
+    [["send", "settings:close-request", undefined]]
+  );
+  assert.ok(
+    ["show", "focus"].every((name) => calls.slice(before).some(([call]) => call === name)),
+    "the question is brought forward"
+  );
   windows.closeSettings(); // the footer's Close goes the same way
   assert.strictEqual(win.isDestroyed(), false);
   assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");

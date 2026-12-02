@@ -34,7 +34,15 @@ async function main() {
   let marker = null;
   const ducker = createDucker({
     backends,
-    store: { load: () => marker, save: (m) => { marker = m; }, clear: () => { marker = null; } },
+    store: {
+      load: () => marker,
+      save: (m) => {
+        marker = m;
+      },
+      clear: () => {
+        marker = null;
+      },
+    },
     getConfig: () => ({ enabled: true, levelPercent: level }),
     logger: { warn: (m) => console.log(`  warn: ${m}`), info: (m) => console.log(`  info: ${m}`) },
   });
@@ -55,7 +63,9 @@ async function main() {
     return write(...args);
   };
   const show = (label, s) =>
-    console.log(`${label.padEnd(8)} device=${s?.device} volume=${s?.volume} muted=${s?.muted} raw=${JSON.stringify(s?.raw)}`);
+    console.log(
+      `${label.padEnd(8)} device=${s?.device} volume=${s?.volume} muted=${s?.muted} raw=${JSON.stringify(s?.raw)}`
+    );
 
   const before = await b.read();
   show("before", before);

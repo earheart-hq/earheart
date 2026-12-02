@@ -73,7 +73,10 @@ test("a custom model the registry drops leaves a trace in the log, not just the 
   } finally {
     logger.warn = original;
   }
-  assert.ok(warnings.some((w) => /invalid path segment: \.\.\/escape/.test(w)), JSON.stringify(warnings));
+  assert.ok(
+    warnings.some((w) => /invalid path segment: \.\.\/escape/.test(w)),
+    JSON.stringify(warnings)
+  );
 });
 
 test("a save that leaves the custom models alone doesn't re-register them", (t) => {
@@ -83,7 +86,10 @@ test("a save that leaves the custom models alone doesn't re-register them", (t) 
   t.after(unbind);
   const original = registry.setCustomModels;
   let calls = 0;
-  registry.setCustomModels = (...args) => { calls++; return original(...args); };
+  registry.setCustomModels = (...args) => {
+    calls++;
+    return original(...args);
+  };
   try {
     settings.save({ ...settings.get(), overlay: { x: 2 } }); // an overlay drag
     assert.strictEqual(calls, 0);

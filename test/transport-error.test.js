@@ -212,13 +212,25 @@ test("requestJson: an error status cancels the unread body so the connection is 
     ok: false,
     status: 500,
     headers: new Headers(),
-    body: { cancel: async () => { cancelled++; } },
+    body: {
+      cancel: async () => {
+        cancelled++;
+      },
+    },
   }));
   const err = await requestJson("https://api.example.test/v1/x", POST, opts).catch((e) => e);
   assert.strictEqual(err.status, 500);
   assert.strictEqual(cancelled, 1);
   // A cancel that fails is not the error the caller hears about.
-  withFetch(t, async () => ({ ok: false, status: 503, body: { cancel: async () => { throw new Error("locked"); } } }));
+  withFetch(t, async () => ({
+    ok: false,
+    status: 503,
+    body: {
+      cancel: async () => {
+        throw new Error("locked");
+      },
+    },
+  }));
   const err2 = await requestJson("https://api.example.test/v1/x", POST, opts).catch((e) => e);
   assert.strictEqual(err2.status, 503);
 });
@@ -236,10 +248,12 @@ test("parseRetryAfter reads delta-seconds and HTTP-dates, and ignores anything e
 
 test("httpFetch: uses Electron's net.fetch, without the HTTP cache or cookies", async () => {
   const calls = [];
-  const net = { fetch: async (url, init) => {
-    calls.push([url, init]);
-    return "net";
-  } };
+  const net = {
+    fetch: async (url, init) => {
+      calls.push([url, init]);
+      return "net";
+    },
+  };
   const httpFetch = createHttpFetch({ loadElectron: () => ({ net, app: { isReady: () => true } }) });
   assert.strictEqual(await httpFetch("https://x.test/a", { method: "POST", signal: null }), "net");
   assert.deepStrictEqual(calls, [

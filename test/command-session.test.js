@@ -18,7 +18,10 @@ const OUTPUT = "RESULT-TEXT a friendly fox";
 
 const deferred = () => {
   let resolve, reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   return { promise, resolve, reject };
 };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -34,7 +37,17 @@ function rig({
   // Called with every view after it is recorded (a window that throws).
   onView = () => {},
 } = {}) {
-  const calls = { transform: [], pasted: [], copied: [], recordings: [], stops: 0, cancels: 0, views: [], logs: [], order: [] };
+  const calls = {
+    transform: [],
+    pasted: [],
+    copied: [],
+    recordings: [],
+    stops: 0,
+    cancels: 0,
+    views: [],
+    logs: [],
+    order: [],
+  };
   const logger = {
     info: (...a) => calls.logs.push(a.join(" ")),
     warn: (...a) => calls.logs.push(a.join(" ")),
@@ -50,13 +63,36 @@ function rig({
     getConfig: () => ({ engine: "builtin", timeoutMs: 5000, allowApply: true, ...config }),
     selection: { capture: (signal) => selection(signal), settle: () => calls.order.push("settle") },
     platform,
-    transform: (request, signal) => { calls.transform.push(request); return transform(request, signal); },
-    startRecording: startRecording || ((h) => { handlers = h; calls.recordings.push(h); return ++nextSid; }),
-    stopRecording: () => { calls.stops++; },
-    cancelRecording: () => { calls.cancels++; },
-    writeClipboard: async (text) => { calls.copied.push(text); calls.order.push("write"); },
-    paste: (text, signal) => { calls.pasted.push(text); calls.order.push("paste"); return paste(text, signal); },
-    onView: (view) => { calls.views.push(view); onView(view); },
+    transform: (request, signal) => {
+      calls.transform.push(request);
+      return transform(request, signal);
+    },
+    startRecording:
+      startRecording ||
+      ((h) => {
+        handlers = h;
+        calls.recordings.push(h);
+        return ++nextSid;
+      }),
+    stopRecording: () => {
+      calls.stops++;
+    },
+    cancelRecording: () => {
+      calls.cancels++;
+    },
+    writeClipboard: async (text) => {
+      calls.copied.push(text);
+      calls.order.push("write");
+    },
+    paste: (text, signal) => {
+      calls.pasted.push(text);
+      calls.order.push("paste");
+      return paste(text, signal);
+    },
+    onView: (view) => {
+      calls.views.push(view);
+      onView(view);
+    },
     logger,
   });
   return {
@@ -184,7 +220,8 @@ test("Apply is refused when the selection in that window changed", async () => {
 test("Apply is refused when the selection can no longer be read", async () => {
   let reads = 0;
   const r = rig({
-    selection: async () => (reads++ === 0 ? { ok: true, text: SELECTION } : { ok: false, reason: "empty", message: "Nothing is selected" }),
+    selection: async () =>
+      reads++ === 0 ? { ok: true, text: SELECTION } : { ok: false, reason: "empty", message: "Nothing is selected" },
   });
   const id = await toReady(r);
   assert.strictEqual((await r.session.apply(id)).blocked, true);
@@ -238,7 +275,11 @@ test("another app taking the clipboard stops the paste and says so", async () =>
 });
 
 test("a paste that throws leaves the result on screen", async () => {
-  const r = rig({ paste: async () => { throw new Error("tool exploded"); } });
+  const r = rig({
+    paste: async () => {
+      throw new Error("tool exploded");
+    },
+  });
   const id = await toReady(r);
   const result = await r.session.apply(id);
   assert.strictEqual(result.ok, false);
@@ -247,16 +288,58 @@ test("a paste that throws leaves the result on screen", async () => {
 });
 
 for (const [name, failure, kind] of [
-  ["a result cut off at the length limit", () => { throw transformError("TRANSFORM_TRUNCATED"); }, "truncated"],
-  ["an empty result", () => { throw transformError("TRANSFORM_EMPTY"); }, "empty"],
+  [
+    "a result cut off at the length limit",
+    () => {
+      throw transformError("TRANSFORM_TRUNCATED");
+    },
+    "truncated",
+  ],
+  [
+    "an empty result",
+    () => {
+      throw transformError("TRANSFORM_EMPTY");
+    },
+    "empty",
+  ],
   // Classified by code, whatever the wording (#427 audit 01 L12).
-  ["a cut-off result reworded", () => { throw Object.assign(new Error("cut off"), { code: "TRANSFORM_TRUNCATED" }); }, "truncated"],
+  [
+    "a cut-off result reworded",
+    () => {
+      throw Object.assign(new Error("cut off"), { code: "TRANSFORM_TRUNCATED" });
+    },
+    "truncated",
+  ],
   // Never by message: an uncoded error in the same words is not ours.
-  ["an uncoded error worded like a cut-off result", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "failed"],
-  ["an empty result reworded", () => { throw Object.assign(new Error("nothing"), { code: "TRANSFORM_EMPTY" }); }, "empty"],
+  [
+    "an uncoded error worded like a cut-off result",
+    () => {
+      throw new Error(TRANSFORM_TRUNCATED_MESSAGE);
+    },
+    "failed",
+  ],
+  [
+    "an empty result reworded",
+    () => {
+      throw Object.assign(new Error("nothing"), { code: "TRANSFORM_EMPTY" });
+    },
+    "empty",
+  ],
   ["a blank result from a client that didn't check", () => "   \n ", "empty"],
-  ["a remote service error", () => { throw Object.assign(new Error("Command service error 500"), { status: 500 }); }, "failed"],
-  ["a remote service timeout", () => { throw Object.assign(new Error("Command service didn't answer within 120 s"), { code: "SERVICE_TIMEOUT" }); }, "timeout"],
+  [
+    "a remote service error",
+    () => {
+      throw Object.assign(new Error("Command service error 500"), { status: 500 });
+    },
+    "failed",
+  ],
+  [
+    "a remote service timeout",
+    () => {
+      throw Object.assign(new Error("Command service didn't answer within 120 s"), { code: "SERVICE_TIMEOUT" });
+    },
+    "timeout",
+  ],
 ]) {
   test(`${name} fails the command, keeps the instruction and selection, and offers no Apply or Copy`, async () => {
     const r = rig({ transform: async () => failure() });
@@ -281,9 +364,10 @@ for (const [name, failure, kind] of [
 test("a transform that never answers times out on its own deadline", async () => {
   const r = rig({
     config: { timeoutMs: 20 },
-    transform: (_request, signal) => new Promise((_resolve, reject) => {
-      signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
-    }),
+    transform: (_request, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+      }),
   });
   await r.session.begin();
   r.speak();
@@ -298,7 +382,12 @@ test("a transform that never answers times out on its own deadline", async () =>
 
 test("Retry runs the transform again with the same instruction and selection", async () => {
   let attempt = 0;
-  const r = rig({ transform: async () => { if (attempt++ === 0) throw new Error("boom"); return OUTPUT; } });
+  const r = rig({
+    transform: async () => {
+      if (attempt++ === 0) throw new Error("boom");
+      return OUTPUT;
+    },
+  });
   await r.session.begin();
   r.speak();
   await tick();
@@ -322,11 +411,13 @@ for (const error of [
 ]) {
   test(`external transform interruption (${error.name}: ${error.message}) preserves input and allows Retry`, async () => {
     let attempt = 0;
-    const r = rig({ transform: async (_request, signal) => {
-      assert.strictEqual(signal.aborted, false);
-      if (attempt++ === 0) throw error;
-      return OUTPUT;
-    } });
+    const r = rig({
+      transform: async (_request, signal) => {
+        assert.strictEqual(signal.aborted, false);
+        if (attempt++ === 0) throw error;
+        return OUTPUT;
+      },
+    });
     await r.session.begin();
     r.speak();
     await tick();
@@ -352,7 +443,12 @@ for (const error of [
 
 test("cancel while reading the selection cancels the live take and never transforms or pastes", async () => {
   const gate = deferred();
-  const r = rig({ selection: async (signal) => { signal.addEventListener("abort", () => gate.resolve({ ok: false, reason: "cancelled" })); return gate.promise; } });
+  const r = rig({
+    selection: async (signal) => {
+      signal.addEventListener("abort", () => gate.resolve({ ok: false, reason: "cancelled" }));
+      return gate.promise;
+    },
+  });
   const started = r.session.begin();
   await tick();
   assert.strictEqual(r.last().phase, "recording");
@@ -414,7 +510,12 @@ test("hearing nothing is a failure that never reaches the transform", async () =
 test("cancel while the transform runs aborts it and drops its late result", async () => {
   const gate = deferred();
   let seenSignal;
-  const r = rig({ transform: (_request, signal) => { seenSignal = signal; return gate.promise; } });
+  const r = rig({
+    transform: (_request, signal) => {
+      seenSignal = signal;
+      return gate.promise;
+    },
+  });
   await r.session.begin();
   r.speak();
   const { id } = r.last();
@@ -475,7 +576,11 @@ test("a new command invalidates the old id for every action", async () => {
   const newId = r.last().id;
   assert.notStrictEqual(oldId, newId);
   for (const result of [
-    await r.session.apply(oldId), await r.session.copy(oldId), r.session.retry(oldId), r.session.cancel(oldId), r.session.stop(oldId),
+    await r.session.apply(oldId),
+    await r.session.copy(oldId),
+    r.session.retry(oldId),
+    r.session.cancel(oldId),
+    r.session.stop(oldId),
   ]) {
     assert.strictEqual(result.ok, false);
     assert.strictEqual(result.stale, true);
@@ -568,7 +673,11 @@ test("closing the window ends the command and its recording", async () => {
 });
 
 test("copy only offers a result that exists", async () => {
-  const r = rig({ transform: async () => { throw new Error("boom"); } });
+  const r = rig({
+    transform: async () => {
+      throw new Error("boom");
+    },
+  });
   await r.session.begin();
   r.speak();
   await tick();
@@ -587,7 +696,11 @@ test("an over-long spoken instruction is cut, not sent whole", async () => {
 /* ---- privacy ---- */
 
 test("nothing the user said, selected or received is ever logged", async () => {
-  const failing = rig({ transform: async () => { throw new Error("service said no"); } });
+  const failing = rig({
+    transform: async () => {
+      throw new Error("service said no");
+    },
+  });
   await failing.session.begin();
   failing.speak();
   await tick();
@@ -599,7 +712,12 @@ test("nothing the user said, selected or received is ever logged", async () => {
   const id = await toReady(ok);
   await ok.session.apply(id);
 
-  const blocked = rig({ fingerprint: (() => { let n = 0; return async () => ({ id: n++ ? "other" : "x11:1" }); })() });
+  const blocked = rig({
+    fingerprint: (() => {
+      let n = 0;
+      return async () => ({ id: n++ ? "other" : "x11:1" });
+    })(),
+  });
   const blockedId = await toReady(blocked);
   await blocked.session.apply(blockedId);
 
@@ -647,9 +765,14 @@ test("a draft over a truly empty selection may be applied, after re-checking not
 });
 
 test("a draft is refused if text got selected, or the cursor became unreadable, before Apply", async () => {
-  for (const later of [{ ok: true, text: "newly selected" }, { ok: false, reason: "secure", message: "secure" }]) {
+  for (const later of [
+    { ok: true, text: "newly selected" },
+    { ok: false, reason: "secure", message: "secure" },
+  ]) {
     let reads = 0;
-    const r = rig({ selection: async () => (reads++ === 0 ? { ok: false, reason: "empty", message: "Nothing is selected" } : later) });
+    const r = rig({
+      selection: async () => (reads++ === 0 ? { ok: false, reason: "empty", message: "Nothing is selected" } : later),
+    });
     const id = await toReady(r);
     assert.strictEqual((await r.session.apply(id)).blocked, true);
     assert.deepStrictEqual(r.calls.pasted, []);
@@ -729,14 +852,21 @@ test("a transform whose failure can't be shown is logged, not an unhandled rejec
   process.on("unhandledRejection", onUnhandled);
   try {
     const r = rig({
-      transform: async () => { throw new Error("service down"); },
-      onView: (view) => { if (view?.phase === "failed") throw new Error("card gone"); },
+      transform: async () => {
+        throw new Error("service down");
+      },
+      onView: (view) => {
+        if (view?.phase === "failed") throw new Error("card gone");
+      },
     });
     await r.session.begin();
     r.speak();
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepStrictEqual(unhandled, []);
-    assert.ok(r.calls.logs.some((line) => line.includes("card gone")), "the failure is logged");
+    assert.ok(
+      r.calls.logs.some((line) => line.includes("card gone")),
+      "the failure is logged"
+    );
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }

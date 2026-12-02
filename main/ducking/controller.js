@@ -294,7 +294,8 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       status.state = "lowered";
       status.detail = "";
       status.lastError = "";
-      status.notice = "The output switched while it was being lowered, so the new output may be quieter now. Set its volume back by hand if so.";
+      status.notice =
+        "The output switched while it was being lowered, so the new output may be quieter now. Set its volume back by hand if so.";
       logger.warn?.(`audio ducking: ${status.notice}`);
       return;
     }
@@ -377,7 +378,11 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     }
     return pick()
       .then((b) => b?.warm?.())
-      .catch((err) => logger.info?.(`audio ducking: could not start ${backend?.name || "the volume tool"} ahead of time: ${err?.message || err}`));
+      .catch((err) =>
+        logger.info?.(
+          `audio ducking: could not start ${backend?.name || "the volume tool"} ahead of time: ${err?.message || err}`
+        )
+      );
   }
 
   return {
@@ -395,7 +400,10 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     // Launch: settle what a crash or a failed restore left behind.
     recover() {
       pending++;
-      chain = chain.then(recoverMarker).catch((err) => fail("unexpected", err)).finally(() => pending--);
+      chain = chain
+        .then(recoverMarker)
+        .catch((err) => fail("unexpected", err))
+        .finally(() => pending--);
       return chain;
     },
     // Quit: release everything and wait (bounded) for the restore.
@@ -404,7 +412,12 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       const done = kick().finally(() => backend?.close?.());
       closed = true;
       let timer;
-      return Promise.race([done, new Promise((r) => { timer = setTimeout(r, timeoutMs); })]).finally(() => clearTimeout(timer));
+      return Promise.race([
+        done,
+        new Promise((r) => {
+          timer = setTimeout(r, timeoutMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
     },
     // Exit: stop a long-lived tool (the Windows helper) now.
     close: () => backend?.close?.(),

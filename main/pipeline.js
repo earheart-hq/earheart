@@ -108,9 +108,13 @@ const retranscription = createRetranscription({
 });
 
 let dismissPalette = () => false;
-function setPaletteGuard(guard) { dismissPalette = guard; }
+function setPaletteGuard(guard) {
+  dismissPalette = guard;
+}
 // Truly idle: not even a retry waiting on the overlay.
-function isPaletteIdle() { return session.state === "idle"; }
+function isPaletteIdle() {
+  return session.state === "idle";
+}
 function paletteBlocksDictation() {
   if (!dismissPalette()) return false;
   notices.commands.show({ title: t("pipeline.paletteClosed.title"), body: t("pipeline.paletteClosed.body") });
@@ -216,7 +220,9 @@ function startRecording(command = null) {
     // Started at launch (or in Settings) and still on its way: say so, rather
     // than asking the user to download what is already downloading.
     const downloading = readiness.reason === "missing" && isModelDownloading("stt", readiness.modelId);
-    notices.setup.show(downloading ? sttDownloadingNotice(readiness) : sttNotReadyNotice(readiness), { critical: true });
+    notices.setup.show(downloading ? sttDownloadingNotice(readiness) : sttNotReadyNotice(readiness), {
+      critical: true,
+    });
     return false;
   }
   // The dictation wins the engines: a History retranscription still running
@@ -242,12 +248,14 @@ function startRecording(command = null) {
   }
   cleanup.cancelBackgroundPrime();
   const cleanupReady = cleanupAvailability(cfg.cleanup);
-  if (cleanupReady.reason === "missing" && !isModelDownloading("cleanup", cleanupReady.modelId)) cleanup.missingNotice(cleanupReady);
+  if (cleanupReady.reason === "missing" && !isModelDownloading("cleanup", cleanupReady.modelId))
+    cleanup.missingNotice(cleanupReady);
   if (cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupReady.ok) {
     // Waits for the destination (bounded), not for the recording: the prompt
     // prefix includes the take's formatting block.
     const prime = (formatting) => {
-      if (session.isCurrent(sid) && session.phase() === "recording") cleanup.primeLogged(withFormatting(cfg.cleanup, formatting), sid);
+      if (session.isCurrent(sid) && session.phase() === "recording")
+        cleanup.primeLogged(withFormatting(cfg.cleanup, formatting), sid);
     };
     if (take.frozen) prime(take.frozen);
     // A failed formatting lookup is logged where it happens (take-context.js).

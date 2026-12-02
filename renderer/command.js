@@ -37,12 +37,13 @@ function render(next) {
   if (!view) return;
   const busy = BUSY.includes(view.phase);
   $("title").textContent = view.mode === "rewrite" ? i18n.t("command.titleRewrite") : i18n.t("command.titleWrite");
-  const phase = view.phase === "transcribing" && view.instruction !== null && view.selectionPending
-    ? PHASES.capturing : PHASES[view.phase];
+  const phase =
+    view.phase === "transcribing" && view.instruction !== null && view.selectionPending
+      ? PHASES.capturing
+      : PHASES[view.phase];
   $("phase").textContent = phase ? phase() : "";
   show("remote-note", view.remote);
-  $("capture-note").textContent = view.captureNote
-    ? i18n.t("command.captureNote", { reason: view.captureNote }) : "";
+  $("capture-note").textContent = view.captureNote ? i18n.t("command.captureNote", { reason: view.captureNote }) : "";
   show("capture-note", Boolean(view.captureNote));
 
   $("selection").textContent = view.selection;
@@ -97,11 +98,16 @@ async function act(call, { interrupt = false } = {}) {
 
 $("cancel").addEventListener("click", () => {
   if (!view) return earheart.invoke("command:close", {});
-  return act(BUSY.includes(view.phase)
-    ? (payload) => earheart.invoke("command:cancel", payload)
-    : (payload) => earheart.invoke("command:close", payload), { interrupt: true });
+  return act(
+    BUSY.includes(view.phase)
+      ? (payload) => earheart.invoke("command:cancel", payload)
+      : (payload) => earheart.invoke("command:close", payload),
+    { interrupt: true }
+  );
 });
-$("finish").addEventListener("click", () => act((payload) => earheart.invoke("command:stop", payload), { interrupt: true }));
+$("finish").addEventListener("click", () =>
+  act((payload) => earheart.invoke("command:stop", payload), { interrupt: true })
+);
 $("again").addEventListener("click", () => act((payload) => earheart.invoke("command:restart", payload)));
 $("retry").addEventListener("click", () => act((payload) => earheart.invoke("command:retry", payload)));
 $("copy").addEventListener("click", () => act((payload) => earheart.invoke("command:copy", payload)));
@@ -113,7 +119,9 @@ earheart.on("command:state", (next) => {
 });
 // A language change re-applies the static copy first, then this redraws the
 // text the card sets itself.
-i18n.onChange(() => { if (view) render(view); });
+i18n.onChange(() => {
+  if (view) render(view);
+});
 earheart.invoke("command:get").then((reply) => {
   if (reply?.ok && reply.view && !view) render(reply.view);
 });

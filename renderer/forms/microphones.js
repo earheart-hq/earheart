@@ -41,7 +41,9 @@ export function showSavedMicrophone(select, deviceId, { document, t }) {
 export async function listMicrophones(select, { document, mediaDevices, t }) {
   try {
     const stream = await mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => { track.stop(); });
+    stream.getTracks().forEach((track) => {
+      track.stop();
+    });
     const devices = await mediaDevices.enumerateDevices();
     const microphones = devices.filter((d) => d.kind === "audioinput" && d.deviceId !== "default");
     for (const d of microphones) {

@@ -119,8 +119,13 @@ function createCommandSession(deps) {
 
   function applyState() {
     if (!cmd || cmd.output === null) return { ok: false, reason: null };
-    if (!cmd.config.allowApply) return { ok: false, reason: "Apply is turned off in Settings → Commands. Copy the result instead." };
-    if (!cmd.target) return { ok: false, reason: cmd.targetNote || "This window can't be identified, so the result can only be copied." };
+    if (!cmd.config.allowApply)
+      return { ok: false, reason: "Apply is turned off in Settings → Commands. Copy the result instead." };
+    if (!cmd.target)
+      return {
+        ok: false,
+        reason: cmd.targetNote || "This window can't be identified, so the result can only be copied.",
+      };
     return { ok: true };
   }
 
@@ -178,7 +183,13 @@ function createCommandSession(deps) {
     if (cmd !== c) return { ok: false, cancelled: true };
     if (sid === false) {
       // The pipeline is busy or the speech model isn't ready; it said why.
-      set({ phase: "failed", error: { kind: "no-recording", message: "Couldn't start recording. Check that the speech model is ready and that no dictation is running." } });
+      set({
+        phase: "failed",
+        error: {
+          kind: "no-recording",
+          message: "Couldn't start recording. Check that the speech model is ready and that no dictation is running.",
+        },
+      });
       c.recordingFailed = true;
       push();
       return { ok: false };
@@ -249,14 +260,17 @@ function createCommandSession(deps) {
       phase: "failed",
       error: {
         kind: reason === "empty" ? "empty-speech" : "stt",
-        message: reason === "empty" ? "No speech was heard. Try again." : message || "The recording couldn't be transcribed",
+        message:
+          reason === "empty" ? "No speech was heard. Try again." : message || "The recording couldn't be transcribed",
       },
     });
   }
 
   function onTranscript(c, rsid, text) {
     if (cmd !== c || c.recordingSid !== rsid) return;
-    const instruction = String(text || "").trim().slice(0, MAX_INSTRUCTION_CHARS);
+    const instruction = String(text || "")
+      .trim()
+      .slice(0, MAX_INSTRUCTION_CHARS);
     if (!instruction) {
       onRecordingEnd(c, rsid, "empty");
       return;
@@ -271,7 +285,9 @@ function createCommandSession(deps) {
   // Every caller fires and forgets. runTransform shows its own failures; one
   // it can't (the card's update throwing) is logged, never left unhandled.
   function startTransform(c) {
-    runTransform(c).catch((err) => log.warn(`command ${c.id}: transform could not finish: ${String(err?.message).slice(0, 200)}`));
+    runTransform(c).catch((err) =>
+      log.warn(`command ${c.id}: transform could not finish: ${String(err?.message).slice(0, 200)}`)
+    );
   }
 
   async function runTransform(c) {
@@ -382,7 +398,8 @@ function createCommandSession(deps) {
       log.warn(`command ${c.id}: apply blocked`);
       return { ok: false, blocked: true, reason: notice };
     };
-    const DRIFT = "The window or selection changed since it was captured, so nothing was replaced. Copy the result instead.";
+    const DRIFT =
+      "The window or selection changed since it was captured, so nothing was replaced. Copy the result instead.";
     try {
       const now = await deps.platform.fingerprint(signal);
       if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
@@ -439,7 +456,15 @@ function createCommandSession(deps) {
   }
 
   return {
-    begin, restart, markTranscribing, cancel, stop, retry, copy, apply, dispose,
+    begin,
+    restart,
+    markTranscribing,
+    cancel,
+    stop,
+    retry,
+    copy,
+    apply,
+    dispose,
     get: (commandId) => (current(commandId) ? view() : null),
     peek: view,
     isActive: () => cmd !== null,

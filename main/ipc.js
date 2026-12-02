@@ -91,9 +91,7 @@ async function openLog() {
   // open or reveal — open the logs folder instead.
   if (!fs.existsSync(logPath)) {
     const error = await shell.openPath(path.dirname(logPath)); // "" on success
-    return error
-      ? { ok: false, error, path: logPath }
-      : { ok: true, path: logPath, action: "folder" };
+    return error ? { ok: false, error, path: logPath } : { ok: true, path: logPath, action: "folder" };
   }
   const error = await shell.openPath(logPath);
   if (!error) return { ok: true, path: logPath, action: "opened" };
@@ -108,15 +106,44 @@ async function openLog() {
 }
 
 const deps = {
-  ipcMain, app, shell, dialog, BrowserWindow,
-  settings, history, recordings, windows, i18n, route, engines, autostart,
-  updates, tray, deliver, deliverText, logger, isWaylandSession,
-  mergeVocabulary, rememberVocabulary, mergeAliases, rememberAlias, normalizeAliases,
-  mergeSnippets, validateSnippets,
-  listRemoteModels, parseRepoInput, listGgufQuants, listSttVariants,
-  buildCleanupModel, buildSttModel, searchUrl,
-  CLEANUP_STYLES, FORMATTING_STYLES, encodeSilenceWav,
-  wrap, describeFailure,
+  ipcMain,
+  app,
+  shell,
+  dialog,
+  BrowserWindow,
+  settings,
+  history,
+  recordings,
+  windows,
+  i18n,
+  route,
+  engines,
+  autostart,
+  updates,
+  tray,
+  deliver,
+  deliverText,
+  logger,
+  isWaylandSession,
+  mergeVocabulary,
+  rememberVocabulary,
+  mergeAliases,
+  rememberAlias,
+  normalizeAliases,
+  mergeSnippets,
+  validateSnippets,
+  listRemoteModels,
+  parseRepoInput,
+  listGgufQuants,
+  listSttVariants,
+  buildCleanupModel,
+  buildSttModel,
+  searchUrl,
+  CLEANUP_STYLES,
+  FORMATTING_STYLES,
+  encodeSilenceWav,
+  wrap,
+  describeFailure,
 };
 
 const modelsIpc = createModelsIpc(deps);

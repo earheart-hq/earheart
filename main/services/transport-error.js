@@ -172,7 +172,7 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
   // net.fetch rejects a body read cut off by the deadline with a plain
   // AbortError, which would otherwise pass for the user's cancel.
   const settled = (err) => {
-    if (signal?.aborted) return err?.name === "AbortError" ? err : signal.reason ?? err;
+    if (signal?.aborted) return err?.name === "AbortError" ? err : (signal.reason ?? err);
     if (timeout.aborted) return timeoutError(err, service, failure.timeoutS);
     return null;
   };

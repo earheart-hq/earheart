@@ -34,7 +34,9 @@ function createCleanupReadiness({ session, isIdle }) {
   /** @type {object | false} the token of the warm-up in flight */
   let backgroundPrime = false;
   const cleanupNotifier = createNotifier({
-    Notification, logger, settingsWhenUnsupported: false,
+    Notification,
+    logger,
+    settingsWhenUnsupported: false,
     openSettings: () => windows.openSettings({ section: "cleanup", model: true }),
   });
 
@@ -63,9 +65,14 @@ function createCleanupReadiness({ session, isIdle }) {
     primedCleanup.add(id);
     const prime = {};
     backgroundPrime = prime;
-    engines.primeCleanup(cfg, "", cleanupLimits()).catch((err) => {
-      if (!isCancelled(err)) logger.warn("cleanup warm-up failed:", { model: id }, err);
-    }).finally(() => { if (backgroundPrime === prime) backgroundPrime = false; });
+    engines
+      .primeCleanup(cfg, "", cleanupLimits())
+      .catch((err) => {
+        if (!isCancelled(err)) logger.warn("cleanup warm-up failed:", { model: id }, err);
+      })
+      .finally(() => {
+        if (backgroundPrime === prime) backgroundPrime = false;
+      });
   }
 
   function onDownloaded(id) {

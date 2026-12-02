@@ -79,9 +79,7 @@ test("parseChangelog ignores prose and empty releases", () => {
 });
 
 test("withEntry inserts newest-first and re-releasing replaces", () => {
-  let md = renderChangelog([
-    { version: "0.24.0", date: "2026-07-20", items: [{ text: "Old news (#80)" }] },
-  ]);
+  let md = renderChangelog([{ version: "0.24.0", date: "2026-07-20", items: [{ text: "Old news (#80)" }] }]);
   md = withEntry(md, {
     version: "0.25.0",
     date: "2026-08-04",
@@ -123,13 +121,9 @@ test("toFeed publishes newest-first, capped, as plain strings", () => {
 });
 
 test("parseFeed round-trips what toFeed writes", () => {
-  const entries = [
-    { version: "0.25.0", date: "2026-08-04", items: [{ text: "Show what's new" }] },
-  ];
+  const entries = [{ version: "0.25.0", date: "2026-08-04", items: [{ text: "Show what's new" }] }];
   const parsed = parseFeed(JSON.stringify(toFeed(entries)));
-  assert.deepStrictEqual(parsed, [
-    { version: "0.25.0", date: "2026-08-04", items: ["Show what's new"] },
-  ]);
+  assert.deepStrictEqual(parsed, [{ version: "0.25.0", date: "2026-08-04", items: ["Show what's new"] }]);
 });
 
 test("parseFeed never throws on garbage — notes are optional", () => {
@@ -155,9 +149,7 @@ test("displayEntries flattens changelog items to the feed's shape", () => {
 });
 
 test("summarize takes flattened entries from either source", () => {
-  const local = displayEntries(
-    parseChangelog("## v0.25.0\n\n- One\n- Two\n\n## v0.24.0\n\n- Three\n")
-  );
+  const local = displayEntries(parseChangelog("## v0.25.0\n\n- One\n- Two\n\n## v0.24.0\n\n- Three\n"));
   assert.deepStrictEqual(summarize(local, 2), { items: ["One", "Two"], more: 1 });
 });
 

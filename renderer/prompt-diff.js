@@ -45,9 +45,7 @@ function diffLines(from, to) {
  * @param {number} [context]
  */
 function foldUnchanged(diff, context = 1) {
-  const near = diff.map((_, i) =>
-    diff.slice(Math.max(0, i - context), i + context + 1).some((d) => d.op !== "same")
-  );
+  const near = diff.map((_, i) => diff.slice(Math.max(0, i - context), i + context + 1).some((d) => d.op !== "same"));
   const out = [];
   for (const [i, d] of diff.entries()) {
     if (d.op !== "same" || near[i]) out.push(d);

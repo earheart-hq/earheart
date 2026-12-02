@@ -104,7 +104,9 @@ function sanitize(raw) {
 }
 
 function clampWpm(value) {
-  return Number.isFinite(value) ? Math.round(Math.min(MAX_TYPING_WPM, Math.max(MIN_TYPING_WPM, value))) : DEFAULT_TYPING_WPM;
+  return Number.isFinite(value)
+    ? Math.round(Math.min(MAX_TYPING_WPM, Math.max(MIN_TYPING_WPM, value)))
+    : DEFAULT_TYPING_WPM;
 }
 
 /**

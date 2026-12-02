@@ -57,7 +57,8 @@ const ROLES = {
     ],
   },
   palette: {
-    LISTEN: ["i18n:changed"], SEND: [],
+    LISTEN: ["i18n:changed"],
+    SEND: [],
     INVOKE: ["i18n:get", "palette:query", "palette:execute", "palette:close"],
   },
   settings: {
@@ -120,7 +121,8 @@ const ROLES = {
     ],
   },
   correction: {
-    LISTEN: ["correction:notice", "i18n:changed"], SEND: ["correction:dirty"],
+    LISTEN: ["correction:notice", "i18n:changed"],
+    SEND: ["correction:dirty"],
     INVOKE: ["i18n:get", "correction:get", "correction:remember", "transcript:copy", "correction:close"],
   },
   // The voice command card (#344): it renders the selected text, the spoken

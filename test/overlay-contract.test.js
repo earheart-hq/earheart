@@ -33,9 +33,7 @@ function rootTokens(source, file) {
 const htmlIds = new Set([...html.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
 
 test("every id overlay.js references exists in overlay.html", () => {
-  const referenced = new Set(
-    [...js.matchAll(/getElementById\(\s*"([a-z0-9-]+)"\s*\)/g)].map((m) => m[1])
-  );
+  const referenced = new Set([...js.matchAll(/getElementById\(\s*"([a-z0-9-]+)"\s*\)/g)].map((m) => m[1]));
   // The scan going silently empty must fail too: overlay.js binds ~23 ids.
   assert.ok(referenced.size > 20, `expected >20 referenced ids, got ${referenced.size}`);
 
@@ -102,11 +100,7 @@ test("every var() overlay.css uses is defined in tokens.css or its own :root", (
   ]);
   const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]));
   const undefinedVars = [...used].filter((v) => !defined.has(v)).sort();
-  assert.deepStrictEqual(
-    undefinedVars,
-    [],
-    `overlay.css uses undefined tokens: ${undefinedVars.join(", ")}`
-  );
+  assert.deepStrictEqual(undefinedVars, [], `overlay.css uses undefined tokens: ${undefinedVars.join(", ")}`);
 });
 
 test("overlay.html loads tokens.css before overlay.css", () => {
@@ -130,9 +124,7 @@ test("the shared palette is declared only in tokens.css", () => {
     ["wizard.css", wizardCss],
     ["correction.css", correctionCss],
   ]) {
-    const redeclared = [...source.matchAll(/(--[a-z0-9-]+)\s*:/g)]
-      .map((m) => m[1])
-      .filter((t) => shared.has(t));
+    const redeclared = [...source.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]).filter((t) => shared.has(t));
     assert.deepStrictEqual(redeclared, [], `${file} redeclares shared tokens: ${redeclared.join(", ")}`);
   }
 });
@@ -145,9 +137,7 @@ test("reduced motion keeps the warming/paused dot distinction", () => {
   // silently drop it.
   // Non-greedy to the block's own column-0 closing brace, so a rule added
   // AFTER the media query can't smuggle the assertion outside the block.
-  const reduce = css.match(
-    /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/
-  );
+  const reduce = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(reduce, "overlay.css must keep a prefers-reduced-motion block");
   const flat = reduce[1].replace(/\s+/g, " ");
   assert.ok(
@@ -197,7 +187,12 @@ function sentSince(rig, from) {
 // range it must match.
 test("record:start's cap stops the take on time, and an unusable one takes the default", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const [maxSeconds, stopsAt] of [[30, 30], [-5, 600], [0, 600], [99999, 600]]) {
+  for (const [maxSeconds, stopsAt] of [
+    [30, 30],
+    [-5, 600],
+    [0, 600],
+    [99999, 600],
+  ]) {
     const rig = await liveTake(t, 500 + stopsAt, maxSeconds);
     const stopped = async (ms) => {
       t.mock.timers.tick(ms);
@@ -205,7 +200,11 @@ test("record:start's cap stops the take on time, and an unusable one takes the d
       await rig.settle();
       return rig.messages("audio:captured").length > 0;
     };
-    assert.strictEqual(await stopped(stopsAt * 1000 - 1), false, `cap ${maxSeconds}: still recording before ${stopsAt} s`);
+    assert.strictEqual(
+      await stopped(stopsAt * 1000 - 1),
+      false,
+      `cap ${maxSeconds}: still recording before ${stopsAt} s`
+    );
     assert.strictEqual(await stopped(1), true, `cap ${maxSeconds}: stopped at ${stopsAt} s`);
   }
 });
@@ -254,14 +253,22 @@ for (const [id, route] of Object.entries(KEYBOARD_ROUTES)) {
 
 test("a failed take's Retry and Discard send their pipeline channel", () => {
   const ids = [...html.matchAll(/<button [^>]*\bid="(take-[a-z-]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(ids.sort(), Object.keys(PANEL_ROUTES).sort(), "a new take- button needs a route in PANEL_ROUTES");
+  assert.deepStrictEqual(
+    ids.sort(),
+    Object.keys(PANEL_ROUTES).sort(),
+    "a new take- button needs a route in PANEL_ROUTES"
+  );
   for (const [id, route] of Object.entries(PANEL_ROUTES)) {
     const rig = createOverlayVm({ elements: true });
     rig.send("pipeline:status", { status: "error", detail: { failedTake: { expiresInSec: 120 } } });
     assert.strictEqual(rig.element("take-actions").hidden, false, "the error card offers the take");
     const from = rig.sent.length;
     rig.click(id);
-    assert.deepStrictEqual(rig.sent.slice(from).map((m) => m.channel), [route.channel], `#${id} must send ${route.channel}`);
+    assert.deepStrictEqual(
+      rig.sent.slice(from).map((m) => m.channel),
+      [route.channel],
+      `#${id} must send ${route.channel}`
+    );
     assert.strictEqual(rig.element("take-actions").hidden, true, "the row goes once clicked");
   }
 });
@@ -274,7 +281,12 @@ test("the failed-take card does not promise a minute when less remains", () => {
     rig.send("pipeline:status", { status: "error", detail: { failedTake } });
     return { note: rig.element("take-note"), actions: rig.element("take-actions"), cancel: rig.element("cancel") };
   };
-  for (const [seconds, duration] of [[5, "less than a minute"], [59, "less than a minute"], [60, "1 min"], [120, "2 min"]]) {
+  for (const [seconds, duration] of [
+    [5, "less than a minute"],
+    [59, "less than a minute"],
+    [60, "1 min"],
+    [120, "2 min"],
+  ]) {
     for (const earlier of [false, true]) {
       const { note, actions } = card({ expiresInSec: seconds, earlier });
       assert.strictEqual(note.textContent, `${earlier ? "Earlier recording" : "Recording"} kept for ${duration}`);
@@ -282,7 +294,11 @@ test("the failed-take card does not promise a minute when less remains", () => {
     }
   }
   // The ✕ says where the recording stays: the tray menu, or on macOS the menu bar icon.
-  for (const [platform, place] of [["linux", "tray menu"], ["win32", "tray menu"], ["darwin", "menu bar icon"]]) {
+  for (const [platform, place] of [
+    ["linux", "tray menu"],
+    ["win32", "tray menu"],
+    ["darwin", "menu bar icon"],
+  ]) {
     const { cancel } = card({ expiresInSec: 120 }, platform);
     assert.match(cancel.title, new RegExp(place), platform);
   }

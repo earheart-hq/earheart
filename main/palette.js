@@ -4,9 +4,12 @@ const { t } = require("./i18n");
 // Fixed, local commands. No renderer-supplied IPC names, paths or code.
 // Labels are catalog keys, formatted per query in the current UI language.
 const NAVIGATION = [
-  { section: "general", labelKey: "settings.general" }, { section: "live", labelKey: "palette.nav.live" },
-  { section: "stt", labelKey: "settings.speechtotext" }, { section: "cleanup", labelKey: "settings.cleanup" },
-  { section: "history", labelKey: "settings.history" }, { section: "usage", labelKey: "settings.usage" },
+  { section: "general", labelKey: "settings.general" },
+  { section: "live", labelKey: "palette.nav.live" },
+  { section: "stt", labelKey: "settings.speechtotext" },
+  { section: "cleanup", labelKey: "settings.cleanup" },
+  { section: "history", labelKey: "settings.history" },
+  { section: "usage", labelKey: "settings.usage" },
   { section: "advanced", labelKey: "settings.advanced" },
 ];
 function checkedQuery(query = "") {
@@ -28,12 +31,17 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       actions.notice?.(t("palette.busyNotice"));
       return false;
     }
-    if (session) { if (session.ready) session.win.focus(); return true; }
+    if (session) {
+      if (session.ready) session.win.focus();
+      return true;
+    }
     const caller = windows.capturePaletteCaller?.();
     const win = windows.createPaletteWindow();
     const current = { win, caller, ready: false, executed: false };
     session = current;
-    win.on("closed", () => { if (session === current) session = null; });
+    win.on("closed", () => {
+      if (session === current) session = null;
+    });
     win.on("blur", () => {
       if (session !== current || !current.ready) return;
       // Preserve the dispatch latch while an action settles, but never reclaim
@@ -41,13 +49,25 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       current.lostFocus = true;
       if (!current.dispatching) close();
     });
-    win.webContents.on("render-process-gone", () => { if (session === current) close(); });
-    (async () => { await windows.loadPalette(win); })().then(() => {
-      if (session !== current) return;
-      if (!pipeline.isPaletteIdle() || windows.isWizardOpen?.()) { close(); return; }
-      current.ready = true;
-      win.show(); win.focus();
-    }).catch(() => { if (session === current) close(); });
+    win.webContents.on("render-process-gone", () => {
+      if (session === current) close();
+    });
+    (async () => {
+      await windows.loadPalette(win);
+    })()
+      .then(() => {
+        if (session !== current) return;
+        if (!pipeline.isPaletteIdle() || windows.isWizardOpen?.()) {
+          close();
+          return;
+        }
+        current.ready = true;
+        win.show();
+        win.focus();
+      })
+      .catch(() => {
+        if (session === current) close();
+      });
     return true;
   }
   function requireSender(sender) {
@@ -58,31 +78,53 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     requireSender(sender);
     const query = checkedQuery(value);
     const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
-    const navigation = t("palette.group.navigation"), actionsGroup = t("palette.group.actions");
+    const navigation = t("palette.group.navigation"),
+      actionsGroup = t("palette.group.actions");
     /** @type {IpcPaletteItem[]} */
-    const commands = NAVIGATION.map(({ section, labelKey }) => ({ id: `nav-${section}`, label: t(labelKey), group: navigation, keywords: `${section} settings preferences` }));
+    const commands = NAVIGATION.map(({ section, labelKey }) => ({
+      id: `nav-${section}`,
+      label: t(labelKey),
+      group: navigation,
+      keywords: `${section} settings preferences`,
+    }));
     commands.push(
       { id: "copy", label: t("tray.copyLast"), group: actionsGroup, disabled: !actions.lastTranscript() },
       { id: "correct", label: t("palette.correctLast"), group: actionsGroup, disabled: !history.list()[0] },
       { id: "updates", label: t("rt.checkForUpdates"), group: actionsGroup },
-      { id: "logs", label: t("settings.openLogs"), group: actionsGroup },
+      { id: "logs", label: t("settings.openLogs"), group: actionsGroup }
     );
-    const items = commands.filter(c => terms.every(t => `${c.label} ${c.keywords || ""}`.toLocaleLowerCase().includes(t)));
+    const items = commands.filter((c) =>
+      terms.every((t) => `${c.label} ${c.keywords || ""}`.toLocaleLowerCase().includes(t))
+    );
     const enabled = settings.get().history.enabled;
     const page = enabled ? history.search({ query, limit: 8 }) : { entries: [], total: 0 };
     const historyGroup = t("palette.group.history");
-    items.push(...page.entries.map(entry => ({ id: "history", entryId: entry.id, label: entry.text.slice(0, 180), group: historyGroup })));
+    items.push(
+      ...page.entries.map((entry) => ({
+        id: "history",
+        entryId: entry.id,
+        label: entry.text.slice(0, 180),
+        group: historyGroup,
+      }))
+    );
     // Always retain a route to the full, paged results and destructive controls.
     items.push({ id: "history-search", label: t("palette.openHistory"), group: historyGroup });
-    const notice = !enabled ? t("palette.historyDisabled")
-      : page.total ? t("palette.matches", { count: page.total, shown: 8 })
-      : query ? t("palette.noMatches") : t("palette.noHistory");
+    const notice = !enabled
+      ? t("palette.historyDisabled")
+      : page.total
+        ? t("palette.matches", { count: page.total, shown: 8 })
+        : query
+          ? t("palette.noMatches")
+          : t("palette.noHistory");
     return { items, total: page.total, notice };
   }
   /** @returns {Promise<IpcOk>} */
   async function execute(sender, request) {
     const current = requireSender(sender);
-    if (!pipeline.isPaletteIdle()) { close(); throw new Error(t("palette.busyExecute")); }
+    if (!pipeline.isPaletteIdle()) {
+      close();
+      throw new Error(t("palette.busyExecute"));
+    }
     if (!current.ready || current.executed) throw new Error(t("palette.alreadyAccepted"));
     if (!request || typeof request !== "object" || typeof request.id !== "string") throw new Error("Unknown command.");
     const query = checkedQuery(request.query);
@@ -91,7 +133,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     if (nav) run = () => windows.openSettings({ section: nav.section });
     else if (request.id === "history-search") run = () => windows.openSettings({ section: "history", query });
     else if (request.id === "history") {
-      const entry = history.isValidId(request.entryId) && history.list().find(e => e.id === request.entryId);
+      const entry = history.isValidId(request.entryId) && history.list().find((e) => e.id === request.entryId);
       if (!settings.get().history.enabled || !entry) throw new Error(t("palette.entryGone"));
       run = () => windows.openSettings({ section: "history", query, entryId: entry.id });
     } else if (request.id === "copy") {
@@ -120,18 +162,46 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     const ipcMain = guardIpc(rawIpcMain);
     // A throw becomes the { ok: false, error } answer (types/ipc-contract.d.ts).
     /** @type {<P, R>(fn: (sender: Electron.WebContents, payload: P) => R | Promise<R>) => (event: Electron.IpcMainInvokeEvent, payload: P) => Promise<R | IpcFailure>} */
-    const answer = fn => async (event, payload) => {
-      try { return await fn(event.sender, payload); }
-      catch (error) { return { ok: false, error: error.message }; }
+    const answer = (fn) => async (event, payload) => {
+      try {
+        return await fn(event.sender, payload);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
     };
-    ipcMain.handle("palette:open", answer(sender => {
-      if (!windows.paletteCaller(sender)) throw new Error(t("palette.openFromSettings"));
-      return open() ? { ok: true } : { ok: false, error: t("palette.busy") };
-    }));
-    ipcMain.handle("palette:query", answer((sender, value) => ({ ok: true, ...query(sender, value) })));
+    ipcMain.handle(
+      "palette:open",
+      answer((sender) => {
+        if (!windows.paletteCaller(sender)) throw new Error(t("palette.openFromSettings"));
+        return open() ? { ok: true } : { ok: false, error: t("palette.busy") };
+      })
+    );
+    ipcMain.handle(
+      "palette:query",
+      answer((sender, value) => ({ ok: true, ...query(sender, value) }))
+    );
     ipcMain.handle("palette:execute", answer(execute));
-    ipcMain.handle("palette:close", answer(sender => { requireSender(sender); close(true); return { ok: true }; }));
+    ipcMain.handle(
+      "palette:close",
+      answer((sender) => {
+        requireSender(sender);
+        close(true);
+        return { ok: true };
+      })
+    );
   }
-  return { open, close, query, execute, install, isOpen: () => !!session, dismissForDictation: () => { if (!session) return false; close(); return true; } };
+  return {
+    open,
+    close,
+    query,
+    execute,
+    install,
+    isOpen: () => !!session,
+    dismissForDictation: () => {
+      if (!session) return false;
+      close();
+      return true;
+    },
+  };
 }
 module.exports = { createPalette };

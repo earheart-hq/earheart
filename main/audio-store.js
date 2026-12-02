@@ -152,7 +152,14 @@ function insecureReason(status, platform) {
  *   log?: { warn: Function },
  * }} options
  */
-function createAudioStore({ dir, safeStorage, platform = process.platform, now = Date.now, fs = nodeFs, log = console }) {
+function createAudioStore({
+  dir,
+  safeStorage,
+  platform = process.platform,
+  now = Date.now,
+  fs = nodeFs,
+  log = console,
+}) {
   // The unwrapped data key, once read or made. `keyProblem` is why it can't
   // be: "locked" (a key file exists but won't unwrap) or "lost" (no key file,
   // but recordings sealed with one) — sticky until the user deletes all
@@ -222,7 +229,8 @@ function createAudioStore({ dir, safeStorage, platform = process.platform, now =
     }
     if (stored) {
       try {
-        if (stored.version !== KEY_FILE_VERSION || typeof stored.wrapped !== "string") throw new Error("unknown key file format");
+        if (stored.version !== KEY_FILE_VERSION || typeof stored.wrapped !== "string")
+          throw new Error("unknown key file format");
         const { result, shouldReEncrypt } = await ss.decryptStringAsync(Buffer.from(stored.wrapped, "base64"));
         const key = Buffer.from(result, "base64");
         if (key.length !== 32) throw new Error("wrong key length");

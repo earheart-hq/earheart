@@ -79,15 +79,18 @@ function installComparisonFixtures() {
   const usage = require("../main/usage");
   const today = usage.localDayKey(new Date());
   const yesterday = usage.addDays(today, -1);
-  fs.writeFileSync(path.join(app.getPath("userData"), "usage.json"), JSON.stringify({
-    version: usage.VERSION,
-    since: yesterday,
-    totals: { takes: 12, words: 1840, speechMs: 731000 },
-    days: {
-      [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
-      [today]: { takes: 7, words: 1230, speechMs: 491000 },
-    },
-  }));
+  fs.writeFileSync(
+    path.join(app.getPath("userData"), "usage.json"),
+    JSON.stringify({
+      version: usage.VERSION,
+      since: yesterday,
+      totals: { takes: 12, words: 1840, speechMs: 731000 },
+      days: {
+        [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
+        [today]: { takes: 7, words: 1230, speechMs: 491000 },
+      },
+    })
+  );
   ipcMain.handle("command:get", () => ({
     ok: true,
     view: {
@@ -106,7 +109,9 @@ function installComparisonFixtures() {
 // The correction editor with a staged spelling fix: synthetic transcript, no
 // dictionary or history writes.
 async function shootCorrection(name) {
-  const correction = windows.openCorrection({ text: "Run cube cuddle against staging, then check the logs.\nKeep src/Foo.ts unchanged and add a test for the error path." });
+  const correction = windows.openCorrection({
+    text: "Run cube cuddle against staging, then check the logs.\nKeep src/Foo.ts unchanged and add a test for the error path.",
+  });
   await waitForLoad(correction.webContents);
   for (let attempt = 0; attempt < 100; attempt++) {
     if (await correction.webContents.executeJavaScript('!document.getElementById("copy").disabled')) break;
@@ -134,7 +139,8 @@ async function shootPalette(name) {
   paletteController.open();
   await waitForLoad(paletteWindow.webContents);
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (await paletteWindow.webContents.executeJavaScript('document.querySelectorAll("[role=option]").length > 0')) break;
+    if (await paletteWindow.webContents.executeJavaScript('document.querySelectorAll("[role=option]").length > 0'))
+      break;
     if (attempt === 99) throw new Error("Commands did not initialize");
     await sleep(25);
   }
@@ -164,15 +170,25 @@ async function main() {
   windows.init();
   if (comparisonDir) installComparisonFixtures();
   require("../main/usage").init();
-  require(path.join(ROOT, "main", "engines", "catalog.js")).bindCustomModels(require(path.join(ROOT, "main", "settings.js")));
+  require(path.join(ROOT, "main", "engines", "catalog.js")).bindCustomModels(
+    require(path.join(ROOT, "main", "settings.js"))
+  );
   ipc.init({
     applyHotkeys: () => ({ hotkey: { ok: true }, pauseHotkey: { ok: true } }),
     onSettingsChanged: () => {},
   });
 
   paletteController = require("../main/palette").createPalette({
-    windows: { ...windows, createPaletteWindow: () => { paletteWindow = windows.createPaletteWindow(); return paletteWindow; } },
-    pipeline: { isPaletteIdle: () => true }, history: require("../main/history"), settings: require("../main/settings"),
+    windows: {
+      ...windows,
+      createPaletteWindow: () => {
+        paletteWindow = windows.createPaletteWindow();
+        return paletteWindow;
+      },
+    },
+    pipeline: { isPaletteIdle: () => true },
+    history: require("../main/history"),
+    settings: require("../main/settings"),
     actions: { lastTranscript: () => null, copyLast() {}, correctLast() {}, checkUpdates() {}, openLog() {} },
   });
   paletteController.install(ipcMain);
@@ -335,7 +351,10 @@ app.on("window-all-closed", () => {});
 // Any failure exits non-zero with the error; without this an unhandled
 // rejection left Electron running and `make screenshots` hung instead of
 // failing.
-app.whenReady().then(main).catch((err) => {
-  console.error("[screenshots] failed:", (err?.stack) || err);
-  app.exit(1);
-});
+app
+  .whenReady()
+  .then(main)
+  .catch((err) => {
+    console.error("[screenshots] failed:", err?.stack || err);
+    app.exit(1);
+  });

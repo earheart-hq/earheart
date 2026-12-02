@@ -28,9 +28,21 @@
   };
 
   const KEYS = {
-    num0: "Numpad 0", num1: "Numpad 1", num2: "Numpad 2", num3: "Numpad 3", num4: "Numpad 4",
-    num5: "Numpad 5", num6: "Numpad 6", num7: "Numpad 7", num8: "Numpad 8", num9: "Numpad 9",
-    numdec: "Numpad Decimal", numadd: "Numpad +", numsub: "Numpad -", nummult: "Numpad *", numdiv: "Numpad /",
+    num0: "Numpad 0",
+    num1: "Numpad 1",
+    num2: "Numpad 2",
+    num3: "Numpad 3",
+    num4: "Numpad 4",
+    num5: "Numpad 5",
+    num6: "Numpad 6",
+    num7: "Numpad 7",
+    num8: "Numpad 8",
+    num9: "Numpad 9",
+    numdec: "Numpad Decimal",
+    numadd: "Numpad +",
+    numsub: "Numpad -",
+    nummult: "Numpad *",
+    numdiv: "Numpad /",
   };
 
   /**

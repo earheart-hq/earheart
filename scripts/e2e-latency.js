@@ -132,10 +132,7 @@ function main() {
   function deepMerge(base, override) {
     const out = { ...base };
     for (const [k, v] of Object.entries(override || {})) {
-      out[k] =
-        v && typeof v === "object" && !Array.isArray(v)
-          ? deepMerge(base[k] || {}, v)
-          : v;
+      out[k] = v && typeof v === "object" && !Array.isArray(v) ? deepMerge(base[k] || {}, v) : v;
     }
     return out;
   }
@@ -148,9 +145,7 @@ function main() {
 
   app.whenReady().then(async () => {
     try {
-      session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) =>
-        cb(true)
-      );
+      session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(true));
 
       const windows = require("../main/windows");
       windows.init(); // the overlay's drag/resize handlers, as main.js does
@@ -247,16 +242,13 @@ function main() {
         await sleep(1500);
       }
 
-      fs.writeFileSync(
-        path.join(userData, "e2e-results.json"),
-        JSON.stringify(results, null, 2)
-      );
+      fs.writeFileSync(path.join(userData, "e2e-results.json"), JSON.stringify(results, null, 2));
       console.log(`[e2e] RESULTS ${JSON.stringify(results.map(({ raw, text, ...r }) => r))}`);
       console.log(`[e2e] transcripts in ${path.join(userData, "e2e-results.json")}`);
       windows.destroyOverlay();
       app.exit(0);
     } catch (err) {
-      console.error("[e2e] failed:", (err?.stack) || err);
+      console.error("[e2e] failed:", err?.stack || err);
       app.exit(1);
     }
   });

@@ -130,4 +130,14 @@ function createStateMachine({ initial = "idle", onTransition = () => {}, logger 
   };
 }
 
-module.exports = { STATES, EVENTS, TRANSITIONS, PHASE, InvalidTransition, can, transition, phaseOf, createStateMachine };
+module.exports = {
+  STATES,
+  EVENTS,
+  TRANSITIONS,
+  PHASE,
+  InvalidTransition,
+  can,
+  transition,
+  phaseOf,
+  createStateMachine,
+};

@@ -7,10 +7,7 @@ const { HTTP_TIMEOUT_MS } = require("./service-url");
 const { httpFetch } = require("../util/http-fetch");
 
 /** Fetch a URL as text; supports file:// so local update feeds keep working. */
-async function fetchUpdateText(
-  url,
-  { timeoutMs = HTTP_TIMEOUT_MS, fetchImpl = httpFetch } = {}
-) {
+async function fetchUpdateText(url, { timeoutMs = HTTP_TIMEOUT_MS, fetchImpl = httpFetch } = {}) {
   if (url.startsWith("file://")) {
     return fsp.readFile(fileURLToPath(url), "utf8");
   }

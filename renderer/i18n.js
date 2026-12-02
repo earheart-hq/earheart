@@ -69,8 +69,7 @@
   }
 
   const validEntry = (entry) =>
-    typeof entry === "string" ||
-    (entry !== null && typeof entry === "object" && typeof entry.other === "string");
+    typeof entry === "string" || (entry !== null && typeof entry === "object" && typeof entry.other === "string");
 
   function interpolate(text, params, locale) {
     return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {

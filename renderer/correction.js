@@ -13,22 +13,30 @@ let composing = false;
 const replacements = [];
 
 function pendingSpelling() {
-  return selection && selection.text === transcript.value && spelling.value.trim() &&
-    spelling.value.trim() !== selection.text.slice(selection.start, selection.end);
+  return (
+    selection &&
+    selection.text === transcript.value &&
+    spelling.value.trim() &&
+    spelling.value.trim() !== selection.text.slice(selection.start, selection.end)
+  );
 }
 
 function compositionEvent(event) {
   return composing || event.isComposing || event.keyCode === 229;
 }
-document.addEventListener("compositionstart", () => { composing = true; });
-document.addEventListener("compositionend", () => { composing = false; });
+document.addEventListener("compositionstart", () => {
+  composing = true;
+});
+document.addEventListener("compositionend", () => {
+  composing = false;
+});
 
 function updateActions() {
   const selected = selection && selection.text === transcript.value && selection.end > selection.start;
   $("selection-hint").textContent = selected
     ? i18n.t("correction.selectedHint", {
-      text: `${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}`,
-    })
+        text: `${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}`,
+      })
     : i18n.t("correction.selectionHint");
   $("replace").disabled = busy || !selected || !spelling.value.trim();
   $("remember").disabled = $("replace").disabled;
@@ -56,14 +64,19 @@ function captureSelection() {
   const end = transcript.selectionEnd - selected.length + selected.trimEnd().length;
   // Focus changes can emit select/keyup again without a new selection. Keep
   // a typed spelling until the user chooses another phrase or edits the text.
-  if (selection?.text === transcript.value &&
-      ((selection.start === start && selection.end === end) || (end <= start && pendingSpelling()))) return;
+  if (
+    selection?.text === transcript.value &&
+    ((selection.start === start && selection.end === end) || (end <= start && pendingSpelling()))
+  )
+    return;
   selection = end > start ? { start, end, text: transcript.value } : null;
   spelling.value = selection ? transcript.value.slice(start, end) : "";
   updateActions();
 }
 transcript.addEventListener("select", captureSelection);
-transcript.addEventListener("keyup", (event) => { if (!compositionEvent(event)) captureSelection(); });
+transcript.addEventListener("keyup", (event) => {
+  if (!compositionEvent(event)) captureSelection();
+});
 transcript.addEventListener("mouseup", captureSelection);
 transcript.addEventListener("input", () => {
   selection = null;
@@ -84,16 +97,22 @@ async function replace(remember) {
     if (remember) {
       const always = $("always-replace").checked;
       const heard = chosen.text.slice(chosen.start, chosen.end).trim();
-      const result = await earheart.invoke("correction:remember", always ? { spelling: replacement, heard } : { spelling: replacement });
+      const result = await earheart.invoke(
+        "correction:remember",
+        always ? { spelling: replacement, heard } : { spelling: replacement }
+      );
       if (!result.ok) throw new Error(result.error);
-      showNote(always
-        ? () => i18n.t("correction.aliasNote", { heard, replacement })
-        : result.cleanupEnabled
-          ? () => i18n.t("correction.rememberedNote")
-          : () => i18n.t("correction.savedCleanupOff"));
+      showNote(
+        always
+          ? () => i18n.t("correction.aliasNote", { heard, replacement })
+          : result.cleanupEnabled
+            ? () => i18n.t("correction.rememberedNote")
+            : () => i18n.t("correction.savedCleanupOff")
+      );
     }
     transcript.value = chosen.text.slice(0, chosen.start) + replacement + chosen.text.slice(chosen.end);
-    if (transcript.value !== chosen.text) replacements.push({ before: chosen.text, after: transcript.value, start: chosen.start, end: chosen.end });
+    if (transcript.value !== chosen.text)
+      replacements.push({ before: chosen.text, after: transcript.value, start: chosen.start, end: chosen.end });
     selection = null;
     spelling.value = "";
     $("always-replace").checked = false;
@@ -129,7 +148,10 @@ $("undo").addEventListener("click", () => {
 });
 spelling.addEventListener("keydown", (event) => {
   if (compositionEvent(event)) return;
-  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); replace(true); }
+  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    replace(true);
+  }
 });
 
 async function copy() {
@@ -164,7 +186,10 @@ async function close() {
 $("cancel").addEventListener("click", close);
 document.addEventListener("keydown", (event) => {
   if (compositionEvent(event)) return;
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); copy(); }
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    copy();
+  }
   if (event.key === "Escape" && !busy) {
     event.preventDefault();
     if (document.activeElement === spelling) {
@@ -208,5 +233,7 @@ updateActions();
     updateActions();
     transcript.focus();
     transcript.setSelectionRange(0, 0);
-  } catch (err) { $("status").textContent = i18n.t("correction.openFailed", { message: err.message }); }
+  } catch (err) {
+    $("status").textContent = i18n.t("correction.openFailed", { message: err.message });
+  }
 })();

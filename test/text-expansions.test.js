@@ -23,14 +23,27 @@ test("case-insensitive, whole words only, any run of whitespace", () => {
 });
 
 test("overlap: leftmost wins, then the longest trigger at that spot", () => {
-  const snippets = [rec("short", ["my"], "S"), rec("mid", ["my address"], "M"), rec("long", ["my address book"], "L"), rec("tail", ["address book"], "T")];
+  const snippets = [
+    rec("short", ["my"], "S"),
+    rec("mid", ["my address"], "M"),
+    rec("long", ["my address book"], "L"),
+    rec("tail", ["address book"], "T"),
+  ];
   assert.strictEqual(text(planExpansion("my address book", snippets)), "[long]");
   assert.strictEqual(text(planExpansion("my address", snippets)), "[mid]");
   assert.strictEqual(text(planExpansion("my cat", snippets)), "[short]~ cat");
   // A longer trigger that fails its boundary falls back to the shorter one.
   assert.strictEqual(text(planExpansion("my addressbook", snippets)), "[short]~ addressbook");
   // Matches never overlap: "address book" cannot reuse the "address" in "my address".
-  assert.strictEqual(text(planExpansion("my address then address book", [rec("mid", ["my address"], "M"), rec("tail", ["address book"], "T")])), "[mid]~ then [tail]");
+  assert.strictEqual(
+    text(
+      planExpansion("my address then address book", [
+        rec("mid", ["my address"], "M"),
+        rec("tail", ["address book"], "T"),
+      ])
+    ),
+    "[mid]~ then [tail]"
+  );
 });
 
 test("Unicode: NFC/NFD, case folding and non-Latin boundaries", () => {
@@ -67,7 +80,10 @@ test("expandTranscript: exact bodies, only the words between are cleaned and fin
   const snippets = [rec("a", ["my address"], body)];
   const cleaned = [];
   const out = await expandTranscript("um send my address air heart ok", snippets, {
-    clean: async (words) => { cleaned.push(words); return { text: `<${words}>`, cleaned: true }; },
+    clean: async (words) => {
+      cleaned.push(words);
+      return { text: `<${words}>`, cleaned: true };
+    },
     finish: (words) => words.replace("air heart", "Earheart"),
   });
   assert.deepStrictEqual(cleaned, ["um send", "air heart ok"]);
@@ -77,7 +93,10 @@ test("expandTranscript: exact bodies, only the words between are cleaned and fin
 test("expandTranscript: a lone trigger bypasses cleanup entirely", async () => {
   let calls = 0;
   const out = await expandTranscript("My Address.", [rec("a", ["my address"], "X\nY")], {
-    clean: async () => { calls += 1; return { text: "", cleaned: true }; },
+    clean: async () => {
+      calls += 1;
+      return { text: "", cleaned: true };
+    },
   });
   assert.deepStrictEqual(out, { text: "X\nY", cleaned: false });
   assert.strictEqual(calls, 0);
@@ -95,7 +114,10 @@ test("expandTranscript: returns null when nothing matches, and reports staleness
 test("expandTranscript: the first failed cleanup leaves the remaining words raw", async () => {
   let calls = 0;
   const out = await expandTranscript("a1 go b2 go c3", [rec("g", ["go"], "G")], {
-    clean: async (words) => { calls += 1; return { text: words, cleaned: false }; },
+    clean: async (words) => {
+      calls += 1;
+      return { text: words, cleaned: false };
+    },
   });
   assert.strictEqual(calls, 1);
   assert.deepStrictEqual(out, { text: "a1 G b2 G c3", cleaned: false });

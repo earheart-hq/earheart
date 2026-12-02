@@ -16,7 +16,9 @@
 
   const i18n = {
     t: (key, params) => current.t(key, params),
-    get locale() { return current.locale; },
+    get locale() {
+      return current.locale;
+    },
     onChange(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -33,7 +35,11 @@
         if (title) root.document.title = current.t(title.dataset.i18n);
       }
       for (const fn of [...listeners]) {
-        try { fn(current.locale); } catch (err) { console.error(err); }
+        try {
+          fn(current.locale);
+        } catch (err) {
+          console.error(err);
+        }
       }
       return true;
     },
@@ -46,6 +52,9 @@
 
   if (root.earheart) {
     root.earheart.on("i18n:changed", (state) => i18n.apply(state));
-    root.earheart.invoke("i18n:get").then((state) => i18n.apply(state), () => {});
+    root.earheart.invoke("i18n:get").then(
+      (state) => i18n.apply(state),
+      () => {}
+    );
   }
 })(globalThis);

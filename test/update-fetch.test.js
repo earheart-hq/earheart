@@ -13,10 +13,7 @@ test("update metadata fetch times out when the server never responds", async () 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}/latest-linux.yml`;
   try {
-    await assert.rejects(
-      () => fetchUpdateText(url, { timeoutMs: 20 }),
-      /Update server timed out/
-    );
+    await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 20 }), /Update server timed out/);
   } finally {
     server.closeAllConnections();
     server.close();
@@ -28,10 +25,7 @@ test("local file update feeds remain supported", async (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "latest.yml");
   fs.writeFileSync(file, "version: 1.2.3\n");
-  assert.strictEqual(
-    await fetchUpdateText(pathToFileURL(file).href),
-    "version: 1.2.3\n"
-  );
+  assert.strictEqual(await fetchUpdateText(pathToFileURL(file).href), "version: 1.2.3\n");
 });
 
 test("update metadata fetch times out when the body stalls after headers", async () => {
@@ -42,21 +36,20 @@ test("update metadata fetch times out when the body stalls after headers", async
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}/latest-linux.yml`;
   try {
-    await assert.rejects(
-      () => fetchUpdateText(url, { timeoutMs: 50 }),
-      /Update server timed out/
-    );
+    await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 50 }), /Update server timed out/);
   } finally {
     server.closeAllConnections();
     server.close();
   }
 });
 
-const respond = (status, body = "") => async () => ({
-  status,
-  ok: status >= 200 && status < 300,
-  text: async () => body,
-});
+const respond =
+  (status, body = "") =>
+  async () => ({
+    status,
+    ok: status >= 200 && status < 300,
+    text: async () => body,
+  });
 
 test("update metadata fetch returns the body of a successful response", async () => {
   assert.strictEqual(

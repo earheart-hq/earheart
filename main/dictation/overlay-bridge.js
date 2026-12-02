@@ -87,9 +87,7 @@ function recordStartPayload(cfg, sid) {
     },
     maxSeconds: cfg.audio.maxRecordingSeconds,
     // Start/stop/error cues (#341), read per take like the cap; null = off.
-    sounds: cfg.audio.recordSounds
-      ? { volume: cfg.audio.recordSoundVolumePercent / 100 }
-      : null,
+    sounds: cfg.audio.recordSounds ? { volume: cfg.audio.recordSoundVolumePercent / 100 } : null,
     // Named in the ✕ key's tooltip, so the keyboard route is discoverable.
     discardHotkey: prettyHotkey(cfg.discardHotkey),
     // Chunked partial decoding runs whenever STT is builtin (the committed
@@ -98,9 +96,7 @@ function recordStartPayload(cfg, sid) {
     // and is the user's toggle. Remote STT gets neither (the HTTP path
     // would be hammered with repeated uploads).
     livePreview:
-      cfg.stt.engine === "builtin"
-        ? { ...cfg.stt.livePreview, enabled: true, display: !!liveOn }
-        : { enabled: false },
+      cfg.stt.engine === "builtin" ? { ...cfg.stt.livePreview, enabled: true, display: !!liveOn } : { enabled: false },
   };
 }
 

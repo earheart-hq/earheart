@@ -3,20 +3,37 @@
 
 import { $, loadedReply } from "../forms/dom.js";
 import {
-  current, modelStatus, platform, setBaseline, setCleanupStyles, setCurrent, setDefaults,
-  setFormReady, setFormattingStyles, setKeyStorage, setModelStatus, setPlatform, setPromptOffer,
+  current,
+  modelStatus,
+  platform,
+  setBaseline,
+  setCleanupStyles,
+  setCurrent,
+  setDefaults,
+  setFormReady,
+  setFormattingStyles,
+  setKeyStorage,
+  setModelStatus,
+  setPlatform,
+  setPromptOffer,
   setSavedSetup,
 } from "./state.js";
 import {
-  DUCK_STATUS_REFRESH_MS, adoptKeys, initMicrophonePolicy, markClean, populate, refreshDuckStatus,
-  renderCommandCapabilities, renderHotkeyStatus, renderPromptOffer, saveButton,
+  DUCK_STATUS_REFRESH_MS,
+  adoptKeys,
+  initMicrophonePolicy,
+  markClean,
+  populate,
+  refreshDuckStatus,
+  renderCommandCapabilities,
+  renderHotkeyStatus,
+  renderPromptOffer,
+  saveButton,
   settingsChangesReady,
 } from "../settings.js";
 import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
 import { renderHistory } from "./history.js";
-import {
-  navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateState,
-} from "./system.js";
+import { navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateState } from "./system.js";
 
 /* ---------- init ---------- */
 
@@ -78,12 +95,14 @@ export async function bootSettings() {
       console.warn("update state unavailable:", err);
     }
     setModelStatus(loadedReply(await earheart.invoke("models:status"), "stt", i18n.t));
-    for (const kind of ["stt", "cleanup"]) for (const info of modelStatus[kind]) {
-      if (info.download) modelDownloads.set(modelDownloadKey(kind, info.id), {
-        fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
-        message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
-      });
-    }
+    for (const kind of ["stt", "cleanup"])
+      for (const info of modelStatus[kind]) {
+        if (info.download)
+          modelDownloads.set(modelDownloadKey(kind, info.id), {
+            fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
+            message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
+          });
+      }
     renderSetupBanner();
     populateModelSelect("stt");
     populateModelSelect("cleanup");
@@ -102,7 +121,9 @@ export async function bootSettings() {
   setSavedSetup(structuredClone(current));
   const query = new URLSearchParams(location.search);
   const destination = pendingNavigation || {
-    fromWizard: query.has("wizard"), section: query.get("section"), model: query.has("model"),
+    fromWizard: query.has("wizard"),
+    section: query.get("section"),
+    model: query.has("model"),
     ...(query.has("query") ? { query: query.get("query"), entryId: query.get("entryId") } : {}),
   };
   if (destination.section !== "history" || typeof destination.query !== "string") renderHistory();

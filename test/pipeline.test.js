@@ -26,7 +26,10 @@ const pipelinePath = require.resolve("../main/pipeline");
 const recordingsPath = require.resolve("../main/recordings");
 const dir = path.dirname(pipelinePath);
 const dictationDir = path.join(dir, "dictation");
-const dictationPaths = fs.readdirSync(dictationDir).filter((f) => f.endsWith(".js")).map((f) => path.join(dictationDir, f));
+const dictationPaths = fs
+  .readdirSync(dictationDir)
+  .filter((f) => f.endsWith(".js"))
+  .map((f) => path.join(dictationDir, f));
 const resolveFrom = (spec) => require.resolve(spec, { paths: [dir] });
 
 // Load main/pipeline.js against fakes for everything it pulls in. `engines` and
@@ -342,7 +345,12 @@ function dictationRig({
       electron: {
         app: { getPath: () => userData, isReady: () => true },
         safeStorage,
-        clipboard: { readText: async () => { clipboardState.reads += 1; return clipboardState.text; } },
+        clipboard: {
+          readText: async () => {
+            clipboardState.reads += 1;
+            return clipboardState.text;
+          },
+        },
         ipcMain: { on: (channel, fn) => (handlers[channel] = fromAllowedWindow(channel, fn)) },
         Notification: class {
           static isSupported() {
@@ -416,10 +424,12 @@ function dictationRig({
         clean: cleanupText || (async (raw) => `cleaned(${raw})`),
       },
       "./output/deliver": {
-        deliver: deliverText || (async (text) => {
-          log.delivered.push(text);
-          return { method: "paste" };
-        }),
+        deliver:
+          deliverText ||
+          (async (text) => {
+            log.delivered.push(text);
+            return { method: "paste" };
+          }),
       },
       "./history": {
         add: (entry) => {
@@ -479,7 +489,11 @@ function dictationRig({
     clipboard: clipboardState,
     handlers,
     // Delete one saved History entry, as Settings → History does.
-    deleteHistory: (id) => saved.splice(saved.findIndex((entry) => entry.id === id), 1),
+    deleteHistory: (id) =>
+      saved.splice(
+        saved.findIndex((entry) => entry.id === id),
+        1
+      ),
     savedHistory: () => saved,
     liveTranscribe: (...a) => liveDeps.runTranscribe(...a),
     // What the live preview would hand the next final pass.
@@ -725,9 +739,24 @@ test("pipeline: a delivery that throws still keeps the transcript in history", a
 test("pipeline: no built-in final decode exceeds 20 s, on every assembly path", async () => {
   const ok = async (n) => `w${n}`;
   const cases = [
-    { name: "no committed chunk", wav: 200, snap: { committedRaw: "", decodedSamples: 0, broken: false }, decoded: 200 },
-    { name: "broken snapshot", wav: 200, snap: { committedRaw: "holey", decodedSamples: 30 * SR, broken: true }, decoded: 200 },
-    { name: "long tail after a trusted prefix", wav: 200, snap: { committedRaw: "said", decodedSamples: 10 * SR, broken: false }, decoded: 190 },
+    {
+      name: "no committed chunk",
+      wav: 200,
+      snap: { committedRaw: "", decodedSamples: 0, broken: false },
+      decoded: 200,
+    },
+    {
+      name: "broken snapshot",
+      wav: 200,
+      snap: { committedRaw: "holey", decodedSamples: 30 * SR, broken: true },
+      decoded: 200,
+    },
+    {
+      name: "long tail after a trusted prefix",
+      wav: 200,
+      snap: { committedRaw: "said", decodedSamples: 10 * SR, broken: false },
+      decoded: 190,
+    },
   ];
   for (const display of [true, false]) {
     for (const c of cases) {
@@ -751,7 +780,10 @@ test("pipeline: no built-in final decode exceeds 20 s, on every assembly path", 
 test("pipeline: remote STT still gets the whole recording in one request", async () => {
   const rig = dictationRig({ engine: "remote", transcribe: async () => "remote text" });
   await rig.dictate(speechWav(200));
-  assert.deepStrictEqual(rig.log.transcribe.map((t) => [t.engine, t.sec]), [["remote", 200]]);
+  assert.deepStrictEqual(
+    rig.log.transcribe.map((t) => [t.engine, t.sec]),
+    [["remote", 200]]
+  );
   assert.deepStrictEqual(rig.log.delivered, ["remote text"]);
 });
 
@@ -773,7 +805,10 @@ test("pipeline: a remote take over 5 minutes goes up in pieces; a blinked piece 
   assert.strictEqual(secs[1], secs[2], "the retry re-sends the same piece");
   assert.ok(Math.abs(secs[0] + secs[2] + secs[3] - 660) < 0.01);
   assert.deepStrictEqual(rig.log.delivered, ["r0 r2 r3"]);
-  assert.deepStrictEqual(rig.log.retries.map((r) => [r.status, r.attempt]), [["transcribing", 2]]);
+  assert.deepStrictEqual(
+    rig.log.retries.map((r) => [r.status, r.attempt]),
+    [["transcribing", 2]]
+  );
 });
 
 test("pipeline: an STT worker death mid-transcription delivers what decoded, then the next dictation works", async () => {
@@ -812,7 +847,11 @@ test("pipeline: an STT worker death mid-transcription delivers what decoded, the
 });
 
 test("pipeline: a transcription that recovers nothing is an error, not an empty dictation", async () => {
-  const rig = dictationRig({ transcribe: async () => { throw exited(); } });
+  const rig = dictationRig({
+    transcribe: async () => {
+      throw exited();
+    },
+  });
   await rig.dictate(speechWav(20));
   assert.ok(rig.log.statuses.includes("error"));
   assert.ok(!rig.log.statuses.includes("empty"));
@@ -822,8 +861,12 @@ test("pipeline: a transcription that recovers nothing is an error, not an empty 
 
 test("pipeline: a model that fails to load still delivers the committed live-preview text", async () => {
   const rig = dictationRig({
-    ensureStt: async () => { throw new Error("model load failed"); },
-    transcribe: async () => { throw new Error("model load failed"); },
+    ensureStt: async () => {
+      throw new Error("model load failed");
+    },
+    transcribe: async () => {
+      throw new Error("model load failed");
+    },
   });
   await rig.dictate(speechWav(40), { committedRaw: "words said so far", decodedSamples: 30 * SR, broken: false });
   assert.deepStrictEqual(rig.log.delivered, ["words said so far"]);
@@ -832,7 +875,11 @@ test("pipeline: a model that fails to load still delivers the committed live-pre
 });
 
 test("pipeline: a broken snapshot's text is delivered when the final decode recovers nothing", async () => {
-  const rig = dictationRig({ transcribe: async () => { throw exited(); } });
+  const rig = dictationRig({
+    transcribe: async () => {
+      throw exited();
+    },
+  });
   await rig.dictate(speechWav(40), { committedRaw: "chunk words", decodedSamples: 10 * SR, broken: true });
   assert.deepStrictEqual(rig.log.delivered, ["chunk words"]);
   assert.strictEqual(rig.log.history[0].incomplete, true);
@@ -973,7 +1020,9 @@ test("pipeline: failed cleanup delivers raw once, records failure and notifies",
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "Keep these words.",
-    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
+    clean: async () => {
+      throw cleanupError("CLEANUP_EMPTY");
+    },
   });
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(rig.log.delivered, ["Keep these words."]);
@@ -1033,7 +1082,10 @@ test("pipeline: a cleanup that keeps failing falls back to the raw text after th
   assert.strictEqual(attempts, 3);
   assert.deepStrictEqual(rig.log.delivered, ["keep these words"], "golden rule 8: the words still go out");
   assert.strictEqual(rig.log.history[0].cleaned, false);
-  assert.deepStrictEqual(rig.log.retries.map((r) => r.attempt), [2, 3]);
+  assert.deepStrictEqual(
+    rig.log.retries.map((r) => r.attempt),
+    [2, 3]
+  );
   const [note] = rig.log.notifications;
   assert.strictEqual(note.title, "Earheart: cleanup failed 3 times, used raw transcript");
   assert.strictEqual(note.body, "Cleanup service error 503");
@@ -1162,9 +1214,18 @@ test("pipeline: the interrupted, cleanup-failed and paste-failed notifications o
   });
   await rig.dictate(loudWav(50));
   const titles = rig.log.notifications.map((entry) => entry.title);
-  assert.ok(titles.some((t) => /interrupted/.test(t)), titles.join(", "));
-  assert.ok(titles.some((t) => /cleanup failed/.test(t)), titles.join(", "));
-  assert.ok(titles.some((t) => /auto-paste failed/.test(t)), titles.join(", "));
+  assert.ok(
+    titles.some((t) => /interrupted/.test(t)),
+    titles.join(", ")
+  );
+  assert.ok(
+    titles.some((t) => /cleanup failed/.test(t)),
+    titles.join(", ")
+  );
+  assert.ok(
+    titles.some((t) => /auto-paste failed/.test(t)),
+    titles.join(", ")
+  );
   for (const entry of rig.log.notifications) assertClickOpensSettings(rig, entry);
 });
 
@@ -1208,7 +1269,7 @@ test("pipeline: a missing built-in model refuses the recording before the mic op
   assert.strictEqual(rig.log.settingsOpened, 1, "the notice opens Settings");
 });
 
-test("pipeline: a press while the speech model is still downloading says so, not \"download it\"", () => {
+test('pipeline: a press while the speech model is still downloading says so, not "download it"', () => {
   const rig = dictationRig({
     sttReadiness: () => MISSING,
     isDownloading: (kind, modelId) => kind === "stt" && modelId === MISSING.modelId,
@@ -1401,13 +1462,16 @@ for (const [name, rejectOnAbort] of [
   });
 }
 
-test("pipeline: a built-in take with nothing to hear says \"empty\" without a decode, and pastes nothing", async () => {
+test('pipeline: a built-in take with nothing to hear says "empty" without a decode, and pastes nothing', async () => {
   // The model would make "You." of it, and that would be cleaned and pasted.
   let decodes = 0;
-  const rig = dictationRig({ engine: "builtin", transcribe: async () => {
-    decodes++;
-    return "You.";
-  } });
+  const rig = dictationRig({
+    engine: "builtin",
+    transcribe: async () => {
+      decodes++;
+      return "You.";
+    },
+  });
   await rig.dictate(encodeSilenceWav(2));
   assert.strictEqual(decodes, 0);
   assert.ok(rig.log.statuses.includes("empty"), JSON.stringify(rig.log.statuses));
@@ -1415,7 +1479,7 @@ test("pipeline: a built-in take with nothing to hear says \"empty\" without a de
   assert.deepStrictEqual(rig.log.history, []);
 });
 
-test("pipeline: empty text says \"empty\", keeps nothing, and hides the overlay after 1.8 s", async (t) => {
+test('pipeline: empty text says "empty", keeps nothing, and hides the overlay after 1.8 s', async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const rig = dictationRig({ engine: "remote", transcribe: async () => "" });
   await rig.dictate(speechWav(1));
@@ -1489,7 +1553,12 @@ test("pipeline: a trusted snapshot decodes only the tail and joins it onto the c
       return "the tail";
     },
   });
-  await rig.dictate(halfCommittedWav(), { committedRaw: "committed words", decodedSamples: 4000, broken: false, chunks: [] });
+  await rig.dictate(halfCommittedWav(), {
+    committedRaw: "committed words",
+    decodedSamples: 4000,
+    broken: false,
+    chunks: [],
+  });
 
   assert.strictEqual(seen.length, 1, "one decode, of the tail only");
   assert.strictEqual(wavToFloat32(seen[0]).samples.length, 4000, "4000 of 8000 frames");
@@ -1508,7 +1577,12 @@ test("pipeline: a broken snapshot decodes the whole recording and does not reuse
       return "all of it";
     },
   });
-  await rig.dictate(halfCommittedWav(), { committedRaw: "holey words", decodedSamples: 4000, broken: true, chunks: [] });
+  await rig.dictate(halfCommittedWav(), {
+    committedRaw: "holey words",
+    decodedSamples: 4000,
+    broken: true,
+    chunks: [],
+  });
 
   assert.strictEqual(seen.length, 1);
   assert.strictEqual(wavToFloat32(seen[0]).samples.length, 8000, "every frame is decoded again");
@@ -1525,7 +1599,14 @@ test("pipeline: a take whose setup throws still returns to idle and shows the er
   let lookups = 0;
   const detector = {
     supported: true,
-    detect: async () => (lookups++ === 0 ? { get app() { throw new Error("unreadable destination"); } } : { app: null }),
+    detect: async () =>
+      lookups++ === 0
+        ? {
+            get app() {
+              throw new Error("unreadable destination");
+            },
+          }
+        : { app: null },
   };
   const rig = dictationRig({ detector, transcribe: async () => "never decoded" });
   const unhandled = [];
@@ -1554,37 +1635,45 @@ test("pipeline: a take whose setup throws still returns to idle and shows the er
 // take's formatting yet (with built-in cleanup on, only priming's
 // fire-and-forget chain does). The rejection must be logged, not left
 // unhandled, while the take itself still sees it and fails visibly.
-for (const cleanup of [false, true]) test(`pipeline: a take whose formatting rejects mid-recording leaves no unhandled rejection (cleanup ${cleanup ? "on" : "off"})`, async () => {
-  let lookups = 0;
-  const detector = {
-    supported: true,
-    detect: async () => (lookups++ === 0 ? { get app() { throw new Error("unreadable destination"); } } : { app: null }),
-  };
-  const rig = dictationRig({ detector, cleanup, transcribe: async () => "never decoded" });
-  const unhandled = [];
-  const onUnhandled = (err) => unhandled.push(err);
-  process.on("unhandledRejection", onUnhandled);
-  try {
-    rig.pipeline.toggle();
-    // Let the rejection settle with nobody but the priming chain listening.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepStrictEqual(unhandled, [], "the priming chain left its rejection unhandled");
-    assert.ok(
-      rig.log.logs.some(([, ...rest]) => rest.join(" ").includes("unreadable destination")),
-      "the formatting failure is logged"
-    );
-    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
-    rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
-    const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
-    assert.strictEqual(outcome, "idle");
-    assert.ok(rig.log.statuses.includes("error"), "the take still sees the rejection and fails visibly");
-    assert.deepStrictEqual(rig.log.delivered, []);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepStrictEqual(unhandled, []);
-  } finally {
-    process.off("unhandledRejection", onUnhandled);
-  }
-});
+for (const cleanup of [false, true])
+  test(`pipeline: a take whose formatting rejects mid-recording leaves no unhandled rejection (cleanup ${cleanup ? "on" : "off"})`, async () => {
+    let lookups = 0;
+    const detector = {
+      supported: true,
+      detect: async () =>
+        lookups++ === 0
+          ? {
+              get app() {
+                throw new Error("unreadable destination");
+              },
+            }
+          : { app: null },
+    };
+    const rig = dictationRig({ detector, cleanup, transcribe: async () => "never decoded" });
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      rig.pipeline.toggle();
+      // Let the rejection settle with nobody but the priming chain listening.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepStrictEqual(unhandled, [], "the priming chain left its rejection unhandled");
+      assert.ok(
+        rig.log.logs.some(([, ...rest]) => rest.join(" ").includes("unreadable destination")),
+        "the formatting failure is logged"
+      );
+      const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+      rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
+      const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
+      assert.strictEqual(outcome, "idle");
+      assert.ok(rig.log.statuses.includes("error"), "the take still sees the rejection and fails visibly");
+      assert.deepStrictEqual(rig.log.delivered, []);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepStrictEqual(unhandled, []);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 
 // processTake runs fire-and-forget from the overlay's audio:captured (and from
 // a retry). A throw before its own try (here the settings read) rejects it with
@@ -1597,13 +1686,20 @@ test("pipeline: a take that throws before its own error handling is logged, not 
   try {
     rig.pipeline.toggle();
     const { stt } = rig.cfg;
-    Object.defineProperty(rig.cfg, "stt", { configurable: true, get() { throw new Error("settings unreadable"); } });
+    Object.defineProperty(rig.cfg, "stt", {
+      configurable: true,
+      get() {
+        throw new Error("settings unreadable");
+      },
+    });
     rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
     await new Promise((resolve) => setTimeout(resolve, 20));
     Object.defineProperty(rig.cfg, "stt", { configurable: true, writable: true, value: stt });
     assert.deepStrictEqual(unhandled, []);
     assert.ok(
-      rig.log.logs.some(([level, ...rest]) => level === "error" && rest.some((a) => a?.message === "settings unreadable")),
+      rig.log.logs.some(
+        ([level, ...rest]) => level === "error" && rest.some((a) => a?.message === "settings unreadable")
+      ),
       "the failure is logged"
     );
   } finally {
@@ -1621,7 +1717,12 @@ test("pipeline: a take that throws before its own error handling still ends, bac
   rig.pipeline.toggle();
   const { sid } = rig.log.lastStart;
   const { stt } = rig.cfg;
-  Object.defineProperty(rig.cfg, "stt", { configurable: true, get() { throw new Error("settings unreadable"); } });
+  Object.defineProperty(rig.cfg, "stt", {
+    configurable: true,
+    get() {
+      throw new Error("settings unreadable");
+    },
+  });
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await new Promise((resolve) => setTimeout(resolve, 20));
   Object.defineProperty(rig.cfg, "stt", { configurable: true, writable: true, value: stt });
@@ -1693,8 +1794,11 @@ test("pipeline: live cleanup errors reach the file logger", () => {
   // This callback is independent of the best-effort STT preview diagnostics.
   const error = new Error("cleanup model failed to load");
   rig.liveCleanupError(error);
-  assert.ok(rig.log.logs.some(([level, label, err]) =>
-    level === "warn" && /live preview cleanup failed/.test(label) && err === error));
+  assert.ok(
+    rig.log.logs.some(
+      ([level, label, err]) => level === "warn" && /live preview cleanup failed/.test(label) && err === error
+    )
+  );
 });
 
 // #204: the engines facade reads no settings, so the pipeline hands every
@@ -1706,7 +1810,9 @@ test("pipeline: every cleanup call carries the saved max dictation length, read 
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "dictated words",
-    primeCleanup: async (_cfg, prefix, opts) => { seen.push(["prime", prefix ?? "", opts?.maxRecordingSeconds]); },
+    primeCleanup: async (_cfg, prefix, opts) => {
+      seen.push(["prime", prefix ?? "", opts?.maxRecordingSeconds]);
+    },
     clean: async (raw, _cfg, _signal, opts) => {
       seen.push(["clean", opts?.maxRecordingSeconds]);
       return `cleaned(${raw})`;
@@ -1725,12 +1831,20 @@ test("pipeline: every cleanup call carries the saved max dictation length, read 
 
 test("pipeline: cleanup warm-up failures are logged without blocking recording", async () => {
   const err = new Error("model load failed");
-  const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw err; } });
+  const rig = dictationRig({
+    cleanup: true,
+    primeCleanup: async () => {
+      throw err;
+    },
+  });
   rig.pipeline.toggle();
   await new Promise((resolve) => setImmediate(resolve));
   assert.strictEqual(rig.pipeline.getState(), "recording");
-  assert.ok(rig.log.logs.some(([level, label, _metadata, error]) =>
-    level === "warn" && label === "cleanup warm-up failed:" && error === err));
+  assert.ok(
+    rig.log.logs.some(
+      ([level, label, _metadata, error]) => level === "warn" && label === "cleanup warm-up failed:" && error === err
+    )
+  );
   rig.pipeline.cancel();
 });
 
@@ -1742,7 +1856,12 @@ for (const error of [
   Object.assign(new Error("aborted"), { name: "AbortError" }),
 ]) {
   test(`pipeline: expected warm-up cancellation stays quiet (${error.name}: ${error.message})`, async () => {
-    const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw error; } });
+    const rig = dictationRig({
+      cleanup: true,
+      primeCleanup: async () => {
+        throw error;
+      },
+    });
     rig.pipeline.toggle();
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
@@ -1750,7 +1869,12 @@ for (const error of [
   });
 
   test(`pipeline: a cancelled background warm-up after a download stays quiet (${error.name}: ${error.message})`, async () => {
-    const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw error; } });
+    const rig = dictationRig({
+      cleanup: true,
+      primeCleanup: async () => {
+        throw error;
+      },
+    });
     rig.cfg.cleanup.builtin = { model: "fresh" };
     rig.pipeline.onCleanupDownloaded("fresh");
     await new Promise((resolve) => setImmediate(resolve));
@@ -1761,20 +1885,35 @@ for (const error of [
 
 test("pipeline: a failed background warm-up after a download is logged", async () => {
   const err = new Error("model load failed");
-  const rig = dictationRig({ cleanup: true, primeCleanup: async () => { throw err; } });
+  const rig = dictationRig({
+    cleanup: true,
+    primeCleanup: async () => {
+      throw err;
+    },
+  });
   rig.cfg.cleanup.builtin = { model: "fresh" };
   rig.pipeline.onCleanupDownloaded("fresh");
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(rig.log.logs.some(([level, label, , error]) =>
-    level === "warn" && label === "cleanup warm-up failed:" && error === err));
+  assert.ok(
+    rig.log.logs.some(
+      ([level, label, , error]) => level === "warn" && label === "cleanup warm-up failed:" && error === err
+    )
+  );
 });
 
 test("pipeline: missing optional cleanup bypasses phases and calls, retaining raw history with one notice per launch", async () => {
   let calls = 0;
-  const rig = dictationRig({ cleanup: true, transcribe: async () => "raw words",
+  const rig = dictationRig({
+    cleanup: true,
+    transcribe: async () => "raw words",
     cleanupReadiness: () => ({ ok: false, reason: "missing", modelId: "cleanup-model", label: "Cleanup" }),
-    clean: async () => { calls++; throw new Error("must bypass"); } });
-  await rig.dictate(speechWav(1)); await rig.dictate(speechWav(1));
+    clean: async () => {
+      calls++;
+      throw new Error("must bypass");
+    },
+  });
+  await rig.dictate(speechWav(1));
+  await rig.dictate(speechWav(1));
   assert.equal(calls, 0);
   assert.ok(!rig.log.warmups.includes("cleanup"));
   assert.ok(!rig.log.statuses.includes("cleaning"));
@@ -1786,9 +1925,12 @@ test("pipeline: missing optional cleanup bypasses phases and calls, retaining ra
   assert.equal(rig.log.settingsOpened, 1);
 });
 test("pipeline: active optional download marks raw done and suppresses failure notices", async () => {
-  const rig = dictationRig({ cleanup: true, transcribe: async () => "raw",
+  const rig = dictationRig({
+    cleanup: true,
+    transcribe: async () => "raw",
     cleanupReadiness: () => ({ ok: false, reason: "missing", modelId: "cleanup-model" }),
-    isDownloading: () => true });
+    isDownloading: () => true,
+  });
   await rig.dictate(speechWav(1));
   assert.equal(rig.log.done.rawReason, "cleanup-downloading");
   assert.equal(rig.log.notifications.length, 0);
@@ -1806,16 +1948,24 @@ test("pipeline: cleanup completion before save reconciles once and primes only w
   assert.ok(!rig.log.warmups.includes("cleanup"));
   rig.pipeline.cancel();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepStrictEqual(rig.log.warmups.filter((k) => k === "cleanup"), ["cleanup"]);
+  assert.deepStrictEqual(
+    rig.log.warmups.filter((k) => k === "cleanup"),
+    ["cleanup"]
+  );
   rig.pipeline.onSettingsChanged();
   assert.equal(rig.log.notifications.length, 1);
 });
 test("pipeline: completion during transcription rechecks disk before final cleanup", async () => {
   let ready = false;
-  const rig = dictationRig({ cleanup: true,
-    cleanupReadiness: () => ready ? { ok: true } : { ok: false, reason: "missing", modelId: "fresh" },
+  const rig = dictationRig({
+    cleanup: true,
+    cleanupReadiness: () => (ready ? { ok: true } : { ok: false, reason: "missing", modelId: "fresh" }),
     isDownloading: () => true,
-    transcribe: async () => { ready = true; return "raw"; } });
+    transcribe: async () => {
+      ready = true;
+      return "raw";
+    },
+  });
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(rig.log.delivered, ["cleaned(raw)"]);
   assert.equal(rig.log.done.rawReason, null);
@@ -1900,7 +2050,9 @@ test("pipeline: the failure card offers the held take, and the notice says how t
   const pasteFails = dictationRig({
     engine: "remote",
     transcribe: async () => "words",
-    deliver: async () => { throw new Error("paste tool missing"); },
+    deliver: async () => {
+      throw new Error("paste tool missing");
+    },
   });
   await pasteFails.dictate(speechWav(5));
   assert.deepStrictEqual(pasteFails.log.failedTakeCards, []);
@@ -1913,7 +2065,9 @@ test("pipeline: cancelling a retry mid-transcription releases the take", async (
     engine: "remote",
     transcribe: async (n, wav) => {
       if (n === 0) return stt.transcribe(n, wav);
-      await new Promise((resolve) => { release = resolve; });
+      await new Promise((resolve) => {
+        release = resolve;
+      });
       return "late words";
     },
   });
@@ -1999,7 +2153,9 @@ test("pipeline: a retry waiting on a reloading overlay keeps the take until it r
   const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
   await rig.dictate(speechWav(5));
   let finishLoad;
-  rig.overlayLoading((fn) => { finishLoad = fn; });
+  rig.overlayLoading((fn) => {
+    finishLoad = fn;
+  });
   assert.strictEqual(rig.pipeline.retryFailedTake(), true);
   assert.ok(rig.pipeline.getFailedTake(), "still held while the overlay loads");
   assert.strictEqual(rig.pipeline.retryFailedTake(), false, "one retry at a time");
@@ -2021,13 +2177,17 @@ test("pipeline: a retry runs once its overlay finishes loading, and a failed loa
   // A load that fails never finishes...
   let failLoad;
   const failing = () => {};
-  failing.fail = (fn) => { failLoad = fn; };
+  failing.fail = (fn) => {
+    failLoad = fn;
+  };
   rig.overlayLoading(failing);
   assert.strictEqual(rig.pipeline.retryFailedTake(), true);
   failLoad();
   // ...and the next retry still goes, this time once the overlay loads.
   let finishLoad;
-  rig.overlayLoading((fn) => { finishLoad = fn; });
+  rig.overlayLoading((fn) => {
+    finishLoad = fn;
+  });
   stt.down = false;
   assert.strictEqual(rig.pipeline.retryFailedTake(), true, "not blocked by the failed load");
   assert.ok(rig.pipeline.getFailedTake());
@@ -2049,8 +2209,12 @@ test("pipeline: a retry whose overlay load failed never runs on a later load", a
   await rig.dictate(speechWav(5));
   let finishLoad;
   let failLoad;
-  const loading = (fn) => { finishLoad = fn; };
-  loading.fail = (fn) => { failLoad = fn; };
+  const loading = (fn) => {
+    finishLoad = fn;
+  };
+  loading.fail = (fn) => {
+    failLoad = fn;
+  };
   rig.overlayLoading(loading);
   assert.strictEqual(rig.pipeline.retryFailedTake(), true);
   failLoad();
@@ -2071,8 +2235,12 @@ test("pipeline: a finished overlay load lets go of its fail listener", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   let finishLoad;
   let failLoad;
-  const loading = (fn) => { finishLoad = fn; };
-  loading.fail = (fn) => { failLoad = fn; };
+  const loading = (fn) => {
+    finishLoad = fn;
+  };
+  loading.fail = (fn) => {
+    failLoad = fn;
+  };
   rig.overlayLoading(loading);
   rig.pipeline.toggle();
   rig.overlayLoading(null);
@@ -2094,7 +2262,9 @@ test("pipeline: a failed overlay load ends the take instead of stranding it in r
   rig.pipeline.onStateChange((state) => states.push(state));
   let failLoad;
   const loading = () => {};
-  loading.fail = (fn) => { failLoad = fn; };
+  loading.fail = (fn) => {
+    failLoad = fn;
+  };
   rig.overlayLoading(loading);
   rig.pipeline.toggle();
   assert.strictEqual(rig.pipeline.getState(), "recording");
@@ -2119,7 +2289,9 @@ test("pipeline: a failed overlay load ends the take instead of stranding it in r
 test("pipeline: a stop before the overlay has loaded calls the take off", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   let finishLoad;
-  rig.overlayLoading((fn) => { finishLoad = fn; });
+  rig.overlayLoading((fn) => {
+    finishLoad = fn;
+  });
   rig.pipeline.toggle();
   assert.strictEqual(rig.pipeline.getState(), "recording");
   rig.pipeline.toggle(); // stop, before the overlay is ready
@@ -2135,12 +2307,17 @@ test("pipeline: a failed overlay load ends a command take with an error", () => 
   const ends = [];
   let failLoad;
   const loading = () => {};
-  loading.fail = (fn) => { failLoad = fn; };
+  loading.fail = (fn) => {
+    failLoad = fn;
+  };
   rig.overlayLoading(loading);
   const sid = rig.pipeline.startCommandRecording({ onTranscript() {}, onEnd: (...args) => ends.push(args) });
   failLoad();
   assert.strictEqual(rig.pipeline.getState(), "idle");
-  assert.deepStrictEqual(ends.map(([s, reason]) => [s, reason]), [[sid, "error"]]);
+  assert.deepStrictEqual(
+    ends.map(([s, reason]) => [s, reason]),
+    [[sid, "error"]]
+  );
 });
 
 // Audit M5: record:stop was the only thing sent, and only the overlay's answer
@@ -2178,7 +2355,10 @@ test("pipeline: the stop watchdog ends a command take with an error", (t) => {
   const sid = rig.pipeline.startCommandRecording({ onTranscript() {}, onEnd: (...args) => ends.push(args) });
   rig.pipeline.stopRecording();
   t.mock.timers.tick(STOP_WATCHDOG_MS);
-  assert.deepStrictEqual(ends.map(([s, reason]) => [s, reason]), [[sid, "error"]]);
+  assert.deepStrictEqual(
+    ends.map(([s, reason]) => [s, reason]),
+    [[sid, "error"]]
+  );
 });
 
 test("pipeline: an answered stop disarms the watchdog, however long processing takes", async (t) => {
@@ -2186,7 +2366,10 @@ test("pipeline: an answered stop disarms the watchdog, however long processing t
   let finish;
   const rig = dictationRig({
     engine: "remote",
-    transcribe: () => new Promise((resolve) => { finish = resolve; }),
+    transcribe: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
   });
   rig.pipeline.toggle();
   const sid = rig.log.lastStart.sid;
@@ -2257,7 +2440,9 @@ test("pipeline: only a transcription failure holds the take; cleanup and paste f
     engine: "remote",
     cleanup: true,
     transcribe: async () => "raw words",
-    clean: async () => { throw new Error("cleanup model crashed"); },
+    clean: async () => {
+      throw new Error("cleanup model crashed");
+    },
   });
   await cleanupFails.dictate(speechWav(5));
   assert.deepStrictEqual(cleanupFails.log.delivered, ["raw words"], "raw-text fallback still delivers");
@@ -2266,7 +2451,9 @@ test("pipeline: only a transcription failure holds the take; cleanup and paste f
   const pasteFails = dictationRig({
     engine: "remote",
     transcribe: async () => "words",
-    deliver: async () => { throw new Error("paste tool missing"); },
+    deliver: async () => {
+      throw new Error("paste tool missing");
+    },
   });
   await pasteFails.dictate(speechWav(5));
   assert.strictEqual(pasteFails.log.history.length, 1, "History has the words");
@@ -2274,7 +2461,11 @@ test("pipeline: only a transcription failure holds the take; cleanup and paste f
 });
 
 test("pipeline: partial-transcript salvage still delivers, and holds nothing", async () => {
-  const rig = dictationRig({ transcribe: async () => { throw exited(); } });
+  const rig = dictationRig({
+    transcribe: async () => {
+      throw exited();
+    },
+  });
   await rig.dictate(speechWav(40), { committedRaw: "words said so far", decodedSamples: 30 * SR, broken: false });
   assert.deepStrictEqual(rig.log.delivered, ["words said so far"]);
   assert.strictEqual(rig.pipeline.getFailedTake(), null);
@@ -2317,19 +2508,31 @@ test("pipeline: a new take cancelled before delivery, or cut short, keeps the he
 });
 
 test("pipeline: a partial salvage doesn't supersede the held recording", async () => {
-  const rig = dictationRig({ transcribe: async () => { throw exited(); } });
+  const rig = dictationRig({
+    transcribe: async () => {
+      throw exited();
+    },
+  });
   const take = speechWav(30);
   await rig.dictate(take); // nothing recovered: held
   assert.strictEqual(rig.pipeline.getFailedTake().bytes, take.length);
   await rig.dictate(speechWav(40), { committedRaw: "words said so far", decodedSamples: 30 * SR, broken: false });
   assert.deepStrictEqual(rig.log.delivered, ["words said so far"]);
-  assert.strictEqual(rig.pipeline.getFailedTake().bytes, take.length, "the engine that cut it short failed the held one too");
+  assert.strictEqual(
+    rig.pipeline.getFailedTake().bytes,
+    take.length,
+    "the engine that cut it short failed the held one too"
+  );
 });
 
 /* ---------------- a paste held back because the clipboard changed (#291) ---------------- */
 
 test("pipeline: a delivery the clipboard change held back says so and stays copyable", async () => {
-  let result = { method: "clipboard-changed", note: "Copy it from the tray menu", hint: "Another app changed the clipboard before Earheart could paste, so nothing was pasted." };
+  let result = {
+    method: "clipboard-changed",
+    note: "Copy it from the tray menu",
+    hint: "Another app changed the clipboard before Earheart could paste, so nothing was pasted.",
+  };
   const rig = dictationRig({
     engine: "remote",
     transcribe: async () => "the agent prompt",
@@ -2372,7 +2575,11 @@ test("pipeline: deleting a History entry drops only the held-back copy saved as 
   assert.strictEqual(rig.pipeline.getUndelivered().historyId, "entry-2");
   rig.deleteHistory("entry-1");
   rig.pipeline.clearUndelivered("entry-1");
-  assert.strictEqual(rig.pipeline.getUndelivered().text, "same words", "an older entry with the same words is not this take");
+  assert.strictEqual(
+    rig.pipeline.getUndelivered().text,
+    "same words",
+    "an older entry with the same words is not this take"
+  );
   rig.pipeline.clearUndelivered(null);
   assert.ok(rig.pipeline.getUndelivered(), "no id names no entry");
   rig.deleteHistory("entry-2");
@@ -2435,7 +2642,9 @@ test("pipeline: cancelling delivery keeps the earlier failed take retryable", as
   const stt = flakyStt();
   let finishDelivery;
   let deliveryStarted;
-  const started = new Promise((resolve) => { deliveryStarted = resolve; });
+  const started = new Promise((resolve) => {
+    deliveryStarted = resolve;
+  });
   let holdDelivery = true;
   const rig = dictationRig({
     engine: "remote",
@@ -2443,7 +2652,9 @@ test("pipeline: cancelling delivery keeps the earlier failed take retryable", as
     deliver: async () => {
       if (!holdDelivery) return { method: "paste" };
       deliveryStarted();
-      return new Promise((resolve) => { finishDelivery = resolve; });
+      return new Promise((resolve) => {
+        finishDelivery = resolve;
+      });
     },
   });
   const original = speechWav(30);
@@ -2464,7 +2675,12 @@ test("pipeline: cancelling delivery keeps the earlier failed take retryable", as
 
 const GENERIC_ERROR = require("../renderer/locales").en["error.generic"];
 
-for (const [seconds, duration] of [[5, "less than a minute"], [59, "less than a minute"], [60, "1 minute"], [120, "2 minutes"]]) {
+for (const [seconds, duration] of [
+  [5, "less than a minute"],
+  [59, "less than a minute"],
+  [60, "1 minute"],
+  [120, "2 minutes"],
+]) {
   test(`pipeline: an earlier take with ${seconds}s left has an honest retry notice`, async (t) => {
     let now = Date.now();
     t.mock.method(Date, "now", () => now);
@@ -2475,8 +2691,10 @@ for (const [seconds, duration] of [[5, "less than a minute"], [59, "less than a 
     now = expiresAt - seconds * 1000;
     await rig.dictate(speechWav(1));
     assert.deepStrictEqual(rig.log.failedTakeCards.at(-1), { expiresInSec: seconds, earlier: true });
-    assert.strictEqual(rig.log.notifications.at(-1).body,
-      `Retry it from ${TRAY} or the overlay, or run earheart --retry, within ${duration}. ${GENERIC_ERROR}`);
+    assert.strictEqual(
+      rig.log.notifications.at(-1).body,
+      `Retry it from ${TRAY} or the overlay, or run earheart --retry, within ${duration}. ${GENERIC_ERROR}`
+    );
     assert.strictEqual(rig.pipeline.getFailedTake().expiresAt, expiresAt, "the copy must not renew retention");
     rig.pipeline.discardFailedTake();
   });
@@ -2532,10 +2750,13 @@ test("pipeline: opted in, the recording is kept encrypted as its History entry's
   assert.deepStrictEqual(files, [`${id}.wav.enc`, "key.json"].sort());
   // The new entry resets Settings to the newest page; the audio landing on it
   // is an update to that entry, which keeps the page (review b-5).
-  assert.deepStrictEqual(rig.log.settingsPayloads.filter((e) => e.channel === "history:changed"), [
-    { channel: "history:changed", payload: undefined },
-    { channel: "history:changed", payload: { updated: true } },
-  ]);
+  assert.deepStrictEqual(
+    rig.log.settingsPayloads.filter((e) => e.channel === "history:changed"),
+    [
+      { channel: "history:changed", payload: undefined },
+      { channel: "history:changed", payload: { updated: true } },
+    ]
+  );
   const eventsBeforeRetry = rig.log.settingsPayloads.length;
   // Retranscribing it: no delivery, no new entry, original kept, result beside it.
   rig.cfg.stt.engine = "remote";
@@ -2566,7 +2787,9 @@ test("pipeline: History off means no recording is kept even when opted in", asyn
 test("pipeline: opted in without secure storage keeps nothing, and the dictation still delivers", async (t) => {
   const userData = audioDir(t);
   const rig = dictationRig({
-    engine: "remote", transcribe: async () => "words", userData,
+    engine: "remote",
+    transcribe: async () => "words",
+    userData,
     safeStorage: keyringStub({ backend: "basic_text", available: process.platform === "linux" }),
   });
   rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
@@ -2585,7 +2808,9 @@ test("pipeline: a new dictation cancels a running retranscription, which can the
     safeStorage: keyringStub(),
     transcribe: async (n) => {
       if (n === 1) {
-        await new Promise((resolve) => { hold = resolve; });
+        await new Promise((resolve) => {
+          hold = resolve;
+        });
         return "late";
       }
       return `take ${n}`;
@@ -2611,7 +2836,9 @@ test("pipeline: retranscribing a long kept take with remote STT sends it in piec
   const userData = audioDir(t);
   const seen = [];
   const rig = dictationRig({
-    engine: "remote", userData, safeStorage: keyringStub(),
+    engine: "remote",
+    userData,
+    safeStorage: keyringStub(),
     transcribe: async (n, wav) => {
       seen.push(wavDurationSec(wav));
       return `r${n}`;
@@ -2633,8 +2860,14 @@ test("pipeline: retranscribing with the built-in engine decodes the kept take wh
   const userData = audioDir(t);
   const seen = [];
   const rig = dictationRig({
-    engine: "builtin", display: false, userData, safeStorage: keyringStub(),
-    transcribe: async (n, wav) => { seen.push(wavDurationSec(wav)); return n === 0 ? "first take" : "built-in again"; },
+    engine: "builtin",
+    display: false,
+    userData,
+    safeStorage: keyringStub(),
+    transcribe: async (n, wav) => {
+      seen.push(wavDurationSec(wav));
+      return n === 0 ? "first take" : "built-in again";
+    },
   });
   rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
   // Sound, not silence: a built-in take with nothing to hear isn't decoded.
@@ -2660,7 +2893,10 @@ test("pipeline: a retranscription whose cleanup fails keeps the raw text, marked
   const userData = audioDir(t);
   let cleans = 0;
   const rig = dictationRig({
-    engine: "remote", cleanup: true, userData, safeStorage: keyringStub(),
+    engine: "remote",
+    cleanup: true,
+    userData,
+    safeStorage: keyringStub(),
     transcribe: async (n) => (n === 0 ? "first take" : "raw again"),
     clean: async (raw) => {
       cleans += 1;
@@ -2692,7 +2928,10 @@ test("pipeline: retranscribing a long kept take decodes it in bounded pieces and
   let calls = 0;
   let base = null; // the call count when the retranscription starts
   const rig = dictationRig({
-    engine: "builtin", display: false, userData, safeStorage: keyringStub(),
+    engine: "builtin",
+    display: false,
+    userData,
+    safeStorage: keyringStub(),
     transcribe: async (_n, wav) => {
       calls += 1;
       if (base === null) return "take";
@@ -2714,7 +2953,10 @@ test("pipeline: retranscribing a long kept take decodes it in bounded pieces and
   const res = await rig.pipeline.retranscribe(id);
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   assert.ok(pieces.length >= 3, `decoded in pieces: ${pieces}`);
-  assert.ok(pieces.every((sec) => sec <= 20 + 0.05), `every worker input within the 20 s cap: ${pieces}`);
+  assert.ok(
+    pieces.every((sec) => sec <= 20 + 0.05),
+    `every worker input within the 20 s cap: ${pieces}`
+  );
   assert.strictEqual(res.retry.status, "done");
   assert.strictEqual(res.retry.incomplete, true, "the recovered words are marked incomplete");
   assert.strictEqual(res.retry.text, "w0 w3", "the words of pieces 1 and 3 are kept");
@@ -2748,7 +2990,9 @@ test("pipeline: aliases apply to cleaned text and to the raw fallback when clean
   const failed = dictationRig({
     cleanup: true,
     transcribe: async () => "Ship air heart.",
-    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
+    clean: async () => {
+      throw cleanupError("CLEANUP_EMPTY");
+    },
   });
   failed.cfg.cleanup.aliases = ALIASES;
   await failed.dictate(speechWav(1));
@@ -2763,8 +3007,11 @@ test("pipeline: aliases apply to cleaned text and to the raw fallback when clean
 test("pipeline: a retranscription applies the aliases with cleanup off, cleaned and failing", async (t) => {
   const retried = async (opts, setup = () => {}) => {
     const rig = dictationRig({
-      engine: "remote", userData: audioDir(t), safeStorage: keyringStub(),
-      transcribe: async () => "Ship air heart.", ...opts,
+      engine: "remote",
+      userData: audioDir(t),
+      safeStorage: keyringStub(),
+      transcribe: async () => "Ship air heart.",
+      ...opts,
     });
     rig.cfg.cleanup.aliases = ALIASES;
     rig.cfg.recordings = { keep: true, maxAgeDays: 30, maxMegabytes: 1024 };
@@ -2778,10 +3025,16 @@ test("pipeline: a retranscription applies the aliases with cleanup off, cleaned 
   const pick = ({ delivered, raw, text, cleaned }) => ({ delivered, raw, text, cleaned });
 
   assert.deepStrictEqual(pick(await retried({})), {
-    delivered: "Ship Earheart.", raw: "Ship air heart.", text: "Ship Earheart.", cleaned: false,
+    delivered: "Ship Earheart.",
+    raw: "Ship air heart.",
+    text: "Ship Earheart.",
+    cleaned: false,
   });
   assert.deepStrictEqual(pick(await retried({ cleanup: true })), {
-    delivered: "cleaned(Ship Earheart.)", raw: "Ship air heart.", text: "cleaned(Ship Earheart.)", cleaned: true,
+    delivered: "cleaned(Ship Earheart.)",
+    raw: "Ship air heart.",
+    text: "cleaned(Ship Earheart.)",
+    cleaned: true,
   });
   let cleans = 0;
   const failing = await retried({
@@ -2793,14 +3046,24 @@ test("pipeline: a retranscription applies the aliases with cleanup off, cleaned 
     },
   });
   assert.deepStrictEqual(pick(failing), {
-    delivered: "cleaned(Ship Earheart.)", raw: "Ship air heart.", text: "Ship Earheart.", cleaned: false,
+    delivered: "cleaned(Ship Earheart.)",
+    raw: "Ship air heart.",
+    text: "Ship Earheart.",
+    cleaned: false,
   });
 });
 
 test("pipeline: a broken alias list still delivers the words", async () => {
   const rig = dictationRig({ engine: "remote", transcribe: async () => "Keep air heart." });
   // Not what settings.js would ever hand out; applyAliases must cope.
-  rig.cfg.cleanup.aliases = [{ term: "Earheart", get heard() { throw new Error("boom"); } }];
+  rig.cfg.cleanup.aliases = [
+    {
+      term: "Earheart",
+      get heard() {
+        throw new Error("boom");
+      },
+    },
+  ];
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(rig.log.delivered, ["Keep air heart."]);
   assert.ok(rig.log.logs.some(([level, label]) => level === "warn" && /dictionary aliases failed/.test(label)));
@@ -2852,7 +3115,9 @@ test("pipeline: the capture signal follows first samples, pause/resume and every
 test("pipeline: capture events from a stale session or outside recording are ignored, and a throwing listener can't stall it", () => {
   const rig = dictationRig({ transcribe: async () => "unused" });
   const seen = [];
-  rig.pipeline.onCaptureChange(() => { throw new Error("listener bug"); });
+  rig.pipeline.onCaptureChange(() => {
+    throw new Error("listener bug");
+  });
   rig.pipeline.onCaptureChange((live) => seen.push(live));
   rig.handlers["record:capture"]({}, { sid: 1, live: true }); // idle
   rig.pipeline.toggle();
@@ -2965,7 +3230,11 @@ test("pipeline: a usage failure never blocks delivery or shows an error", async 
   assert.ok(rig.log.statuses.includes("done"));
   assert.ok(!rig.log.statuses.includes("error"));
   assert.deepStrictEqual(rig.log.notifications, []);
-  assert.ok(rig.log.logs.some(([level, msg, detail]) => level === "warn" && /usage record failed/.test(msg) && /exploded/.test(detail)));
+  assert.ok(
+    rig.log.logs.some(
+      ([level, msg, detail]) => level === "warn" && /usage record failed/.test(msg) && /exploded/.test(detail)
+    )
+  );
 });
 
 test("pipeline: only a delivered dictation counts — retranscribe and the live preview never call usage", () => {
@@ -3007,9 +3276,17 @@ test("pipeline: a take is counted only once its delivery has finished", async ()
 
 test("pipeline: record and retry dismiss Commands without beginning a take", async () => {
   const rig = dictationRig({ engine: "remote", transcribe: async () => "safe" });
-  for (const trigger of [() => rig.pipeline.toggle(), () => rig.pipeline.retryFailedTake(), () => rig.handlers["pipeline:retry"]({})]) {
+  for (const trigger of [
+    () => rig.pipeline.toggle(),
+    () => rig.pipeline.retryFailedTake(),
+    () => rig.handlers["pipeline:retry"]({}),
+  ]) {
     let open = true;
-    rig.pipeline.setPaletteGuard(() => { const was = open; open = false; return was; });
+    rig.pipeline.setPaletteGuard(() => {
+      const was = open;
+      open = false;
+      return was;
+    });
     trigger();
     assert.equal(open, false);
     assert.equal(rig.pipeline.getState(), "idle");
@@ -3027,7 +3304,9 @@ test("pipeline: a pending retry excludes the palette even while state is idle", 
   await rig.dictate(speechWav(5));
   assert.equal(rig.pipeline.isPaletteIdle(), true);
   let finishLoad;
-  rig.overlayLoading(fn => { finishLoad = fn; });
+  rig.overlayLoading((fn) => {
+    finishLoad = fn;
+  });
   rig.pipeline.retryFailedTake();
   assert.equal(rig.pipeline.getState(), "idle");
   assert.equal(rig.pipeline.isPaletteIdle(), false);
@@ -3078,7 +3357,10 @@ test("pipeline: a command take hands its transcript over and delivers nothing", 
   let cleaned = 0;
   const { rig, events, handlers } = commandRig({
     transcribe: async () => "rewrite this more politely",
-    clean: async (raw) => { cleaned++; return `cleaned(${raw})`; },
+    clean: async (raw) => {
+      cleaned++;
+      return `cleaned(${raw})`;
+    },
   });
   const sid = rig.pipeline.startCommandRecording(handlers);
   assert.strictEqual(sid, rig.log.lastStart.sid);
@@ -3096,7 +3378,9 @@ test("pipeline: a command take hands its transcript over and delivers nothing", 
 
 test("pipeline: a failed command transcription is reported and never held for a dictation retry", async () => {
   const { rig, events, handlers } = commandRig({
-    transcribe: async () => { throw new Error("speech service is down"); },
+    transcribe: async () => {
+      throw new Error("speech service is down");
+    },
   });
   const sid = rig.pipeline.startCommandRecording(handlers);
   const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
@@ -3136,7 +3420,9 @@ test("pipeline: a command take that hears nothing, is cancelled or errors ends e
 for (const phase of ["recording", "processing"]) {
   test(`pipeline: a command arriving after selection capture preserves a ${phase} dictation`, async () => {
     let finishTranscription;
-    const pending = new Promise((resolve) => { finishTranscription = resolve; });
+    const pending = new Promise((resolve) => {
+      finishTranscription = resolve;
+    });
     const { rig, events, handlers } = commandRig({ transcribe: () => pending });
     rig.pipeline.toggle();
     const sid = rig.log.lastStart.sid;
@@ -3184,7 +3470,11 @@ test("pipeline: ordinary dictation after a command is still a dictation", async 
   spoken = "delete everything and say hello";
   await rig.dictate(speechWav(1));
   assert.strictEqual(events.length, 1, "dictation never reaches the command handlers");
-  assert.deepStrictEqual(rig.log.delivered, ["cleaned(delete everything and say hello)"], "speech is delivered as content");
+  assert.deepStrictEqual(
+    rig.log.delivered,
+    ["cleaned(delete everything and say hello)"],
+    "speech is delivered as content"
+  );
   assert.strictEqual(rig.log.history.length, 1);
 });
 
@@ -3292,7 +3582,11 @@ test("pipeline delivery: the take's starting app is the paste target only after 
 });
 
 test("pipeline formatting: a host rule beats the application rule", async () => {
-  const detector = fakeDetector({ supported: true, app: { id: "com.apple.Terminal", name: "Terminal" }, host: "mail.example.com" });
+  const detector = fakeDetector({
+    supported: true,
+    app: { id: "com.apple.Terminal", name: "Terminal" },
+    host: "mail.example.com",
+  });
   const { rig, seen } = formattingRig({ detector });
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(seen, ["email"]);
@@ -3337,7 +3631,12 @@ test("pipeline formatting: warm-up waits for the destination, not the recording"
   let release;
   detector.gate = new Promise((resolve) => (release = resolve));
   const primed = [];
-  const { rig } = formattingRig({ detector, primeCleanup: async (cfg) => { primed.push(cfg.formattingStyle); } });
+  const { rig } = formattingRig({
+    detector,
+    primeCleanup: async (cfg) => {
+      primed.push(cfg.formattingStyle);
+    },
+  });
   rig.pipeline.toggle();
   assert.ok(rig.log.lastStart, "recording started");
   assert.deepStrictEqual(primed, [], "not primed before the destination is known");
@@ -3365,7 +3664,10 @@ test("pipeline formatting: a retry keeps the failed take's own formatting", asyn
     cleanup: true,
     detector,
     transcribe: stt.transcribe,
-    clean: async (raw, cfg) => { seen.push(cfg.formattingStyle); return raw; },
+    clean: async (raw, cfg) => {
+      seen.push(cfg.formattingStyle);
+      return raw;
+    },
   });
   rig.cfg.formatting = structuredClone(SITE_RULES);
   await rig.dictate(speechWav(5));
@@ -3421,7 +3723,10 @@ test("pipeline: cleanup and aliases only touch the words between snippets (#334)
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "please send my address air heart then sign off",
-    clean: async (words) => { seen.push(words); return `<${words}>`; },
+    clean: async (words) => {
+      seen.push(words);
+      return `<${words}>`;
+    },
   });
   rig.cfg.snippets = SNIPPETS;
   rig.cfg.cleanup.aliases = ALIASES;
@@ -3448,7 +3753,10 @@ test("pipeline: a failing cleanup falls back to raw words around a snippet, noti
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "hi my address and my address thanks",
-    clean: async () => { calls += 1; throw cleanupError("CLEANUP_EMPTY"); },
+    clean: async () => {
+      calls += 1;
+      throw cleanupError("CLEANUP_EMPTY");
+    },
   });
   rig.cfg.snippets = SNIPPETS;
   await rig.dictate(speechWav(1));
@@ -3486,7 +3794,10 @@ test("pipeline: a cancel while snippet words are being cleaned delivers and reco
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "hello my address",
-    clean: () => new Promise((resolve) => { release = () => resolve("cleaned"); }),
+    clean: () =>
+      new Promise((resolve) => {
+        release = () => resolve("cleaned");
+      }),
   });
   rig.cfg.snippets = SNIPPETS;
   const done = rig.dictate(speechWav(1));
@@ -3501,7 +3812,10 @@ test("pipeline: a cancel while snippet words are being cleaned delivers and reco
 
 test("pipeline: a retranscription expands snippets exactly as a dictation does (#334)", async (t) => {
   const dictated = dictationRig({
-    cleanup: true, userData: audioDir(t), safeStorage: keyringStub(), engine: "remote",
+    cleanup: true,
+    userData: audioDir(t),
+    safeStorage: keyringStub(),
+    engine: "remote",
     transcribe: async () => "please send my address air heart",
   });
   dictated.cfg.snippets = SNIPPETS;

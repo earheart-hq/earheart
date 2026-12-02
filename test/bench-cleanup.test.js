@@ -157,8 +157,7 @@ test("plan: the GPU pass is FLUENT/clean only", async () => {
 // ---- report fixtures -------------------------------------------------------
 
 const PROMPT = resolveCleanup({ ...DEFAULTS.cleanup, style: "clean" }).systemPrompt;
-const score = (output) =>
-  metrics.scoreOutput({ input: FLUENT.raw, output, systemPrompt: PROMPT, corpus: "fluent" });
+const score = (output) => metrics.scoreOutput({ input: FLUENT.raw, output, systemPrompt: PROMPT, corpus: "fluent" });
 const COPY = score(FLUENT.raw); // copies every filler through
 const CLEAN = score(FLUENT.raw.replace(/\b(um|uh)\b,?\s*/gi, "")); // removes them
 const HALF = score(FLUENT.raw.slice(0, FLUENT.raw.length / 2)); // deletes words
@@ -168,14 +167,32 @@ function writeRun(dir, { id, bytes, backend = "cpu", s, wall, load = [10, 10, 10
   const runs = [];
   for (const style of backend === "cpu" ? ["clean", "polished"] : ["clean"]) {
     for (const seed of [1, 2, 3]) {
-      runs.push({ corpus: "fluent", style, index: 0, seed, wallMs: wall + seed, ttftMs: 100, genTokens: 200, decodeTps: 20, loadAvg1: runLoad, score: s });
+      runs.push({
+        corpus: "fluent",
+        style,
+        index: 0,
+        seed,
+        wallMs: wall + seed,
+        ttftMs: 100,
+        genTokens: 200,
+        decodeTps: 20,
+        loadAvg1: runLoad,
+        score: s,
+      });
     }
   }
   const manifest = {
-    id, file: `${id}.gguf`, bytes, backend, loadMs: 1000, chatWrapper: "X",
+    id,
+    file: `${id}.gguf`,
+    bytes,
+    backend,
+    loadMs: 1000,
+    chatWrapper: "X",
     threads: { idealThreads: 12, currentThreads: 12 },
     hardware: { cpu: "CPU", logicalCpus: 24, ramGB: 60, os: "Linux" },
-    seeds: [1, 2, 3], loadAvgAtStart: load, loadAvgAtEnd: load,
+    seeds: [1, 2, 3],
+    loadAvgAtStart: load,
+    loadAvgAtEnd: load,
   };
   const d = path.join(dir, backend === "cpu" ? id : `${id}-gpu`);
   fs.mkdirSync(d, { recursive: true });
@@ -210,7 +227,9 @@ test("report: the bar passes a clean, faithful, faster, shippable candidate only
   const { report } = await load();
   const { first, locked } = fixtures();
   const text = report({
-    report: first, also: [], locked: [locked],
+    report: first,
+    also: [],
+    locked: [locked],
     baselines: ["gemma-3-1b", "gemma-3-4b", "gemma-3-12b"],
     licences: { good: "apache-2.0", lossy: "apache-2.0", late: "mit", lfm: "lfm1.0" },
   });
@@ -230,8 +249,11 @@ test("report: several locked passes are numbered in the speed table", async () =
   const { report } = await load();
   const { first, locked } = fixtures();
   const text = report({
-    report: first, also: [], locked: [locked, locked],
-    baselines: ["gemma-3-1b", "gemma-3-4b", "gemma-3-12b"], licences: { late: "mit" },
+    report: first,
+    also: [],
+    locked: [locked, locked],
+    baselines: ["gemma-3-1b", "gemma-3-4b", "gemma-3-12b"],
+    licences: { late: "mit" },
   });
   assert.match(text, /\| late \| locked re-run 1 \|/);
   assert.match(text, /\| late \| locked re-run 2 \|/);
@@ -241,8 +263,11 @@ test("report: an unknown licence never passes, and passes are labelled by load",
   const { report } = await load();
   const { first } = fixtures();
   const text = report({
-    report: first, also: [], locked: [],
-    baselines: ["gemma-3-1b", "gemma-3-4b", "gemma-3-12b"], licences: {},
+    report: first,
+    also: [],
+    locked: [],
+    baselines: ["gemma-3-1b", "gemma-3-4b", "gemma-3-12b"],
+    licences: {},
   });
   assert.match(rowFor(text, "good"), /unknown ✗.*\*\*no\*\*/);
   const pass = (id) => text.split("\n").find((l) => l.startsWith(`| ${id} | first pass |`));
@@ -273,9 +298,15 @@ test("markdownRow: one cell per header column, delivered fidelity included", asy
   assert.strictEqual(cells(markdownRow(run)), cells(head));
   assert.strictEqual(cells(rule), cells(head));
   // Header order: ... | fidelity fails | delivered fidelity fails | ratio ...
-  const at = head.split("|").map((c) => c.trim()).indexOf("delivered fidelity fails clean/polished");
+  const at = head
+    .split("|")
+    .map((c) => c.trim())
+    .indexOf("delivered fidelity fails clean/polished");
   assert.ok(at > 0);
-  assert.strictEqual(markdownRow(run).split("|")[at].trim(), `${run.summary["fluent/clean"].deliveredFidelityFails}/${run.summary["fluent/polished"].deliveredFidelityFails}`);
+  assert.strictEqual(
+    markdownRow(run).split("|")[at].trim(),
+    `${run.summary["fluent/clean"].deliveredFidelityFails}/${run.summary["fluent/polished"].deliveredFidelityFails}`
+  );
 });
 
 test("markdownRow: a run scored before delivered fidelity existed says so, not 0", async () => {
@@ -285,7 +316,10 @@ test("markdownRow: a run scored before delivered fidelity existed says so, not 0
   delete old.deliveredFidelityOk;
   writeRun(dir, { id: "m", bytes: 2_000_000_000, s: old, wall: 1000 });
   const run = JSON.parse(fs.readFileSync(path.join(dir, "m", "summary.json"), "utf8"));
-  const at = TABLE_HEAD.split("\n")[0].split("|").map((c) => c.trim()).indexOf("delivered fidelity fails clean/polished");
+  const at = TABLE_HEAD.split("\n")[0]
+    .split("|")
+    .map((c) => c.trim())
+    .indexOf("delivered fidelity fails clean/polished");
   assert.strictEqual(markdownRow(run).split("|")[at].trim(), "–/–");
 });
 
@@ -297,8 +331,26 @@ test("rescore re-scores saved runs from their raw outputs and keeps the timings"
   // A stale score (as if an older scorer wrote it) next to the real raw text.
   const stale = { ...CLEAN, fillers: 99, fidelityOk: true };
   const rows = [
-    { corpus: "fluent", style: "clean", index: 0, seed: 1, stopReason: "eogToken", wallMs: 1234, loadAvg1: 9, score: stale },
-    { corpus: "fluent", style: "clean", index: 0, seed: 2, stopReason: "maxTokens", wallMs: 5678, loadAvg1: 9, score: stale },
+    {
+      corpus: "fluent",
+      style: "clean",
+      index: 0,
+      seed: 1,
+      stopReason: "eogToken",
+      wallMs: 1234,
+      loadAvg1: 9,
+      score: stale,
+    },
+    {
+      corpus: "fluent",
+      style: "clean",
+      index: 0,
+      seed: 2,
+      stopReason: "maxTokens",
+      wallMs: 5678,
+      loadAvg1: 9,
+      score: stale,
+    },
   ];
   fs.writeFileSync(path.join(d, "raw", "fluent-clean-0-s1.txt"), `${FLUENT.modelOutput}\n`);
   fs.writeFileSync(path.join(d, "raw", "fluent-clean-0-s2.txt"), "I want to I want to\n");
@@ -306,7 +358,11 @@ test("rescore re-scores saved runs from their raw outputs and keeps the timings"
   fs.writeFileSync(path.join(d, "summary.json"), JSON.stringify({ manifest: { id: "m" }, summary: {} }));
 
   assert.deepStrictEqual(rescore(dir), { models: 1, runs: 2 });
-  const after = fs.readFileSync(path.join(d, "runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const after = fs
+    .readFileSync(path.join(d, "runs.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   assert.strictEqual(after[0].score.fillers, 6); // FLUENT.modelOutput's six
   assert.strictEqual(after[0].wallMs, 1234);
   assert.strictEqual(after[1].score.runaway, true); // stopReason is honoured
@@ -323,7 +379,15 @@ test("rescore re-scores saved runs from their raw outputs and keeps the timings"
 // reply(turn, options, n) → { text, stopReason, batches } where batches is the
 // token count of each onToken callback.
 function fakeLlamaModule(reply) {
-  const calls = { getLlama: [], createContext: [], resolveChatWrapper: [], sessions: [], clears: 0, resets: 0, prompts: [] };
+  const calls = {
+    getLlama: [],
+    createContext: [],
+    resolveChatWrapper: [],
+    sessions: [],
+    clears: 0,
+    resets: 0,
+    prompts: [],
+  };
   class GemmaChatWrapper {}
   class LlamaChatSession {
     constructor({ contextSequence, chatWrapper }) {
@@ -390,9 +454,7 @@ test("benchModel: the CPU pass prompts as the app does, fresh each time, and sav
   fs.writeFileSync(model, "not really weights");
   // FLUENT gets the known model output; REPORTED "runs away" to the cap.
   const { mod, calls } = fakeLlamaModule((turn) =>
-    turn.includes(FLUENT.raw)
-      ? { text: FLUENT.modelOutput }
-      : { text: "so so so", stopReason: "maxTokens" }
+    turn.includes(FLUENT.raw) ? { text: FLUENT.modelOutput } : { text: "so so so", stopReason: "maxTokens" }
   );
   const opts = { out: dir, id: "tiny", seeds: [1, 2], corpora: ["fluent", "reported"], gpu: false };
   const { manifest, summary } = await quietly(() => benchModel(model, opts, mod));
@@ -429,7 +491,11 @@ test("benchModel: the CPU pass prompts as the app does, fresh each time, and sav
 
   // Every artifact, one raw file per clean.
   const out = path.join(dir, "tiny");
-  const runs = fs.readFileSync(path.join(out, "runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const runs = fs
+    .readFileSync(path.join(out, "runs.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   assert.strictEqual(runs.length, 8);
   for (const r of runs) {
     const raw = fs.readFileSync(path.join(out, "raw", `${r.corpus}-${r.style}-${r.index}-s${r.seed}.txt`), "utf8");
@@ -446,7 +512,10 @@ test("benchModel: the CPU pass prompts as the app does, fresh each time, and sav
   assert.deepStrictEqual(manifest.corpora, ["fluent", "reported"]);
   assert.deepStrictEqual(manifest.styles, ["clean", "polished"]);
   assert.strictEqual(manifest.chatWrapper, "GemmaChatWrapper");
-  assert.strictEqual(manifest.sha256, require("node:crypto").createHash("sha256").update("not really weights").digest("hex"));
+  assert.strictEqual(
+    manifest.sha256,
+    require("node:crypto").createHash("sha256").update("not really weights").digest("hex")
+  );
 });
 
 test("benchModel: the GPU pass auto-detects the backend and times FLUENT/clean only", async () => {
@@ -479,7 +548,11 @@ test("benchModel: a batched first token callback is recorded and left out of dec
   let t = 0;
   const clock = () => (t += 100);
   await quietly(() => benchModel(model, opts, mod, clock));
-  const runs = fs.readFileSync(path.join(dir, "tiny", "runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const runs = fs
+    .readFileSync(path.join(dir, "tiny", "runs.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   assert.strictEqual(runs.length, 2); // FLUENT under clean and polished
   for (const r of runs) {
     assert.strictEqual(r.genTokens, 11);

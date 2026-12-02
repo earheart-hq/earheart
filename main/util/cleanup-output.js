@@ -39,7 +39,8 @@ const BASE_LINES = 2;
 
 // Spoken layout the prompt tells the model to apply ("new line", "new
 // paragraph"); with any of these said, line breaks are the speaker's.
-const SPOKEN_LAYOUT = /\b(new ?lines?|new paragraphs?|next line|line breaks?|bullet(?: points?)?s?|numbered list|next item)\b/i;
+const SPOKEN_LAYOUT =
+  /\b(new ?lines?|new paragraphs?|next line|line breaks?|bullet(?: points?)?s?|numbered list|next item)\b/i;
 const SPOKEN_FENCE = /back ?ticks?|code (?:block|fence)/i;
 
 // How an assistant opens a reply rather than a cleanup, in normalized form
@@ -77,9 +78,14 @@ const CONTRACTIONS = [
 ];
 
 function normalize(text) {
-  let out = String(text || "").toLowerCase().replace(/[‘’]/g, "'");
+  let out = String(text || "")
+    .toLowerCase()
+    .replace(/[‘’]/g, "'");
   for (const [from, to] of CONTRACTIONS) out = out.replace(from, to);
-  return out.replace(/[^\p{L}\p{N}'\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  return out
+    .replace(/[^\p{L}\p{N}'\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function wordCount(text) {
@@ -91,7 +97,9 @@ function size(text) {
 }
 
 function lineCount(text) {
-  return String(text).split("\n").filter((line) => line.trim()).length;
+  return String(text)
+    .split("\n")
+    .filter((line) => line.trim()).length;
 }
 
 function preambleOf(output) {

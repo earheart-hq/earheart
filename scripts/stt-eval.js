@@ -42,9 +42,26 @@ const { encodeWav, toPcm16Sample, SAMPLE_RATE } = require("../main/util/wav");
 const FILLERS = new Set(["um", "uh", "erm", "uhm", "hmm", "mm"]);
 
 const ONES = [
-  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-  "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
-  "seventeen", "eighteen", "nineteen",
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
 ];
 const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 // Reaches every safe integer: MAX_SAFE_INTEGER is just over 9e15, so the
@@ -102,8 +119,13 @@ function yearToWords(n) {
 }
 
 const ORDINAL_IRREGULAR = {
-  one: "first", two: "second", three: "third", five: "fifth",
-  eight: "eighth", nine: "ninth", twelve: "twelfth",
+  one: "first",
+  two: "second",
+  three: "third",
+  five: "fifth",
+  eight: "eighth",
+  nine: "ninth",
+  twelve: "twelfth",
 };
 
 function lastWord(words, fn) {
@@ -112,8 +134,7 @@ function lastWord(words, fn) {
   return parts.join(" ");
 }
 
-const toOrdinal = (w) =>
-  ORDINAL_IRREGULAR[w] || (w.endsWith("y") ? `${w.slice(0, -1)}ieth` : `${w}th`);
+const toOrdinal = (w) => ORDINAL_IRREGULAR[w] || (w.endsWith("y") ? `${w.slice(0, -1)}ieth` : `${w}th`);
 const toPlural = (w) => (w.endsWith("y") ? `${w.slice(0, -1)}ies` : `${w}s`);
 
 // One number-ish token: optional "$", an integer (optionally with thousands
@@ -122,8 +143,7 @@ const toPlural = (w) => (w.endsWith("y") ? `${w.slice(0, -1)}ies` : `${w}s`);
 // or digit — so "F1", "M16" and "70km" stay whole. A following "." is allowed
 // (it ends sentences), which is why "802.11n" becomes "eight hundred two 11n";
 // such tokens are flagged as unmodelled (see the header).
-const NUMBER_RE =
-  /(?<![\p{L}\p{N}.])(\$)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|st|nd|rd|th|s)?(?![\p{L}\p{N}])/gu;
+const NUMBER_RE = /(?<![\p{L}\p{N}.])(\$)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(%|st|nd|rd|th|s)?(?![\p{L}\p{N}])/gu;
 
 function numberToWords(dollar, intPart, decimals, suffix) {
   const plain = intPart.replace(/,/g, "");
@@ -320,12 +340,15 @@ function pairedBootstrap(items, { iterations = 1000, seed = 1, alpha = 0.05 } = 
     clusters.set(it.cluster, c);
   }
   const list = [...clusters.values()];
-  const total = list.reduce((acc, c) => {
-    acc.ref += c.ref;
-    acc.base += c.base;
-    acc.cand += c.cand;
-    return acc;
-  }, { ref: 0, base: 0, cand: 0 });
+  const total = list.reduce(
+    (acc, c) => {
+      acc.ref += c.ref;
+      acc.base += c.base;
+      acc.cand += c.cand;
+      return acc;
+    },
+    { ref: 0, base: 0, cand: 0 }
+  );
   const delta = total.ref ? (total.cand - total.base) / total.ref : 0;
   const rand = mulberry32(seed);
   const deltas = [];
@@ -370,9 +393,7 @@ function classify(base, cand, threshold = THRESHOLD) {
   const speedup = base.decodeRtf / cand.decodeRtf;
   const slowdown = cand.decodeRtf / base.decodeRtf;
   const deltaWer = (cand.errors - base.errors) / base.ref;
-  const a =
-    speedup >= threshold.speedup - RATIO_EPS &&
-    cand.errors <= base.errors + threshold.werSlack * base.ref;
+  const a = speedup >= threshold.speedup - RATIO_EPS && cand.errors <= base.errors + threshold.werSlack * base.ref;
   const b = cand.errors < base.errors && slowdown <= threshold.slowdown + RATIO_EPS;
   return { eligible: a || b, rule: a ? "a" : b ? "b" : null, speedup, deltaWer };
 }
@@ -405,14 +426,19 @@ function longFormCompatible(clips, limits = LONG_FORM) {
   for (const c of clips) {
     const base = c.base;
     if (failedClip(c)) {
-      if (!failedClip(base)) reasons.push(`${c.label}: failed (${c.error || "empty output"}) where the default did not`);
+      if (!failedClip(base))
+        reasons.push(`${c.label}: failed (${c.error || "empty output"}) where the default did not`);
       continue;
     }
     if (c.wordRatio < base.wordRatio - limits.ratioSlack - LONG_FORM_EPS) {
-      reasons.push(`${c.label}: word ratio ${c.wordRatio.toFixed(3)} is more than ${limits.ratioSlack} below the default's ${base.wordRatio.toFixed(3)}`);
+      reasons.push(
+        `${c.label}: word ratio ${c.wordRatio.toFixed(3)} is more than ${limits.ratioSlack} below the default's ${base.wordRatio.toFixed(3)}`
+      );
     }
     if (c.wer > base.wer + limits.werSlack + LONG_FORM_EPS) {
-      reasons.push(`${c.label}: wer_norm ${(c.wer * 100).toFixed(2)} % is more than ${limits.werSlack * 100} points above the default's ${(base.wer * 100).toFixed(2)} %`);
+      reasons.push(
+        `${c.label}: wer_norm ${(c.wer * 100).toFixed(2)} % is more than ${limits.werSlack * 100} points above the default's ${(base.wer * 100).toFixed(2)} %`
+      );
     }
     if (c.label === limits.absoluteAt && c.wordRatio < limits.minWordRatio - LONG_FORM_EPS) {
       reasons.push(`${c.label}: word ratio ${c.wordRatio.toFixed(3)} < ${limits.minWordRatio}`);
@@ -430,7 +456,8 @@ function longFormCompatible(clips, limits = LONG_FORM) {
 // not exceed the harness's own threads plus the quiet limit — the gate only
 // looks at the load before a model starts.
 function speedCleanliness(row, res, { quietLoad }) {
-  if (row?.status !== "measured") return { clean: false, reason: row ? `${row.status}: ${row.reason}` : "not measured" };
+  if (row?.status !== "measured")
+    return { clean: false, reason: row ? `${row.status}: ${row.reason}` : "not measured" };
   if (row.contended) {
     const other = row.otherRun && row.otherRun.active !== false;
     return { clean: false, reason: other ? "other run seen during the decodes" : "quiet gate did not hold" };
@@ -458,13 +485,19 @@ function speedFileBrackets(res, cfg) {
     first: first.decodeRtf,
     last: last.decodeRtf,
     drift,
-    reason: stable ? null : cf.reason || cl.reason || `drift ${(drift * 100).toFixed(1)} % > ${cfg.bracketDrift * 100} %`,
+    reason: stable
+      ? null
+      : cf.reason || cl.reason || `drift ${(drift * 100).toFixed(1)} % > ${cfg.bracketDrift * 100} %`,
   };
 }
 
 const speedFields = (row, ref, file, res) => ({
-  decodeRtf: row.decodeRtf, p50Rtf: row.p50Rtf, p95Rtf: row.p95Rtf, wallRtf: row.wallRtf,
-  coldLoadWallMs: row.coldLoadWallMs, firstDecodeMs: row.firstDecodeMs,
+  decodeRtf: row.decodeRtf,
+  p50Rtf: row.p50Rtf,
+  p95Rtf: row.p95Rtf,
+  wallRtf: row.wallRtf,
+  coldLoadWallMs: row.coldLoadWallMs,
+  firstDecodeMs: row.firstDecodeMs,
   otherRunIdle: Boolean(row.otherRun && row.otherRun.active === false),
   otherRunSamples: row.otherRun?.samples,
   loadavg: [row.loadavgBefore[0], row.loadavgAfter[0]],
@@ -492,7 +525,12 @@ function judge(acc, spds, cfg) {
     brackets: speedFileBrackets(res, cfg),
     rows: new Map(res.rows.map((r) => [key(r), r])),
   }));
-  acc.speedFiles = files.map((f) => ({ file: f.name, subset: f.res.corpus.subset, utterances: f.res.corpus.utterances, brackets: f.brackets }));
+  acc.speedFiles = files.map((f) => ({
+    file: f.name,
+    subset: f.res.corpus.subset,
+    utterances: f.res.corpus.utterances,
+    brackets: f.brackets,
+  }));
   acc.brackets = files[0] ? files[0].brackets : null;
   acc.speedClean = Boolean(files[0]?.brackets.stable);
   const refRole = (r) => (r.arm === "exploratory" || r.role === "calibration" ? "calibration" : "bracket-first");
@@ -505,7 +543,14 @@ function judge(acc, spds, cfg) {
       // A row the pass skipped (disk guard) or that failed has no decodes and
       // no load reading: an attempt that was not usable, with its reason.
       if (s.status !== "measured") {
-        r.speedAttempts.push({ file: f.name, decodeRtf: undefined, endLoad: undefined, usable: false, reason: `${s.status}: ${s.reason}`, used: false });
+        r.speedAttempts.push({
+          file: f.name,
+          decodeRtf: undefined,
+          endLoad: undefined,
+          usable: false,
+          reason: `${s.status}: ${s.reason}`,
+          used: false,
+        });
         continue;
       }
       const c = speedCleanliness(s, f.res, cfg);
@@ -516,7 +561,9 @@ function judge(acc, spds, cfg) {
         ? c.reason
         : !f.brackets.stable
           ? `its file's first/last default: ${f.brackets.reason}`
-          : !refClean ? "its reference default run is not clean" : null;
+          : !refClean
+            ? "its reference default run is not clean"
+            : null;
       const attempt = { file: f.name, decodeRtf: s.decodeRtf, endLoad: s.loadavgAfter[0], usable, reason, used: false };
       r.speedAttempts.push(attempt);
       if (usable && !r.speed) {
@@ -529,11 +576,17 @@ function judge(acc, spds, cfg) {
   const calib = acc.rows.find((r) => r.role === "calibration" && r.status === "measured");
   const index = acc.corpus.utteranceIndex;
   for (const r of acc.rows) {
-    if (r.status !== "measured" || r.role === "bracket-first" || r.role === "bracket-last" || r.role === "calibration") continue;
+    if (r.status !== "measured" || r.role === "bracket-first" || r.role === "bracket-last" || r.role === "calibration")
+      continue;
     const ref = r.arm === "exploratory" ? calib : first;
     if (!ref) continue;
     const bootstrap = pairedBootstrap(
-      index.map((u, i) => ({ cluster: u.sentenceId, ref: u.refWords, baseErrors: ref.perUtteranceErrors[i], candErrors: r.perUtteranceErrors[i] }))
+      index.map((u, i) => ({
+        cluster: u.sentenceId,
+        ref: u.refWords,
+        baseErrors: ref.perUtteranceErrors[i],
+        candErrors: r.perUtteranceErrors[i],
+      }))
     );
     const deltaWer = (r.errors - ref.errors) / ref.ref;
     const against = r.arm === "exploratory" ? "calibration (direct path)" : "bracket-first (worker)";
@@ -543,15 +596,19 @@ function judge(acc, spds, cfg) {
     r.eligible = false;
     if (!r.speed || !ref.speed) {
       r.vsDefault = { eligible: false, rule: null, speedup: null, deltaWer, bootstrap, against };
-      r.verdict = r.role === "baseline"
-        ? "shipped"
-        : werRulesOut
-          ? "does not clear Q3 (WER alone rules out both rules; speed not measured cleanly)"
-          : "speed not measured cleanly — no speed-based verdict";
+      r.verdict =
+        r.role === "baseline"
+          ? "shipped"
+          : werRulesOut
+            ? "does not clear Q3 (WER alone rules out both rules; speed not measured cleanly)"
+            : "speed not measured cleanly — no speed-based verdict";
       continue;
     }
     r.vsDefault = {
-      ...classify({ errors: ref.errors, ref: ref.ref, decodeRtf: r.speed.refDecodeRtf }, { errors: r.errors, ref: r.ref, decodeRtf: r.speed.decodeRtf }),
+      ...classify(
+        { errors: ref.errors, ref: ref.ref, decodeRtf: r.speed.refDecodeRtf },
+        { errors: r.errors, ref: r.ref, decodeRtf: r.speed.decodeRtf }
+      ),
       bootstrap,
       against,
     };
@@ -565,9 +622,10 @@ function judge(acc, spds, cfg) {
       continue;
     }
     const baseLong = ref.longForm;
-    r.longFormCheck = r.longForm && baseLong
-      ? longFormCompatible(r.longForm.map((l, i) => ({ ...l, base: baseLong[i] })))
-      : { compatible: false, reasons: ["long-form not measured"] };
+    r.longFormCheck =
+      r.longForm && baseLong
+        ? longFormCompatible(r.longForm.map((l, i) => ({ ...l, base: baseLong[i] })))
+        : { compatible: false, reasons: ["long-form not measured"] };
     // Q2: a family the worker cannot run is never catalogued from the
     // exploratory arm; it is wired in and re-measured through the worker first.
     r.eligible = r.longFormCheck.compatible && r.arm === "wired";
@@ -664,14 +722,19 @@ function runtimeMismatches(a = {}, b = {}) {
 function resumeCompatibility(previous, current, { acrossCode = false } = {}) {
   const problems = [];
   const same = (label, a, b) => {
-    if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${label}: ${JSON.stringify(a)} in the file, ${JSON.stringify(b)} now`);
+    if (JSON.stringify(a) !== JSON.stringify(b))
+      problems.push(`${label}: ${JSON.stringify(a)} in the file, ${JSON.stringify(b)} now`);
   };
   const pc = previous.corpus || {};
   const pm = previous.machine || {};
   same("schema", previous.schema, current.schema);
   same("pass", previous.pass, current.pass);
   same("corpus commit", pc.commit, current.corpus.commit);
-  same("corpus files", (pc.files || []).map((f) => f.sha256), current.corpus.files.map((f) => f.sha256));
+  same(
+    "corpus files",
+    (pc.files || []).map((f) => f.sha256),
+    current.corpus.files.map((f) => f.sha256)
+  );
   same("corpus subset", pc.subset, current.corpus.subset);
   same("utterances", pc.utterances, current.corpus.utterances);
   for (const d of runtimeMismatches(pm, current.machine)) problems.push(d);
@@ -691,7 +754,11 @@ function resumeCompatibility(previous, current, { acrossCode = false } = {}) {
  */
 function rowReusable(row, model) {
   if (row?.status !== "measured" || !Array.isArray(row.files)) return false;
-  const pins = (files) => files.map((f) => `${f.name}:${f.sha256}`).sort().join("|");
+  const pins = (files) =>
+    files
+      .map((f) => `${f.name}:${f.sha256}`)
+      .sort()
+      .join("|");
   return pins(row.files) === pins(model.files);
 }
 
@@ -712,8 +779,7 @@ function sherpaRecognizerConfig(dir, sherpa, runtime) {
   const p = (f) => joinPath(dir, f);
   // Undeclared maps keep the app worker's rule: a joiner is a transducer, and
   // Whisper must say so in modelType. A bare encoder + decoder is not guessed.
-  const family =
-    sherpa.family || (sherpa.joiner ? "transducer" : sherpa.modelType === "whisper" ? "whisper" : null);
+  const family = sherpa.family || (sherpa.joiner ? "transducer" : sherpa.modelType === "whisper" ? "whisper" : null);
   let modelFiles;
   switch (family) {
     case "transducer":
@@ -736,7 +802,9 @@ function sherpaRecognizerConfig(dir, sherpa, runtime) {
       modelFiles = { nemoCtc: { model: p(sherpa.model) } };
       break;
     case "canary":
-      modelFiles = { canary: { encoder: p(sherpa.encoder), decoder: p(sherpa.decoder), srcLang: "en", tgtLang: "en", usePnc: 1 } };
+      modelFiles = {
+        canary: { encoder: p(sherpa.encoder), decoder: p(sherpa.decoder), srcLang: "en", tgtLang: "en", usePnc: 1 },
+      };
       break;
     default:
       throw new Error(
@@ -841,7 +909,10 @@ function octal(buf, start, len) {
     for (let i = start + 1; i < start + len; i++) n = n * 256 + buf[i];
     return n;
   }
-  const s = buf.toString("ascii", start, start + len).replace(/[\0 ]+$/, "").trim();
+  const s = buf
+    .toString("ascii", start, start + len)
+    .replace(/[\0 ]+$/, "")
+    .trim();
   return s ? parseInt(s, 8) : 0;
 }
 
@@ -1013,7 +1084,11 @@ function toPcm16Wav(buf, { level = false } = {}) {
  * content hash at all — that file has to be downloaded and hashed instead.
  */
 function sha256FromLinkedEtag(etag) {
-  const v = String(etag || "").replace(/^W\//, "").replace(/"/g, "").trim().toLowerCase();
+  const v = String(etag || "")
+    .replace(/^W\//, "")
+    .replace(/"/g, "")
+    .trim()
+    .toLowerCase();
   return /^[0-9a-f]{64}$/.test(v) ? v : null;
 }
 

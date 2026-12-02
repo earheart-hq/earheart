@@ -96,18 +96,42 @@ function parseArgs(argv) {
       return v;
     };
     switch (arg) {
-      case "--cache-dir": opts.cacheDir = next(); break;
-      case "--out": opts.out = next(); break;
-      case "--model": opts.model = next(); break;
-      case "--targets": opts.targets = numbers(next()); break;
-      case "--caps": opts.caps = numbers(next()); break;
-      case "--single": opts.single = true; break;
-      case "--no-pauses": opts.pauses = false; break;
-      case "--dictation": opts.dictation = true; break;
-      case "--before": opts.before = true; break;
-      case "--seed": opts.seed = Number(next()); break;
-      case "--max-wer-over-short": opts.maxWerOverShort = fraction(arg, next()); break;
-      case "--min-ratio": opts.minRatio = fraction(arg, next()); break;
+      case "--cache-dir":
+        opts.cacheDir = next();
+        break;
+      case "--out":
+        opts.out = next();
+        break;
+      case "--model":
+        opts.model = next();
+        break;
+      case "--targets":
+        opts.targets = numbers(next());
+        break;
+      case "--caps":
+        opts.caps = numbers(next());
+        break;
+      case "--single":
+        opts.single = true;
+        break;
+      case "--no-pauses":
+        opts.pauses = false;
+        break;
+      case "--dictation":
+        opts.dictation = true;
+        break;
+      case "--before":
+        opts.before = true;
+        break;
+      case "--seed":
+        opts.seed = Number(next());
+        break;
+      case "--max-wer-over-short":
+        opts.maxWerOverShort = fraction(arg, next());
+        break;
+      case "--min-ratio":
+        opts.minRatio = fraction(arg, next());
+        break;
       default:
         // Chromium's own switches (--no-sandbox, …) reach the script too.
         if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
@@ -115,8 +139,12 @@ function parseArgs(argv) {
         }
     }
   }
-  for (const [name, list] of [["--targets", opts.targets], ["--caps", opts.caps]]) {
-    if (!list.length || list.some((n) => !Number.isFinite(n) || n <= 0)) throw new Error(`${name} needs positive finite numbers`);
+  for (const [name, list] of [
+    ["--targets", opts.targets],
+    ["--caps", opts.caps],
+  ]) {
+    if (!list.length || list.some((n) => !Number.isFinite(n) || n <= 0))
+      throw new Error(`${name} needs positive finite numbers`);
   }
   return opts;
 }
@@ -245,7 +273,13 @@ function score(refText, hypText) {
   const ref = e.normalise(refText);
   const hyp = e.normalise(hypText || "");
   const counts = e.editCounts(ref, hyp);
-  return { refWords: ref.length, hypWords: hyp.length, ratio: ref.length ? hyp.length / ref.length : 0, wer: ref.length ? counts.errors / ref.length : 0, counts };
+  return {
+    refWords: ref.length,
+    hypWords: hyp.length,
+    ratio: ref.length ? hyp.length / ref.length : 0,
+    wer: ref.length ? counts.errors / ref.length : 0,
+    counts,
+  };
 }
 
 // Short-clip baseline of the first `n` clips — a recording's own sentences,
@@ -266,8 +300,12 @@ function judgePieces(run, { shortWer, cap, minRatio, maxWerOverShort }) {
   if (!run.hypWords) reasons.push("empty transcript");
   if (run.ratio < minRatio) reasons.push(`word ratio ${run.ratio.toFixed(3)} < ${minRatio}`);
   const ceiling = shortWer + maxWerOverShort;
-  if (run.wer > ceiling) reasons.push(`WER ${(run.wer * 100).toFixed(1)}% > ${(ceiling * 100).toFixed(1)}% (short-clip ${(shortWer * 100).toFixed(1)}% + ${(maxWerOverShort * 100).toFixed(1)} pts)`);
-  if (run.maxPieceSec > cap + 1e-6) reasons.push(`a ${run.maxPieceSec.toFixed(1)} s worker input exceeds the ${cap} s cap`);
+  if (run.wer > ceiling)
+    reasons.push(
+      `WER ${(run.wer * 100).toFixed(1)}% > ${(ceiling * 100).toFixed(1)}% (short-clip ${(shortWer * 100).toFixed(1)}% + ${(maxWerOverShort * 100).toFixed(1)} pts)`
+    );
+  if (run.maxPieceSec > cap + 1e-6)
+    reasons.push(`a ${run.maxPieceSec.toFixed(1)} s worker input exceeds the ${cap} s cap`);
   if (run.failedPieces) reasons.push(`${run.failedPieces} piece(s) failed`);
   if (run.alive === false) reasons.push("the worker did not answer a short decode afterwards");
   return reasons;
@@ -282,10 +320,26 @@ function markdown(result) {
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const r of result.runs) {
-    const worker = r.error ? `${r.error}${r.exitCode !== undefined ? ` (exit code ${r.exitCode})` : ""}` : r.alive === false ? "dead after" : "ok";
-    const verdict = r.mode === "single" || r.mode === "before" ? "(before)" : r.reasons.length ? `FAIL: ${r.reasons.join("; ")}` : "pass";
-    const shape = r.mode === "single" ? "one buffer" : r.mode === "before" ? `every pause + ≤ ${r.cap} s cap` : `${r.pauses ? "pauses + " : ""}≤ ${r.cap} s cap`;
-    lines.push(`| ${r.corpus || "read"} | ${r.audioSec.toFixed(1)} s | ${pct(r.baseline.wer)} (${r.baseline.clips} clips) | ${shape} | ${r.pieces}${r.unconfirmedPieces ? ` (${r.unconfirmedPieces} empty)` : ""} | ${r.maxPieceSec.toFixed(1)} s | ${r.ratio.toFixed(3)} | ${pct(r.wer)} | ${worker} | ${verdict} |`);
+    const worker = r.error
+      ? `${r.error}${r.exitCode !== undefined ? ` (exit code ${r.exitCode})` : ""}`
+      : r.alive === false
+        ? "dead after"
+        : "ok";
+    const verdict =
+      r.mode === "single" || r.mode === "before"
+        ? "(before)"
+        : r.reasons.length
+          ? `FAIL: ${r.reasons.join("; ")}`
+          : "pass";
+    const shape =
+      r.mode === "single"
+        ? "one buffer"
+        : r.mode === "before"
+          ? `every pause + ≤ ${r.cap} s cap`
+          : `${r.pauses ? "pauses + " : ""}≤ ${r.cap} s cap`;
+    lines.push(
+      `| ${r.corpus || "read"} | ${r.audioSec.toFixed(1)} s | ${pct(r.baseline.wer)} (${r.baseline.clips} clips) | ${shape} | ${r.pieces}${r.unconfirmedPieces ? ` (${r.unconfirmedPieces} empty)` : ""} | ${r.maxPieceSec.toFixed(1)} s | ${r.ratio.toFixed(3)} | ${pct(r.wer)} | ${worker} | ${verdict} |`
+    );
   }
   return lines.join("\n");
 }
@@ -312,7 +366,11 @@ function createWorker(model, dir) {
     async transcribe(wav, { onDecodeMs } = {}) {
       await ensure();
       const ab = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength);
-      const reply = await host.request("transcribe", { wav: ab }, { timeoutMs: transcribeTimeoutMs(wavDurationSec(wav)) });
+      const reply = await host.request(
+        "transcribe",
+        { wav: ab },
+        { timeoutMs: transcribeTimeoutMs(wavDurationSec(wav)) }
+      );
       if (onDecodeMs && Number.isFinite(reply?.decodeMs)) onDecodeMs(reply.decodeMs);
       return (reply?.text || "").trim();
     },
@@ -329,7 +387,12 @@ async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, 
   let decodeMs = 0;
   const runTranscribe = (piece, decodeOpts) => {
     inputs.push(wavDurationSec(piece));
-    return worker.transcribe(piece, { onDecodeMs: (ms) => { decodeMs += ms; decodeOpts?.onDecodeMs?.(ms); } });
+    return worker.transcribe(piece, {
+      onDecodeMs: (ms) => {
+        decodeMs += ms;
+        decodeOpts?.onDecodeMs?.(ms);
+      },
+    });
   };
   const startedAt = Date.now();
   let text = "";
@@ -360,7 +423,13 @@ async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, 
       if (failed) Object.assign(row, { error: failed.error, exitCode: failed.exitCode });
     }
   } catch (err) {
-    Object.assign(row, { error: err.message, code: err.code, exitCode: err.exitCode, pieces: row.pieces || inputs.length, failedPieces: 1 });
+    Object.assign(row, {
+      error: err.message,
+      code: err.code,
+      exitCode: err.exitCode,
+      pieces: row.pieces || inputs.length,
+      failedPieces: 1,
+    });
   }
   row.wallMs = Date.now() - startedAt;
   row.decodeMs = decodeMs;
@@ -376,10 +445,18 @@ async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, 
     row.alive = false;
     row.aliveError = err.message;
   }
-  row.reasons = m.mode === "pieces"
-    ? judgePieces(row, { shortWer: baseline.wer, cap: m.cap, minRatio: opts.minRatio, maxWerOverShort: opts.maxWerOverShort })
-    : [];
-  log(`${m.corpus || "read"} ${audioSec.toFixed(1)} s ${m.mode}${m.cap ? ` cap ${m.cap}` : ""}: ratio ${row.ratio.toFixed(3)}, WER ${(row.wer * 100).toFixed(1)}%, pieces ${row.pieces}, max ${row.maxPieceSec.toFixed(1)} s${row.error ? `, ${row.error}${row.exitCode !== undefined ? ` (exit code ${row.exitCode})` : ""}` : ""}${row.reasons.length ? ` — FAIL ${row.reasons.join("; ")}` : ""}`);
+  row.reasons =
+    m.mode === "pieces"
+      ? judgePieces(row, {
+          shortWer: baseline.wer,
+          cap: m.cap,
+          minRatio: opts.minRatio,
+          maxWerOverShort: opts.maxWerOverShort,
+        })
+      : [];
+  log(
+    `${m.corpus || "read"} ${audioSec.toFixed(1)} s ${m.mode}${m.cap ? ` cap ${m.cap}` : ""}: ratio ${row.ratio.toFixed(3)}, WER ${(row.wer * 100).toFixed(1)}%, pieces ${row.pieces}, max ${row.maxPieceSec.toFixed(1)} s${row.error ? `, ${row.error}${row.exitCode !== undefined ? ` (exit code ${row.exitCode})` : ""}` : ""}${row.reasons.length ? ` — FAIL ${row.reasons.join("; ")}` : ""}`
+  );
   return row;
 }
 
@@ -389,10 +466,12 @@ async function run(opts) {
   const cacheDir = path.resolve(opts.cacheDir);
   const model = registry.getModel("stt", opts.model);
   if (!model) throw new Error(`unknown STT model ${opts.model}`);
-  if (!manager.isInstalled(cacheDir, model)) throw new Error(`${model.id} is not in ${cacheDir} — build the cache with scripts/eval-stt.js (see the header)`);
+  if (!manager.isInstalled(cacheDir, model))
+    throw new Error(`${model.id} is not in ${cacheDir} — build the cache with scripts/eval-stt.js (see the header)`);
   const corpusDir = manager.modelDir(cacheDir, { kind: "corpus", id: manifest.CORPUS.id });
   const clipsDir = path.join(corpusDir, "pcm16");
-  if (!fs.existsSync(path.join(clipsDir, ".complete"))) throw new Error(`no extracted clips in ${clipsDir} — build the cache with scripts/eval-stt.js`);
+  if (!fs.existsSync(path.join(clipsDir, ".complete")))
+    throw new Error(`no extracted clips in ${clipsDir} — build the cache with scripts/eval-stt.js`);
   const rows = e.parseFleursTsv(fs.readFileSync(path.join(corpusDir, manifest.CORPUS.tsv), "utf8"));
   const clip = (r) => {
     const buf = fs.readFileSync(path.join(clipsDir, r.file));
@@ -400,7 +479,13 @@ async function run(opts) {
   };
 
   const worker = createWorker(model, manager.modelDir(cacheDir, model));
-  const result = { model: model.id, electron: process.versions.electron, at: new Date().toISOString(), options: opts, runs: [] };
+  const result = {
+    model: model.id,
+    electron: process.versions.electron,
+    at: new Date().toISOString(),
+    options: opts,
+    runs: [],
+  };
   try {
     // Baseline: every sentence the longest recording uses, one clip per
     // decode, scored per clip so each recording's own prefix can be summed.
@@ -410,10 +495,15 @@ async function run(opts) {
 
     for (const target of opts.targets) {
       const picked = pickSentences(rows, target);
-      if (picked.some((r, i) => r.file !== longest[i].file)) throw new Error(`${target} s sentences are not a prefix of the baseline set`);
+      if (picked.some((r, i) => r.file !== longest[i].file))
+        throw new Error(`${target} s sentences are not a prefix of the baseline set`);
       const baseline = prefixBaseline(clipScores, picked.length);
-      log(`${target} s baseline: ${baseline.clips} clips, WER ${(baseline.wer * 100).toFixed(2)}%, ratio ${baseline.ratio.toFixed(3)}`);
-      const pcm = opts.dictation ? dictationRecording(picked.map(clip), opts.seed) : e.concatPcm16(picked.map(clip), GAP_SAMPLES);
+      log(
+        `${target} s baseline: ${baseline.clips} clips, WER ${(baseline.wer * 100).toFixed(2)}%, ratio ${baseline.ratio.toFixed(3)}`
+      );
+      const pcm = opts.dictation
+        ? dictationRecording(picked.map(clip), opts.seed)
+        : e.concatPcm16(picked.map(clip), GAP_SAMPLES);
       const wav = encodeWav(pcm);
       const audioSec = wavDurationSec(wav);
       const ref = picked.map((r) => r.raw).join(" ");
@@ -426,7 +516,17 @@ async function run(opts) {
       const aliveWav = encodeWav(clip(picked[0]));
       for (const m of modes) {
         result.runs.push(
-          await measureMode(m, { worker, wav, audioSec, ref, target, utterances: picked.length, baseline, aliveWav, opts })
+          await measureMode(m, {
+            worker,
+            wav,
+            audioSec,
+            ref,
+            target,
+            utterances: picked.length,
+            baseline,
+            aliveWav,
+            opts,
+          })
         );
       }
     }
@@ -455,7 +555,7 @@ if (isEntry) {
   main().then(
     (code) => (process.versions.electron ? require("electron").app.exit(code) : process.exit(code)),
     (err) => {
-      log("failed:", (err?.stack) || err);
+      log("failed:", err?.stack || err);
       if (process.versions.electron) require("electron").app.exit(1);
       else process.exit(1);
     }

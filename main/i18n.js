@@ -34,7 +34,11 @@ function setLocale(next) {
   rev += 1;
   rebuild();
   for (const fn of [...listeners]) {
-    try { fn(snapshot()); } catch { /* a listener must not block the others */ }
+    try {
+      fn(snapshot());
+    } catch {
+      /* a listener must not block the others */
+    }
   }
   return true;
 }
@@ -57,8 +61,14 @@ function systemLanguagesOf(app) {
   try {
     const list = app.getPreferredSystemLanguages();
     if (Array.isArray(list) && list.length) return list;
-  } catch { /* older Electron or a stub */ }
-  try { return [app.getLocale()]; } catch { return []; }
+  } catch {
+    /* older Electron or a stub */
+  }
+  try {
+    return [app.getLocale()];
+  } catch {
+    return [];
+  }
 }
 
 const t = (key, params) => translator.t(key, params);

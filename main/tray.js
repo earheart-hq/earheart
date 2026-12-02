@@ -53,12 +53,16 @@ async function copyLast() {
   if (pipeline.getState() === "processing") return { ok: false, error: "Wait for processing to finish." };
   const text = lastTranscript();
   if (!text) return { ok: false, error: "No transcription to copy." };
-  try { await deliver(deliverText(text, settings.get().output), { mode: "clipboard" }); return { ok: true }; }
-  catch (err) {
+  try {
+    await deliver(deliverText(text, settings.get().output), { mode: "clipboard" });
+    return { ok: true };
+  } catch (err) {
     logger.warn(`could not copy transcript: ${err.message}`);
     try {
       new Notification({ title: t("tray.copyFailed.title"), body: t("tray.copyFailed.body") }).show();
-    } catch (notifyErr) { logger.warn(`copy notification failed: ${notifyErr.message}`); }
+    } catch (notifyErr) {
+      logger.warn(`copy notification failed: ${notifyErr.message}`);
+    }
     return { ok: false, error: err.message };
   }
 }
@@ -66,7 +70,9 @@ function correctLast() {
   if (pipeline.getState() === "idle") windows.openCorrection(history.list()[0]);
 }
 let openCommands = () => {};
-function setOpenCommands(open) { openCommands = open; }
+function setOpenCommands(open) {
+  openCommands = open;
+}
 
 function statisticsItem() {
   return { label: t("tray.statistics"), click: () => windows.openSettings({ section: "usage" }) };
@@ -82,12 +88,7 @@ function buildMenu(app) {
   const lastText = lastTranscript();
   return Menu.buildFromTemplate([
     {
-      label:
-        state === "recording"
-          ? t("tray.stop")
-          : state === "processing"
-            ? t("tray.processing")
-            : t("tray.start"),
+      label: state === "recording" ? t("tray.stop") : state === "processing" ? t("tray.processing") : t("tray.start"),
       enabled: state !== "processing",
       click: () => pipeline.toggle(),
     },
@@ -96,7 +97,9 @@ function buildMenu(app) {
       // from dictation. While a command records, the same item finishes it.
       label: commands.isRecording() ? t("tray.finishVoiceCommand") : t("tray.voiceCommand"),
       enabled: state === "idle" || commands.isRecording(),
-      click: () => { commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`)); },
+      click: () => {
+        commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
+      },
     },
     {
       label: t("tray.cancel"),
@@ -190,10 +193,7 @@ function updateItems() {
     const label = u.progress
       ? t("tray.downloadingUpdatePct", { percent: Math.round((u.progress.fraction || 0) * 100) })
       : t("tray.downloadingUpdate");
-    return [
-      { label, enabled: false },
-      { type: "separator" },
-    ];
+    return [{ label, enabled: false }, { type: "separator" }];
   }
   if (u.status === "ready") {
     return [

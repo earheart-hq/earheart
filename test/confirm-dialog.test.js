@@ -20,7 +20,8 @@ const scripts = pageScriptFiles("settings.html");
 
 test("no script the Settings window loads calls the native confirm or alert", () => {
   for (const src of scripts) {
-    const code = fs.readFileSync(path.join(RENDERER, src), "utf8")
+    const code = fs
+      .readFileSync(path.join(RENDERER, src), "utf8")
       // Comments may name the native dialog to explain why it isn't used.
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -58,13 +59,20 @@ function fakeDom() {
         while (node.parent) node = node.parent;
         return node === doc.body;
       },
-      append(...kids) { for (const kid of kids) { kid.parent = el; el.children.push(kid); } },
+      append(...kids) {
+        for (const kid of kids) {
+          kid.parent = el;
+          el.children.push(kid);
+        }
+      },
       remove() {
         if (!el.parent) return;
         el.parent.children = el.parent.children.filter((c) => c !== el);
         el.parent = null;
       },
-      setAttribute(name, value) { el.attrs[name] = value; },
+      setAttribute(name, value) {
+        el.attrs[name] = value;
+      },
       addEventListener(type, fn) {
         listeners[type] ||= [];
         listeners[type].push(fn);
@@ -72,11 +80,21 @@ function fakeDom() {
       dispatch(type, event = {}) {
         for (const fn of [...(listeners[type] || [])]) fn({ target: el, ...event });
       },
-      focus() { doc.activeElement = el; },
+      focus() {
+        doc.activeElement = el;
+      },
       // Bubbles to every ancestor with the clicked element as the target.
-      click() { for (let node = el; node; node = node.parent) node.dispatch("click", { target: el }); },
-      showModal() { el.open = true; },
-      close() { if (!el.open) return; el.open = false; el.dispatch("close"); },
+      click() {
+        for (let node = el; node; node = node.parent) node.dispatch("click", { target: el });
+      },
+      showModal() {
+        el.open = true;
+      },
+      close() {
+        if (!el.open) return;
+        el.open = false;
+        el.dispatch("close");
+      },
     };
     return el;
   };
@@ -122,14 +140,20 @@ test("the confirm button resolves true, then the dialog goes and focus returns",
 test("Cancel, Escape and a backdrop click resolve false", async () => {
   for (const dismiss of [
     ({ cancel }) => cancel.click(),
-    ({ dialog }) => { dialog.dispatch("cancel"); dialog.close(); }, // Escape
+    ({ dialog }) => {
+      dialog.dispatch("cancel");
+      dialog.close();
+    }, // Escape
     ({ dialog }) => dialog.click(),
   ]) {
     const { window, document } = load();
     const answer = window.confirmDialog("Delete?", { confirmLabel: "Delete", danger: true });
     dismiss(parts(document));
     assert.equal(await answer, false);
-    assert.equal(document.body.children.some((c) => c.tagName === "DIALOG"), false);
+    assert.equal(
+      document.body.children.some((c) => c.tagName === "DIALOG"),
+      false
+    );
   }
 });
 
@@ -163,18 +187,28 @@ test("choiceDialog resolves the picked value; Escape and a backdrop click resolv
     const [text, detail, row] = dialog.children[0].children;
     return { answer, dialog, text, detail, buttons: row.children, document, opener };
   };
-  for (const [index, value] of [[0, "save"], [1, "discard"], [2, "cancel"]]) {
+  for (const [index, value] of [
+    [0, "save"],
+    [1, "discard"],
+    [2, "cancel"],
+  ]) {
     const { answer, buttons, text, detail, document, opener } = ask();
     assert.equal(text.textContent, "Save your changes?");
     assert.equal(detail.textContent, "Unsaved.");
-    assert.deepEqual(buttons.map((b) => b.textContent), ["Save", "Discard", "Cancel"]);
+    assert.deepEqual(
+      buttons.map((b) => b.textContent),
+      ["Save", "Discard", "Cancel"]
+    );
     assert.equal(document.activeElement, buttons[0], "the first choice starts focused");
     buttons[index].click();
     assert.equal(await answer, value);
     assert.equal(document.activeElement, opener);
   }
   for (const dismiss of [
-    ({ dialog }) => { dialog.dispatch("cancel"); dialog.close(); },
+    ({ dialog }) => {
+      dialog.dispatch("cancel");
+      dialog.close();
+    },
     ({ dialog }) => dialog.click(),
   ]) {
     const asked = ask();

@@ -53,14 +53,9 @@ interface EarheartRoles {
       | "mics:classes";
   };
   palette: {
-    listen:
-      | "i18n:changed";
+    listen: "i18n:changed";
     send: never;
-    invoke:
-      | "i18n:get"
-      | "palette:query"
-      | "palette:execute"
-      | "palette:close";
+    invoke: "i18n:get" | "palette:query" | "palette:execute" | "palette:close";
   };
   settings: {
     listen:
@@ -73,10 +68,7 @@ interface EarheartRoles {
       | "settings:changed"
       | "usage:changed"
       | "settings:close-request";
-    send:
-      | "hotkeys:capture"
-      | "settings:dirty"
-      | "settings:close-cancelled";
+    send: "hotkeys:capture" | "settings:dirty" | "settings:close-cancelled";
     invoke:
       | "palette:open"
       | "i18n:get"
@@ -123,22 +115,12 @@ interface EarheartRoles {
       | "logs:open";
   };
   correction: {
-    listen:
-      | "correction:notice"
-      | "i18n:changed";
-    send:
-      | "correction:dirty";
-    invoke:
-      | "i18n:get"
-      | "correction:get"
-      | "correction:remember"
-      | "transcript:copy"
-      | "correction:close";
+    listen: "correction:notice" | "i18n:changed";
+    send: "correction:dirty";
+    invoke: "i18n:get" | "correction:get" | "correction:remember" | "transcript:copy" | "correction:close";
   };
   command: {
-    listen:
-      | "i18n:changed"
-      | "command:state";
+    listen: "i18n:changed" | "command:state";
     send: never;
     invoke:
       | "i18n:get"
@@ -152,13 +134,8 @@ interface EarheartRoles {
       | "command:close";
   };
   wizard: {
-    listen:
-      | "models:progress"
-      | "models:done"
-      | "settings:changed"
-      | "i18n:changed";
-    send:
-      | "hotkeys:capture";
+    listen: "models:progress" | "models:done" | "settings:changed" | "i18n:changed";
+    send: "hotkeys:capture";
     invoke:
       | "i18n:get"
       | "settings:get"
@@ -176,9 +153,13 @@ type EarheartRole = keyof EarheartRoles;
 // Every channel a role lists has a contract entry, or this fails to compile;
 // test/ipc-contract-types.test.js checks the converse.
 type EarheartAssert<T extends true> = T;
-type EarheartListensAreEvents = EarheartAssert<EarheartRoles[EarheartRole]["listen"] extends IpcEventChannel ? true : false>;
+type EarheartListensAreEvents = EarheartAssert<
+  EarheartRoles[EarheartRole]["listen"] extends IpcEventChannel ? true : false
+>;
 type EarheartSendsAreSends = EarheartAssert<EarheartRoles[EarheartRole]["send"] extends IpcSendChannel ? true : false>;
-type EarheartInvokesAreInvokes = EarheartAssert<EarheartRoles[EarheartRole]["invoke"] extends IpcInvokeChannel ? true : false>;
+type EarheartInvokesAreInvokes = EarheartAssert<
+  EarheartRoles[EarheartRole]["invoke"] extends IpcInvokeChannel ? true : false
+>;
 
 // Each push's listener, as a map: indexed by the channel a call names it is
 // one concrete function type, so a listener's parameter (and a destructuring
@@ -193,7 +174,10 @@ interface EarheartBridge<R extends EarheartRole = EarheartRole> {
   readonly platform: string;
   /** Subscribe to a main → page push; returns the unsubscribe function. */
   on<C extends EarheartRoles[R]["listen"] & IpcEventChannel>(channel: C, callback: EarheartListeners[C]): () => void;
-  send<C extends EarheartRoles[R]["send"] & IpcSendChannel>(channel: C, ...payload: IpcArgsOf<IpcSendContract[C]>): void;
+  send<C extends EarheartRoles[R]["send"] & IpcSendChannel>(
+    channel: C,
+    ...payload: IpcArgsOf<IpcSendContract[C]>
+  ): void;
   /**
    * Resolves to the handler's reply (rejects when the handler throws). A
    * request main refuses (wrong window, malformed payload: main/ipc-guard.js)

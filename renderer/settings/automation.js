@@ -77,7 +77,9 @@ export function renderFormatting(formatting) {
   select.replaceChildren(...formatStyleSelect(formatting?.defaultStyle, "").children);
   select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle) ? formatting.defaultStyle : "standard";
   $("format-rules").replaceChildren();
-  (formatting?.rules || []).forEach((rule) => { addFormatRow(rule); });
+  (formatting?.rules || []).forEach((rule) => {
+    addFormatRow(rule);
+  });
 }
 
 // Rows → stored shape. Empty rows are skipped; main validates the rest
@@ -86,7 +88,8 @@ export function collectFormatting() {
   const rules = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#format-rules .format-rule"))]
     .map((row) => {
       const [type, value, style] = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement>} */ (
-        row.querySelectorAll("select, input"));
+        row.querySelectorAll("select, input")
+      );
       return { id: row.dataset.ruleId, scope: { type: type.value, value: value.value.trim() }, style: style.value };
     })
     .filter((rule) => rule.scope.value);
@@ -111,7 +114,10 @@ export const snippetsList = () => (Array.isArray(current?.snippets) ? current.sn
 
 function snippetDraft() {
   return {
-    triggers: $("snippet-triggers").value.split("\n").map((t) => t.trim()).filter(Boolean),
+    triggers: $("snippet-triggers")
+      .value.split("\n")
+      .map((t) => t.trim())
+      .filter(Boolean),
     content: $("snippet-content").value,
   };
 }
@@ -158,9 +164,12 @@ export function renderSnippets() {
     li.append(body, edit);
     list.appendChild(li);
   }
-  $("snippet-empty").textContent = all.length === 0
-    ? i18n.t("rt.snippetsEmpty")
-    : shown.length === 0 ? i18n.t("rt.snippetsNoMatch", { query: snippetQuery.trim() }) : "";
+  $("snippet-empty").textContent =
+    all.length === 0
+      ? i18n.t("rt.snippetsEmpty")
+      : shown.length === 0
+        ? i18n.t("rt.snippetsNoMatch", { query: snippetQuery.trim() })
+        : "";
   $("snippet-count").textContent = i18n.t("rt.snippetCount", { used: all.length, count: SnippetsLib.SNIPPET_MAX });
   $("snippet-new").disabled = all.length >= SnippetsLib.SNIPPET_MAX;
 }
@@ -169,7 +178,8 @@ function renderSnippetPreview() {
   const { content } = snippetDraft();
   // The clipboard is only known when you dictate; the preview shows where it goes.
   $("snippet-preview").textContent = SnippetsLib.renderSnippet(content, {
-    clipboard: i18n.t("rt.snippetClipboardPlaceholder"), now: new Date(),
+    clipboard: i18n.t("rt.snippetClipboardPlaceholder"),
+    now: new Date(),
   });
 }
 
@@ -218,7 +228,9 @@ function closeSnippetEditor() {
 // settings), so changes wait for it.
 const snippetsLocked = () => saveButton.disabled;
 
-$("snippet-new").addEventListener("click", () => { if (!snippetsLocked()) openSnippetEditor(null); });
+$("snippet-new").addEventListener("click", () => {
+  if (!snippetsLocked()) openSnippetEditor(null);
+});
 $("snippet-cancel").addEventListener("click", closeSnippetEditor);
 $("snippet-search").addEventListener("input", (event) => {
   snippetQuery = /** @type {HTMLInputElement} */ (event.target).value;
@@ -255,4 +267,3 @@ $("snippet-delete").addEventListener("click", () => {
   current.snippets = snippetsList().filter((r) => r.id !== snippetEditing.id);
   closeSnippetEditor();
 });
-

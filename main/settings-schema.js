@@ -97,7 +97,11 @@ const MIGRATIONS = [
     name: "prompt-reflow",
     run(stored, { defaultPrompt }) {
       const cleanup = stored.cleanup;
-      if (isPlainObject(cleanup) && typeof cleanup.systemPrompt === "string" && unwrapPrompt(cleanup.systemPrompt) === defaultPrompt) {
+      if (
+        isPlainObject(cleanup) &&
+        typeof cleanup.systemPrompt === "string" &&
+        unwrapPrompt(cleanup.systemPrompt) === defaultPrompt
+      ) {
         cleanup.systemPrompt = defaultPrompt;
       }
     },
@@ -212,12 +216,30 @@ const ENUMS = {
 // Strings any value of which is acceptable (an empty one included, see #191):
 // hotkeys are checked when they register, URLs and model ids when used.
 const FREE_STRINGS = new Set([
-  "hotkey", "pauseHotkey", "discardHotkey", "correctHotkey", "paletteHotkey",
-  "commands.hotkey", "commands.baseUrl", "commands.apiKey", "commands.model",
-  "stt.builtin.model", "stt.baseUrl", "stt.apiKey", "stt.model", "stt.language",
-  "cleanup.builtin.model", "cleanup.baseUrl", "cleanup.apiKey", "cleanup.model",
-  "cleanup.systemPrompt", "cleanup.promptOfferDecided", "cleanup.promptOfferNotified",
-  "audio.deviceId", "updates.skippedVersion", "updates.lastSeenVersion",
+  "hotkey",
+  "pauseHotkey",
+  "discardHotkey",
+  "correctHotkey",
+  "paletteHotkey",
+  "commands.hotkey",
+  "commands.baseUrl",
+  "commands.apiKey",
+  "commands.model",
+  "stt.builtin.model",
+  "stt.baseUrl",
+  "stt.apiKey",
+  "stt.model",
+  "stt.language",
+  "cleanup.builtin.model",
+  "cleanup.baseUrl",
+  "cleanup.apiKey",
+  "cleanup.model",
+  "cleanup.systemPrompt",
+  "cleanup.promptOfferDecided",
+  "cleanup.promptOfferNotified",
+  "audio.deviceId",
+  "updates.skippedVersion",
+  "updates.lastSeenVersion",
 ]);
 
 // Fields whose value is never written to the log.
@@ -263,7 +285,9 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   const out = structuredClone(merged);
   const report = (path, before, after) => {
     if (Object.is(before, after)) return;
-    const detail = isSecretPath(path) ? "" : ` (${JSON.stringify(before)?.slice(0, 60)} → ${JSON.stringify(after)?.slice(0, 60)})`;
+    const detail = isSecretPath(path)
+      ? ""
+      : ` (${JSON.stringify(before)?.slice(0, 60)} → ${JSON.stringify(after)?.slice(0, 60)})`;
     onInvalid(path, `settings: ${path} was not a valid value; using the default or nearest allowed${detail}`);
   };
   // Sections DEFAULTS has as objects must be objects (deepMerge sees to it;
@@ -308,10 +332,16 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   cleanup.dictionary = Array.isArray(cleanup.dictionary)
     ? cleanup.dictionary.filter((term) => typeof term === "string")
     : [];
-  cleanup.aliases = normalizeAliases(cleanup.aliases, (reason) => onInvalid("cleanup.aliases", `dropped a saved dictionary alias: ${reason}`));
+  cleanup.aliases = normalizeAliases(cleanup.aliases, (reason) =>
+    onInvalid("cleanup.aliases", `dropped a saved dictionary alias: ${reason}`)
+  );
   cleanup.vocabPacks = normalizePackIds(cleanup.vocabPacks);
-  out.formatting = sanitizeFormatting(out.formatting, (reason) => onInvalid("formatting", `dropped a saved formatting rule: ${reason}`));
-  out.snippets = normalizeSnippets(out.snippets, (reason) => onInvalid("snippets", `dropped a saved snippet: ${reason}`));
+  out.formatting = sanitizeFormatting(out.formatting, (reason) =>
+    onInvalid("formatting", `dropped a saved formatting rule: ${reason}`)
+  );
+  out.snippets = normalizeSnippets(out.snippets, (reason) =>
+    onInvalid("snippets", `dropped a saved snippet: ${reason}`)
+  );
   // Custom model rows the registry validates on use; only non-objects go.
   out.customModels = Array.isArray(out.customModels) ? out.customModels.filter(isPlainObject) : [];
   // The dragged overlay position (main/windows.js re-checks it against the

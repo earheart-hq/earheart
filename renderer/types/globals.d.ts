@@ -46,7 +46,7 @@ declare var confirmDialog: (message: string, options?: { confirmLabel?: string; 
  * the picked choice's value, or null for Escape and a click outside. */
 declare var choiceDialog: <V = string>(
   message: string,
-  options?: { detail?: string; choices?: { label: string; value: V; className?: string }[] },
+  options?: { detail?: string; choices?: { label: string; value: V; className?: string }[] }
 ) => Promise<V | null>;
 
 /* ---------- top-level declarations of the shared classic scripts ---------- */
@@ -62,7 +62,7 @@ declare const setHotkeyPlatform: typeof import("../hotkey-capture.js").setHotkey
  * accelerator, `restore` yields what blur should show. */
 declare function wireHotkeyCapture(
   input: HTMLInputElement,
-  handlers: { apply(accelerator: string): void; restore(): string },
+  handlers: { apply(accelerator: string): void; restore(): string }
 ): void;
 
 declare const resolveMicrophone: typeof import("../mic-policy.js").resolveMicrophone;

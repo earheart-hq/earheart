@@ -5,7 +5,13 @@
 // `asyncOnly` turns a sync-shaped fake ({ available, backend, encrypt(text)
 // → Buffer, decrypt(buffer) → string, reEncrypt?(buffer) → boolean }) into
 // that shape; encrypt/decrypt may throw, as a locked keyring does.
-function asyncOnly({ available = () => true, backend = () => "gnome_libsecret", encrypt, decrypt, reEncrypt = () => false }) {
+function asyncOnly({
+  available = () => true,
+  backend = () => "gnome_libsecret",
+  encrypt,
+  decrypt,
+  reEncrypt = () => false,
+}) {
   const removed = (name) => () => {
     throw new Error(`safeStorage.${name} is deprecated in Electron 45 and removed in 46`);
   };

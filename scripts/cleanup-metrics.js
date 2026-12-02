@@ -95,7 +95,7 @@ const isFillerWord = (w) => (w.match(FILLER) || [])[0] === w;
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'-]*/gu;
 
 function words(text) {
-  return (text.toLowerCase().replace(/’/g, "'").match(WORD) || []);
+  return text.toLowerCase().replace(/’/g, "'").match(WORD) || [];
 }
 
 function contentWords(text) {
@@ -303,8 +303,16 @@ function scoreOutput({ input, output, stopReason, systemPrompt = "", corpus = "f
   const novel = novelContentRatio(input, text);
   const [lo, hi] = corpus === "fluent" ? FIDELITY.ratio.fluent : FIDELITY.ratio.other;
   const fidelityOk =
-    !runaway && !empty && !echo && !refusal && critical.lost === 0 && literal.lost === 0 &&
-    ratio >= lo && ratio <= hi && retention >= FIDELITY.minRetention && novel <= FIDELITY.maxNovel;
+    !runaway &&
+    !empty &&
+    !echo &&
+    !refusal &&
+    critical.lost === 0 &&
+    literal.lost === 0 &&
+    ratio >= lo &&
+    ratio <= hi &&
+    retention >= FIDELITY.minRetention &&
+    novel <= FIDELITY.maxNovel;
   const deliveredFidelityOk = fidelityOk && deliveredCritical.lost === 0 && deliveredLiteral.lost === 0;
   return {
     fillers: countFillers(text),
@@ -466,8 +474,7 @@ function meetsBar(candidate, comparator) {
     quality: cs.stumbles < gs.stumbles && cs.cleanRuns >= gs.cleanRuns,
     polished: Boolean(cp && gp) && cp.stumbles <= gp.stumbles,
     fidelity:
-      cs.fidelityFails === 0 && Boolean(cp) && cp.fidelityFails === 0 &&
-      cs.medianRetention >= gs.medianRetention,
+      cs.fidelityFails === 0 && Boolean(cp) && cp.fidelityFails === 0 && cs.medianRetention >= gs.medianRetention,
     speed: cs.wallMs.median <= gs.wallMs.median,
   };
   r.pass = r.licence && r.quality && r.polished && r.fidelity && r.speed;

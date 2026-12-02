@@ -57,7 +57,7 @@ test("bridge.d.ts declares exactly the channels preload.js allows, per role", ()
       assert.deepStrictEqual(
         [...declared[role][kind]].sort(),
         [...lists[kind]].sort(),
-        `${role} ${kind}: renderer/types/bridge.d.ts should list what preload.js allows`,
+        `${role} ${kind}: renderer/types/bridge.d.ts should list what preload.js allows`
       );
     }
   }
@@ -79,7 +79,7 @@ test("page-ids.d.ts matches the pages' markup (rerun scripts/gen-page-ids.js)", 
   assert.strictEqual(
     fs.readFileSync(OUTPUT, "utf8").replace(/\r\n/g, "\n"),
     render().replace(/\r\n/g, "\n"),
-    "renderer/types/page-ids.d.ts is stale: run `node scripts/gen-page-ids.js`",
+    "renderer/types/page-ids.d.ts is stale: run `node scripts/gen-page-ids.js`"
   );
 });
 

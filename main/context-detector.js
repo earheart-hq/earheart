@@ -74,7 +74,8 @@ function parseFrontmost(out) {
 
 // The script that asks a browser for its front tab's URL. `application id`
 // addresses the already-running frontmost app; no name lookup, no launch.
-const browserScript = (bundleId, tabTerm) => `tell application id "${bundleId}" to get URL of ${tabTerm} of front window`;
+const browserScript = (bundleId, tabTerm) =>
+  `tell application id "${bundleId}" to get URL of ${tabTerm} of front window`;
 
 // Thrown when the dictation stopped waiting, or the query is still running
 // for an earlier dictation; the query itself is left alone.
@@ -96,7 +97,12 @@ function createContextDetector({
     if (running.has(key)) return Promise.reject(NOT_YET);
     const query = exec(OSASCRIPT, ["-e", script], { timeout: QUERY_TIMEOUT_MS });
     running.set(key, query);
-    query.then(() => {}, () => {}).finally(() => running.delete(key));
+    query
+      .then(
+        () => {},
+        () => {}
+      )
+      .finally(() => running.delete(key));
     let timer;
     const late = new Promise((_, reject) => {
       timer = setTimeout(() => reject(NOT_YET), answerMs);

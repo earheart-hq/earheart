@@ -75,7 +75,9 @@ const pactl = {
 // → [26214, 26214]. The raw values (the first number after each channel name)
 // are exact, unlike the rounded percentages.
 function parsePactlVolume(text) {
-  const line = String(text).split("\n").find((l) => /^\s*Volume:/.test(l));
+  const line = String(text)
+    .split("\n")
+    .find((l) => /^\s*Volume:/.test(l));
   if (!line) throw new Error(`unexpected pactl volume output: ${String(text).trim().slice(0, 80)}`);
   const channels = [...line.matchAll(/:\s*(\d+)\s*\//g)].map((m) => Number(m[1]));
   if (!channels.length) throw new Error(`unexpected pactl volume output: ${line.trim().slice(0, 80)}`);
@@ -201,7 +203,15 @@ const osa = {
   // The level travels as argv, never spliced into the script text.
   set: (volume) => [
     OSASCRIPT,
-    ["-e", "on run argv", "-e", "set volume output volume (item 1 of argv as integer)", "-e", "end run", String(volume)],
+    [
+      "-e",
+      "on run argv",
+      "-e",
+      "set volume output volume (item 1 of argv as integer)",
+      "-e",
+      "end run",
+      String(volume),
+    ],
   ],
   // Which device is the default output. osascript can't say, and only ever
   // addresses the default, so this is the identity the ownership check uses.

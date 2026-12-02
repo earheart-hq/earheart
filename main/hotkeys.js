@@ -290,7 +290,8 @@ function applyPair(next) {
   );
   // Validate the requested final pair, rather than comparing one requested
   // slot with the other slot's current registration (which rejects swaps).
-  if (!sameAccelerator(target.record.accelerator, target.pause.accelerator)) return /** @type {PairResults} */ (transact(PAIR, target));
+  if (!sameAccelerator(target.record.accelerator, target.pause.accelerator))
+    return /** @type {PairResults} */ (transact(PAIR, target));
 
   if (PAIR.every((id) => !registered.get(id))) {
     const recordOnly = applyPair({ ...next, pause: "" });
@@ -374,8 +375,7 @@ function applyAll(next) {
   }
 }
 
-const takesPart = (id, next) =>
-  !SLOT[id].optIn || next[id] !== undefined || next[SLOT[id].callback] !== undefined;
+const takesPart = (id, next) => !SLOT[id].optIn || next[id] !== undefined || next[SLOT[id].callback] !== undefined;
 
 // The voice command hotkey's key is held outside this module, so it is never
 // handed over: a slot that changed onto it keeps its previous key and is
@@ -437,9 +437,7 @@ function applyPalette(next) {
       charged[id] = { ok: false, error: usedBy("palette", held) };
     }
   }
-  const blocker = others.find(
-    (id) => sameAccelerator(accelerator(id), desired) || sameAccelerator(next[id], desired)
-  );
+  const blocker = others.find((id) => sameAccelerator(accelerator(id), desired) || sameAccelerator(next[id], desired));
   const result = blocker
     ? { ok: false, error: usedBy(blocker, desired) }
     : transact(["palette"], { palette: { accelerator: desired, onTrigger: next.onPalette } }).palette;
@@ -673,11 +671,7 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
   let both = false;
   if (free(previous[taker])) {
     undo = applyPair({ ...next, ...pairNow, [taker]: previous[taker] });
-    if (
-      !undo[taker].ok &&
-      sameAccelerator(accelerator(other), previous[taker]) &&
-      free(previous[other])
-    ) {
+    if (!undo[taker].ok && sameAccelerator(accelerator(other), previous[taker]) && free(previous[other])) {
       undo = applyPair({ ...next, record: previous.record, pause: previous.pause });
       both = true;
     }

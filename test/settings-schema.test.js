@@ -34,7 +34,10 @@ function leaves(obj, prefix = "") {
 }
 
 test("migrations are numbered 1..n in order and SCHEMA_VERSION is the last", () => {
-  assert.deepStrictEqual(MIGRATIONS.map((m) => m.version), MIGRATIONS.map((_, i) => i + 1));
+  assert.deepStrictEqual(
+    MIGRATIONS.map((m) => m.version),
+    MIGRATIONS.map((_, i) => i + 1)
+  );
   assert.strictEqual(SCHEMA_VERSION, MIGRATIONS.length);
   assert.strictEqual(DEFAULTS.schemaVersion, SCHEMA_VERSION);
 });
@@ -48,7 +51,11 @@ test("every number and string field in DEFAULTS has a rule", () => {
     }
   }
   for (const at of [...Object.keys(NUMBERS), ...Object.keys(ENUMS), ...FREE_STRINGS]) {
-    assert.notStrictEqual(at.split(".").reduce((node, key) => node?.[key], DEFAULTS), undefined, `${at} is not a DEFAULTS field`);
+    assert.notStrictEqual(
+      at.split(".").reduce((node, key) => node?.[key], DEFAULTS),
+      undefined,
+      `${at} is not a DEFAULTS field`
+    );
   }
 });
 
@@ -115,16 +122,19 @@ test("numbers outside their range clamp; non-numbers take the default", () => {
 
 test("unknown enum values take the field's default, and the log never carries a key", () => {
   const log = [];
-  const cfg = loadChain({
-    activationMode: "triple-tap",
-    appearance: "neon",
-    uiLanguage: "klingon",
-    output: { mode: "type" },
-    stt: { engine: "server-ish", apiKey: "sk-secret-value" },
-    cleanup: { engine: "cloud", style: "balanced", apiKey: "sk-other-secret" },
-    commands: { engine: "mcp" },
-    audio: { micMode: "random" },
-  }, log);
+  const cfg = loadChain(
+    {
+      activationMode: "triple-tap",
+      appearance: "neon",
+      uiLanguage: "klingon",
+      output: { mode: "type" },
+      stt: { engine: "server-ish", apiKey: "sk-secret-value" },
+      cleanup: { engine: "cloud", style: "balanced", apiKey: "sk-other-secret" },
+      commands: { engine: "mcp" },
+      audio: { micMode: "random" },
+    },
+    log
+  );
   assert.strictEqual(cfg.activationMode, "toggle");
   assert.strictEqual(cfg.appearance, "system");
   assert.strictEqual(cfg.uiLanguage, "system");
@@ -135,7 +145,10 @@ test("unknown enum values take the field's default, and the log never carries a 
   assert.strictEqual(cfg.commands.engine, "builtin");
   assert.strictEqual(cfg.audio.micMode, "manual");
   assert.strictEqual(cfg.stt.apiKey, "sk-secret-value", "keys pass through untouched");
-  assert.ok(log.some((line) => line.includes("output.mode")), log.join("\n"));
+  assert.ok(
+    log.some((line) => line.includes("output.mode")),
+    log.join("\n")
+  );
   assert.ok(!log.some((line) => line.includes("sk-")), log.join("\n"));
   const secrets = sanitize({ ...DEFAULTS, stt: { ...DEFAULTS.stt, apiKey: 42 } }, DEFAULTS, {
     onInvalid: (_f, m) => log.push(m),
@@ -211,9 +224,15 @@ test("an untouched hard-wrapped default prompt is re-flowed once", () => {
   const words = DEFAULTS.cleanup.systemPrompt.split("\n").map((line) => line.replace(/(.{60}\S*) /g, "$1\n    "));
   const wrapped = words.join("\n");
   assert.notStrictEqual(wrapped, DEFAULTS.cleanup.systemPrompt);
-  assert.strictEqual(loadChain({ cleanup: { systemPrompt: wrapped } }).cleanup.systemPrompt, DEFAULTS.cleanup.systemPrompt);
+  assert.strictEqual(
+    loadChain({ cleanup: { systemPrompt: wrapped } }).cleanup.systemPrompt,
+    DEFAULTS.cleanup.systemPrompt
+  );
   // A versioned file's prompt is the user's, wrapping and all.
-  assert.strictEqual(loadChain({ schemaVersion: SCHEMA_VERSION, cleanup: { systemPrompt: wrapped } }).cleanup.systemPrompt, wrapped);
+  assert.strictEqual(
+    loadChain({ schemaVersion: SCHEMA_VERSION, cleanup: { systemPrompt: wrapped } }).cleanup.systemPrompt,
+    wrapped
+  );
 });
 
 test("a versioned file's values are never second-guessed (M3)", () => {
@@ -232,7 +251,10 @@ test("migrations run only above the stored version, and each is idempotent", () 
   const stored = { schemaVersion: 2, stt: { livePreview: { chunkSeconds: 5 } }, cleanup: { timeoutMs: 60000 } };
   const { settings, from, applied } = migrate(stored, ctx);
   assert.strictEqual(from, 2);
-  assert.deepStrictEqual(applied, MIGRATIONS.filter((m) => m.version > 2).map((m) => m.name));
+  assert.deepStrictEqual(
+    applied,
+    MIGRATIONS.filter((m) => m.version > 2).map((m) => m.name)
+  );
   assert.strictEqual(settings.stt.livePreview.chunkSeconds, 5, "migration 2 already ran for this file");
   assert.strictEqual(settings.cleanup.timeoutMs, 120000, "migration 3 had not");
   assert.deepStrictEqual(stored.cleanup, { timeoutMs: 60000 }, "the input is not modified");
@@ -249,7 +271,12 @@ test("a file from a newer version is not migrated, and odd shapes don't throw", 
   const newer = { schemaVersion: SCHEMA_VERSION + 3, stt: { livePreview: { chunkSeconds: 5 } } };
   assert.deepStrictEqual(migrate(newer, ctx).applied, []);
   assert.strictEqual(migrate(newer, ctx).settings.stt.livePreview.chunkSeconds, 5);
-  for (const odd of [{ stt: "x", cleanup: 3 }, { stt: { livePreview: "x" } }, { schemaVersion: "two" }, { cleanup: null }]) {
+  for (const odd of [
+    { stt: "x", cleanup: 3 },
+    { stt: { livePreview: "x" } },
+    { schemaVersion: "two" },
+    { cleanup: null },
+  ]) {
     assert.doesNotThrow(() => loadChain(odd), JSON.stringify(odd));
   }
   assert.strictEqual(schema.storedVersion({ schemaVersion: "two" }), 0);

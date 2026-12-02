@@ -48,11 +48,17 @@ const CORPORA = {
 };
 
 // The words a doubled symbol is spoken as: the same list the backstop exempts.
-const SYMBOL_DOUBLE = /\b(dot|dash|hyphen|slash|backslash|equals|underscore|star|asterisk|pipe|ampersand|plus|minus|colon|semicolon|hash|pound|bang|tilde|caret|percent|dollar|backtick)(?: \1\b)+/gi;
+const SYMBOL_DOUBLE =
+  /\b(dot|dash|hyphen|slash|backslash|equals|underscore|star|asterisk|pipe|ampersand|plus|minus|colon|semicolon|hash|pound|bang|tilde|caret|percent|dollar|backtick)(?: \1\b)+/gi;
 const FILLER = /(?<![\p{L}\p{N}_-])(?:u[mh]+|erm+)(?![\p{L}\p{N}_-])/giu;
 
 function parseArgs(argv) {
-  const opts = { seeds: [17, 29, 43], styles: ["clean", "polished"], corpora: ["technical", "heldout", "prose"], models: [] };
+  const opts = {
+    seeds: [17, 29, 43],
+    styles: ["clean", "polished"],
+    corpora: ["technical", "heldout", "prose"],
+    models: [],
+  };
   for (const a of argv) {
     const [k, v] = a.startsWith("--") ? a.slice(2).split(/=(.*)/s) : [null, null];
     if (k === "out") opts.out = v;
@@ -128,9 +134,16 @@ async function run(opts) {
           });
           const output = (responseText || "").trim();
           const s = score(item, output, stopReason);
-          fs.appendFileSync(runsFile, `${JSON.stringify({ id, style, corpus, index, seed, stopReason, output, ...s })}\n`);
-          console.error(`[${id}] ${style}/${corpus}#${index} s${seed}` +
-            s.keep.map((k) => ` ${k.name}:${k.model ? (k.delivered ? "ok" : "BROKEN-BY-BACKSTOP") : "MODEL-LOST"}`).join(""));
+          fs.appendFileSync(
+            runsFile,
+            `${JSON.stringify({ id, style, corpus, index, seed, stopReason, output, ...s })}\n`
+          );
+          console.error(
+            `[${id}] ${style}/${corpus}#${index} s${seed}` +
+              s.keep
+                .map((k) => ` ${k.name}:${k.model ? (k.delivered ? "ok" : "BROKEN-BY-BACKSTOP") : "MODEL-LOST"}`)
+                .join("")
+          );
         }
       }
     }
@@ -140,7 +153,9 @@ async function run(opts) {
 // One row per id/style/corpus: symbols the model wrote, symbols the backstop
 // broke, runs it rescued, fillers left in the model's output.
 function report(out) {
-  console.log("| model | style | corpus | runs | symbols written by the model | broken by backstop | runs rescued by backstop | fillers left (model) |");
+  console.log(
+    "| model | style | corpus | runs | symbols written by the model | broken by backstop | runs rescued by backstop | fillers left (model) |"
+  );
   console.log("|---|---|---|---|---|---|---|---|");
   for (const id of fs.readdirSync(out).sort()) {
     const file = path.join(out, id, "runs.jsonl");
@@ -159,7 +174,9 @@ function report(out) {
       const broke = keeps.filter((x) => x.model && !x.delivered).length;
       const resc = rs.filter((r) => r.rescued).length;
       const fill = rs.reduce((n, r) => n + r.fillers, 0);
-      console.log(`| ${id} | ${style} | ${corpus} | ${rs.length} | ${keeps.length ? `${written}/${keeps.length}` : "–"} | ${broke} | ${resc} | ${fill} |`);
+      console.log(
+        `| ${id} | ${style} | ${corpus} | ${rs.length} | ${keeps.length ? `${written}/${keeps.length}` : "–"} | ${broke} | ${resc} | ${fill} |`
+      );
     }
   }
 }

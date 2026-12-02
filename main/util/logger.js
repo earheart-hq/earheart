@@ -87,8 +87,7 @@ function fmt(value) {
 function write(level, args) {
   const body = args.map(fmt).join(" ");
   // Mirror to the console (dev visibility), preserving the existing prefix.
-  const console_ =
-    level === "ERROR" ? console.error : level === "WARN" ? console.warn : console.log;
+  const console_ = level === "ERROR" ? console.error : level === "WARN" ? console.warn : console.log;
   console_(`[earheart] ${body}`);
   // Best-effort append to the file. Synchronous so an error is on disk before
   // the next line runs — a crash right after logging still keeps the record.
@@ -126,9 +125,7 @@ function init() {
     // a tray app, and silently dropping the user into a dead state is worse than
     // recording the fault and staying up.
     process.on("uncaughtException", (err) => write("ERROR", ["uncaughtException:", err]));
-    process.on("unhandledRejection", (reason) =>
-      write("ERROR", ["unhandledRejection:", reason])
-    );
+    process.on("unhandledRejection", (reason) => write("ERROR", ["unhandledRejection:", reason]));
   }
   if (logPath) write("INFO", [`logging to ${logPath}`]);
   return logPath;

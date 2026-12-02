@@ -34,8 +34,7 @@ export function checkOutputMode(root, mode) {
 /** Whether a settings:changed moved the output mode, legacy flag included. */
 export function outputModeChanged(previous, saved) {
   return (
-    previous.output.mode !== saved.output.mode ||
-    previous.output.restoreClipboard !== saved.output.restoreClipboard
+    previous.output.mode !== saved.output.mode || previous.output.restoreClipboard !== saved.output.restoreClipboard
   );
 }
 

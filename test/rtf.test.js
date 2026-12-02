@@ -12,10 +12,7 @@ const { createRtfEstimator, createPersistedRtfEstimator } = require("../main/uti
 test("rtf: starts from the initial guess, clamped to bounds", () => {
   assert.strictEqual(createRtfEstimator().estimate(), 0.25);
   assert.strictEqual(createRtfEstimator({ initial: 10, max: 2 }).estimate(), 2);
-  assert.strictEqual(
-    createRtfEstimator({ initial: 0.001, min: 0.02 }).estimate(),
-    0.02
-  );
+  assert.strictEqual(createRtfEstimator({ initial: 0.001, min: 0.02 }).estimate(), 0.02);
 });
 
 test("rtf: record converges the EMA toward observed speed", () => {

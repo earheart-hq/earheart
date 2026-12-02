@@ -33,16 +33,14 @@ app.whenReady().then(async () => {
 
     const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
     if (engines?.stt !== true || engines.cleanup !== true) {
-      throw new Error(
-        `native addon load failed: ${JSON.stringify(engines)}`
-      );
+      throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
     }
     console.log("[engine-smoke] native engines load ok (stt + cleanup)");
 
     host.stop();
     app.exit(0);
   } catch (err) {
-    console.error("[engine-smoke] failed:", (err?.message) || err);
+    console.error("[engine-smoke] failed:", err?.message || err);
     host.stop();
     app.exit(1);
   }

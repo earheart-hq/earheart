@@ -117,7 +117,12 @@ async function main() {
     const { createAudioStore } = require("../main/audio-store");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-long-take-"));
     try {
-      const store = createAudioStore({ dir: () => path.join(root, "audio"), safeStorage: fakeSafeStorage, platform: "linux", log: { warn() {} } });
+      const store = createAudioStore({
+        dir: () => path.join(root, "audio"),
+        safeStorage: fakeSafeStorage,
+        platform: "linux",
+        log: { warn() {} },
+      });
       const id = crypto.randomUUID().replaceAll("-", "");
       const startedAt = performance.now();
       const res = store.save(id, wav, { limits: { maxAgeDays: 30, maxMegabytes: 4096 } });
@@ -135,7 +140,14 @@ async function main() {
   }
   const maxRss = process.resourceUsage().maxRSS * 1024;
   console.log(
-    JSON.stringify({ mode, minutes, wavMB: mb(wav.length), ...out, maxRssMB: mb(maxRss), rssGrowthMB: mb(maxRss - rssBefore) })
+    JSON.stringify({
+      mode,
+      minutes,
+      wavMB: mb(wav.length),
+      ...out,
+      maxRssMB: mb(maxRss),
+      rssGrowthMB: mb(maxRss - rssBefore),
+    })
   );
 }
 

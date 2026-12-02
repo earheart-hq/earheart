@@ -351,32 +351,37 @@ interface IpcInvokeContract {
   "permissions:accessibility-fix": { reply: IpcPastePermissions };
   "cleanup:prompt-offer": {
     payload: { decision: "use" | "keep" };
-    reply: IpcOk & { systemPrompt: string; promptOfferDecided: string } | IpcFailure;
+    reply: (IpcOk & { systemPrompt: string; promptOfferDecided: string }) | IpcFailure;
   };
   "ducking:status": { reply: IpcDuckingStatus };
   "mics:classes": { payload?: { wait?: number }; reply: { records: IpcMicRecord[]; available: boolean } };
   "palette:open": { reply: IpcOk | IpcFailure };
   "palette:query": {
     payload: string;
-    reply: IpcOk & { items: IpcPaletteItem[]; total: number; notice: string } | IpcFailure;
+    reply: (IpcOk & { items: IpcPaletteItem[]; total: number; notice: string }) | IpcFailure;
   };
   "palette:execute": { payload: { id: string; entryId?: string; query: string }; reply: IpcOk | IpcFailure };
   "palette:close": { reply: IpcOk | IpcFailure };
   "stt:test": { payload: IpcServiceConfig; reply: IpcOk | IpcFailure };
-  "cleanup:test": { payload: IpcServiceConfig; reply: IpcOk & { sample: string } | IpcFailure };
-  "models:list-remote": { payload: IpcServiceConfig & { section?: string }; reply: IpcOk & { models: string[] } | IpcFailure };
+  "cleanup:test": { payload: IpcServiceConfig; reply: (IpcOk & { sample: string }) | IpcFailure };
+  "models:list-remote": {
+    payload: IpcServiceConfig & { section?: string };
+    reply: (IpcOk & { models: string[] }) | IpcFailure;
+  };
   "models:hf-variants": {
     payload: { kind: string; url: string };
-    reply: IpcOk & { repo: string; commit: string; recommended: string | null; variants: IpcHfVariant[] } | IpcFailure;
+    reply:
+      | (IpcOk & { repo: string; commit: string; recommended: string | null; variants: IpcHfVariant[] })
+      | IpcFailure;
   };
   "models:browse-hf": { payload: { kind: string }; reply: IpcOk | IpcFailure };
   "models:add-custom": {
     payload: { kind: string; url: string; variant?: string };
-    reply: IpcOk & { modelId: string; customModels: IpcCustomModels } | IpcFailure;
+    reply: (IpcOk & { modelId: string; customModels: IpcCustomModels }) | IpcFailure;
   };
   "models:remove-custom": {
     payload: { modelId: string };
-    reply: IpcOk & { customModels: IpcCustomModels; kind: string; model: string } | IpcFailure;
+    reply: (IpcOk & { customModels: IpcCustomModels; kind: string; model: string }) | IpcFailure;
   };
   "models:status": { reply: { stt: IpcModelStatus[]; cleanup: IpcModelStatus[] } };
   "models:download": { payload: IpcModelRef & { owner?: string; join?: boolean }; reply: IpcDownloadResult };
@@ -384,11 +389,13 @@ interface IpcInvokeContract {
   "models:remove": { payload: IpcModelRef; reply: IpcOk | IpcFailure };
   "history:search": {
     payload: { query?: string; offset?: number; limit?: number };
-    reply: IpcOk & { entries: IpcHistoryEntry[]; total: number; offset: number; limit: number; all: number } | IpcFailure;
+    reply:
+      | (IpcOk & { entries: IpcHistoryEntry[]; total: number; offset: number; limit: number; all: number })
+      | IpcFailure;
   };
   "history:delete": { payload: string; reply: IpcHistoryChange };
   "history:clear": { reply: IpcHistoryChange };
-  "history:audio-get": { payload: string; reply: IpcOk & { wav: Uint8Array } | IpcFailure };
+  "history:audio-get": { payload: string; reply: (IpcOk & { wav: Uint8Array }) | IpcFailure };
   "history:audio-export": { payload: string; reply: IpcOk | IpcFailure | { ok: false; cancelled: true } };
   "history:retranscribe": { payload: string; reply: IpcRetranscribeResult };
   "recordings:status": { reply: IpcRecordingsStatus };
@@ -397,11 +404,11 @@ interface IpcInvokeContract {
   "correction:get": { reply: { text: string; cleanupEnabled: boolean } };
   "correction:remember": {
     payload: { spelling: string; heard?: string };
-    reply: IpcOk & { cleanupEnabled: boolean; alias: boolean } | IpcFailure;
+    reply: (IpcOk & { cleanupEnabled: boolean; alias: boolean }) | IpcFailure;
   };
   "correction:close": IpcNone;
   "transcript:copy": { payload: string; reply: IpcOk | IpcFailure };
-  "usage:get": { reply: IpcOk & { summary: IpcUsageSummary } | IpcFailure };
+  "usage:get": { reply: (IpcOk & { summary: IpcUsageSummary }) | IpcFailure };
   "usage:reset": { reply: IpcOk | IpcFailure };
   "usage:runtime": { reply: IpcRuntimeStats };
   "usage:unload-models": { reply: IpcOk | { ok: false; reason: "dictating" | "busy" } };
@@ -414,9 +421,9 @@ interface IpcInvokeContract {
   "updates:dismiss": { reply: IpcOk };
   "updates:remind-off": { reply: IpcOk };
   "logs:open": {
-    reply: IpcOk & { path: string; action: "folder" | "opened" | "revealed" } | (IpcFailure & { path?: string });
+    reply: (IpcOk & { path: string; action: "folder" | "opened" | "revealed" }) | (IpcFailure & { path?: string });
   };
-  "command:get": { reply: IpcOk & { view: IpcCommandView | null } | IpcFailure };
+  "command:get": { reply: (IpcOk & { view: IpcCommandView | null }) | IpcFailure };
   "command:stop": { payload: IpcCommandRequest; reply: IpcCommandResult };
   "command:cancel": { payload: IpcCommandRequest; reply: IpcCommandResult };
   "command:retry": { payload: IpcCommandRequest; reply: IpcCommandResult };

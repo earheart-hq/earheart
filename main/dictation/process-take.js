@@ -84,12 +84,16 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   // flash there would be noise. The raw-transcript fallback lives one level up,
   // in cleanWithFallback — that's dictation policy, not progress plumbing.
   async function cleanWithProgress(raw, cleanupCfg, signal, stale) {
-    const text = guardCleaned(cleanupCfg.formattingStyle, raw, await route.clean(raw, cleanupCfg, signal, {
-      ...cleanupLimits(),
-      onProgress: (fraction) => {
-        if (!stale()) sendProgress("cleaning", fraction);
-      },
-    }));
+    const text = guardCleaned(
+      cleanupCfg.formattingStyle,
+      raw,
+      await route.clean(raw, cleanupCfg, signal, {
+        ...cleanupLimits(),
+        onProgress: (fraction) => {
+          if (!stale()) sendProgress("cleaning", fraction);
+        },
+      })
+    );
     if (cleanupCfg.engine === "builtin" && !stale()) {
       sendProgress("cleaning", 1);
     }
@@ -137,15 +141,18 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
    * @param {{ retry?: boolean, purpose?: string, formatting?: object }} [opts]
    *   `formatting`: a retried take's frozen formatting decision (take-context.js)
    */
-  async function processTake(sid, wavArrayBuffer, { retry = false, purpose = "dictation", formatting: retryFormatting } = {}) {
+  async function processTake(
+    sid,
+    wavArrayBuffer,
+    { retry = false, purpose = "dictation", formatting: retryFormatting } = {}
+  ) {
     // Read-only for the whole take: a frozen snapshot, not a copy (settings.peek).
     const cfg = settings.peek();
     // Snapshot the committed chunk decodes BEFORE cancelling the live preview
     // (cancel resets them): they are the final transcript's prefix, so the
     // final pass only decodes the audio tail. A retry has no live preview of its
     // own (whatever is there belongs to no take), so it decodes the whole take.
-    const assembly =
-      cfg.stt.engine === "builtin" && !retry ? livePreview.snapshotFinal() : null;
+    const assembly = cfg.stt.engine === "builtin" && !retry ? livePreview.snapshotFinal() : null;
     // The final pass is authoritative; stop any partial work so it doesn't
     // contend with the real transcribe/clean on the engine workers.
     livePreview.cancel();
@@ -179,7 +186,8 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       formatting = retry ? retryFormatting || DEFAULT_FORMATTING : await takes.formattingFor(sid);
       const cleanupCfg = withFormatting(cfg.cleanup, formatting);
 
-      const builtinCleanup = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
+      const builtinCleanup =
+        cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupAvailability(cfg.cleanup).ok;
       if (builtinCleanup) {
         // Free the cleanup worker NOW: an in-flight live-preview clean would
         // otherwise keep generating and the final clean would queue behind it.
@@ -194,13 +202,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       }
 
       overlayStatus("transcribing");
-      const { text: raw, partial } = await transcribeWithEstimate(
-        wav,
-        cfg.stt,
-        signal,
-        stale,
-        assembly
-      );
+      const { text: raw, partial } = await transcribeWithEstimate(wav, cfg.stt, signal, stale, assembly);
       transcribed = true;
       if (stale()) return;
 
@@ -242,7 +244,10 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       let text = raw;
       let cleaned = false;
       const cleanupReady = cleanupAvailability(cfg.cleanup);
-      const rawReason = cfg.cleanup.enabled && !cleanupReady.ok && isModelDownloading("cleanup", cleanupReady.modelId) ? "cleanup-downloading" : null;
+      const rawReason =
+        cfg.cleanup.enabled && !cleanupReady.ok && isModelDownloading("cleanup", cleanupReady.modelId)
+          ? "cleanup-downloading"
+          : null;
       const cleanupOn = cfg.cleanup.enabled && cleanupReady.ok;
       // Saved snippets (#334): a spoken trigger becomes its saved text, exactly,
       // with or without cleanup. Cleanup and aliases then only see the words
@@ -280,7 +285,8 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       let historyId = null;
       if (cfg.history.enabled) {
         try {
-          historyId = history.add({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, cfg.history) ?? null;
+          historyId =
+            history.add({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, cfg.history) ?? null;
           windows.sendToSettings("history:changed");
           // Opted in (#343): keep the recording as this entry's audio — a turn
           // later, so the encrypted write never delays the paste below.

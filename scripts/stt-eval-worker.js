@@ -45,5 +45,5 @@ port.on("message", (event) => {
   const handler = HANDLERS[type];
   Promise.resolve(handler ? handler(args) : Promise.reject(new Error(`Unknown request: ${type}`)))
     .then((result) => port.postMessage({ id, ok: true, result }))
-    .catch((err) => port.postMessage({ id, ok: false, error: String((err?.message) || err) }));
+    .catch((err) => port.postMessage({ id, ok: false, error: String(err?.message || err) }));
 });

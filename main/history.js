@@ -22,9 +22,7 @@ function validEntries(value) {
   // A manually edited, partially recovered, or older history file may contain
   // nulls or other JSON values. Only records with transcript text can satisfy
   // the renderer/tray contract; ignore bad rows without hiding valid ones.
-  return value.filter(
-    (entry) => entry && typeof entry === "object" && typeof entry.text === "string"
-  );
+  return value.filter((entry) => entry && typeof entry === "object" && typeof entry.text === "string");
 }
 
 // Entry IDs — the contract later features (#343: retained audio linked to its
@@ -157,7 +155,8 @@ function scheduleFlush() {
 function add(entry, cfg) {
   if (!cfg.enabled) return null;
   const items = load();
-  const supplied = typeof entry.id === "string" && UUID_V4.test(entry.id) && !items.some((item) => item.id === entry.id);
+  const supplied =
+    typeof entry.id === "string" && UUID_V4.test(entry.id) && !items.some((item) => item.id === entry.id);
   const id = supplied ? entry.id : crypto.randomUUID();
   items.unshift({ ...entry, id, at: new Date().toISOString() });
   items.length = Math.min(items.length, cfg.limit || 100);

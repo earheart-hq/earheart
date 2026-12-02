@@ -87,7 +87,11 @@ async function clean(transcript, cfg, signal) {
   if (cleaned.length === 0) throw cleanupError("CLEANUP_EMPTY");
   // An answer to the dictation rather than a cleanup of it throws, and the
   // pipeline delivers the raw transcript (main/util/cleanup-output.js).
-  return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });
+  return checkCleanupOutput(transcript, cleaned, {
+    outputRatio,
+    style: cfg.style,
+    formattingStyle: cfg.formattingStyle,
+  });
 }
 
 module.exports = { clean, stripThinking };

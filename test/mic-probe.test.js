@@ -3,13 +3,31 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { createProbe, parsePactlSources, parseSystemProfiler, parsePnpDevices, commandFor } = require("../main/mic-probe");
+const {
+  createProbe,
+  parsePactlSources,
+  parseSystemProfiler,
+  parsePnpDevices,
+  commandFor,
+} = require("../main/mic-probe");
 
 test("pactl sources: bluez is Bluetooth, monitors are virtual, bus devices are physical", () => {
   const text = JSON.stringify([
-    { name: "alsa_input.usb-Blue_Yeti", description: "Yeti Stereo Microphone", properties: { "device.bus": "usb", "device.api": "alsa" } },
-    { name: "bluez_input.AA_BB", description: "AirPods Pro", properties: { "device.api": "bluez5", "device.bus": "bluetooth" } },
-    { name: "alsa_output.pci.analog-stereo.monitor", description: "Monitor of Built-in Audio", properties: { "device.class": "monitor" } },
+    {
+      name: "alsa_input.usb-Blue_Yeti",
+      description: "Yeti Stereo Microphone",
+      properties: { "device.bus": "usb", "device.api": "alsa" },
+    },
+    {
+      name: "bluez_input.AA_BB",
+      description: "AirPods Pro",
+      properties: { "device.api": "bluez5", "device.bus": "bluetooth" },
+    },
+    {
+      name: "alsa_output.pci.analog-stereo.monitor",
+      description: "Monitor of Built-in Audio",
+      properties: { "device.class": "monitor" },
+    },
     { name: "mystery", description: "No Hints", properties: {} },
   ]);
   assert.deepStrictEqual(parsePactlSources(text), [
@@ -24,13 +42,33 @@ test("pactl sources: bluez is Bluetooth, monitors are virtual, bus devices are p
 
 test("system_profiler: only inputs, by transport", () => {
   const text = JSON.stringify({
-    SPAudioDataType: [{ _items: [
-      { _name: "MacBook Pro Microphone", coreaudio_device_input: 1, coreaudio_device_transport: "coreaudio_device_type_builtin" },
-      { _name: "AirPods", coreaudio_device_input: 1, coreaudio_device_transport: "coreaudio_device_type_bluetooth" },
-      { _name: "BlackHole 2ch", coreaudio_device_input: 2, coreaudio_device_transport: "coreaudio_device_type_virtual" },
-      { _name: "MacBook Pro Speakers", coreaudio_device_output: 2, coreaudio_device_transport: "coreaudio_device_type_builtin" },
-      { _name: "Odd", coreaudio_device_input: 1 },
-    ] }],
+    SPAudioDataType: [
+      {
+        _items: [
+          {
+            _name: "MacBook Pro Microphone",
+            coreaudio_device_input: 1,
+            coreaudio_device_transport: "coreaudio_device_type_builtin",
+          },
+          {
+            _name: "AirPods",
+            coreaudio_device_input: 1,
+            coreaudio_device_transport: "coreaudio_device_type_bluetooth",
+          },
+          {
+            _name: "BlackHole 2ch",
+            coreaudio_device_input: 2,
+            coreaudio_device_transport: "coreaudio_device_type_virtual",
+          },
+          {
+            _name: "MacBook Pro Speakers",
+            coreaudio_device_output: 2,
+            coreaudio_device_transport: "coreaudio_device_type_builtin",
+          },
+          { _name: "Odd", coreaudio_device_input: 1 },
+        ],
+      },
+    ],
   });
   assert.deepStrictEqual(parseSystemProfiler(text), [
     { name: "MacBook Pro Microphone", bluetooth: false, virtual: false },
@@ -44,21 +82,35 @@ test("system_profiler: only inputs, by transport", () => {
 test("Get-PnpDevice: Bluetooth nodes only, a single object included, virtual never claimed", () => {
   const one = JSON.stringify({ FriendlyName: "Headset", InstanceId: "BTHENUM\\DEV_1" });
   assert.deepStrictEqual(parsePnpDevices(one), [{ name: "Headset", bluetooth: true, virtual: null }]);
-  const many = JSON.stringify([{ FriendlyName: "A", InstanceId: "BTHHFENUM\\X" }, { FriendlyName: "B", InstanceId: "USB\\X" }]);
-  assert.deepStrictEqual(parsePnpDevices(many).map((r) => r.name), ["A"]);
+  const many = JSON.stringify([
+    { FriendlyName: "A", InstanceId: "BTHHFENUM\\X" },
+    { FriendlyName: "B", InstanceId: "USB\\X" },
+  ]);
+  assert.deepStrictEqual(
+    parsePnpDevices(many).map((r) => r.name),
+    ["A"]
+  );
 });
 
 test("each platform has a command; others have none", () => {
   assert.strictEqual(commandFor("linux").cmd, "pactl");
   assert.strictEqual(commandFor("darwin").cmd, "system_profiler");
-  assert.match(commandFor("win32").cmd, /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i, "by absolute path");
+  assert.match(
+    commandFor("win32").cmd,
+    /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i,
+    "by absolute path"
+  );
   assert.strictEqual(commandFor("freebsd"), null);
 });
 
 test("a missing tool, a rejecting tool or garbage output give [] — never a throw", async () => {
   for (const run of [
-    async () => { throw Object.assign(new Error("spawn pactl ENOENT"), { code: "ENOENT" }); },
-    async () => { throw Object.assign(new Error("timed out"), { killed: true }); },
+    async () => {
+      throw Object.assign(new Error("spawn pactl ENOENT"), { code: "ENOENT" });
+    },
+    async () => {
+      throw Object.assign(new Error("timed out"), { killed: true });
+    },
     async () => "<<garbage>>",
   ]) {
     const probe = createProbe({ platform: "linux", run });

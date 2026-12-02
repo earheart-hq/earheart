@@ -21,7 +21,10 @@ const lock = JSON.parse(readText("package-lock.json"));
 function recipe(target) {
   const match = makefile.match(new RegExp(`^${target}:.*\\n((?:\\t.+\\n)+)`, "m"));
   assert.ok(match, `Makefile should define a ${target} target`);
-  return match[1].split("\n").map((line) => line.trim()).filter(Boolean);
+  return match[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 // Every `run:` command in ci.yml, in file order, trailing comments dropped.
@@ -68,7 +71,7 @@ test("each check target runs the same command as its CI step", () => {
     const commands = recipe(target).map((line) => line.replace(/^cd stt-server && /, ""));
     assert.ok(
       hasConsecutive(ciRuns, commands),
-      `ci.yml should run ${JSON.stringify(commands)} as consecutive steps (make ${target})`,
+      `ci.yml should run ${JSON.stringify(commands)} as consecutive steps (make ${target})`
     );
   }
 });

@@ -21,9 +21,7 @@ function startPayload(sid, { sounds = { volume: 0.5 }, preview = false } = {}) {
     maxSeconds: 60,
     discardHotkey: "",
     sounds,
-    livePreview: preview
-      ? { enabled: true, display: true, intervalMs: 3600000, chunkSeconds: 10 }
-      : { enabled: false },
+    livePreview: preview ? { enabled: true, display: true, intervalMs: 3600000, chunkSeconds: 10 } : { enabled: false },
   };
 }
 
@@ -32,7 +30,9 @@ function expectFrames(ints, from, to, marker, label) {
   assert.strictEqual(ints.length, to - from, `${label}: ${ints.length} samples, expected frames ${from}..${to}`);
   for (let i = 0; i < ints.length; i++) {
     if (ints[i] !== marker(from + i)) {
-      assert.fail(`${label}: sample ${i} holds frame marker ${ints[i]}, expected ${marker(from + i)} (frame ${from + i})`);
+      assert.fail(
+        `${label}: sample ${i} holds frame marker ${ints[i]}, expected ${marker(from + i)} (frame ${from + i})`
+      );
     }
   }
 }
@@ -51,43 +51,44 @@ for (const [label, latency] of [
   ["speakers", LATENCY],
   // A Bluetooth-scale output path: the guard grows with it, uncapped.
   ["bluetooth", { ...LATENCY, outputLatency: 0.6 }],
-]) test(`record cues (${label}): delayed, bunched posts never put the start cue into a partial or the final WAV`, async () => {
-  const rig = createOverlayVm(latency);
-  rig.send("record:start", startPayload(341, { preview: true }));
-  await rig.settle();
+])
+  test(`record cues (${label}): delayed, bunched posts never put the start cue into a partial or the final WAV`, async () => {
+    const rig = createOverlayVm(latency);
+    rig.send("record:start", startPayload(341, { preview: true }));
+    await rig.settle();
 
-  // The audio thread runs ahead of a stalled page: 8 batches are captured
-  // before the page sees any of them, then the first arrives alone.
-  rig.pump(32);
-  rig.deliver(1);
-  const guard = rig.eval("recording.guardUntil");
-  const bound = startCueBound(rig, latency);
-  assert.ok(guard >= Math.floor(bound), `guard ${guard} covers the cue + latency + tail (${bound.toFixed(1)})`);
-  assert.ok(guard % 512 !== 0, "a batch straddles the guard boundary");
-  assert.strictEqual(rig.eval("recording.startedAt"), null, "not Listening… during the guard");
+    // The audio thread runs ahead of a stalled page: 8 batches are captured
+    // before the page sees any of them, then the first arrives alone.
+    rig.pump(32);
+    rig.deliver(1);
+    const guard = rig.eval("recording.guardUntil");
+    const bound = startCueBound(rig, latency);
+    assert.ok(guard >= Math.floor(bound), `guard ${guard} covers the cue + latency + tail (${bound.toFixed(1)})`);
+    assert.ok(guard % 512 !== 0, "a batch straddles the guard boundary");
+    assert.strictEqual(rig.eval("recording.startedAt"), null, "not Listening… during the guard");
 
-  // Capture well past the guard, delivered as one burst.
-  while (rig.frame < guard + RATE / 2) rig.pump(1);
-  rig.deliver();
-  assert.ok(rig.eval("recording.startedAt") > 0, "Listening… once kept samples arrive");
+    // Capture well past the guard, delivered as one burst.
+    while (rig.frame < guard + RATE / 2) rig.pump(1);
+    rig.deliver();
+    assert.ok(rig.eval("recording.startedAt") > 0, "Listening… once kept samples arrive");
 
-  // A live-preview partial: it covers the take from its first kept frame.
-  rig.eval("sendPartial()");
-  const [partial] = rig.messages("audio:partial");
-  assert.strictEqual(partial.fromSample, 0);
-  const keptSoFar = rig.eval("totalSamples(recording.chunks)");
-  expectFrames(wavInts(partial.wav), guard, guard + keptSoFar, rig.marker, "partial");
+    // A live-preview partial: it covers the take from its first kept frame.
+    rig.eval("sendPartial()");
+    const [partial] = rig.messages("audio:partial");
+    assert.strictEqual(partial.fromSample, 0);
+    const keptSoFar = rig.eval("totalSamples(recording.chunks)");
+    expectFrames(wavInts(partial.wav), guard, guard + keptSoFar, rig.marker, "partial");
 
-  // More capture, a held-back post, then stop: the stop flush and the
-  // in-flight post both join the take, contiguous to the last captured frame.
-  rig.pump(10);
-  rig.send("record:stop");
-  rig.deliver();
-  await rig.settle();
-  const [captured] = rig.messages("audio:captured");
-  assert.ok(captured, `stop delivers the take (${JSON.stringify(rig.sent.map((m) => m.channel))})`);
-  expectFrames(wavInts(captured.wav), guard, rig.frame, rig.marker, "final");
-});
+    // More capture, a held-back post, then stop: the stop flush and the
+    // in-flight post both join the take, contiguous to the last captured frame.
+    rig.pump(10);
+    rig.send("record:stop");
+    rig.deliver();
+    await rig.settle();
+    const [captured] = rig.messages("audio:captured");
+    assert.ok(captured, `stop delivers the take (${JSON.stringify(rig.sent.map((m) => m.channel))})`);
+    expectFrames(wavInts(captured.wav), guard, rig.frame, rig.marker, "final");
+  });
 
 test("record cues: a stop after the guard ends, before the first kept post arrives, keeps that audio", async () => {
   // Latencies chosen so the guard frame falls mid-batch (frame 3872 of the

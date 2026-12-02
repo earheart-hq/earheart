@@ -4,8 +4,7 @@ const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-
 const { guardIpc } = require("../ipc-guard");
 const { serviceOrigin } = require("../services/service-url");
 
-const isPlainObject = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 // A form save (Settings window or wizard) sends `{ settings, baseline,
 // clearKeys }`: the settings it spread from the snapshot it opened with, the
@@ -200,9 +199,25 @@ function withFields(base, source, fields) {
 /** @param {import("../ipc-guard").IpcDeps} deps */
 function registerSettingsIpc(deps, hooks) {
   const {
-    ipcMain: rawIpcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
-    logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
-    validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap, describeFailure,
+    ipcMain: rawIpcMain,
+    app,
+    settings,
+    windows,
+    i18n,
+    tray,
+    autostart,
+    deliver,
+    engines,
+    logger,
+    isWaylandSession,
+    mergeVocabulary,
+    mergeAliases,
+    mergeSnippets,
+    validateSnippets,
+    CLEANUP_STYLES,
+    FORMATTING_STYLES,
+    wrap,
+    describeFailure,
   } = deps;
   const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
@@ -317,7 +332,10 @@ function registerSettingsIpc(deps, hooks) {
     // win, and vocabulary must reconcile from live values, not the snapshot.
     const prepared = wizard ? withWizardOwned(next, previous) : next;
     const { settings: candidate, dropped: droppedKeys } = withResolvedKeys(
-      withMainOwned(prepared, previous, baseline), previous, clearKeys, settings.keyStorage()?.unreadable || []
+      withMainOwned(prepared, previous, baseline),
+      previous,
+      clearKeys,
+      settings.keyStorage()?.unreadable || []
     );
     // Snippets (#334) are checked before anything else happens: a rejected
     // list throws here, with no hotkey changed and nothing written. A request
@@ -422,10 +440,13 @@ function registerSettingsIpc(deps, hooks) {
   // which can quote the settings path, goes to the log.
   const describeSaveFailure = (err) => describeFailure(err, "settings save failed");
 
-  ipcMain.handle("settings:save", wrap(async (_event, request) => {
-    await sealCommitKeys(request);
-    return commitSettings(request).response;
-  }, describeSaveFailure));
+  ipcMain.handle(
+    "settings:save",
+    wrap(async (_event, request) => {
+      await sealCommitKeys(request);
+      return commitSettings(request).response;
+    }, describeSaveFailure)
+  );
 
   // Whether the Settings form holds unsaved edits, so closing it (the X, the
   // footer's Close, a quit) asks first (main/windows.js requestSettingsClose).
@@ -435,15 +456,18 @@ function registerSettingsIpc(deps, hooks) {
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", wrap(async (_event, request) => {
-    await sealCommitKeys(request);
-    const { response, hotkeyResults } = commitSettings(request, { wizard: true });
-    if (hotkeyResults.hotkey.ok) {
-      windows.openSettings({ fromWizard: true });
-      windows.closeWizard();
-    }
-    return response;
-  }, describeSaveFailure));
+  ipcMain.handle(
+    "wizard:complete",
+    wrap(async (_event, request) => {
+      await sealCommitKeys(request);
+      const { response, hotkeyResults } = commitSettings(request, { wizard: true });
+      if (hotkeyResults.hotkey.ok) {
+        windows.openSettings({ fromWizard: true });
+        windows.closeWizard();
+      }
+      return response;
+    }, describeSaveFailure)
+  );
 
   // Close the settings window: the footer's Close button. Save never closes it
   // (#298), so the saved result stays readable.
@@ -466,29 +490,35 @@ function registerSettingsIpc(deps, hooks) {
 
   // Skipping still persists the defaults so the wizard only ever runs once.
   // A failed write is answered like a failed save, and the wizard stays open.
-  ipcMain.handle("wizard:skip", wrap(() => {
-    const saved = settings.save(settings.get());
-    windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
-    windows.closeWizard();
-    return withoutSecrets(saved);
-  }, describeSaveFailure));
+  ipcMain.handle(
+    "wizard:skip",
+    wrap(() => {
+      const saved = settings.save(settings.get());
+      windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
+      windows.closeWizard();
+      return withoutSecrets(saved);
+    }, describeSaveFailure)
+  );
 
   // The user's answer to the new-default-prompt offer: "use" switches to the
   // new default, "keep" leaves their prompt. Either way this default is
   // decided and not offered again. Saved at once, not with the form, so the
   // answer holds even if they close Settings without saving.
-  ipcMain.handle("cleanup:prompt-offer", wrap(async (_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
-    if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
-    const cfg = settings.get();
-    const offer = settings.cleanupPromptOffer(cfg);
-    /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
-    const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
-    if (!offer) return answer(cfg.cleanup);
-    const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
-    if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
-    const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
-    return answer(saved.cleanup);
-  }));
+  ipcMain.handle(
+    "cleanup:prompt-offer",
+    wrap(async (_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
+      if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
+      const cfg = settings.get();
+      const offer = settings.cleanupPromptOffer(cfg);
+      /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
+      const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
+      if (!offer) return answer(cfg.cleanup);
+      const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
+      if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
+      const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
+      return answer(saved.cleanup);
+    })
+  );
 }
 
 module.exports = { registerSettingsIpc, isPlainObject };

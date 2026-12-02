@@ -137,7 +137,8 @@ const SnippetsLib = (() => {
         continue;
       }
       const triggers = record.triggers.filter((t) => !owned.has(aliasKeyOf(t)));
-      if (triggers.length !== record.triggers.length) onDrop(`a trigger already owned by another snippet (${record.id})`);
+      if (triggers.length !== record.triggers.length)
+        onDrop(`a trigger already owned by another snippet (${record.id})`);
       if (triggers.length === 0) continue;
       for (const t of triggers) owned.add(aliasKeyOf(t));
       ids.add(record.id);
@@ -220,8 +221,12 @@ const SnippetsLib = (() => {
     const build = (zone) => {
       const f = new Intl.DateTimeFormat("en-CA", {
         ...(zone ? { timeZone: zone } : {}),
-        year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
       });
       const parts = Object.fromEntries(f.formatToParts(now).map((p) => [p.type, p.value]));
       return { parts, zone: zone || f.resolvedOptions().timeZone };
@@ -264,13 +269,29 @@ const SnippetsLib = (() => {
 
   const usesClipboard = (records) =>
     (Array.isArray(records) ? records : []).some(
-      (r) => typeof r?.content === "string" && [...r.content.matchAll(TAG_PATTERN)].some((m) => m[1].trim().toLowerCase() === "clipboard")
+      (r) =>
+        typeof r?.content === "string" &&
+        [...r.content.matchAll(TAG_PATTERN)].some((m) => m[1].trim().toLowerCase() === "clipboard")
     );
 
   return {
-    SNIPPET_MAX, SNIPPET_TRIGGERS_MAX, SNIPPET_TRIGGER_MAX, SNIPPET_CONTENT_MAX, CLIPBOARD_MAX, SNIPPET_TAGS,
-    newSnippetId, cleanTrigger, triggerProblem, contentProblem, unknownTags,
-    normalizeSnippets, validateSnippets, mergeSnippets, triggerKey, renderSnippet, usesClipboard,
+    SNIPPET_MAX,
+    SNIPPET_TRIGGERS_MAX,
+    SNIPPET_TRIGGER_MAX,
+    SNIPPET_CONTENT_MAX,
+    CLIPBOARD_MAX,
+    SNIPPET_TAGS,
+    newSnippetId,
+    cleanTrigger,
+    triggerProblem,
+    contentProblem,
+    unknownTags,
+    normalizeSnippets,
+    validateSnippets,
+    mergeSnippets,
+    triggerKey,
+    renderSnippet,
+    usesClipboard,
   };
 })();
 

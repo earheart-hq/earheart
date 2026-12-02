@@ -86,7 +86,10 @@ const micErrors = [];
 const { readPalettes, parseColor } = require("./theme-contrast");
 const ACCENT = (() => {
   const p = readPalettes();
-  const rgb = (v) => { const { r, g, b } = parseColor(v); return `rgb(${r}, ${g}, ${b})`; };
+  const rgb = (v) => {
+    const { r, g, b } = parseColor(v);
+    return `rgb(${r}, ${g}, ${b})`;
+  };
   return { dark: rgb(p.dark.get("--accent")), light: rgb(p.light.get("--accent")) };
 })();
 
@@ -105,9 +108,7 @@ function waitForMessage(channel, timeoutMs = 15000) {
 }
 
 function cardStatus(win) {
-  return win.webContents.executeJavaScript(
-    `document.getElementById("card").dataset.status`
-  );
+  return win.webContents.executeJavaScript(`document.getElementById("card").dataset.status`);
 }
 
 // Poll `read` until it is truthy, failing by name after `timeoutMs`.
@@ -282,8 +283,7 @@ app.whenReady().then(async () => {
       window.__micTest = state;
     })()`);
 
-    const waveColumns = () =>
-      win.webContents.executeJavaScript("waveHistory.length");
+    const waveColumns = () => win.webContents.executeJavaScript("waveHistory.length");
 
     // ---- Session 0: missing saved device falls back once, and notice persists ----
     await win.webContents.executeJavaScript("window.__micTest.failSaved = true");
@@ -291,14 +291,18 @@ app.whenReady().then(async () => {
     await waitForStatus(win, "recording");
     let fallbackUi = await uiState();
     const fallbackCalls = await win.webContents.executeJavaScript("window.__micTest.calls");
-    check("missing saved device retries exactly once with system default",
+    check(
+      "missing saved device retries exactly once with system default",
       JSON.stringify(fallbackCalls) === JSON.stringify(["missing-saved-device", "default"]),
-      JSON.stringify(fallbackCalls));
-    check("fallback notice is fully visible while recording",
+      JSON.stringify(fallbackCalls)
+    );
+    check(
+      "fallback notice is fully visible while recording",
       fallbackUi.detailText.includes("using system default") &&
         fallbackUi.detailScrollHeight <= fallbackUi.detailClientHeight &&
         fitsTwoLines(fallbackUi),
-      `${JSON.stringify(fallbackUi.detailText)} ${fitDetail(fallbackUi)}`);
+      `${JSON.stringify(fallbackUi.detailText)} ${fitDetail(fallbackUi)}`
+    );
     // A UI-language change mid-take re-applies the static markup; the status
     // line and button names the overlay set must survive it.
     const clobberProbe = `(async () => {
@@ -315,36 +319,55 @@ app.whenReady().then(async () => {
       return before.flatMap((b, i) => (b === after[i] ? [] : [b + " -> " + after[i]]));
     })()`;
     const recordingClobber = await win.webContents.executeJavaScript(clobberProbe, true);
-    check("a language change while recording keeps the status and button names", recordingClobber.length === 0,
-      JSON.stringify(recordingClobber));
+    check(
+      "a language change while recording keeps the status and button names",
+      recordingClobber.length === 0,
+      JSON.stringify(recordingClobber)
+    );
     win.webContents.send("record:pause-toggle");
     await waitForStatus(win, "paused");
     const pausedClobber = await win.webContents.executeJavaScript(clobberProbe, true);
-    check("a language change while paused keeps the status and button names", pausedClobber.length === 0,
-      JSON.stringify(pausedClobber));
+    check(
+      "a language change while paused keeps the status and button names",
+      pausedClobber.length === 0,
+      JSON.stringify(pausedClobber)
+    );
     fallbackUi = await uiState();
-    check("fallback notice remains visible while paused",
-      fallbackUi.detailText.includes("using system default"), fallbackUi.detailText);
-    check("fallback notice fits two lines with font headroom while paused",
-      fitsTwoLines(fallbackUi), fitDetail(fallbackUi));
+    check(
+      "fallback notice remains visible while paused",
+      fallbackUi.detailText.includes("using system default"),
+      fallbackUi.detailText
+    );
+    check(
+      "fallback notice fits two lines with font headroom while paused",
+      fitsTwoLines(fallbackUi),
+      fitDetail(fallbackUi)
+    );
     win.webContents.send("record:pause-toggle");
     await waitForStatus(win, "recording");
     fallbackUi = await uiState();
-    check("fallback notice remains visible after resume",
-      fallbackUi.detailText.includes("using system default"), fallbackUi.detailText);
+    check(
+      "fallback notice remains visible after resume",
+      fallbackUi.detailText.includes("using system default"),
+      fallbackUi.detailText
+    );
     const fallbackTrack = await win.webContents.executeJavaScript(
-      "window.__micTest.streams.at(-1).getTracks()[0].readyState");
+      "window.__micTest.streams.at(-1).getTracks()[0].readyState"
+    );
     check("fallback capture owns a live track", fallbackTrack === "live", fallbackTrack);
     const fallbackCapture = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
     await fallbackCapture;
     const stoppedFallbackTrack = await win.webContents.executeJavaScript(
-      "window.__micTest.streams.at(-1).getTracks()[0].readyState");
+      "window.__micTest.streams.at(-1).getTracks()[0].readyState"
+    );
     check("fallback track is stopped after capture teardown", stoppedFallbackTrack === "ended", stoppedFallbackTrack);
     await win.webContents.executeJavaScript("window.__micTest.failSaved = false; window.__micTest.calls = []");
-    check("capture edges: live on first samples, off on pause, live on resume (session 90)",
+    check(
+      "capture edges: live on first samples, off on pause, live on resume (session 90)",
       JSON.stringify(captureEdges.filter((e) => e.sid === 90).map((e) => e.live)) === "[true,false,true]",
-      JSON.stringify(captureEdges));
+      JSON.stringify(captureEdges)
+    );
 
     // A microphone track that ends mid-take (device unplugged) reports not
     // live, and a later resume of that take never claims it is live again.
@@ -352,27 +375,36 @@ app.whenReady().then(async () => {
     start(win, 89);
     await waitForStatus(win, "recording");
     await win.webContents.executeJavaScript(
-      "window.__micTest.streams.at(-1).getAudioTracks()[0].dispatchEvent(new Event('ended'))");
+      "window.__micTest.streams.at(-1).getAudioTracks()[0].dispatchEvent(new Event('ended'))"
+    );
     win.webContents.send("record:pause-toggle");
     await waitForStatus(win, "paused");
     win.webContents.send("record:pause-toggle");
     await waitForStatus(win, "recording");
-    check("capture edges: an ended track reports not live and stays so on resume (session 89)",
+    check(
+      "capture edges: an ended track reports not live and stays so on resume (session 89)",
       JSON.stringify(captureEdges.map((e) => [e.sid, e.live])) === "[[89,true],[89,false],[89,false],[89,false]]",
-      JSON.stringify(captureEdges));
+      JSON.stringify(captureEdges)
+    );
     const endedCapture = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
     await endedCapture;
 
-    await win.webContents.executeJavaScript("window.__micTest.failSaved = true; window.__micTest.failDefault = true; window.__micTest.calls = []");
+    await win.webContents.executeJavaScript(
+      "window.__micTest.failSaved = true; window.__micTest.failDefault = true; window.__micTest.calls = []"
+    );
     const retryError = waitForMessage("record:error");
     start(win, 91, "missing-saved-device");
     const retryFailure = await retryError;
     const retryCalls = await win.webContents.executeJavaScript("window.__micTest.calls");
-    check("fallback failure reports once without a third attempt",
+    check(
+      "fallback failure reports once without a third attempt",
       retryFailure.sid === 91 && retryCalls.length === 2 && retryCalls[1] === "default",
-      JSON.stringify({ sid: retryFailure.sid, calls: retryCalls }));
-    await win.webContents.executeJavaScript("window.__micTest.failSaved = false; window.__micTest.failDefault = false; window.__micTest.calls = []");
+      JSON.stringify({ sid: retryFailure.sid, calls: retryCalls })
+    );
+    await win.webContents.executeJavaScript(
+      "window.__micTest.failSaved = false; window.__micTest.failDefault = false; window.__micTest.calls = []"
+    );
     micErrors.length = 0;
 
     const deferredSetup = await win.webContents.executeJavaScript(`(() => {
@@ -409,7 +441,7 @@ app.whenReady().then(async () => {
       return stream.getTracks()[0].readyState;
     })()`);
     check("late stream from superseded session is stopped", staleResult === "ended", staleResult);
-    check("stale completion leaves the current session usable", await cardStatus(win) === "recording");
+    check("stale completion leaves the current session usable", (await cardStatus(win)) === "recording");
     const staleCapture = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
     await staleCapture;
@@ -417,9 +449,7 @@ app.whenReady().then(async () => {
 
     start(win, 94, "late-missing-device");
     await sleep(40);
-    const rejectionPending = await win.webContents.executeJavaScript(
-      "window.__micTest.deferredGets.length === 2"
-    );
+    const rejectionPending = await win.webContents.executeJavaScript("window.__micTest.deferredGets.length === 2");
     check("old exact-device rejection is pending", rejectionPending);
     start(win, 95);
     await waitForStatus(win, "recording");
@@ -438,8 +468,7 @@ app.whenReady().then(async () => {
     })`);
     check(
       "late stale rejection does not retry the default microphone",
-      JSON.stringify(lateRejectState.calls) ===
-        JSON.stringify(["late-missing-device", "default"]),
+      JSON.stringify(lateRejectState.calls) === JSON.stringify(["late-missing-device", "default"]),
       JSON.stringify(lateRejectState.calls)
     );
     check(
@@ -484,7 +513,8 @@ app.whenReady().then(async () => {
     const routedStats = wavStats(routed.wav);
     check(
       "a track that ends mid-take is replaced once and the take keeps recording",
-      recoveredUi.status === "recording" && (await win.webContents.executeJavaScript("window.__micTest.calls.length")) === 2,
+      recoveredUi.status === "recording" &&
+        (await win.webContents.executeJavaScript("window.__micTest.calls.length")) === 2,
       JSON.stringify(recoveredUi)
     );
     check(
@@ -520,8 +550,7 @@ app.whenReady().then(async () => {
     const log = await win.webContents.executeJavaScript("window.__statusLog");
     check(
       "status shows starting before recording",
-      log.indexOf("starting") !== -1 &&
-        log.indexOf("recording") > log.indexOf("starting"),
+      log.indexOf("starting") !== -1 && log.indexOf("recording") > log.indexOf("starting"),
       `transitions=${JSON.stringify(log)}`
     );
 
@@ -547,7 +576,10 @@ app.whenReady().then(async () => {
     // (the card itself keeps saying "Listening…"), so watch for that.
     const capCaptureP = waitForMessage("audio:captured");
     let capturedBeforeStop = false;
-    capCaptureP.then(() => (capturedBeforeStop = true), () => {});
+    capCaptureP.then(
+      () => (capturedBeforeStop = true),
+      () => {}
+    );
     win.webContents.send("record:start", {
       sid: 210,
       deviceId: null,
@@ -590,12 +622,16 @@ app.whenReady().then(async () => {
     })`);
     check("the last minute says the take is stopping soon", warned.title === "Stopping soon…", warned.title);
     check("the last minute counts down to the cap", /^−0:(10|09|08)$/.test(warned.timer), warned.timer);
-    check("the countdown wears the accent", warned.flagged && warned.color === warned.accent,
-      `flag=${warned.flagged} color=${warned.color} accent=${warned.accent}`);
+    check(
+      "the countdown wears the accent",
+      warned.flagged && warned.color === warned.accent,
+      `flag=${warned.flagged} color=${warned.color} accent=${warned.accent}`
+    );
     // The recording state in both palettes (#348): the countdown and the
     // filled capture dot wear each palette's own accent, and the switch
     // happens mid-take without a reload.
-    const recordingColors = () => win.webContents.executeJavaScript(`({
+    const recordingColors = () =>
+      win.webContents.executeJavaScript(`({
       timer: getComputedStyle(document.getElementById("timer")).color,
       dot: getComputedStyle(document.getElementById("status-dot")).backgroundColor,
       glow: getComputedStyle(document.getElementById("status-dot")).boxShadow,
@@ -610,11 +646,15 @@ app.whenReady().then(async () => {
     }
     nativeTheme.themeSource = "dark";
     const glowRgb = (shadow) => (shadow.match(/rgba?\((\d+), (\d+), (\d+)/) || []).slice(1, 4).join(",");
-    check("the recording countdown and dot wear each palette's accent",
-      darkRec.timer === ACCENT.dark && darkRec.dot === ACCENT.dark &&
-        lightRec.timer === ACCENT.light && lightRec.dot === ACCENT.light &&
+    check(
+      "the recording countdown and dot wear each palette's accent",
+      darkRec.timer === ACCENT.dark &&
+        darkRec.dot === ACCENT.dark &&
+        lightRec.timer === ACCENT.light &&
+        lightRec.dot === ACCENT.light &&
         glowRgb(lightRec.glow) === ACCENT.light.match(/\d+/g).join(","),
-      JSON.stringify({ darkRec, lightRec, ACCENT }));
+      JSON.stringify({ darkRec, lightRec, ACCENT })
+    );
     win.webContents.send("record:stop");
     const warnCapture = await warnCaptureP;
     check("a warned take still delivers on stop", warnCapture.sid === 270);
@@ -622,19 +662,18 @@ app.whenReady().then(async () => {
       timer: document.getElementById("timer").textContent,
       flagged: document.getElementById("card").hasAttribute("data-cap-warning"),
     })`);
-    check("stopping restores the take's length on the timer", /^0:0\d$/.test(after.timer) && !after.flagged,
-      `timer=${after.timer} flag=${after.flagged}`);
+    check(
+      "stopping restores the take's length on the timer",
+      /^0:0\d$/.test(after.timer) && !after.flagged,
+      `timer=${after.timer} flag=${after.flagged}`
+    );
 
     // ---- Session 2: stop racing mic startup resolves as abandoned ----------
     const cancelled2P = waitForMessage("record:cancelled");
     start(win, 2);
     win.webContents.send("record:stop"); // lands while getUserMedia is pending
     const cancelled2 = await cancelled2P;
-    check(
-      "stop before mic-live resolves as an abandoned attempt",
-      cancelled2.sid === 2,
-      `sid=${cancelled2.sid}`
-    );
+    check("stop before mic-live resolves as an abandoned attempt", cancelled2.sid === 2, `sid=${cancelled2.sid}`);
 
     // ---- Session 3: the shared context records again after reuse -----------
     const t0 = Date.now();
@@ -655,8 +694,11 @@ app.whenReady().then(async () => {
     const cueLog = () =>
       // biome-ignore lint/suspicious/noTemplateCurlyInString: page code, evaluated in the overlay
       win.webContents.executeJavaScript("cueLog.map((c) => `${c.cue}:${c.sid}:${c.played}`)");
-    check("no record cue plays when sounds are off (the default)",
-      (await cueLog()).length === 0, JSON.stringify(await cueLog()));
+    check(
+      "no record cue plays when sounds are off (the default)",
+      (await cueLog()).length === 0,
+      JSON.stringify(await cueLog())
+    );
     const startWithSounds = (sid, volume = 0.5) =>
       win.webContents.send("record:start", {
         sid,
@@ -678,25 +720,37 @@ app.whenReady().then(async () => {
       cueEndFrame: Math.ceil(cuePlayer.active.endTime * audioContext.sampleRate),
       statuses: window.__statusLog,
     })`);
-    check("record cues: the start cue plays on the first samples", 
-      JSON.stringify(await cueLog()) === JSON.stringify(["start:341:true"]), JSON.stringify(await cueLog()));
-    check("record cues: the take begins after the start cue's last frame",
+    check(
+      "record cues: the start cue plays on the first samples",
+      JSON.stringify(await cueLog()) === JSON.stringify(["start:341:true"]),
+      JSON.stringify(await cueLog())
+    );
+    check(
+      "record cues: the take begins after the start cue's last frame",
       cueGuard.spent && cueGuard.until > cueGuard.cueEndFrame,
-      `guardUntil=${cueGuard.until} cueEnd=${cueGuard.cueEndFrame}`);
-    check("record cues: still starting before recording",
+      `guardUntil=${cueGuard.until} cueEnd=${cueGuard.cueEndFrame}`
+    );
+    check(
+      "record cues: still starting before recording",
       cueGuard.statuses.indexOf("starting") !== -1 &&
         cueGuard.statuses.indexOf("recording") > cueGuard.statuses.indexOf("starting"),
-      JSON.stringify(cueGuard.statuses));
+      JSON.stringify(cueGuard.statuses)
+    );
     await sleep(800);
     const cueCaptureP = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
     const cueStoppedAt = Date.now();
     const cueStats = wavStats((await cueCaptureP).wav);
-    check("record cues: the take with sounds on covers everything since Listening…",
+    check(
+      "record cues: the take with sounds on covers everything since Listening…",
       cueStats.seconds >= (cueStoppedAt - cueLiveAt) / 1000 - WAV_LAG_ALLOWANCE_SEC && cueStats.rms > 0.001,
-      `wav=${cueStats.seconds.toFixed(2)}s window=${((cueStoppedAt - cueLiveAt) / 1000).toFixed(2)}s rms=${cueStats.rms.toFixed(4)}`);
-    check("record cues: one start and one stop for a normal take",
-      JSON.stringify(await cueLog()) === JSON.stringify(["start:341:true", "stop:341:true"]), JSON.stringify(await cueLog()));
+      `wav=${cueStats.seconds.toFixed(2)}s window=${((cueStoppedAt - cueLiveAt) / 1000).toFixed(2)}s rms=${cueStats.rms.toFixed(4)}`
+    );
+    check(
+      "record cues: one start and one stop for a normal take",
+      JSON.stringify(await cueLog()) === JSON.stringify(["start:341:true", "stop:341:true"]),
+      JSON.stringify(await cueLog())
+    );
 
     // Stopped inside the start cue's window: nothing was kept, so the take is
     // abandoned, but the start the user heard is paired with a stop. The stop
@@ -716,11 +770,16 @@ app.whenReady().then(async () => {
     const guardCancelP = waitForMessage("record:cancelled");
     startWithSounds(342);
     const guardCancel = await guardCancelP;
-    const stoppedInGuard = await win.webContents.executeJavaScript("clearInterval(window.__stopInGuard), window.__stoppedInGuard");
-    check("record cues: a stop during the start cue is an abandoned attempt with a stop cue",
-      stoppedInGuard && guardCancel.sid === 342 &&
+    const stoppedInGuard = await win.webContents.executeJavaScript(
+      "clearInterval(window.__stopInGuard), window.__stoppedInGuard"
+    );
+    check(
+      "record cues: a stop during the start cue is an abandoned attempt with a stop cue",
+      stoppedInGuard &&
+        guardCancel.sid === 342 &&
         JSON.stringify(await cueLog()) === JSON.stringify(["start:342:true", "stop:342:true"]),
-      `inGuard=${stoppedInGuard} sid=${guardCancel.sid} cues=${JSON.stringify(await cueLog())}`);
+      `inGuard=${stoppedInGuard} sid=${guardCancel.sid} cues=${JSON.stringify(await cueLog())}`
+    );
 
     // Stop racing mic startup: no samples, so no cue at all.
     await win.webContents.executeJavaScript("cueLog.length = 0");
@@ -729,8 +788,11 @@ app.whenReady().then(async () => {
     win.webContents.send("record:stop");
     await raceCancelP;
     await sleep(200);
-    check("record cues: a stop before the mic is live plays nothing",
-      (await cueLog()).length === 0, JSON.stringify(await cueLog()));
+    check(
+      "record cues: a stop before the mic is live plays nothing",
+      (await cueLog()).length === 0,
+      JSON.stringify(await cueLog())
+    );
 
     // A failed start never sounds like success: only the error cue.
     await win.webContents.executeJavaScript("cueLog.length = 0; window.__micTest.failDefault = true");
@@ -739,8 +801,11 @@ app.whenReady().then(async () => {
     await cueErrorP;
     await win.webContents.executeJavaScript("window.__micTest.failDefault = false");
     micErrors.length = 0;
-    check("record cues: a failed mic start plays only the error cue",
-      JSON.stringify(await cueLog()) === JSON.stringify(["error:344:true"]), JSON.stringify(await cueLog()));
+    check(
+      "record cues: a failed mic start plays only the error cue",
+      JSON.stringify(await cueLog()) === JSON.stringify(["error:344:true"]),
+      JSON.stringify(await cueLog())
+    );
 
     // A broken audio output must never cost the take: oscillators that throw
     // play nothing, guard nothing, and the dictation still delivers.
@@ -757,12 +822,15 @@ app.whenReady().then(async () => {
     const brokenCaptureP = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
     const brokenStats = wavStats((await brokenCaptureP).wav);
-    await win.webContents.executeJavaScript(
-      "AudioContext.prototype.createOscillator = window.__realOscillator; ''");
-    check("record cues: a cue that cannot play guards nothing and the take still delivers",
-      brokenGuard === 0 && brokenStats.seconds > 0.3 && brokenStats.rms > 0.001 &&
+    await win.webContents.executeJavaScript("AudioContext.prototype.createOscillator = window.__realOscillator; ''");
+    check(
+      "record cues: a cue that cannot play guards nothing and the take still delivers",
+      brokenGuard === 0 &&
+        brokenStats.seconds > 0.3 &&
+        brokenStats.rms > 0.001 &&
         JSON.stringify(await cueLog()) === JSON.stringify(["start:345:false", "stop:345:false"]),
-      `guard=${brokenGuard} wav=${brokenStats.seconds.toFixed(2)}s rms=${brokenStats.rms.toFixed(4)} cues=${JSON.stringify(await cueLog())}`);
+      `guard=${brokenGuard} wav=${brokenStats.seconds.toFixed(2)}s rms=${brokenStats.rms.toFixed(4)} cues=${JSON.stringify(await cueLog())}`
+    );
     await win.webContents.executeJavaScript("cueLog.length = 0");
 
     // ---- Session 4/5: cancel mid-startup, then a full session again --------
@@ -795,9 +863,7 @@ app.whenReady().then(async () => {
       discardHotkey: "Ctrl+Alt+D",
     });
     await waitForStatus(win, "recording");
-    const discardTitle = await win.webContents.executeJavaScript(
-      `document.getElementById("cancel").title`
-    );
+    const discardTitle = await win.webContents.executeJavaScript(`document.getElementById("cancel").title`);
     check(
       "the ✕ key's tooltip names the discard hotkey",
       discardTitle === "Discard — nothing is typed (Ctrl+Alt+D)",
@@ -849,7 +915,8 @@ app.whenReady().then(async () => {
     // copy in overlay.js). The bars are thinner than two pixels, so every
     // pixel is anti-aliased: take the most opaque one, whose un-premultiplied
     // colour is the fill to within rounding.
-    const wavePaint = () => win.webContents.executeJavaScript(`(() => {
+    const wavePaint = () =>
+      win.webContents.executeJavaScript(`(() => {
       const c = document.getElementById("meter");
       const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
       let best = -1;
@@ -882,9 +949,11 @@ app.whenReady().then(async () => {
       if (isAccent(backWave, "dark")) break;
       await sleep(20);
     }
-    check("the waveform is drawn in each palette's accent, and recolours when the scheme flips",
+    check(
+      "the waveform is drawn in each palette's accent, and recolours when the scheme flips",
       isAccent(darkWave, "dark") && isAccent(lightWave, "light") && isAccent(backWave, "dark"),
-      JSON.stringify({ darkWave, lightWave, backWave, ACCENT }));
+      JSON.stringify({ darkWave, lightWave, backWave, ACCENT })
+    );
     // Lower bound only: it is what detects a frozen rAF loop. An upper bound
     // would trip on descheduled CI runners (see WAV_LAG_ALLOWANCE_SEC above)
     // without catching anything the lower bound doesn't.
@@ -899,16 +968,10 @@ app.whenReady().then(async () => {
     const pausedUi = await uiState();
     check(
       "paused key shows the resume glyph and latches aria-pressed",
-      pausedUi.resumeDisplay === "block" &&
-        pausedUi.pauseDisplay === "none" &&
-        pausedUi.ariaPressed === "true",
+      pausedUi.resumeDisplay === "block" && pausedUi.pauseDisplay === "none" && pausedUi.ariaPressed === "true",
       `resume=${pausedUi.resumeDisplay} pause=${pausedUi.pauseDisplay} aria-pressed=${pausedUi.ariaPressed}`
     );
-    check(
-      "paused hint fits two lines with font headroom",
-      fitsTwoLines(pausedUi),
-      fitDetail(pausedUi)
-    );
+    check("paused hint fits two lines with font headroom", fitsTwoLines(pausedUi), fitDetail(pausedUi));
     check(
       "paused hint takes the detail line (data-detail set)",
       // Visible, whatever box it uses (the line clamp computes to flow-root).
@@ -923,17 +986,12 @@ app.whenReady().then(async () => {
     // say so (it relabels to "Dismiss" only once that stops being true).
     check(
       "discard key promises Discard while a take is live",
-      pausedUi.cancelTitle === "Discard — nothing is typed" &&
-        pausedUi.cancelAria === "Discard dictation",
+      pausedUi.cancelTitle === "Discard — nothing is typed" && pausedUi.cancelAria === "Discard dictation",
       `title=${JSON.stringify(pausedUi.cancelTitle)} aria=${JSON.stringify(pausedUi.cancelAria)}`
     );
     await sleep(600);
     const wave2 = await waveColumns();
-    check(
-      "waveform holds while paused",
-      wave2 === wave1,
-      `columns grew ${wave2 - wave1} across a 600ms pause`
-    );
+    check("waveform holds while paused", wave2 === wave1, `columns grew ${wave2 - wave1} across a 600ms pause`);
     win.webContents.send("record:pause-toggle");
     const resumedAt6 = await waitForStatus(win, "recording");
     // Resume must clear the latch and the detail line in lockstep — a
@@ -975,14 +1033,8 @@ app.whenReady().then(async () => {
       `wav=${stats6.seconds.toFixed(2)}s, ui-live window=${live6.toFixed(2)}s, ` +
         `paused=${paused6.toFixed(2)}s, allowance=${WAV_LAG_ALLOWANCE_SEC}s`
     );
-    const timer6 = await win.webContents.executeJavaScript(
-      `document.getElementById("timer").textContent`
-    );
-    check(
-      "timer counts captured audio only",
-      timer6 === "0:00" || timer6 === "0:01",
-      `timer=${timer6}`
-    );
+    const timer6 = await win.webContents.executeJavaScript(`document.getElementById("timer").textContent`);
+    check("timer counts captured audio only", timer6 === "0:00" || timer6 === "0:01", `timer=${timer6}`);
 
     // ---- Dismissing during delivery only hides the overlay -----------------
     win.webContents.send("pipeline:status", { status: "delivering" });
@@ -1059,16 +1111,34 @@ app.whenReady().then(async () => {
     );
     win.webContents.send("pipeline:status", {
       status: "done",
-      detail: { preview: "raw text", method: "clipboard", note: "Paste with Ctrl+V", incomplete: true, rawReason: "cleanup-downloading" },
+      detail: {
+        preview: "raw text",
+        method: "clipboard",
+        note: "Paste with Ctrl+V",
+        incomplete: true,
+        rawReason: "cleanup-downloading",
+      },
     });
     await waitForStatus(win, "done");
-    const rawNotice = await win.webContents.executeJavaScript('({ reason: document.getElementById("raw-reason").textContent, visible: !document.getElementById("raw-reason").hidden, detail: document.getElementById("detail-text").textContent, title: document.getElementById("status-text").textContent })');
-    check("raw cleanup-download reason coexists with paste guidance and incomplete status",
-      rawNotice.visible && /still downloading/.test(rawNotice.reason) && rawNotice.detail === "Paste with Ctrl+V" && /incomplete/.test(rawNotice.title),
-      JSON.stringify(rawNotice));
+    const rawNotice = await win.webContents.executeJavaScript(
+      '({ reason: document.getElementById("raw-reason").textContent, visible: !document.getElementById("raw-reason").hidden, detail: document.getElementById("detail-text").textContent, title: document.getElementById("status-text").textContent })'
+    );
+    check(
+      "raw cleanup-download reason coexists with paste guidance and incomplete status",
+      rawNotice.visible &&
+        /still downloading/.test(rawNotice.reason) &&
+        rawNotice.detail === "Paste with Ctrl+V" &&
+        /incomplete/.test(rawNotice.title),
+      JSON.stringify(rawNotice)
+    );
     if (process.env.EARHEART_WIZARD_SCREENSHOTS) {
-      await win.webContents.executeJavaScript("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
-      require("node:fs").writeFileSync(require("node:path").join(process.env.EARHEART_WIZARD_SCREENSHOTS, "overlay-raw-cleanup.png"), (await win.webContents.capturePage()).toPNG());
+      await win.webContents.executeJavaScript(
+        "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+      );
+      require("node:fs").writeFileSync(
+        require("node:path").join(process.env.EARHEART_WIZARD_SCREENSHOTS, "overlay-raw-cleanup.png"),
+        (await win.webContents.capturePage()).toPNG()
+      );
     }
     // A paste held back because another app took the clipboard over (#291):
     // nothing was pasted OR copied, so the card must say neither.
@@ -1078,13 +1148,20 @@ app.whenReady().then(async () => {
     });
     await waitForStatus(win, "done");
     await waitFor(
-      () => win.webContents.executeJavaScript('document.getElementById("status-text").textContent.startsWith("Not pasted")'),
+      () =>
+        win.webContents.executeJavaScript(
+          'document.getElementById("status-text").textContent.startsWith("Not pasted")'
+        ),
       "the held-back paste never showed its title"
     );
-    const heldBack = await win.webContents.executeJavaScript('({ title: document.getElementById("status-text").textContent, detail: document.getElementById("detail-text").textContent })');
-    check("a paste held back by a clipboard change says it wasn't pasted or copied",
+    const heldBack = await win.webContents.executeJavaScript(
+      '({ title: document.getElementById("status-text").textContent, detail: document.getElementById("detail-text").textContent })'
+    );
+    check(
+      "a paste held back by a clipboard change says it wasn't pasted or copied",
       heldBack.title === "Not pasted — the clipboard changed" && heldBack.detail === "Copy it from the tray menu",
-      JSON.stringify(heldBack));
+      JSON.stringify(heldBack)
+    );
     // An interrupted dictation says so where the delivery title goes: the
     // notification is gone seconds later, this is what stays on screen.
     win.webContents.send("pipeline:status", {
@@ -1105,9 +1182,7 @@ app.whenReady().then(async () => {
       detail: { preview: "staged preview", method: "paste" },
     });
     await waitForStatus(win, "done");
-    const wholeTitle = await win.webContents.executeJavaScript(
-      `document.getElementById("status-text").textContent`
-    );
+    const wholeTitle = await win.webContents.executeJavaScript(`document.getElementById("status-text").textContent`);
     check(
       "a complete dictation keeps the plain delivery title",
       wholeTitle === "Pasted",
@@ -1193,7 +1268,10 @@ app.whenReady().then(async () => {
     await waitFor(() => takeUi().then((t) => t.visible), "the take row didn't come back");
     win.webContents.send("pipeline:status", { status: "error", detail: { message: "paste tool missing" } });
     await waitFor(
-      () => win.webContents.executeJavaScript('document.getElementById("detail-text").textContent === "paste tool missing"'),
+      () =>
+        win.webContents.executeJavaScript(
+          'document.getElementById("detail-text").textContent === "paste tool missing"'
+        ),
       "the plain error never showed"
     );
     check("an error with nothing held offers no retry", !(await takeUi()).visible);
@@ -1245,10 +1323,7 @@ app.whenReady().then(async () => {
     // The canvas fills the strip and the strip stays 32px, whatever the
     // detail line is doing (AC: the detail fix must not move its siblings).
     const meterFillsWave = (g) =>
-      g.wave.height === 32 &&
-      ["top", "bottom", "left", "right"].every(
-        (k) => Math.abs(g.meter[k] - g.wave[k]) <= 0.5
-      );
+      g.wave.height === 32 && ["top", "bottom", "left", "right"].every((k) => Math.abs(g.meter[k] - g.wave[k]) <= 0.5);
     const stageDone = async (preview) => {
       win.webContents.send("pipeline:status", {
         status: "done",
@@ -1283,8 +1358,7 @@ app.whenReady().then(async () => {
     const oneLine = await stageDone("staged preview");
     check(
       "a one-line detail is vertically centred in the wave strip",
-      oneLine.lineCount === 1 &&
-        Math.abs(centerOf(oneLine.detail) - centerOf(oneLine.wave)) <= 1,
+      oneLine.lineCount === 1 && Math.abs(centerOf(oneLine.detail) - centerOf(oneLine.wave)) <= 1,
       fmt(oneLine)
     );
     check(
@@ -1348,8 +1422,7 @@ app.whenReady().then(async () => {
     );
     check(
       "a two-line detail is vertically centred in the wave strip",
-      twoLine.lineCount === 2 &&
-        Math.abs(centerOf(twoLine.detail) - centerOf(twoLine.wave)) <= 1,
+      twoLine.lineCount === 2 && Math.abs(centerOf(twoLine.detail) - centerOf(twoLine.wave)) <= 1,
       fmt(twoLine)
     );
     check(
@@ -1495,15 +1568,12 @@ app.whenReady().then(async () => {
     const whatsNewPrompt = await promptState();
     check(
       "the what's-new card names the version it just installed",
-      whatsNewPrompt.title === "What's new in Earheart 9.9.9" &&
-        whatsNewPrompt.notes[0] === "Tell people what's new",
+      whatsNewPrompt.title === "What's new in Earheart 9.9.9" && whatsNewPrompt.notes[0] === "Tell people what's new",
       `title=${JSON.stringify(whatsNewPrompt.title)} notes=${JSON.stringify(whatsNewPrompt.notes)}`
     );
     check(
       "the what's-new card offers one way out and no reminder exits",
-      whatsNewPrompt.action === "Got it" &&
-        whatsNewPrompt.outsHidden === true &&
-        whatsNewPrompt.noteHidden === true,
+      whatsNewPrompt.action === "Got it" && whatsNewPrompt.outsHidden === true && whatsNewPrompt.noteHidden === true,
       `action=${JSON.stringify(whatsNewPrompt.action)} outsHidden=${whatsNewPrompt.outsHidden}`
     );
     win.webContents.send("updates:prompt", null);
@@ -1518,7 +1588,7 @@ app.whenReady().then(async () => {
     windows.destroyOverlay();
     app.exit(0);
   } catch (err) {
-    console.error("[overlay-smoke] failed:", (err?.message) || err);
+    console.error("[overlay-smoke] failed:", err?.message || err);
     app.exit(1);
   }
 });

@@ -138,7 +138,9 @@ function cancel() {
 
 function register(accelerator) {
   try {
-    return globalShortcut.register(accelerator, () => { begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`)); })
+    return globalShortcut.register(accelerator, () => {
+      begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
+    })
       ? { ok: true }
       : { ok: false, error: t("hotkey.registerFailed", { key: prettyHotkey(accelerator), hint: registrationHint() }) };
   } catch (err) {
@@ -226,4 +228,17 @@ function capabilities() {
   return { capture: platform.captureSupport(), apply: platform.fingerprintSupport() };
 }
 
-module.exports = { init, transform, paste, isRecording: () => session?.isRecording() ?? false, begin, cancel, applyHotkey, suspend, getHotkeyStatus, getAccelerator, capabilities, commandConfig };
+module.exports = {
+  init,
+  transform,
+  paste,
+  isRecording: () => session?.isRecording() ?? false,
+  begin,
+  cancel,
+  applyHotkey,
+  suspend,
+  getHotkeyStatus,
+  getAccelerator,
+  capabilities,
+  commandConfig,
+};

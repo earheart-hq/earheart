@@ -27,7 +27,8 @@ function pageIds(html, page) {
   const ids = new Map();
   for (const m of html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*?\sid="([^"]+)"/g)) {
     const [, tag, id] = m;
-    if (ids.has(id) && ids.get(id) !== tag) throw new Error(`${page}: id "${id}" is on both <${ids.get(id)}> and <${tag}>`);
+    if (ids.has(id) && ids.get(id) !== tag)
+      throw new Error(`${page}: id "${id}" is on both <${ids.get(id)}> and <${tag}>`);
     ids.set(id, tag);
   }
   return ids;

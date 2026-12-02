@@ -12,8 +12,7 @@
 // it the way they used to stub window.confirm. choiceDialog (below) is the
 // same dialog with more than two answers.
 ((root) => {
-  const label = (key, fallback) =>
-    (typeof i18n !== "undefined" && i18n.t ? i18n.t(key) : fallback);
+  const label = (key, fallback) => (typeof i18n !== "undefined" && i18n.t ? i18n.t(key) : fallback);
 
   root.confirmDialog = function confirmDialog(message, { confirmLabel, danger = false } = {}) {
     const doc = root.document;
@@ -46,17 +45,26 @@
     return new Promise((resolve) => {
       let answer = false;
       cancel.addEventListener("click", () => dialog.close());
-      ok.addEventListener("click", () => { answer = true; dialog.close(); });
+      ok.addEventListener("click", () => {
+        answer = true;
+        dialog.close();
+      });
       // A click on the backdrop lands on the <dialog> itself.
-      dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
       // Escape fires "cancel" and then "close", so it resolves false too.
-      dialog.addEventListener("close", () => {
-        dialog.remove();
-        if (opener?.isConnected && typeof opener.focus === "function") {
-          opener.focus({ preventScroll: true });
-        }
-        resolve(answer);
-      }, { once: true });
+      dialog.addEventListener(
+        "close",
+        () => {
+          dialog.remove();
+          if (opener?.isConnected && typeof opener.focus === "function") {
+            opener.focus({ preventScroll: true });
+          }
+          resolve(answer);
+        },
+        { once: true }
+      );
       dialog.showModal();
       // Destructive questions start on Cancel, so Enter can't delete by accident.
       (danger ? cancel : ok).focus();
@@ -102,16 +110,25 @@
     return new Promise((resolve) => {
       let answer = null;
       buttons.forEach((button, index) => {
-        button.addEventListener("click", () => { answer = choices[index].value; dialog.close(); });
+        button.addEventListener("click", () => {
+          answer = choices[index].value;
+          dialog.close();
+        });
       });
-      dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-      dialog.addEventListener("close", () => {
-        dialog.remove();
-        if (opener?.isConnected && typeof opener.focus === "function") {
-          opener.focus({ preventScroll: true });
-        }
-        resolve(answer);
-      }, { once: true });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+      dialog.addEventListener(
+        "close",
+        () => {
+          dialog.remove();
+          if (opener?.isConnected && typeof opener.focus === "function") {
+            opener.focus({ preventScroll: true });
+          }
+          resolve(answer);
+        },
+        { once: true }
+      );
       dialog.showModal();
       buttons[0]?.focus();
     });

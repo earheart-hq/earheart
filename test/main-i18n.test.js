@@ -47,8 +47,16 @@ function loadHotkeys() {
 test("describeError: our own coded cleanup failures are keyed; their messages alone are not", () => {
   assert.strictEqual(describeError(cleanupError("CLEANUP_EMPTY")), catalogs.en["error.cleanupEmpty"]);
   assert.strictEqual(describeError(cleanupError("CLEANUP_RUNAWAY")), catalogs.en["error.cleanupRunaway"]);
-  assert.strictEqual(describeError(cleanupError("CLEANUP_EMPTY")), CLEAN_EMPTY_MESSAGE, "English is unchanged, byte for byte");
-  assert.strictEqual(describeError(cleanupError("CLEANUP_RUNAWAY")), CLEAN_RUNAWAY_MESSAGE, "English is unchanged, byte for byte");
+  assert.strictEqual(
+    describeError(cleanupError("CLEANUP_EMPTY")),
+    CLEAN_EMPTY_MESSAGE,
+    "English is unchanged, byte for byte"
+  );
+  assert.strictEqual(
+    describeError(cleanupError("CLEANUP_RUNAWAY")),
+    CLEAN_RUNAWAY_MESSAGE,
+    "English is unchanged, byte for byte"
+  );
   // By code, never by message: the same words without the code are someone else's.
   assert.strictEqual(describeError(new Error(CLEAN_EMPTY_MESSAGE)), catalogs.en["error.generic"]);
   assert.strictEqual(describeError(new Error(CLEAN_RUNAWAY_MESSAGE)), catalogs.en["error.generic"]);
@@ -60,8 +68,15 @@ test("describeError: our own coded cleanup failures are keyed; their messages al
 });
 
 test("describeError: a cleanup turn that doesn't fit keeps its English text and numbers, and only those", () => {
-  for (const args of [[5000, 4096], [17000, 16384, 16500]]) {
-    assert.strictEqual(describeError(cleanBudgetError(...args)), cleanBudgetMessage(...args), "English is unchanged, byte for byte");
+  for (const args of [
+    [5000, 4096],
+    [17000, 16384, 16500],
+  ]) {
+    assert.strictEqual(
+      describeError(cleanBudgetError(...args)),
+      cleanBudgetMessage(...args),
+      "English is unchanged, byte for byte"
+    );
   }
   assert.strictEqual(
     describeError(new Error(cleanBudgetMessage(5000, 4096))),
@@ -93,10 +108,7 @@ test("Romanian: hotkey errors and warnings name slots and hints in the UI langua
   const clash = hotkeys.commandHotkeyClash({ hotkey: "Alt+F9" }, "Alt+F9");
   assert.match(clash, /este deja folosită de scurtătura de înregistrare/);
   assert.doesNotMatch(clash, /already used|hotkey/);
-  assert.strictEqual(
-    hotkeys.commandHotkeyNotice({ enterToStop: true }, "Enter"),
-    draftRo["hotkey.enterToStopSkipped"]
-  );
+  assert.strictEqual(hotkeys.commandHotkeyNotice({ enterToStop: true }, "Enter"), draftRo["hotkey.enterToStopSkipped"]);
   assert.strictEqual(registrationHint("linux", false), draftRo["hotkey.hint.inUse"]);
   assert.match(registrationHint("linux", true), /Wayland/);
   assert.doesNotMatch(registrationHint("linux", true), /already/);

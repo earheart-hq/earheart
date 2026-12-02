@@ -58,7 +58,9 @@ function hasTerm(text, term) {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "u").test(text);
 }
-function sha256(text) { return createHash("sha256").update(text).digest("hex"); }
+function sha256(text) {
+  return createHash("sha256").update(text).digest("hex");
+}
 export function summarize(rows, terms = dictionary) {
   const targets = rows.filter((row) => row.expected);
   const controls = rows.filter((row) => !row.expected);
@@ -86,7 +88,8 @@ async function main(modelPath, out) {
     const cfg = resolveCleanup({ ...DEFAULTS.cleanup, style: "clean", dictionary: words });
     const started = performance.now();
     const result = await session.promptWithMeta(cleanupUserTurn(cfg.systemPrompt, input), {
-      ...cleanupSamplingOptions(cfg.sampling), seed: 17,
+      ...cleanupSamplingOptions(cfg.sampling),
+      seed: 17,
       maxTokens: cleanMaxTokens(model.tokenize(input).length, cfg.outputRatio),
     });
     if (result.stopReason === "maxTokens") throw new Error("Evaluation exhausted output budget");
@@ -96,7 +99,11 @@ async function main(modelPath, out) {
     await clean("Check the parser and run the tests.", []);
     // Alternate order to avoid consistently charging one arm for machine drift.
     const everything = [...cases.map((c) => [...c, "core"]), ...packControls.map((c) => [...c, "pack"])];
-    const orders = [["baseline", "remembered", "packs"], ["remembered", "packs", "baseline"], ["packs", "baseline", "remembered"]];
+    const orders = [
+      ["baseline", "remembered", "packs"],
+      ["remembered", "packs", "baseline"],
+      ["packs", "baseline", "remembered"],
+    ];
     for (const [index, [input, expected, set]] of everything.entries()) {
       for (const arm of orders[index % 3]) {
         const result = await clean(input, armTerms(arm));
@@ -107,25 +114,53 @@ async function main(modelPath, out) {
     const hash = createHash("sha256");
     for await (const chunk of fs.createReadStream(modelPath)) hash.update(chunk);
     const report = {
-      modelSha256: hash.digest("hex"), cpu: os.cpus()[0].model, backend: "cpu", seed: 17,
-      style: "clean", dictionary,
+      modelSha256: hash.digest("hex"),
+      cpu: os.cpus()[0].model,
+      backend: "cpu",
+      seed: 17,
+      style: "clean",
+      dictionary,
       // What a rerun must match to be comparable: the exact prompt each arm sent.
-      promptSha256: Object.fromEntries(["baseline", "remembered", "packs"].map((arm) => [arm,
-        sha256(resolveCleanup({ ...DEFAULTS.cleanup, style: "clean", dictionary: armTerms(arm) }).systemPrompt)])),
+      promptSha256: Object.fromEntries(
+        ["baseline", "remembered", "packs"].map((arm) => [
+          arm,
+          sha256(resolveCleanup({ ...DEFAULTS.cleanup, style: "clean", dictionary: armTerms(arm) }).systemPrompt),
+        ])
+      ),
       packsTermCount: armTerms("packs").length,
       // baseline and remembered cover the original 18 prompts, as before.
-      baseline: summarize(rows.filter((row) => row.arm === "baseline" && row.set === "core"), armTerms("remembered")),
+      baseline: summarize(
+        rows.filter((row) => row.arm === "baseline" && row.set === "core"),
+        armTerms("remembered")
+      ),
       remembered: summarize(rows.filter((row) => row.arm === "remembered" && row.set === "core")),
       // The large-dictionary arm over the 18 prompts and the pack controls.
-      packs: summarize(rows.filter((row) => row.arm === "packs"), armTerms("packs")),
-      packsOnCore: summarize(rows.filter((row) => row.arm === "packs" && row.set === "core"), armTerms("packs")),
+      packs: summarize(
+        rows.filter((row) => row.arm === "packs"),
+        armTerms("packs")
+      ),
+      packsOnCore: summarize(
+        rows.filter((row) => row.arm === "packs" && row.set === "core"),
+        armTerms("packs")
+      ),
       rows,
     };
     fs.writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
     console.log(JSON.stringify({ baseline: report.baseline, remembered: report.remembered, packs: report.packs }));
-    if (report.packs.falseSubstitutions > 0) { console.error("Large dictionary forced a term in: lower the caps or tighten the directive."); process.exitCode = 2; }
-  } finally { session.dispose(); await context.dispose(); await model.dispose(); await llama.dispose(); }
+    if (report.packs.falseSubstitutions > 0) {
+      console.error("Large dictionary forced a term in: lower the caps or tighten the directive.");
+      process.exitCode = 2;
+    }
+  } finally {
+    session.dispose();
+    await context.dispose();
+    await model.dispose();
+    await llama.dispose();
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv[2], process.argv[3]).catch((err) => { console.error(err); process.exitCode = 1; });
+  main(process.argv[2], process.argv[3]).catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

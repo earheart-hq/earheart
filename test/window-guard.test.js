@@ -46,7 +46,10 @@ test("disableSpellchecker turns the session's spellchecker off and clears its la
     setSpellCheckerEnabled: (on) => calls.push(["enabled", on]),
     setSpellCheckerLanguages: (langs) => calls.push(["languages", langs]),
   });
-  assert.deepStrictEqual(calls, [["enabled", false], ["languages", []]]);
+  assert.deepStrictEqual(calls, [
+    ["enabled", false],
+    ["languages", []],
+  ]);
 });
 
 test("disableSpellchecker survives a platform where languages can't be set (macOS)", () => {
@@ -64,7 +67,14 @@ const RENDERER = path.join(__dirname, "..", "renderer");
 const page = (name) => pathToFileURL(path.join(RENDERER, name)).href;
 
 test("isAppPage accepts the three renderer pages, with or without a query", () => {
-  for (const name of ["overlay.html", "settings.html", "wizard.html", "correction.html", "palette.html", "command.html"]) {
+  for (const name of [
+    "overlay.html",
+    "settings.html",
+    "wizard.html",
+    "correction.html",
+    "palette.html",
+    "command.html",
+  ]) {
     assert.ok(isAppPage(page(name)), name);
   }
   assert.ok(isAppPage(`${page("settings.html")}?wizard=1`));
@@ -169,7 +179,13 @@ function fakeWebContents() {
 }
 
 function navEvent(props) {
-  return { ...props, prevented: false, preventDefault() { this.prevented = true; } };
+  return {
+    ...props,
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    },
+  };
 }
 
 test("guardNavigation refuses leaving the page, popups and webviews", () => {
@@ -187,7 +203,10 @@ test("guardNavigation refuses leaving the page, popups and webviews", () => {
   const webview = navEvent({});
   wc.handlers["will-attach-webview"](webview);
   assert.ok(webview.prevented, "a <webview> must not attach");
-  assert.deepStrictEqual(blocked.map(([what]) => what), ["navigation", "navigation", "navigation", "window.open", "webview"]);
+  assert.deepStrictEqual(
+    blocked.map(([what]) => what),
+    ["navigation", "navigation", "navigation", "window.open", "webview"]
+  );
 });
 
 test("guardNavigation lets same-document navigation through", () => {

@@ -110,7 +110,8 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const salvaged = [0, ...[...cuts].sort((a, b) => a - b), frames];
   if (salvageChunks.length) {
     for (let i = 1; i < salvaged.length; i++) {
-      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], { maxSec, minPauseSec, ...shape })) cuts.add(cut);
+      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], { maxSec, minPauseSec, ...shape }))
+        cuts.add(cut);
     }
   }
   const edges = [0, ...[...cuts].sort((a, b) => a - b), frames];
@@ -139,7 +140,12 @@ const PCM16_SCALE = 32768;
 function takeSamples(wav) {
   const { pcm, channels, sampleRate } = wavPcm16(wav);
   if (channels === 1) {
-    return { samples: pcm, sampleRate, quietRms: QUIET_RMS * PCM16_SCALE, floats: (from, to) => pcm16ToFloat32(pcm, from, to) };
+    return {
+      samples: pcm,
+      sampleRate,
+      quietRms: QUIET_RMS * PCM16_SCALE,
+      floats: (from, to) => pcm16ToFloat32(pcm, from, to),
+    };
   }
   const { samples } = wavToFloat32(wav);
   return { samples, sampleRate, quietRms: QUIET_RMS, floats: (from, to) => samples.subarray(from, to) };
@@ -322,10 +328,7 @@ async function transcribeChunked(
       const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
       const needsSoundCheck = minSoundSec > 0;
       const needsSqueeze = Number.isFinite(keepPauseSec);
-      const merged =
-        needsSoundCheck || needsSqueeze
-          ? mergedRuns(pieceSamples, rate, { minSoundSec })
-          : null;
+      const merged = needsSoundCheck || needsSqueeze ? mergedRuns(pieceSamples, rate, { minSoundSec }) : null;
       // Nothing a word could be made of — only noise, or silence: the model
       // would invent a word from it ("A", "You"), so it is not decoded at all.
       // The speech probe has the last say, so a low-gain voice that never

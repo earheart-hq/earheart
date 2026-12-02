@@ -10,8 +10,14 @@ const { decodeArgs } = require("./helpers/powershell");
 
 test("osascript and PowerShell are run by absolute path", () => {
   assert.strictEqual(OSASCRIPT, "/usr/bin/osascript");
-  assert.strictEqual(powershellPath({ SystemRoot: "D:\\WINNT" }), "D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-  assert.strictEqual(powershellPath({ windir: "C:\\Windows" }), "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+  assert.strictEqual(
+    powershellPath({ SystemRoot: "D:\\WINNT" }),
+    "D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  );
+  assert.strictEqual(
+    powershellPath({ windir: "C:\\Windows" }),
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  );
   // A scrubbed environment still gets the system copy, never a PATH lookup.
   assert.strictEqual(powershellPath({}), "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
 });

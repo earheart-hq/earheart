@@ -104,7 +104,11 @@ test("every cleanup call in main/ passes the max dictation length", () => {
     calls += [...text.matchAll(ENTRY)].length;
     for (const m of missingLimits(text)) missing.push(`${path.relative(MAIN, file)}:${m.line} ${m.ref}`);
   }
-  assert.deepStrictEqual(missing, [], "pass cleanupLimits() (main/dictation/cleanup-readiness.js) or { maxRecordingSeconds }");
+  assert.deepStrictEqual(
+    missing,
+    [],
+    "pass cleanupLimits() (main/dictation/cleanup-readiness.js) or { maxRecordingSeconds }"
+  );
   // The guard is live: the pipeline's and IPC's cleanup calls are all seen.
   assert.ok(calls >= 5, `expected the known cleanup call sites, saw ${calls}`);
 });
@@ -118,7 +122,8 @@ test("the cleanup entry points are reached only through route and engines", () =
     const text = fs.readFileSync(file, "utf8");
     for (const [, lhs, spec] of text.matchAll(imports)) {
       const name = spec.includes("route") ? "route" : "engines";
-      if (!new RegExp(`^\\s*const ${name}\\s*=\\s*$`).test(lhs)) odd.push(`${path.relative(MAIN, file)}: ${lhs.trim()} ${spec}`);
+      if (!new RegExp(`^\\s*const ${name}\\s*=\\s*$`).test(lhs))
+        odd.push(`${path.relative(MAIN, file)}: ${lhs.trim()} ${spec}`);
     }
   }
   assert.deepStrictEqual(odd, []);
@@ -127,13 +132,22 @@ test("the cleanup entry points are reached only through route and engines", () =
 test("the contract flags a bare reference and a call that drops the limit", () => {
   // The two shapes that would regress silently: the live preview's injected
   // dependency (#204 plan review) and a new call without options.
-  assert.deepStrictEqual(missingLimits("deps({ runCleanup: route.clean });").map((m) => m.ref), ["route.clean"]);
-  assert.deepStrictEqual(missingLimits("await route.clean(raw, cfg, signal);").map((m) => m.ref), ["route.clean"]);
-  assert.deepStrictEqual(missingLimits("engines.primeCleanup(cfg, prefix).catch(() => {});").map((m) => m.ref), ["engines.primeCleanup"]);
+  assert.deepStrictEqual(
+    missingLimits("deps({ runCleanup: route.clean });").map((m) => m.ref),
+    ["route.clean"]
+  );
+  assert.deepStrictEqual(
+    missingLimits("await route.clean(raw, cfg, signal);").map((m) => m.ref),
+    ["route.clean"]
+  );
+  assert.deepStrictEqual(
+    missingLimits("engines.primeCleanup(cfg, prefix).catch(() => {});").map((m) => m.ref),
+    ["engines.primeCleanup"]
+  );
   assert.deepStrictEqual(missingLimits("route.clean(raw, cfg, signal, { ...cleanupLimits(), onProgress });"), []);
   assert.deepStrictEqual(missingLimits("route.clean(s, cfg, undefined, {\n  maxRecordingSeconds: 1,\n});"), []);
   assert.deepStrictEqual(missingLimits("engines.ensureCleanup(id, cleanupLimits());"), []);
-  assert.deepStrictEqual(missingLimits("engines.primeCleanup(cfg, \"\", cleanupLimits());"), []);
+  assert.deepStrictEqual(missingLimits('engines.primeCleanup(cfg, "", cleanupLimits());'), []);
 });
 
 test("the contract reads the options argument, not just any text in the call", () => {
@@ -147,7 +161,7 @@ test("the contract reads the options argument, not just any text in the call", (
   assert.deepStrictEqual(refs("route.clean(raw, cfg, signal, // maxRecordingSeconds\n);"), ["route.clean"]);
   assert.deepStrictEqual(refs("route.clean(raw, cfg, signal, { label: 'maxRecordingSeconds' });"), ["route.clean"]);
   // Brackets and commas inside strings, templates and nested calls don't count.
-  assert.deepStrictEqual(refs("route.clean(\"(\", cfg, signal, { maxRecordingSeconds: 900 });"), []);
+  assert.deepStrictEqual(refs('route.clean("(", cfg, signal, { maxRecordingSeconds: 900 });'), []);
   assert.deepStrictEqual(refs("route.clean(`a, (${x}`, f(a, b), [s, t], { ...cleanupLimits() });"), []);
   assert.deepStrictEqual(refs("route.clean('it\\'s (', cfg, signal, cleanupLimits());"), []);
 });

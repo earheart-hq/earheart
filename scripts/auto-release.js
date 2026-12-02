@@ -39,9 +39,9 @@ function markerFromText(text) {
 }
 
 function releaseState(changelog) {
-  const markersByEntry = releaseNotes.parseChangelog(changelog).map((entry) =>
-    entry.items.map((item) => markerFromText(item.text)).filter((number) => number !== null),
-  );
+  const markersByEntry = releaseNotes
+    .parseChangelog(changelog)
+    .map((entry) => entry.items.map((item) => markerFromText(item.text)).filter((number) => number !== null));
   return {
     boundaryNumbers: markersByEntry[0] || [],
     released: new Set(markersByEntry.flat()),
@@ -68,9 +68,7 @@ function titleAtMerge(pr) {
   const firstRename = pr.events
     .filter(
       (event) =>
-        event?.event === "renamed" &&
-        Date.parse(event.created_at) > mergedAt &&
-        typeof event.rename?.from === "string",
+        event?.event === "renamed" && Date.parse(event.created_at) > mergedAt && typeof event.rename?.from === "string"
     )
     .sort((left, right) => Date.parse(left.created_at) - Date.parse(right.created_at))[0];
   return firstRename ? firstRename.rename.from : pr.title;
@@ -100,9 +98,7 @@ function pendingCandidates({ prs, changelog }) {
 
   return {
     boundary: { number: boundary.number, mergedAt: boundary.mergedAt },
-    candidates: merged.filter(
-      (pr) => compareMergeOrder(pr, boundary) > 0 && !released.has(pr.number),
-    ),
+    candidates: merged.filter((pr) => compareMergeOrder(pr, boundary) > 0 && !released.has(pr.number)),
   };
 }
 
@@ -113,9 +109,7 @@ function releasesForCandidates(candidates) {
     const title = titleAtMerge(pr);
     const { bump, reason } = bumpFor(title);
     if (reason === "invalid") {
-      warnings.push(
-        `PR #${pr.number} has an invalid Conventional Commits title; no release was created`,
-      );
+      warnings.push(`PR #${pr.number} has an invalid Conventional Commits title; no release was created`);
     } else if (reason === "empty") {
       warnings.push(`PR #${pr.number} has no readable release note; no release was created`);
     }
@@ -177,7 +171,7 @@ function main(argv) {
     console.error(
       "usage: auto-release.js select --prs <file> --changelog <file>\n" +
         "       auto-release.js pending --prs <file>\n" +
-        "       auto-release.js manual --prs <file>",
+        "       auto-release.js manual --prs <file>"
     );
     return 2;
   }

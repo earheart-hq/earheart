@@ -78,9 +78,14 @@ test("macOS accepts only the Apple Silicon zip, even if a feed was mispublished"
   const info = parseLatestYml(MAC_YML, { platform: "darwin", arch: "arm64" });
   assert.strictEqual(info.size, 171973146);
   assert.throws(() => parseLatestYml(intel, { platform: "darwin", arch: "arm64" }), /incompatible/);
-  assert.throws(() => parseLatestYml(MAC_YML.replaceAll(".zip", ".dmg"), {
-    platform: "darwin", arch: "arm64",
-  }), /incompatible/);
+  assert.throws(
+    () =>
+      parseLatestYml(MAC_YML.replaceAll(".zip", ".dmg"), {
+        platform: "darwin",
+        arch: "arm64",
+      }),
+    /incompatible/
+  );
   // A well-formed legacy Intel feed is still refused on Intel.
   for (const feed of [intel, MAC_YML]) {
     assert.throws(() => parseLatestYml(feed, { platform: "darwin", arch: "x64" }), /incompatible with macOS x64/);
@@ -103,10 +108,7 @@ test("parseLatestYml reads the windows feed", () => {
 test("parseLatestYml rejects a feed missing required keys", () => {
   assert.throws(() => parseLatestYml("version: 1.0.0\n"), /missing/);
   assert.throws(() => parseLatestYml(""), /missing/);
-  assert.throws(
-    () => parseLatestYml("path: a.zip\nsha512: x==\n"),
-    /missing/
-  );
+  assert.throws(() => parseLatestYml("path: a.zip\nsha512: x==\n"), /missing/);
 });
 
 test("parseLatestYml ignores an invalid asset size", () => {
@@ -126,14 +128,8 @@ test("compareVersions orders releases", () => {
   assert.strictEqual(compareVersions("0.13.0-beta.1", "0.13.0"), -1);
   assert.strictEqual(compareVersions("0.13.0", "0.13.0-beta.1"), 1);
   assert.strictEqual(compareVersions("0.13.0-beta.10", "0.13.0-beta.2"), 1);
-  assert.strictEqual(
-    compareVersions("0.13.0-beta.9007199254740992", "0.13.0-beta.9007199254740993"),
-    -1
-  );
-  assert.strictEqual(
-    compareVersions("0.13.0-beta.9007199254740993", "0.13.0-beta.9007199254740992"),
-    1
-  );
+  assert.strictEqual(compareVersions("0.13.0-beta.9007199254740992", "0.13.0-beta.9007199254740993"), -1);
+  assert.strictEqual(compareVersions("0.13.0-beta.9007199254740993", "0.13.0-beta.9007199254740992"), 1);
   assert.strictEqual(compareVersions("0.13.0-beta.1", "0.13.0-beta.alpha"), -1);
   assert.strictEqual(compareVersions("0.13.0-beta", "0.13.0-beta.1"), -1);
   assert.strictEqual(compareVersions("0.13.0+linux", "0.13.0+mac"), 0);
@@ -195,10 +191,7 @@ test("assetUrl refuses a feed path or version that leaves the release download b
       }
     })();
     if (url) {
-      assert.ok(
-        url.startsWith("https://github.com/earheart-hq/earheart/releases/download/v"),
-        `${version} -> ${url}`
-      );
+      assert.ok(url.startsWith("https://github.com/earheart-hq/earheart/releases/download/v"), `${version} -> ${url}`);
       assert.ok(url.endsWith("/x.exe") && new URL(url).pathname.split("/").length === 7, `${version} -> ${url}`);
     }
   }
@@ -261,7 +254,11 @@ test("detectInstallKind covers every install shape", () => {
   const base = { isPackaged: true, execPath: "/opt/Earheart/earheart", env: {} };
   assert.strictEqual(detectInstallKind({ ...base, isPackaged: false, platform: "linux" }), "dev");
   assert.strictEqual(
-    detectInstallKind({ ...base, platform: "win32", execPath: "C:\\Users\\u\\AppData\\Local\\Programs\\earheart\\Earheart.exe" }),
+    detectInstallKind({
+      ...base,
+      platform: "win32",
+      execPath: "C:\\Users\\u\\AppData\\Local\\Programs\\earheart\\Earheart.exe",
+    }),
     "nsis"
   );
   assert.strictEqual(
@@ -284,8 +281,7 @@ test("detectInstallKind covers every install shape", () => {
     detectInstallKind({
       ...base,
       platform: "darwin",
-      execPath:
-        "/private/var/folders/ab/xyz/T/AppTranslocation/1234-5678/d/Earheart.app/Contents/MacOS/Earheart",
+      execPath: "/private/var/folders/ab/xyz/T/AppTranslocation/1234-5678/d/Earheart.app/Contents/MacOS/Earheart",
     }),
     "mac-translocated"
   );
