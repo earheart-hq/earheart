@@ -13,7 +13,27 @@ const {
   shouldGrantPermission,
   installPermissionHandler,
   disableSpellchecker,
+  appMenuTemplate,
 } = require("../main/window-guard");
+
+// Every role a menu template uses, nested submenus included.
+function menuRoles(items) {
+  return items.flatMap((item) => [item.role, ...menuRoles(item.submenu || [])]).filter(Boolean);
+}
+
+test("the packaged app menu keeps editing and window keys, and drops reload and DevTools", () => {
+  // Reload would drop a correction draft or a half-done wizard with no
+  // confirm; DevTools would hand the bridge to whoever is at the keyboard.
+  for (const platform of ["darwin", "win32", "linux"]) {
+    const roles = menuRoles(appMenuTemplate(platform));
+    assert.ok(roles.includes("editMenu"), `${platform}: copy and paste keep their shortcuts`);
+    assert.ok(roles.includes("windowMenu"), platform);
+    for (const banned of ["viewMenu", "reload", "forceReload", "toggleDevTools"]) {
+      assert.ok(!roles.includes(banned), `${platform}: no ${banned}`);
+    }
+  }
+  assert.ok(menuRoles(appMenuTemplate("darwin")).includes("appMenu"), "macOS keeps Hide and Quit");
+});
 
 test("disableSpellchecker turns the session's spellchecker off and clears its languages", () => {
   // Probed on Linux, Electron 45: the session downloads en-US Hunspell

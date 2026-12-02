@@ -118,7 +118,24 @@ function disableSpellchecker(session) {
   }
 }
 
+// The application menu for a packaged build. Electron's default menu keeps
+// View > Reload and Toggle DevTools reachable (Alt shows a hidden menu bar):
+// a reload drops a correction draft or a half-done wizard with no confirm, and
+// DevTools hand the window's bridge to whoever is at the keyboard. This keeps
+// what the default gives the keyboard otherwise: on macOS the app menu (Hide,
+// Quit) and the Edit menu, without which Cmd+C/V/X/A do nothing in a text
+// field; elsewhere File > Quit; and Window (minimize, close) everywhere.
+/** @param {NodeJS.Platform} platform */
+function appMenuTemplate(platform) {
+  return /** @type {Electron.MenuItemConstructorOptions[]} */ ([
+    { role: platform === "darwin" ? "appMenu" : "fileMenu" },
+    { role: "editMenu" },
+    { role: "windowMenu" },
+  ]);
+}
+
 module.exports = {
+  appMenuTemplate,
   isAppPage,
   guardNavigation,
   shouldGrantPermission,

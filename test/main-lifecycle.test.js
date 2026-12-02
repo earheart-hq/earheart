@@ -68,6 +68,7 @@ async function loadMain(
     // (a key this app already holds is refused, as Electron does).
     bindCommandHotkey = false,
     loadProblem = null, // settings.takeLoadProblem(): an unusable file moved aside
+    isPackaged = false,
   } = {}
 ) {
   const events = [];
@@ -117,6 +118,11 @@ async function loadMain(
           appHandlers[event] = handler;
         },
         whenReady: () => Promise.resolve(),
+        isPackaged,
+      },
+      Menu: {
+        buildFromTemplate: (template) => ({ template }),
+        setApplicationMenu: (menu) => events.push(`setApplicationMenu:${menu.template.map((m) => m.role).join(",")}`),
       },
       dialog: {
         showErrorBox: (title, content) => events.push(`errorBox:${title}:${content}`),
@@ -355,6 +361,19 @@ test("a second instance that loses the lock exits without starting the app", asy
   const { events, appHandlers } = await loadMain({ gotLock: false });
   assert.deepStrictEqual(events, ["requestSingleInstanceLock", "app.exit:0"]);
   assert.deepStrictEqual(Object.keys(appHandlers), [], "no lifecycle handlers are wired");
+});
+
+// The default menu's View > Reload and Toggle DevTools stay reachable in a
+// packaged build (Alt shows the hidden menu bar): reload drops a correction
+// draft with no confirm. Development keeps the default menu.
+test("a packaged build replaces the default menu; development keeps it", async () => {
+  const packaged = await loadMain({ isPackaged: true });
+  const installed = packaged.events.filter((e) => e.startsWith("setApplicationMenu:"));
+  assert.strictEqual(installed.length, 1, packaged.events.join(", "));
+  assert.match(installed[0], /editMenu/);
+  assert.doesNotMatch(installed[0], /viewMenu/);
+  const dev = await loadMain();
+  assert.ok(!dev.events.some((e) => e.startsWith("setApplicationMenu:")));
 });
 
 test("the first instance forwards a second instance's --toggle and --pause", async () => {
