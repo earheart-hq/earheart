@@ -3,7 +3,7 @@
 // llama.cpp, LM Studio, vLLM, OpenRouter, OpenAI, or anything else compatible.
 
 const { resolveCleanup, remoteSamplingBody } = require("../cleanup-styles");
-const { CLEAN_RUNAWAY_MESSAGE, remoteCleanMaxTokens } = require("../util/clean-budget");
+const { cleanupError, remoteCleanMaxTokens } = require("../util/clean-budget");
 const { cleanupInstructions, fenceTranscript } = require("../util/cleanup-turn");
 const { checkCleanupOutput } = require("../util/cleanup-output");
 const { serviceUrl, authHeaders } = require("./service-url");
@@ -78,13 +78,13 @@ async function clean(transcript, cfg, signal) {
   // The server cut the answer off at its token limit. A half-cleaned
   // transcript is not a cleanup result; throwing sends the pipeline down the
   // same raw-transcript fallback the in-process engine uses for a runaway.
-  if (choice?.finish_reason === "length") throw new Error(CLEAN_RUNAWAY_MESSAGE);
+  if (choice?.finish_reason === "length") throw cleanupError("CLEANUP_RUNAWAY");
   const content = choice?.message?.content;
   if (typeof content !== "string") {
     throw new Error("Cleanup service returned no message content");
   }
   const cleaned = stripThinking(content, { source: transcript });
-  if (cleaned.length === 0) throw new Error("Cleanup returned no usable text");
+  if (cleaned.length === 0) throw cleanupError("CLEANUP_EMPTY");
   // An answer to the dictation rather than a cleanup of it throws, and the
   // pipeline delivers the raw transcript (main/util/cleanup-output.js).
   return checkCleanupOutput(transcript, cleaned, { outputRatio, style: cfg.style, formattingStyle: cfg.formattingStyle });

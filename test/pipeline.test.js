@@ -213,6 +213,7 @@ test("pipeline: an idle window of 0 never arms at all", (t) => {
 /* ---------------- final transcription ---------------- */
 
 const { encodeWav, encodeSilenceWav, wavDurationSec, wavToFloat32 } = require("../main/util/wav");
+const { cleanupError } = require("../main/util/clean-budget");
 
 const SR = 16000;
 
@@ -972,7 +973,7 @@ test("pipeline: failed cleanup delivers raw once, records failure and notifies",
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "Keep these words.",
-    clean: async () => { throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
   });
   await rig.dictate(speechWav(1));
   assert.deepStrictEqual(rig.log.delivered, ["Keep these words."]);
@@ -2721,7 +2722,7 @@ test("pipeline: aliases apply to cleaned text and to the raw fallback when clean
   const failed = dictationRig({
     cleanup: true,
     transcribe: async () => "Ship air heart.",
-    clean: async () => { throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { throw cleanupError("CLEANUP_EMPTY"); },
   });
   failed.cfg.cleanup.aliases = ALIASES;
   await failed.dictate(speechWav(1));
@@ -3421,7 +3422,7 @@ test("pipeline: a failing cleanup falls back to raw words around a snippet, noti
   const rig = dictationRig({
     cleanup: true,
     transcribe: async () => "hi my address and my address thanks",
-    clean: async () => { calls += 1; throw new Error("Cleanup returned no usable text"); },
+    clean: async () => { calls += 1; throw cleanupError("CLEANUP_EMPTY"); },
   });
   rig.cfg.snippets = SNIPPETS;
   await rig.dictate(speechWav(1));

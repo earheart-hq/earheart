@@ -10,7 +10,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { createCommandSession } = require("../main/commands/session");
-const { TRANSFORM_TRUNCATED_MESSAGE, TRANSFORM_EMPTY_MESSAGE } = require("../main/util/transform-turn");
+const { TRANSFORM_TRUNCATED_MESSAGE, transformError } = require("../main/util/transform-turn");
 
 const SELECTION = "TOP-SECRET-SELECTION the quick brown fox";
 const INSTRUCTION = "make this friendlier SPOKEN-INSTRUCTION";
@@ -235,10 +235,12 @@ test("a paste that throws leaves the result on screen", async () => {
 });
 
 for (const [name, failure, kind] of [
-  ["a result cut off at the length limit", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "truncated"],
-  ["an empty result", () => { throw new Error(TRANSFORM_EMPTY_MESSAGE); }, "empty"],
+  ["a result cut off at the length limit", () => { throw transformError("TRANSFORM_TRUNCATED"); }, "truncated"],
+  ["an empty result", () => { throw transformError("TRANSFORM_EMPTY"); }, "empty"],
   // Classified by code, whatever the wording (#427 audit 01 L12).
   ["a cut-off result reworded", () => { throw Object.assign(new Error("cut off"), { code: "TRANSFORM_TRUNCATED" }); }, "truncated"],
+  // Never by message: an uncoded error in the same words is not ours.
+  ["an uncoded error worded like a cut-off result", () => { throw new Error(TRANSFORM_TRUNCATED_MESSAGE); }, "failed"],
   ["an empty result reworded", () => { throw Object.assign(new Error("nothing"), { code: "TRANSFORM_EMPTY" }); }, "empty"],
   ["a blank result from a client that didn't check", () => "   \n ", "empty"],
   ["a remote service error", () => { throw Object.assign(new Error("Command service error 500"), { status: 500 }); }, "failed"],

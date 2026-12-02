@@ -26,8 +26,8 @@ const {
   cleanContextNeed,
   cleanContextSize,
   cleanMaxTokens,
-  cleanBudgetMessage,
-  CLEAN_RUNAWAY_MESSAGE,
+  cleanBudgetError,
+  cleanupError,
   CLEAN_CONTEXT_MAX,
 } = require("../util/clean-budget");
 const {
@@ -81,8 +81,9 @@ let cleanupContextSize = 0;
 let cleanupGrowFailedAt = 0;
 
 // A failure crosses the process boundary as its message plus, when they are
-// strings, its `code` and `name` — host.js rebuilds the Error from them, so
-// callers classify on those rather than on the English text.
+// strings, its `code` and `name`, and any `params` — host.js rebuilds the
+// Error from them (keeping only finite numbers of `params`), so callers
+// classify on those rather than on the English text.
 function reply(id, promise) {
   Promise.resolve(promise)
     .then((result) => port.postMessage({ id, ok: true, result }))
@@ -90,6 +91,8 @@ function reply(id, promise) {
       const msg = { id, ok: false, error: String(err && err.message || err) };
       if (typeof err?.code === "string") msg.code = err.code;
       if (typeof err?.name === "string" && err.name !== "Error") msg.name = err.name;
+      // The numbers a coded error explains itself with (cleanBudgetError).
+      if (err?.params && typeof err.params === "object") msg.params = err.params;
       port.postMessage(msg);
     });
 }
@@ -473,7 +476,7 @@ function assertCleanBudget(userTurn, transcript, systemPrompt, outputRatio) {
   }
   const available = llamaContext.contextSize;
   if (needed > available) {
-    throw new Error(cleanBudgetMessage(needed, available, instructionTokens(systemPrompt) || 0));
+    throw cleanBudgetError(needed, available, instructionTokens(systemPrompt) || 0);
   }
 }
 
@@ -520,7 +523,7 @@ async function clean({ model, operationId, transcript, systemPrompt, sampling, o
     // looped or written past the allowed output. Those make the text on
     // screen wrong, and half a cleanup is not worth the user's words — throw,
     // and the caller delivers the raw transcript instead.
-    if (stopReason === "maxTokens") throw new Error(CLEAN_RUNAWAY_MESSAGE);
+    if (stopReason === "maxTokens") throw cleanupError("CLEANUP_RUNAWAY");
     return (responseText || "").trim();
   }, operationId);
 }

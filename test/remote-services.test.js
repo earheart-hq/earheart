@@ -182,7 +182,7 @@ test("remote service errors do not parse malformed or oversized provider message
 test("remote cleanup rejects blank and thought-only responses but accepts unchanged text", async () => {
   for (const content of ["", "  ", "<think>reasoning only</think>", "<think>unfinished"]) {
     await withErrorServer(200, JSON.stringify({ choices: [{ message: { content } }] }), async (baseUrl) => {
-      await assert.rejects(clean("Hello.", { baseUrl }), /no usable text/i);
+      await assert.rejects(clean("Hello.", { baseUrl }), { message: "Cleanup returned no usable text", code: "CLEANUP_EMPTY" });
     });
   }
   await withErrorServer(200, JSON.stringify({ choices: [{ message: { content: "Hello." } }] }), async (baseUrl) => {
@@ -448,7 +448,7 @@ test("remote cleanup rejects an answer the server cut off at its token limit", a
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const cfg = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "m" };
   try {
-    await assert.rejects(() => clean("um hello", cfg), { message: CLEAN_RUNAWAY_MESSAGE });
+    await assert.rejects(() => clean("um hello", cfg), { message: CLEAN_RUNAWAY_MESSAGE, code: "CLEANUP_RUNAWAY" });
     finish = "stop";
     assert.strictEqual(await clean("um hello", cfg), "Answer so far.");
   } finally {
