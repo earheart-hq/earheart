@@ -525,14 +525,17 @@ function encodeWav(chunks, knownTotal) {
   // renderer thread at stop, right on the hotkey→paste critical path. Native
   // byte order is little-endian on every platform Electron ships on, matching
   // the WAV's LE samples.
+  // One convention with main (main/util/wav.js toPcm16Sample): round(s·32768)
+  // clamped to [-32768, 32767], so both signs scale alike and a sample reads
+  // back (÷32768, wavToFloat32) as itself. NaN stays NaN, which the Int16Array
+  // stores as 0.
   const pcm = new Int16Array(buffer, 44, total);
   let offset = 0;
   for (let c = 0; c < chunks.length; c++) {
     const chunk = chunks[c];
     const len = chunk.length;
     for (let i = 0; i < len; i++) {
-      const s = chunk[i];
-      pcm[offset++] = s <= -1 ? -32768 : s >= 1 ? 32767 : s < 0 ? s * 0x8000 : s * 0x7fff;
+      pcm[offset++] = Math.max(-32768, Math.min(32767, Math.round(chunk[i] * 32768)));
     }
   }
   return buffer;

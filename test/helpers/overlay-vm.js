@@ -335,7 +335,7 @@ function createOverlayVm({
         if (node.ctx.state !== "running") return;
         const frame = node.ctx.frame;
         const input = new Float32Array(QUANTUM);
-        for (let i = 0; i < QUANTUM; i++) input[i] = ((((frame + i) % 30000) + 1) + 0.5) / 0x7fff;
+        for (let i = 0; i < QUANTUM; i++) input[i] = (((frame + i) % 30000) + 1) / 32768;
         node.scope.currentFrame = frame;
         node.processor.process([[input]]);
         node.ctx.frame += QUANTUM;
