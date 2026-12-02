@@ -1,0 +1,67 @@
+// The pipeline's IPC handlers: the overlay's answers about the take it is
+// recording, and the failure card's buttons. Registered once, from
+// pipeline.init(), through main/ipc-guard.js (which checks each sender and
+// payload before a handler runs).
+
+const electron = require("electron");
+const { guardIpc } = require("../ipc-guard");
+const windows = require("../windows");
+const { overlayStatus, hideOverlaySoon } = require("./overlay-bridge");
+
+// Every event carrying a session id is dropped unless it is the current one:
+// a late answer from a torn-down take must not touch the next.
+function registerPipelineIpc({ session, livePreview, takes, processTake, retry, cancel }) {
+  const ipcMain = guardIpc(electron.ipcMain);
+  ipcMain.on("audio:captured", (event, { sid, wav } = {}) => {
+    if (!session.isCurrent(sid) || !session.can("captured")) return;
+    processTake(sid, wav, { purpose: session.purpose });
+  });
+
+  // `fromSample` must be forwarded: it is the contiguity check that lets the
+  // committed chunk decodes stand in for the final transcript's prefix. Dropping
+  // it marks every snapshot broken, so the final pass silently falls back to
+  // decoding the whole recording in one shot. `hasSpeech` is the other half of
+  // that trust — without it a chunk that decoded to nothing is taken at its
+  // word and the speech inside it is never decoded again.
+  ipcMain.on("audio:partial", (event, { sid, seq, final, fromSample, hasSpeech, wav } = {}) => {
+    livePreview.handleAudio(sid, { seq, final, fromSample, hasSpeech, wav });
+  });
+
+  ipcMain.on("record:capture", (event, { sid, live } = {}) => {
+    // A malformed edge is dropped, not read as "stopped": un-ducking mid-take
+    // on a bad message would be as wrong as ducking on one.
+    if (!session.isCurrent(sid) || session.phase() !== "recording" || typeof live !== "boolean") return;
+    session.setCapturing(live);
+  });
+
+  // A press on the overlay while a take is live (recording or finishing).
+  ipcMain.on("overlay:pointer", () => takes.markOverlayPressed());
+
+  ipcMain.on("record:cancelled", (event, { sid } = {}) => {
+    if (!session.isCurrent(sid)) return;
+    session.endCommand(sid, "cancelled");
+    livePreview.cancel();
+    if (session.can("overlayCancelled")) session.dispatch("overlayCancelled");
+    windows.hideOverlay();
+  });
+
+  ipcMain.on("record:error", (event, { sid, message } = {}) => {
+    if (!session.isCurrent(sid)) return;
+    session.endCommand(sid, "error", typeof message === "string" ? message.slice(0, 200) : undefined);
+    livePreview.cancel();
+    if (session.can("overlayError")) session.dispatch("overlayError");
+    overlayStatus("error", { message });
+    hideOverlaySoon(session, sid, 5000);
+  });
+
+  // The failure card's Retry / Discard pills.
+  ipcMain.on("pipeline:retry", () => retry.retry());
+  ipcMain.on("pipeline:discard-take", () => retry.discard());
+
+  ipcMain.on("pipeline:cancel", (event, { dismiss } = {}) => {
+    if (dismiss) windows.hideOverlay();
+    else cancel();
+  });
+}
+
+module.exports = { registerPipelineIpc };

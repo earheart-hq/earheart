@@ -260,7 +260,12 @@ dictation pipeline fit together. The file-by-file map:
 ```
 main/                    Electron main process
   main.js                lifecycle, single-instance, --toggle/--pause/--discard forwarding
-  pipeline.js            record → transcribe → clean → deliver state machine
+  pipeline.js            dictation facade: start/stop/cancel, composes dictation/
+  dictation/             the pipeline in pieces: state.js (states + transition
+                         table), session.js, take-context.js, overlay-bridge.js,
+                         transcribe.js, process-take.js (STT → clean → deliver),
+                         retry.js (failed take), retranscribe.js,
+                         cleanup-readiness.js, idle-eviction.js, ipc.js
   live-preview.js        live transcript while recording; committed chunks
                          become the final transcript's prefix (built-in STT)
   chunked-decode.js      built-in STT decoded one utterance at a time
@@ -443,7 +448,7 @@ Design constraints worth keeping:
   see [docs/live-transcription-plan.md](docs/live-transcription-plan.md)).
 - **Audio ducking follows capture, not the state machine.** The overlay
   reports `record:capture` (first samples, pause, resume, a mic track that
-  ended); `main/pipeline.js` turns any exit from `recording` into "not
+  ended); `main/dictation/session.js` turns any exit from `recording` into "not
   capturing" and hands the edge to `main/ducking/` through
   `onCaptureChange`. The controller never blocks the pipeline: OS tools run
   serialized in the background with timeouts, and a restore writes the prior

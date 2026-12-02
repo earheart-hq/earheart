@@ -25,6 +25,8 @@ const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const pipelinePath = require.resolve("../main/pipeline");
 const recordingsPath = require.resolve("../main/recordings");
 const dir = path.dirname(pipelinePath);
+const dictationDir = path.join(dir, "dictation");
+const dictationPaths = fs.readdirSync(dictationDir).filter((f) => f.endsWith(".js")).map((f) => path.join(dictationDir, f));
 const resolveFrom = (spec) => require.resolve(spec, { paths: [dir] });
 
 // Load main/pipeline.js against fakes for everything it pulls in. `engines` and
@@ -59,13 +61,15 @@ function loadPipelineWith({ engines, settings, overrides = {} }) {
   for (const [spec, stub] of Object.entries(overrides)) stubs[resolveFrom(spec)] = stub;
 
   // main/recordings.js holds the History and electron it was loaded with (and
-  // its store), so each pipeline gets its own copy, bound to these stubs.
-  return withStubs(stubs, [pipelinePath, recordingsPath], () => require(pipelinePath));
+  // its store), so each pipeline gets its own copy, bound to these stubs. So
+  // does every piece of the pipeline under main/dictation/: each requires its
+  // neighbours at load, so each is loaded afresh against these stubs too.
+  return withStubs(stubs, [pipelinePath, recordingsPath, ...dictationPaths], () => require(pipelinePath));
 }
 
 const MINUTES = 2;
 const WINDOW_MS = MINUTES * 60 * 1000;
-const RETRY_MS = 15000; // must match IDLE_UNLOAD_RETRY_MS in main/pipeline.js
+const RETRY_MS = 15000; // must match IDLE_UNLOAD_RETRY_MS in main/dictation/idle-eviction.js
 
 // A settings fake whose idle window the test can change mid-run, as a real save
 // would. Everything else is whatever the pipeline happens to read.
@@ -2781,7 +2785,7 @@ test("pipeline: only a delivered dictation counts — retranscribe and the live 
     const count = (source.match(/usage\.record\(/g) || []).length;
     if (count) callers.push([String(file), count]);
   }
-  assert.deepStrictEqual(callers, [["pipeline.js", 1]]);
+  assert.deepStrictEqual(callers, [[path.join("dictation", "process-take.js"), 1]]);
 });
 
 test("pipeline: a take is counted only once its delivery has finished", async () => {
