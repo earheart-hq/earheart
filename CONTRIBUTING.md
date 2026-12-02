@@ -30,6 +30,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make smoke` | Boot the app headlessly and exit (CI-style sanity check) |
 | `make engine-smoke` | Boot the engine worker, round-trip a ping, and load both native addons |
 | `make overlay-smoke` | Drive the overlay with a fake mic and check capture/UI sync |
+| `make overlay-crash-smoke` | Crash the overlay's renderer and check the reload backoff, give-up notice and recovery |
 | `make double-tap-check` | Drive a real global shortcut with xdotool key events through the double-tap recognizer (Linux/X11, needs `xdotool`) |
 | `make settings-smoke` | Drive the settings window and check its UI, microphone picker, and live settings sync |
 | `make command-smoke` | Drive the voice command card and check rendering, Apply/Copy rules, cancellation and sender checks |
@@ -73,6 +74,7 @@ npm test                       # unit tests (node --test, 30 s per-test timeout,
 make smoke                     # boots the full app with --smoke-test and exits
 make engine-smoke              # boot the engine worker, round-trip a ping
 make overlay-smoke             # drive the overlay with a fake mic, check capture/UI sync
+make overlay-crash-smoke       # crash the overlay renderer, check reload backoff and recovery
 make double-tap-check          # real global shortcut via xdotool through the double-tap recognizer (Linux/X11)
 make settings-smoke            # drive the settings window, check the index/scroll-spy contract
 make command-smoke             # drive the voice command card, check Apply/Copy/cancel rules
@@ -84,7 +86,11 @@ surfaces here rather than at runtime. The overlay-smoke step drives the real
 overlay page against Chromium's fake audio device and asserts the dictation
 capture contract: "Listening…" only appears once samples actually flow, the
 captured WAV covers everything said from that moment, and stop/cancel racing
-mic startup still resolve. The settings-smoke step drives the real settings
+mic startup still resolve. The overlay-crash-smoke step kills the real
+overlay's renderer and asserts the crash-loop guard: one crash reloads at once,
+more within a minute wait 1, 2 and 4 s, the fifth stops reloading and raises
+the crash-loop notice, and the next dictation brings back an overlay that
+records. The settings-smoke step drives the real settings
 window and asserts the settings-page contract: every section renders on one
 scroll, the index's scroll-spy highlight and focus handoff work, the roving
 tabindex is seated at load, a setting saved from the tray reaches an open
