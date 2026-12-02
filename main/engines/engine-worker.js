@@ -92,7 +92,12 @@ function reply(id, promise) {
       if (typeof err?.code === "string") msg.code = err.code;
       if (typeof err?.name === "string" && err.name !== "Error") msg.name = err.name;
       // The numbers a coded error explains itself with (cleanBudgetError).
-      if (err?.params && typeof err.params === "object") msg.params = err.params;
+      // Finite numbers only: anything else may not even be cloneable, and a
+      // reply that fails to post would leave the request hanging.
+      if (err?.params && typeof err.params === "object") {
+        const params = Object.entries(err.params).filter(([, v]) => typeof v === "number" && Number.isFinite(v));
+        if (params.length) msg.params = Object.fromEntries(params);
+      }
       port.postMessage(msg);
     });
 }

@@ -23,7 +23,7 @@ const drain = () => new Promise((resolve) => setImmediate(resolve));
 function worker({
   loadGate, promptGate, promptStarted, preloadGate, preloadStarted,
   env = { EARHEART_LLAMA_GPU: "off" }, gpuFails = false, stopReason = "eogToken",
-  contextFailsAbove = Infinity, trainContextSize, responseText, timers,
+  contextFailsAbove = Infinity, trainContextSize, responseText, timers, promptError,
 } = {}) {
   const events = [];
   // Heartbeat message ids and runtime disposals, apart from the pinned `events`.
@@ -83,6 +83,7 @@ function worker({
         promptStarted?.resolve();
         if (promptGate) await promptGate.promise;
         if (signal.aborted) throw new Error("cleanup cancelled");
+        if (promptError) throw promptError;
         return { responseText: responseText ?? this.modelPath, stopReason };
       }
       async preloadPrompt(text, { signal }) {
@@ -295,6 +296,20 @@ test("cleanup worker: a generation that hits its token cap is refused, not retur
   assert.equal(reply.ok, false);
   assert.equal(reply.error, CLEAN_RUNAWAY_MESSAGE);
   assert.equal(reply.code, "CLEANUP_RUNAWAY");
+});
+
+// A runtime's own error may carry a `params` of anything (a function can't be
+// posted at all): only finite numbers cross, so the reply always goes out.
+test("cleanup worker: only the finite numbers of an error's params cross the process boundary", async () => {
+  const promptError = Object.assign(new Error("runtime failed"), {
+    params: { tokens: 12, handle: () => {}, label: "x", big: Infinity, nested: { a: 1 } },
+  });
+  const w = worker({ promptError });
+  const reply = await w.send("clean", turn("A"));
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error, "runtime failed");
+  assert.deepEqual({ ...reply.params }, { tokens: 12 }); // spread: the worker's vm realm
+  assert.doesNotThrow(() => structuredClone(reply), "the reply can be posted");
 });
 
 test("cleanup worker: a style's output ratio raises the generation cap, clamped at 2x", async () => {

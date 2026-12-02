@@ -1931,6 +1931,31 @@ test("engines.clean rejects empty cleanup so the pipeline records raw fallback",
   assert.ok(calls.includes("clean"));
 });
 
+test("engines.clean passes a worker's coded failure through unchanged, so it is shown by its code", async () => {
+  // error-text.js keys our cleanup failures by code (and a budget's numbers by
+  // params), never by message: a facade that re-wrapped the error would lose
+  // both and show the generic text.
+  const { cleanBudgetError, cleanBudgetMessage, cleanupError } = require("../main/util/clean-budget");
+  const { describeError } = require("../main/error-text");
+  let failure = null;
+  const hostModule = fakeHost(async (type) => {
+    if (type === "load-cleanup") return { ready: true };
+    if (type === "clean") throw failure;
+    throw new Error(`unexpected request: ${type}`);
+  });
+  const facade = loadFacadeWith({ host: hostModule, manager: installedManager() });
+  const cfg = { builtin: { model: registry.DEFAULT_CLEANUP_MODEL }, systemPrompt: "rules" };
+
+  failure = cleanBudgetError(5000, 4096);
+  const err = await facade.clean("hello world", cfg).then(() => null, (e) => e);
+  assert.strictEqual(err?.code, "CLEANUP_TOO_LONG");
+  assert.strictEqual(describeError(err), cleanBudgetMessage(5000, 4096));
+
+  failure = cleanupError("CLEANUP_RUNAWAY");
+  const runaway = await facade.clean("hello world", cfg).then(() => null, (e) => e);
+  assert.strictEqual(describeError(runaway), "Cleanup reached its output token limit before finishing");
+});
+
 test("engines.clean refuses a reply that answers the dictation, so the pipeline keeps the raw text", async () => {
   let cleanReply = "";
   const hostModule = fakeHost(async (type) => {

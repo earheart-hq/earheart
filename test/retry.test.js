@@ -63,6 +63,7 @@ test("retry: failures a retry would only repeat are not retried", () => {
   // model's empty or runaway reply all come back the same.
   for (const s of [400, 401, 403, 404, 422]) assert.strictEqual(attemptsFor(status(s)), 1, String(s));
   assert.strictEqual(attemptsFor(new Error("model not installed")), 1);
+  assert.strictEqual(attemptsFor(new Error("Cleanup returned no usable text")), 1);
   assert.strictEqual(attemptsFor(cleanupError("CLEANUP_EMPTY")), 1);
   assert.strictEqual(attemptsFor(cleanupError("CLEANUP_RUNAWAY")), 1);
   assert.strictEqual(attemptsFor(Object.assign(new Error("aborted"), { name: "AbortError" })), 1);

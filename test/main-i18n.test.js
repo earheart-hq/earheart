@@ -52,6 +52,11 @@ test("describeError: our own coded cleanup failures are keyed; their messages al
   // By code, never by message: the same words without the code are someone else's.
   assert.strictEqual(describeError(new Error(CLEAN_EMPTY_MESSAGE)), catalogs.en["error.generic"]);
   assert.strictEqual(describeError(new Error(CLEAN_RUNAWAY_MESSAGE)), catalogs.en["error.generic"]);
+  assert.strictEqual(
+    describeError(new Error("Cleanup returned no usable text: sk-secret")),
+    catalogs.en["error.generic"],
+    "matched whole, never as a prefix"
+  );
 });
 
 test("describeError: a cleanup turn that doesn't fit keeps its English text and numbers, and only those", () => {
@@ -62,6 +67,11 @@ test("describeError: a cleanup turn that doesn't fit keeps its English text and 
     describeError(new Error(cleanBudgetMessage(5000, 4096))),
     catalogs.en["error.generic"],
     "the message alone is not classified"
+  );
+  assert.strictEqual(
+    describeError(new Error(`${cleanBudgetMessage(5000, 4096)} <script>`)),
+    catalogs.en["error.generic"],
+    "anything beyond the template is not ours"
   );
   // Only finite numbers, under the names the key takes.
   const forged = (params) => Object.assign(new Error("x"), { code: "CLEANUP_TOO_LONG", params });
