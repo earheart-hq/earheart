@@ -5,7 +5,7 @@ const engines = require("../main/engines");
 const settings = require("../main/settings");
 const { waitForLoad } = require("./wait-for-load");
 
-async function checkWizard({ waitFor, check, setDuckingStatus }) {
+async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus }) {
   const original = { download: engines.download, isInstalled: engines.isInstalled };
   const installed = new Set();
   const active = new Map();
@@ -34,7 +34,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
   const js = (code) => win.webContents.executeJavaScript(code, true);
   const open = async () => {
     win = windows.openWizard(); await waitForLoad(win.webContents);
-    await waitFor(() => js('!!modelStatus && !!current'), "wizard failed to initialize");
+    await waitFor(() => js('import("./wizard.js").then(({ modelStatus, current }) => !!modelStatus && !!current)'), "wizard failed to initialize");
   };
   const close = async () => { windows.closeWizard(); await waitFor(() => win.isDestroyed(), "wizard did not close"); };
   const shot = async (name, target = win) => {
@@ -49,13 +49,56 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
   const key = "stt:" + speech;
   const cleanupKey = "cleanup:" + cleanup;
   try {
+    // A failed startup load leaves the wizard inert with a Retry, never a form
+    // that looks usable but does nothing; Retry loads again in place.
+    const { ipcMain } = require("electron");
+    const realGet = invokeHandlers.get("settings:get");
+    ipcMain.removeHandler("settings:get");
+    ipcMain.handle("settings:get", () => { throw new Error("smoke: settings unavailable"); });
+    let failed;
+    try {
+      win = windows.openWizard(); await waitForLoad(win.webContents);
+      failed = JSON.parse(await until(`(() => {
+        const alert = document.querySelector(".status.err[role=alert]");
+        return alert && JSON.stringify({
+          message: alert.textContent,
+          inert: document.querySelector("main").inert,
+          next: document.getElementById("next").disabled,
+          back: document.getElementById("back").disabled,
+          retry: [...document.getElementById("next").parentElement.querySelectorAll("button")].some((b) => !b.id && b.textContent === "Retry"),
+        });
+      })()`, "a failed settings:get did not show the load failure"));
+    } finally {
+      ipcMain.removeHandler("settings:get");
+      ipcMain.handle("settings:get", realGet);
+    }
+    check("a failed startup load makes the wizard inert with Next disabled and offers Retry",
+      failed.message.startsWith("Couldn't load setup:") && failed.message.includes("smoke: settings unavailable") &&
+        failed.inert && failed.next && failed.back && failed.retry, JSON.stringify(failed));
+    check("the failed load left the wizard without settings", await js('import("./wizard.js").then(({ current }) => current === null)'));
+    await js('[...document.getElementById("next").parentElement.querySelectorAll("button")].find((b) => !b.id && b.textContent === "Retry").click(); undefined');
+    await until('import("./wizard.js").then(({ modelStatus, current }) => !!modelStatus && !!current)', "Retry did not load the wizard");
+    const booted = JSON.parse(await js(`JSON.stringify({
+      alert: !!document.querySelector(".status.err[role=alert]"),
+      inert: document.querySelector("main").inert,
+      next: document.getElementById("next").disabled,
+      step: [...document.querySelectorAll(".step")].findIndex((el) => el.classList.contains("active")),
+      hotkey: document.getElementById("hotkey").value,
+    })`));
+    check("Retry after a failed load boots the wizard normally",
+      !booted.alert && !booted.inert && !booted.next && booted.step === 0 && booted.hotkey !== "", JSON.stringify(booted));
+    await click("next");
+    check("Next works after Retry", await until('[...document.querySelectorAll(".step")].findIndex((el) => el.classList.contains("active")) === 1', "Next did not advance after Retry"));
+    await close();
+
     // "Lower other audio while recording" on the microphone step (#365): the
     // saved choice is shown, an unavailable system says so without blocking
     // setup, and what is chosen here is what Finish saves (checked below).
     setDuckingStatus({ available: false, mechanism: null, reason: "smoke: no volume tool", state: "idle", detail: "", lastError: "", enabled: false });
     const savedAudio = settings.get().audio;
     await open();
-    const speechSummary = await js(`(() => {
+    const speechSummary = await js(`(async () => {
+      const { current, renderSummary } = await import("./wizard.js");
       const previous = current.stt.builtin.model;
       try {
         current.stt.builtin.model = "fluid-speech-pro-int8";
@@ -120,7 +163,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     active.get(key).finish();
     await waitFor(() => active.get(cleanupKey), "cleanup did not start after speech");
     check("Finish enables while optional cleanup downloads", await until('!document.getElementById("next").disabled', "Finish blocked by cleanup"));
-    check("Finish teaches actual hotkey", await js('document.getElementById("finish-hint").textContent.includes(displayHotkey(current.hotkey))'));
+    check("Finish teaches actual hotkey", await js('import("./wizard.js").then(({ current }) => document.getElementById("finish-hint").textContent.includes(displayHotkey(current.hotkey)))'));
     const cleanupBytes = engines.registry.totalBytes(engines.registry.getModel("cleanup", cleanup));
     active.get(cleanupKey).progress({ received: cleanupBytes / 4, total: cleanupBytes, fraction: 0.25 });
     await shot("wizard-speech-ready");
@@ -133,12 +176,12 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     check("closing wizard retains optional transfer", active.has(cleanupKey));
     const handoff = externalSettings = windows.openSettings();
     const form = (code) => handoff.webContents.executeJavaScript(code, true);
-    await waitFor(() => form('typeof formReady !== "undefined" && formReady && !document.getElementById("wizard-banner").hidden'), "saved banner did not initialize");
-    check("saved banner teaches committed hotkey without asking to save again", await form('document.getElementById("wizard-saved-message").textContent.includes(displayHotkey(savedSetup.hotkey)) && document.getElementById("wizard-saved-message").textContent.includes("saved")'));
+    await waitFor(() => form('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "saved banner did not initialize");
+    check("saved banner teaches committed hotkey without asking to save again", await form('import("./settings/state.js").then(({ savedSetup }) => document.getElementById("wizard-saved-message").textContent.includes(displayHotkey(savedSetup.hotkey)) && document.getElementById("wizard-saved-message").textContent.includes("saved"))'));
     check("Settings shows the lower-other-audio choice made in setup",
       await form('document.getElementById("duck-other-audio").checked && document.getElementById("duck-level").value === "35"'));
     check("saved banner hydrates background progress before another tick", await form('document.getElementById("wizard-cleanup-progress").textContent.includes("25%")'));
-    if (process.env.EARHEART_WIZARD_SCREENSHOTS) await form('renderHotkeyStatus({ hotkey: { ok: true }, pauseHotkey: { ok: true }, discardHotkey: { ok: true } }); undefined');
+    if (process.env.EARHEART_WIZARD_SCREENSHOTS) await form('import("./settings.js").then(({ renderHotkeyStatus }) => { renderHotkeyStatus({ hotkey: { ok: true }, pauseHotkey: { ok: true }, discardHotkey: { ok: true } }); })');
     await shot("settings-saved-setup", handoff);
     await form('document.getElementById("cleanup-prompt").value = "unsaved draft"');
     // M1 (epic #427): edits held only in `current` — a captured hotkey and a
@@ -155,17 +198,17 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
       set("snippet-content", "Kept through the hand-off");
       document.getElementById("snippet-apply").click();
     })()`);
-    const heldBefore = await form('JSON.stringify({ pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value })');
+    const heldBefore = await form('import("./settings.js").then(({ collect }) => JSON.stringify({ pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value }))');
     settings.save({ ...settings.get(), hotkey: "F8" });
     windows.openSettings({ fromWizard: true, section: "stt", model: true });
     await waitFor(() => form('document.getElementById("wizard-saved-message").textContent.includes("F8")'), "existing Settings did not receive handoff");
     check("existing Settings updates saved hotkey and preserves draft on navigation", await form('document.getElementById("cleanup-prompt").value === "unsaved draft" && document.getElementById("hotkey").value === "F8"'));
-    const held = JSON.parse(await form(`JSON.stringify({
+    const held = JSON.parse(await form(`import("./settings.js").then(({ collect, formDirty }) => JSON.stringify({
       pause: collect().pauseHotkey, shown: document.getElementById("pause-hotkey").value,
       snippet: collect().snippets.some((r) => r.content === "Kept through the hand-off"),
       listed: [...document.querySelectorAll("#snippet-list li")].some((li) => li.textContent.includes("handoff trigger")),
       dirty: formDirty(),
-    })`));
+    }))`));
     const before = JSON.parse(heldBefore);
     check("the hand-off keeps an unsaved hotkey on screen and in what Save stores, and an unsaved snippet",
       /F7$/.test(held.pause) && held.pause === before.pause && held.shown === before.shown &&
@@ -180,7 +223,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     await click("next"); await click("next"); await click("next"); await click("next");
     await waitFor(() => active.get(key), "second speech did not start");
     active.get(key).fail();
-    await until('transfer("stt", current.stt.builtin.model).phase === "failed"', "early failure lost");
+    await until('import("./wizard.js").then(({ current, transfer }) => transfer("stt", current.stt.builtin.model).phase === "failed")', "early failure lost");
     await click("next"); await click("next");
     check("early failure renders Retry on final step", await js('!![...document.querySelectorAll("#download-list button")].find(b => !b.hidden && b.textContent === "Retry")'));
     await js('document.querySelector("#download-list button").click(); undefined');
@@ -188,12 +231,12 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     check("Retry explicitly starts one new attempt", starts.length === 2);
     holdAbort = true;
     await click("download-later");
-    await until('transfer("stt", current.stt.builtin.model).phase === "skipped"', "skip not retained");
+    await until('import("./wizard.js").then(({ current, transfer }) => transfer("stt", current.stt.builtin.model).phase === "skipped")', "skip not retained");
     await js('document.querySelector("#download-list button").click(); undefined');
     await click("download-later");
     holdAbort = false;
     pendingAborts.splice(0).forEach((settle) => settle());
-    await until('!transfer("stt", current.stt.builtin.model).starting', "pending Retry did not settle");
+    await until('import("./wizard.js").then(({ current, transfer }) => !transfer("stt", current.stt.builtin.model).starting)', "pending Retry did not settle");
     check("Download later invalidates Retry waiting for old cancellation", starts.length === 2);
     check("Download later preserves unavailable speech and optional cleanup explanations after cancellation", await js('document.getElementById("download-list").textContent.includes("dictation won\'t work") && document.getElementById("download-list").textContent.includes("optional") && !document.getElementById("download-list").textContent.includes("Cancelled")'));
     await shot("wizard-download-later");
@@ -201,7 +244,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     await click("next");
     await waitFor(() => win.isDestroyed(), "Finish after Download later did not close wizard");
     const missingForm = externalSettings = windows.openSettings();
-    await waitFor(() => missingForm.webContents.executeJavaScript('typeof formReady !== "undefined" && formReady && document.getElementById("wizard-banner-title").textContent === "Setup saved."', true), "missing speech banner promised readiness");
+    await waitFor(() => missingForm.webContents.executeJavaScript('import("./settings/state.js").then(({ formReady }) => formReady && document.getElementById("wizard-banner-title").textContent === "Setup saved.")', true), "missing speech banner promised readiness");
     check("saved setup with missing speech explains required download", await missingForm.webContents.executeJavaScript('document.getElementById("wizard-saved-message").textContent.includes("Download speech")', true));
 
     installed.add(key);
@@ -211,7 +254,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     const chooseCleanup = (id) => js('document.getElementById("cleanup-builtin-model").value = ' + JSON.stringify(id) + '; document.getElementById("cleanup-builtin-model").dispatchEvent(new Event("change")); undefined');
     await chooseCleanup(alternative);
     await click("next");
-    check("cleanup consent cost follows the selected catalog model", await js('document.getElementById("next").textContent.includes(ModelProgress.bytes(infoFor("cleanup", document.getElementById("cleanup-builtin-model").value).bytes))'));
+    check("cleanup consent cost follows the selected catalog model", await js('import("./wizard.js").then(({ infoFor }) => document.getElementById("next").textContent.includes(ModelProgress.bytes(infoFor("cleanup", document.getElementById("cleanup-builtin-model").value).bytes)))'));
     await click("next");
     await waitFor(() => active.get("cleanup:" + alternative), "alternative cleanup did not start");
     await click("back"); await click("back");
@@ -233,7 +276,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     for (let i = 0; i < 6; i++) await click("next");
     await waitFor(() => active.get(cleanupKey), "cleanup did not start on the final step");
     active.get(cleanupKey).fail();
-    await until('transfer("cleanup", document.getElementById("cleanup-builtin-model").value).phase === "failed"', "cleanup failure lost");
+    await until('import("./wizard.js").then(({ transfer }) => transfer("cleanup", document.getElementById("cleanup-builtin-model").value).phase === "failed")', "cleanup failure lost");
     check("a failed optional cleanup says Finish setup retries it", await js('document.getElementById("finish-hint").textContent.includes("Finish setup retries it")'));
     const startsBeforeFinish = starts.length;
     let commits = 0;
@@ -252,7 +295,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     active.get(cleanupKey).fail();
     const retryForm = externalSettings = windows.openSettings();
     const retryJs = (code) => retryForm.webContents.executeJavaScript(code, true);
-    await waitFor(() => retryJs('typeof formReady !== "undefined" && formReady && !document.getElementById("wizard-banner").hidden'), "handoff banner did not initialize");
+    await waitFor(() => retryJs('import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'), "handoff banner did not initialize");
     check("a background cleanup failure before Settings loads still shows in the banner and row",
       await waitFor(() => retryJs('document.getElementById("wizard-cleanup-progress").textContent.includes("Cleanup download failed (offline fixture)") && [...document.querySelectorAll("#cleanup-model-manage button")].some((b) => b.textContent === "Retry download") && document.querySelector("#cleanup-model-manage .status").textContent === "offline fixture"'), "the failed retry was lost in the handoff"));
     discardAndCloseSettings();
@@ -283,7 +326,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     const editor = externalSettings = windows.openSettings();
     await waitForLoad(editor.webContents);
     const edit = (code) => editor.webContents.executeJavaScript(code, true);
-    await waitFor(() => edit('typeof formReady !== "undefined" && formReady'), "concurrent-save Settings did not initialize");
+    await waitFor(() => edit('import("./settings/state.js").then(({ formReady }) => formReady)'), "concurrent-save Settings did not initialize");
     const openWizard = windows.openWizard;
     let loaded;
     windows.openWizard = (...args) => {
@@ -298,7 +341,7 @@ async function checkWizard({ waitFor, check, setDuckingStatus }) {
     } finally {
       windows.openWizard = openWizard;
     }
-    await until('!!current && !!modelStatus', "concurrent-save wizard did not initialize");
+    await until('import("./wizard.js").then(({ current, modelStatus }) => !!current && !!modelStatus)', "concurrent-save wizard did not initialize");
     await edit(`document.getElementById("cleanup-prompt").value = "Concurrent Settings prompt #373";
       document.getElementById("idle-unload").value = "9";
       document.getElementById("record-sounds").checked = true;

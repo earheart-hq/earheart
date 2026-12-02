@@ -21,6 +21,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pageScriptFiles, pageScriptSource } = require("./helpers/page-scripts");
 const Module = require("node:module");
 
 const ROOT = path.join(__dirname, "..");
@@ -386,11 +387,11 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
 // union checks above can't see). A page's scripts are the ones its HTML loads.
 const PAGES = { palette: "palette.html", overlay: "overlay.html", settings: "settings.html", wizard: "wizard.html", correction: "correction.html", command: "command.html" };
 
+// Everything the page runs: its classic scripts and its ES modules, imports
+// followed (test/helpers/page-scripts.js).
 function pageScripts(page) {
-  const html = fs.readFileSync(path.join(ROOT, "renderer", page), "utf8");
-  const srcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(srcs.length, `${page} should load scripts`);
-  return srcs.map((src) => fs.readFileSync(path.join(ROOT, "renderer", src), "utf8")).join("\n");
+  assert.ok(pageScriptFiles(page).length, `${page} should load scripts`);
+  return pageScriptSource(page);
 }
 
 const sortedArr = (set) => [...set].sort();

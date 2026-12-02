@@ -1,8 +1,7 @@
 // Shared hotkey-capture machinery for the settings window and the setup
-// wizard (both load this as a classic script before their own; each page's
-// own top-level `let platform = ...` is what acceleratorFromEvent reads at
-// keydown time — classic scripts share one global lexical environment, the
-// same arrangement overlay.html uses for transcript.js).
+// wizard (both load this as a classic script before their page module). The
+// OS whose key names apply is set once main reports it (setHotkeyPlatform);
+// until then it reads as Linux, as the pages did before they loaded.
 
 // How an accelerator reads on this computer ("Ctrl+Shift+Space", or
 // "Cmd+Shift+Space" on macOS), from the table renderer/hotkey-names.js shares
@@ -12,8 +11,14 @@
 const hotkeyNames =
   typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyNames : require("./hotkey-names");
 
+// A process.platform value, from settings:get.
+let hotkeyPlatform = "linux";
+function setHotkeyPlatform(platform) {
+  hotkeyPlatform = platform;
+}
+
 function displayHotkey(accelerator) {
-  return hotkeyNames.formatHotkey(accelerator, platform);
+  return hotkeyNames.formatHotkey(accelerator, hotkeyPlatform);
 }
 
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta"]);
@@ -41,8 +46,8 @@ function acceleratorFromEvent(event) {
   if (MODIFIER_KEYS.has(event.key)) return null;
   const parts = [];
   // On macOS, physical Ctrl must stay Ctrl — CommandOrControl would register Cmd.
-  if (event.ctrlKey) parts.push(platform === "darwin" ? "Control" : "CommandOrControl");
-  if (event.metaKey) parts.push(platform === "darwin" ? "Command" : "Super");
+  if (event.ctrlKey) parts.push(hotkeyPlatform === "darwin" ? "Control" : "CommandOrControl");
+  if (event.metaKey) parts.push(hotkeyPlatform === "darwin" ? "Command" : "Super");
   if (event.altKey) parts.push("Alt");
   if (event.shiftKey) parts.push("Shift");
   if (parts.length === 0) return null; // require at least one modifier
@@ -110,7 +115,7 @@ function wireHotkeyCapture(input, { apply, restore }) {
 
 // Only the pure mapping is exported for unit tests (transcript.js pattern);
 // MODIFIER_KEYS stays private, and wireHotkeyCapture's consumers are the
-// pages' classic-script globals, not require().
+// pages, through the globals this classic script defines, not require().
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { acceleratorFromEvent, displayHotkey };
+  module.exports = { acceleratorFromEvent, displayHotkey, setHotkeyPlatform };
 }

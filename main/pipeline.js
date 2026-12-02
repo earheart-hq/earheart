@@ -88,7 +88,7 @@ const livePreview = createLivePreview({
   },
   canCleanup: (cfg) => cleanupAvailability(cfg).ok,
   sendToOverlay: windows.sendToOverlay,
-  getSettings: settings.get,
+  getSettings: settings.peek,
   isCurrent: (sid) => session.isCurrent(sid) && session.phase() === "recording",
   // Partials are best-effort and must never disturb the dictation, but silently
   // swallowing their errors hid real breakage (STT model still loading or not
@@ -171,7 +171,7 @@ function startRecording(command = null) {
   // still waiting on the overlay is superseded, as it always was).
   if (!session.can("start")) return false;
   if (paletteBlocksDictation()) return false;
-  const cfg = settings.get();
+  const cfg = settings.peek();
   // A built-in model that isn't on disk can't transcribe this dictation: say
   // so now, before the microphone opens, instead of after the user has spoken
   // (the final pass would throw "not downloaded" and the take would be lost).

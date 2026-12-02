@@ -73,7 +73,7 @@ function statisticsItem() {
 }
 
 function buildMenu(app) {
-  const cfg = settings.get();
+  const cfg = settings.peek();
   // Check the radio for what delivery does, legacy encoding included.
   const shownMode = settings.effectiveOutputMode(cfg.output);
   const state = pipeline.getState();

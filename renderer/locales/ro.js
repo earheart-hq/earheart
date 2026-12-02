@@ -825,7 +825,6 @@
     "wizard.getStarted": "Să începem",
     "wizard.next": "Înainte",
     "wizard.finishSetup": "Finalizează",
-    "wizard.microphoneNumbered": "Microfon {number}",
     "wizard.noMicrophone": "Nu s-a găsit niciun microfon (sau accesul a fost refuzat). Poți alege unul mai târziu în Setări.",
     "wizard.modelNoteDownloaded": "{note} · deja descărcat",
     "wizard.summaryHotkey": "Comandă rapidă",

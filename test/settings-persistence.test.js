@@ -149,6 +149,60 @@ test("save() neither keeps its input nor hands out the cache", (t) => {
   assert.deepStrictEqual(settings.get().customModels, [{ id: "m" }]);
 });
 
+// #427 L2: hot paths (every take, chunk and cleanup call) read through peek(),
+// which hands out one deeply frozen snapshot instead of a fresh deep copy.
+const isDeepFrozen = (value) =>
+  value === null || typeof value !== "object" ||
+  (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
+
+test("peek() hands out one deeply frozen snapshot, equal to get(), until the next save", (t) => {
+  const settings = loadSettings(makeSettingsDir(t));
+  settings.save({ customModels: [{ id: "m", kind: "stt" }], overlay: { x: 1, y: 2 } });
+
+  const first = settings.peek();
+  assert.strictEqual(settings.peek(), first, "no copy per call");
+  assert.ok(isDeepFrozen(first));
+  assert.ok(Object.isFrozen(first.customModels) && Object.isFrozen(first.customModels[0]));
+  assert.deepStrictEqual(first, settings.get());
+  // get() is unchanged: a detached, editable copy, never the snapshot.
+  assert.notStrictEqual(settings.get(), first);
+  assert.strictEqual(Object.isFrozen(settings.get()), false);
+  assert.strictEqual(Object.isFrozen(settings.get().overlay), false);
+  // Built-in mutators fail loudly even in sloppy-mode code.
+  assert.throws(() => first.customModels.push({ id: "x" }), TypeError);
+
+  settings.save({ ...settings.get(), overlay: { x: 5, y: 6 } });
+  const second = settings.peek();
+  assert.notStrictEqual(second, first, "a save replaces the snapshot");
+  assert.deepStrictEqual(second.overlay, { x: 5, y: 6 });
+  assert.ok(isDeepFrozen(second));
+  assert.deepStrictEqual(first.overlay, { x: 1, y: 2 }, "an earlier snapshot is never changed in place");
+});
+
+test("peek() is unchanged by a failed save and by edits to get() copies", (t) => {
+  const dir = makeSettingsDir(t);
+  const settings = loadSettings(dir);
+  settings.save({ hotkey: "First" });
+  const before = settings.peek();
+
+  const cfg = settings.get();
+  cfg.hotkey = "Edited";
+  assert.throws(() => withFailingRename(() => settings.save(cfg)), /rename failure/);
+
+  assert.strictEqual(settings.peek(), before);
+  assert.strictEqual(settings.peek().hotkey, "First");
+  assert.deepStrictEqual(settings.peek(), readFile(dir));
+});
+
+test("peek() before the first save does not expose DEFAULTS", (t) => {
+  const settings = loadSettings(makeSettingsDir(t));
+  const snapshot = settings.peek();
+  assert.ok(isDeepFrozen(snapshot));
+  assert.notStrictEqual(snapshot.output, settings.DEFAULTS.output);
+  assert.strictEqual(Object.isFrozen(settings.DEFAULTS.output), false, "the defaults are not frozen with it");
+  assert.strictEqual(Object.isFrozen(settings.get().output), false);
+});
+
 test("onChanged reports each successful save with detached snapshots", (t) => {
   const settings = loadSettings(makeSettingsDir(t));
   settings.save({ hotkey: "First" });
