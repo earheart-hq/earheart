@@ -72,8 +72,8 @@ test("bridge.d.ts reads every line of EarheartRoles", () => {
 test("page-ids.d.ts matches the pages' markup (rerun scripts/gen-page-ids.js)", () => {
   const { OUTPUT, render } = require("../scripts/gen-page-ids");
   assert.strictEqual(
-    fs.readFileSync(OUTPUT, "utf8"),
-    render(),
+    fs.readFileSync(OUTPUT, "utf8").replace(/\r\n/g, "\n"),
+    render().replace(/\r\n/g, "\n"),
     "renderer/types/page-ids.d.ts is stale: run `node scripts/gen-page-ids.js`",
   );
 });
