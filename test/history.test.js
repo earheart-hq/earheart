@@ -90,6 +90,17 @@ test("history keeps a copy of a file whose bad rows it is about to drop", async 
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, "utf8")).map((e) => e.text), ["new", "good"]);
 });
 
+test("history copies a file with bad rows aside once, not on every launch", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify([{ id: "a", text: "good" }, null]));
+  for (let launch = 0; launch < 3; launch++) {
+    assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["good"]);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.strictEqual(fs.readdirSync(dir).filter((name) => name.startsWith("history.json.corrupt-")).length, 1);
+});
+
 test("history.list() hands out a copy, so a caller can't reorder History", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

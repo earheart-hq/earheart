@@ -93,7 +93,10 @@ function load() {
   }
   // A file only partly usable is kept whole before the next write drops what
   // didn't load: moved aside when nothing in it parsed, copied when some rows did.
-  if (corrupt || droppedRows) preserve(file, corrupt ? fs.renameSync : fs.copyFileSync);
+  const kept = (corrupt || droppedRows) && preserve(file, corrupt ? fs.renameSync : fs.copyFileSync);
+  // Once copied aside, written back without the bad rows, so the next launch
+  // doesn't copy the same file again.
+  if (droppedRows && kept) scheduleFlush();
   return cached;
 }
 
@@ -106,8 +109,10 @@ function preserve(file, keep) {
   try {
     keep(file, backup);
     logger.warn("corrupt history preserved at", backup);
+    return true;
   } catch (err) {
     logger.warn("corrupt history backup failed:", err.message);
+    return false;
   }
 }
 

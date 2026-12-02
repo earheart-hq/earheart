@@ -308,15 +308,19 @@ test("a failed overlay reload stops holding error cards for a page that never ca
   assert.deepStrictEqual(calls.filter(([name]) => name === "send").at(-1), ["send", "pipeline:status", status]);
 });
 
-test("an overlay renderer that keeps crashing is not reloaded forever", () => {
+test("an overlay renderer that keeps crashing is reloaded after a pause, not in a loop", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { windows, calls, errors, webContentsHandlers } = loadWindows();
   windows.createOverlay();
   for (let i = 0; i < 10; i++) {
     webContentsHandlers["render-process-gone"]();
     webContentsHandlers["did-finish-load"]?.();
   }
-  assert.ok(countOf(calls, "reload") < 10, `reloaded ${countOf(calls, "reload")} times`);
-  assert.ok(errors.some((line) => /overlay/i.test(line)), "the give-up is logged");
+  assert.strictEqual(countOf(calls, "reload"), 3, "a burst of three reloads at once");
+  assert.strictEqual(errors.filter((line) => /overlay renderer crashed/.test(line)).length, 1, "logged once");
+  // ...and then one more after the pause, so the card does come back.
+  t.mock.timers.tick(30 * 1000);
+  assert.strictEqual(countOf(calls, "reload"), 4);
 });
 
 test("a window load cut off by a close is logged, not left as an unhandled rejection", async () => {
