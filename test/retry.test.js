@@ -41,6 +41,11 @@ test("retry: a worker timeout already cost its deadline, so it gets one retry", 
   assert.strictEqual(attemptsFor(coded("ENGINE_TIMEOUT")), 2);
 });
 
+test("retry: a worker that stayed alive and silent for its whole budget is not tried again", () => {
+  // engines/host.js marks it: heartbeats kept the request open to its ceiling.
+  assert.strictEqual(attemptsFor(Object.assign(coded("ENGINE_TIMEOUT"), { outlivedBudget: true })), 1);
+});
+
 test("retry: a paid request the service may already have run is not sent again", () => {
   // Every remote call withRetry wraps is a POST the provider bills (a
   // transcription, a cleanup). A timeout, a connection that dropped after the

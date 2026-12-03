@@ -264,6 +264,72 @@ test("host: real progress restarts the heartbeat ceiling", async () => {
   }
 });
 
+// Let the promise callbacks a timer tick set off run.
+async function settle() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+// A worker whose event loop runs while its native call never returns: it
+// answers nothing, but heartbeats every 10 s for whichever request is newest.
+async function heartbeatForever(t, child, untilMs, onTick) {
+  for (let elapsed = 0; elapsed < untilMs; elapsed += 10000) {
+    t.mock.timers.tick(10000);
+    const last = child.sent[child.sent.length - 1];
+    if (last && !child.killed) child.emit("message", { id: last.id, heartbeat: true });
+    await settle();
+    if (onTick?.()) return;
+  }
+}
+
+test("host: a request kept open only by heartbeats ends within its ceiling plus one silence deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { child, host } = setup();
+  const ceiling = 5 * 60 * 1000;
+  let failure = null;
+  host.request("clean", {}, { heartbeatCeilingMs: ceiling }).catch((err) => {
+    failure = err;
+  });
+  await heartbeatForever(t, child, 60 * 60 * 1000, () => failure !== null);
+  assert.ok(failure, "the request ended");
+  assert.strictEqual(failure.code, "ENGINE_TIMEOUT");
+  // The ceiling, then the 180 s silence deadline the last honoured heartbeat armed.
+  assert.ok(Date.now() <= ceiling + 180000, `ended after ${Date.now() / 60000} min`);
+  // It already had its whole budget: a retry would only wait it out again.
+  assert.strictEqual(failure.outlivedBudget, true);
+  assert.strictEqual(child.killed, true);
+});
+
+test("host: a worker that goes silent without heartbeats is not marked as having outlived its budget", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { host } = setup();
+  let failure = null;
+  host.request("clean", {}, { heartbeatCeilingMs: 5 * 60 * 1000 }).catch((err) => {
+    failure = err;
+  });
+  t.mock.timers.tick(180000);
+  await settle();
+  assert.strictEqual(failure?.code, "ENGINE_TIMEOUT");
+  assert.ok(!failure.outlivedBudget, "a wedged event loop is still retried once");
+});
+
+test("host: a wedged cleanup under withRetry falls back after one budget, not two", async (t) => {
+  // The 46-minute case: a stuck llama call heartbeated up to the 20-minute
+  // ceiling plus 180 s, then ENGINE_TIMEOUT bought a second attempt that did
+  // the same. Now one cleanup waits at most its ceiling plus 180 s in total.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { withRetry } = require("../main/util/retry");
+  const { child, host } = setup();
+  const ceiling = 20 * 60 * 1000;
+  let failure = null;
+  withRetry(() => host.request("clean", {}, { heartbeatCeilingMs: ceiling })).catch((err) => {
+    failure = err;
+  });
+  await heartbeatForever(t, child, 2 * 60 * 60 * 1000, () => failure !== null);
+  assert.strictEqual(failure?.code, "ENGINE_TIMEOUT");
+  assert.strictEqual(child.sent.filter((m) => m.type === "clean").length, 1, "not sent again");
+  assert.ok(Date.now() <= ceiling + 180000, `fell back after ${Date.now() / 60000} min`);
+});
+
 test("host: stop() resolves only once the killed worker has exited", async () => {
   // Deleting a model on Windows must wait for the process's file handles.
   const { child, host } = setup();

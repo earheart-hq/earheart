@@ -9,7 +9,7 @@ const registry = require("./registry");
 const manager = require("./model-manager");
 const hostModule = require("./host");
 const { resolveCleanup } = require("../cleanup-styles");
-const { cleanContextFor, cleanTranscriptBudget, cleanupError } = require("../util/clean-budget");
+const { cleanContextFor, cleanTranscriptBudget, cleanupError, cleanWaitBudgetMs } = require("../util/clean-budget");
 const { cleanupTurnPrefix } = require("../util/cleanup-turn");
 const { checkCleanupOutput } = require("../util/cleanup-output");
 const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, transformError } = require("../util/transform-turn");
@@ -382,7 +382,17 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
       sampling,
       outputRatio,
     },
-    { onProgress }
+    {
+      onProgress,
+      // A wedged llama call still heartbeats: how long this turn may go
+      // without progress before the raw transcript is used (clean-budget.js).
+      heartbeatCeilingMs: cleanWaitBudgetMs({
+        promptChars: systemPrompt?.length,
+        transcriptChars: transcript.length,
+        outputRatio,
+        cold: cleanupHost.getLoadedModel() !== cfg.builtin.model,
+      }),
+    }
   );
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
