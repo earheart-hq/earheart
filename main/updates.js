@@ -41,6 +41,7 @@ const { Readable, Transform } = require("node:stream");
 const feed = require("./services/update-feed");
 const { trayOrMenuBar } = require("./util/tray-place");
 const { t } = require("./i18n");
+const { codedText } = require("./error-text");
 const { fetchUpdateText } = require("./services/update-fetch");
 const { httpFetch } = require("./util/http-fetch");
 const guard = require("./util/download-guard");
@@ -780,7 +781,9 @@ async function installNow() {
     }
   } catch (err) {
     logger.error(`update install failed: ${err.message}`);
-    setState({ status: "error", error: err.message });
+    // A coded failure (a refused signature) is shown translated, its raw
+    // detail only logged above; the others are our own sentences.
+    setState({ status: "error", error: codedText(err) ?? err.message });
   }
 }
 

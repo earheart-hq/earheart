@@ -924,6 +924,39 @@ test("installMac aborts without swapping when the signature check fails", async 
   assert.ok(!fs.existsSync(`${bundle}.update-old`));
 });
 
+// The overlay shows a refused signature as a translated sentence; codesign's
+// output (which names the staging bundle under userData) is only logged.
+test("a refused macOS signature shows the coded sentence, and codesign's output only in the log", async (t) => {
+  asMacApp(t);
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const catalogs = require("../renderer/locales");
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    execImpl: fakeDitto(),
+    verifyMacSignature: (bundle) =>
+      verifyMacSignature(bundle, {
+        run: async () => {
+          throw new Error(`${bundle}: code object is not signed at all`);
+        },
+      }),
+  });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.strictEqual(s.error, catalogs.en["error.updateSignatureRefused"]);
+  assert.ok(!s.error.includes(ctx.stagingDir) && !s.error.includes("code object"), s.error);
+  assert.ok(
+    ctx.logs.error.some((line) => line.includes("code object is not signed at all") && line.includes("staging")),
+    ctx.logs.error.join("\n")
+  );
+  assert.strictEqual(ctx.calls.spawn.length, 0);
+  assert.strictEqual(ctx.calls.quit, 0);
+});
+
 test("a packaged build ignores EARHEART_UPDATE_FEED and reads the release feed", async (t) => {
   overrideProcess(t, { platform: "linux" });
   const ctx = loadUpdates(t, { isPackaged: true, realFeedGate: true });

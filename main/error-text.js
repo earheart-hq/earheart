@@ -53,8 +53,13 @@ const CODE_KEYS = new Map([
   ["SETTINGS_NOT_READY", { key: "error.settingsNotReady", params: [] }],
   ["SETTINGS_FILE_BLOCKED", { key: "error.settingsFileBlocked", params: [] }],
   ["SETTINGS_WRITE_FAILED", { key: "error.settingsWriteFailed", params: [] }],
+  // A macOS update's signature check (util/mac-signature.js): the message
+  // quotes codesign, which names the staging bundle's path.
+  ["UPDATE_SIGNATURE_REFUSED", { key: "error.updateSignatureRefused", params: [] }],
+  ["UPDATE_SIGNATURE_TIMEOUT", { key: "error.updateSignatureTimeout", params: [] }],
 ]);
 
+/** The translated text of one of our coded errors, or null when `err` isn't one. */
 function codedText(err) {
   const known = typeof err?.code === "string" ? CODE_KEYS.get(err.code) : null;
   if (!known) return null;
@@ -79,4 +84,4 @@ function describeError(err) {
   return codedText(err) ?? t("error.generic");
 }
 
-module.exports = { describeError };
+module.exports = { describeError, codedText };
