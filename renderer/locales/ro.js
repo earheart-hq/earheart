@@ -6,6 +6,10 @@
 // (test/i18n.test.js enforces it).
 //
 // Reviewed: (pending)
+/**
+ * The global object as this file uses it (main has no window globals).
+ * @typedef {{ EarheartLocales?: Record<string, Record<string, string | Record<string, string>>> }} LocalesRoot
+ */
 ((root) => {
   const catalog = {
     "meta.name": "Română",
@@ -1334,4 +1338,4 @@
     root.EarheartLocales = root.EarheartLocales || {};
     root.EarheartLocales.ro = catalog;
   }
-})(typeof globalThis !== "undefined" ? globalThis : this);
+})(/** @type {LocalesRoot} */ (typeof globalThis !== "undefined" ? globalThis : this));

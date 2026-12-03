@@ -9,6 +9,7 @@
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 // Each phase's status line (catalog keys, formatted when shown).
+/** @type {Record<string, (() => string) | undefined>} */
 const PHASES = {
   capturing: () => i18n.t("command.phase.capturing"),
   recording: () => i18n.t("command.phase.recording"),
@@ -21,6 +22,7 @@ const PHASES = {
 };
 
 const BUSY = ["capturing", "recording", "transcribing", "transforming", "applying"];
+/** @type {IpcCommandView | null} */
 let view = null;
 let pending = false;
 // What the last button's failed reply said (its reason and/or error). It
@@ -28,10 +30,15 @@ let pending = false;
 // main pushes, so a refusal or a failure is never a silent no-op.
 let replyNote = "";
 
+/**
+ * @param {string} id
+ * @param {boolean} visible
+ */
 function show(id, visible) {
   $(id).hidden = !visible;
 }
 
+/** @param {IpcCommandView | null} next */
 function render(next) {
   view = next;
   if (!view) return;
@@ -81,6 +88,10 @@ function failureText(result) {
 // Serialize ordinary actions so a double click cannot apply twice. Stop and
 // Cancel must work even while Speak again is waiting for selection capture;
 // those interrupts neither take nor release the ordinary action's guard.
+/**
+ * @param {(payload: IpcCommandRequest) => Promise<IpcCommandResult>} call
+ * @param {{ interrupt?: boolean }} [options]
+ */
 async function act(call, { interrupt = false } = {}) {
   if (!view || (pending && !interrupt)) return;
   if (!interrupt) pending = true;

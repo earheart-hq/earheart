@@ -31,6 +31,19 @@ const CUES = {
   ],
 };
 
+/** @typedef {keyof typeof CUES} CueName */
+/** @typedef {{ freq: number, at: number, dur: number }} CueNote */
+/**
+ * One scheduled note. begin/end are set right after the nodes are built.
+ * @typedef {{ note: CueNote, osc: OscillatorNode, env: GainNode, started: boolean, begin: number, end: number }} CueVoice
+ */
+/** @typedef {"opening" | "cueing" | "live" | "ended"} CuePhase */
+/** @typedef {{ sid: number | null, phase: CuePhase }} CueState */
+/**
+ * @typedef {{ type: string, sid: number | null }} CueEvent
+ */
+/** @typedef {ReturnType<typeof cueHandle>} CueHandle */
+
 const CUE_ATTACK_S = 0.01;
 // Full volume (1.0) peaks here, well under clipping: two notes never overlap,
 // and a cue should be noticed, not startle.
@@ -51,12 +64,19 @@ const FALLBACK_OUTPUT_LATENCY_S = 0.3;
 const FALLBACK_INPUT_LATENCY_S = 0.05;
 
 // A cue's length in milliseconds, from its last note's end (0 for an unknown cue).
+/** @param {string} name */
 function cueLengthMs(name) {
-  const notes = CUES[name];
+  const notes = CUES[/** @type {CueName} */ (name)];
   if (!notes) return 0;
   return Math.round((Math.max(...notes.map((n) => n.at + n.dur)) + CUE_LEAD_S) * 1000);
 }
 
+// `value` may be undefined at runtime (a platform that reports no latency): it
+// is not finite, so the fallback applies. Callers cast it to number for that.
+/**
+ * @param {number} value
+ * @param {number} fallback
+ */
 const knownLatency = (value, fallback) => (Number.isFinite(value) && value >= 0 ? value : fallback);
 
 // The first capture frame that may join the take after a start cue whose last
@@ -66,13 +86,16 @@ const knownLatency = (value, fallback) => (Number.isFinite(value) && value >= 0 
 // rendered and reaches the capture timeline `inputLatency` after that; then a
 // short tail. No upper clamp: a long output path lengthens the guard rather
 // than letting the cue's tail into the recording.
+/**
+ * @param {{ cueEnd: number, outputLatency?: number, baseLatency?: number, inputLatency?: number, sampleRate: number }} timing
+ */
 function guardEndFrame({ cueEnd, outputLatency, baseLatency, inputLatency, sampleRate }) {
   if (!Number.isFinite(cueEnd) || !(sampleRate > 0)) return 0;
   const seconds =
     cueEnd +
-    knownLatency(outputLatency, FALLBACK_OUTPUT_LATENCY_S) +
-    knownLatency(baseLatency, 0) +
-    knownLatency(inputLatency, FALLBACK_INPUT_LATENCY_S) +
+    knownLatency(/** @type {number} */ (outputLatency), FALLBACK_OUTPUT_LATENCY_S) +
+    knownLatency(/** @type {number} */ (baseLatency), 0) +
+    knownLatency(/** @type {number} */ (inputLatency), FALLBACK_INPUT_LATENCY_S) +
     GUARD_TAIL_S;
   return Math.ceil(seconds * sampleRate);
 }
@@ -83,6 +106,11 @@ function guardEndFrame({ cueEnd, outputLatency, baseLatency, inputLatency, sampl
 // delayed or bunched by a busy renderer are cut exactly where the cue ends.
 // A post without a usable frame passes whole and ends the guard: a missing
 // position must never swallow the user's words.
+/**
+ * @param {Float32Array} samples
+ * @param {number} frame
+ * @param {number} until
+ */
 function admitChunk(samples, frame, until) {
   if (!(until > 0) || !Number.isFinite(frame)) return { kept: samples, guardDone: true };
   const drop = Math.min(samples.length, Math.max(0, until - frame));
@@ -99,6 +127,11 @@ function admitChunk(samples, frame, until) {
 // the start cue and returns the guard end frame (0 when no cue sounded).
 // Returns the samples that join the take (possibly empty), whether this was
 // the first post, and whether this post spent the guard.
+/**
+ * @param {{ guardUntil: number | null, guardSpent: boolean }} take
+ * @param {{ samples: Float32Array, frame: number }} data
+ * @param {(() => number) | null | undefined} armGuard
+ */
 function ingestPost(take, data, armGuard) {
   const first = take.guardUntil === null;
   if (first) {
@@ -109,7 +142,7 @@ function ingestPost(take, data, armGuard) {
     take.guardUntil = until;
   }
   if (take.guardSpent) return { kept: data.samples, first, guardDone: false };
-  const { kept, guardDone } = admitChunk(data.samples, data.frame, take.guardUntil);
+  const { kept, guardDone } = admitChunk(data.samples, data.frame, /** @type {number} */ (take.guardUntil));
   if (guardDone) take.guardSpent = true;
   return { kept, first, guardDone };
 }
@@ -121,18 +154,29 @@ function ingestPost(take, data, armGuard) {
 //   ended   — stopped, cancelled or failed; nothing more plays for this sid
 // Returns the next state and the cue to play (null for none). Pure: the caller
 // plays the cue only when sounds are on, but always runs the reducer.
+/** @returns {CueState} */
 function initialCueState() {
   return { sid: null, phase: "ended" };
 }
 
+/**
+ * @param {CueState | null | undefined} state
+ * @param {CueEvent | null | undefined} event
+ * @returns {{ state: CueState, cue: CueName | null }}
+ */
 function cueStep(state, event) {
   const s = state || initialCueState();
+  /** @type {{ state: CueState, cue: null }} */
   const same = { state: s, cue: null };
   if (!event || typeof event.type !== "string") return same;
   // A new session supersedes the old one silently (no stop/error for it).
   if (event.type === "start") return { state: { sid: event.sid, phase: "opening" }, cue: null };
   // Late events from a session that is no longer current change nothing.
   if (event.sid !== s.sid) return same;
+  /**
+   * @param {CuePhase} phase
+   * @param {CueName | null} [cue]
+   */
   const to = (phase, cue = null) => ({ state: { sid: s.sid, phase }, cue });
   switch (s.phase) {
     case "opening":
@@ -168,10 +212,16 @@ function cueStep(state, event) {
 // rolled-back cue, the started notes' own scheduled stops — so the guard still
 // covers it; stop() silences the cue now.
 // Never throws: a cue is a courtesy and must not break the capture code.
+/**
+ * @param {BaseAudioContext | null | undefined} ctx
+ * @param {string} name
+ * @param {number} volume
+ */
 function playCue(ctx, name, volume) {
-  const notes = CUES[name];
+  const notes = CUES[/** @type {CueName} */ (name)];
   const level = Number(volume);
   if (!ctx || !notes || !Number.isFinite(level) || level <= 0) return null;
+  /** @type {CueVoice[] | undefined} */
   let voices;
   try {
     const peak = Math.min(1, level) * CUE_PEAK_GAIN;
@@ -180,7 +230,7 @@ function playCue(ctx, name, volume) {
       const env = ctx.createGain();
       osc.type = "sine";
       osc.frequency.value = note.freq;
-      return { note, osc, env, started: false };
+      return /** @type {CueVoice} */ ({ note, osc, env, started: false });
     });
     const t0 = ctx.currentTime + CUE_LEAD_S;
     for (const v of voices) {
@@ -211,6 +261,13 @@ function playCue(ctx, name, volume) {
   return cueHandle(ctx, name, voices, (v) => v.end, false);
 }
 
+/**
+ * @param {BaseAudioContext} ctx
+ * @param {string} name
+ * @param {CueVoice[]} voices
+ * @param {(v: CueVoice) => number} endOf
+ * @param {boolean} rolledBack
+ */
 function cueHandle(ctx, name, voices, endOf, rolledBack) {
   let stopped = rolledBack;
   return {
@@ -230,6 +287,10 @@ function cueHandle(ctx, name, voices, endOf, rolledBack) {
 // Cut voices immediately: started oscillators stop now, every node is
 // disconnected. Each step is guarded on its own so one failure can't keep
 // another note sounding.
+/**
+ * @param {BaseAudioContext} ctx
+ * @param {CueVoice[]} voices
+ */
 function silenceVoices(ctx, voices) {
   let now = 0;
   try {
@@ -255,9 +316,14 @@ function silenceVoices(ctx, voices) {
 // playing. park() suspends the cue context once its last cue has finished,
 // and a park armed by an older session or cue is void the moment anything
 // newer happens, so it can never suspend a context a newer session is using.
+/**
+ * @param {{ setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>, clearTimer?: (id: ReturnType<typeof setTimeout>) => void }} [timers]
+ */
 function createCuePlayer({ setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  /** @type {CueHandle | null} */
   let active = null;
   let token = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let parkTimer = null;
   const cancelPark = () => {
     if (parkTimer !== null) clearTimer(parkTimer);
@@ -274,12 +340,21 @@ function createCuePlayer({ setTimer = setTimeout, clearTimer = clearTimeout } = 
     begin: silence,
     // Cancel/discard: the user wants quiet now.
     silence,
+    /**
+     * @param {BaseAudioContext | null | undefined} ctx
+     * @param {string} name
+     * @param {number} volume
+     */
     play(ctx, name, volume) {
       silence();
       active = playCue(ctx, name, volume);
       return active;
     },
     // Suspend `ctx` `afterMs` from now, unless anything else happens first.
+    /**
+     * @param {AudioContext | null | undefined} ctx
+     * @param {number} afterMs
+     */
     park(ctx, afterMs) {
       cancelPark();
       const mine = ++token;

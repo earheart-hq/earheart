@@ -7,11 +7,14 @@
 // hotkey errors (main/util/hotkey-label.js, CommonJS) and the Settings and
 // wizard capture fields (renderer/hotkey-capture.js, classic-script global
 // `EarheartHotkeyNames`), like renderer/i18n.js. No dependencies.
+/** @typedef {{ formatHotkey: (accelerator: string, platform: string) => string }} HotkeyNamesApi */
+/** @typedef {{ EarheartHotkeyNames?: HotkeyNamesApi }} HotkeyNamesRoot */
 ((root) => {
   // Electron accepts several aliases for the same modifier (CommandOrControl/
   // CmdOrCtrl, Command/Cmd, Control/Ctrl, Alt/Option, Super/Meta), so every
   // alias maps here: a hand-edited settings.json is as valid an input as one
   // the capture field wrote.
+  /** @type {Record<string, Record<string, string>>} */
   const MODIFIERS = {
     commandorcontrol: { darwin: "Cmd", win32: "Ctrl", linux: "Ctrl" },
     cmdorctrl: { darwin: "Cmd", win32: "Ctrl", linux: "Ctrl" },
@@ -27,6 +30,7 @@
     meta: { darwin: "Cmd", win32: "Win", linux: "Super" },
   };
 
+  /** @type {Record<string, string>} */
   const KEYS = {
     num0: "Numpad 0",
     num1: "Numpad 1",
@@ -67,4 +71,6 @@
   const api = { formatHotkey };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.EarheartHotkeyNames = api;
-})(typeof globalThis !== "undefined" ? globalThis : this);
+  // The global object (`this` in a pre-globalThis engine); only the one name
+  // this script defines is read here.
+})(/** @type {HotkeyNamesRoot} */ (typeof globalThis !== "undefined" ? globalThis : this));

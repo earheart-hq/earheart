@@ -63,6 +63,10 @@ class RecorderProcessor extends AudioWorkletProcessor {
     this.port.postMessage({ samples, rms, frame }, [samples.buffer]);
   }
 
+  /**
+   * @param {Float32Array[][]} inputs per input, per channel: this quantum's samples
+   * @returns {boolean} whether to keep the processor alive
+   */
   process(inputs) {
     if (this.stopped) return false;
     const channel = inputs[0]?.[0];

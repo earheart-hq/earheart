@@ -18,6 +18,16 @@
 // - Backtick code (inline and fenced), URLs and path-like tokens are left
 //   alone, as is any match touching one.
 
+/** @typedef {{ term: string, heard: string[] }} AliasRecord */
+/** A rule a new one clashes with. @typedef {{ at: number, kind: number, message: () => string }} AliasClash */
+/** One heard form and the term it becomes. @typedef {{ heard: string, term: string }} AliasPair */
+/**
+ * @typedef {object} AliasIndex
+ * @property {Map<string, string>} owned
+ * @property {Map<string, Set<string>>} termOwners
+ * @property {Map<string, number>} order
+ */
+
 const ALIAS_TEXT_MAX = 120;
 const ALIAS_HEARD_MAX = 256;
 
@@ -28,7 +38,9 @@ const ALIAS_HEARD_MAX = 256;
 // uppercase (µ → Μ → μ, ſ → S → s), or failing that its lowercase, but only
 // when that is one code point /iu itself calls equal, so the key can't drift
 // from the matcher.
+/** @type {Map<string, string>} */
 const FOLDED = new Map();
+/** @param {string} ch */
 function foldChar(ch) {
   let folded = FOLDED.get(ch);
   if (folded !== undefined) return folded;
@@ -41,6 +53,10 @@ function foldChar(ch) {
   return folded;
 }
 
+/**
+ * @param {unknown} text
+ * @returns {string}
+ */
 function aliasKey(text) {
   const phrase = String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
   return Array.from(phrase, foldChar).join("");
@@ -52,12 +68,18 @@ function aliasesI18n() {
   return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
 }
 
+/** @param {unknown} text */
 function cleanPhrase(text) {
   return String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
 }
 
 // Why `text` can't be a term or heard form, or "" when it can. `what` is
 // "term" (a spelling) or "heard" (the words you heard).
+/**
+ * @param {unknown} text
+ * @param {"term" | "heard"} what
+ * @returns {string}
+ */
 function phraseProblem(text, what) {
   const { t } = aliasesI18n();
   const term = what === "term";
@@ -80,10 +102,15 @@ function phraseProblem(text, what) {
 // - termOwners: term key → the terms spelled that way
 // - order: term → its record's position, so a rule clashing with several
 //   records reports the earliest one, as a scan in record order would
+/** @returns {AliasIndex} */
 function newAliasIndex() {
   return { owned: new Map(), termOwners: new Map(), order: new Map() };
 }
 
+/**
+ * @param {AliasIndex} index
+ * @param {string} term
+ */
 function indexTerm(index, term) {
   if (!index.order.has(term)) index.order.set(term, index.order.size);
   const termKey = aliasKey(term);
@@ -95,10 +122,16 @@ function indexTerm(index, term) {
   set.add(term);
 }
 
+/**
+ * @param {AliasIndex} index
+ * @param {string} key
+ * @param {string} term
+ */
 function indexHeard(index, key, term) {
   index.owned.set(key, term);
 }
 
+/** @param {AliasRecord[]} records */
 function aliasIndexOf(records) {
   const index = newAliasIndex();
   for (const record of records) {
@@ -108,6 +141,10 @@ function aliasIndexOf(records) {
   return index;
 }
 
+/**
+ * @param {string} heard
+ * @param {string} term
+ */
 function checkPhraseInputs(heard, term) {
   const termProblem = phraseProblem(term, "term");
   if (termProblem) throw new Error(termProblem);
@@ -132,10 +169,21 @@ function checkPhraseInputs(heard, term) {
 // file holds goes through here. When a rule clashes with several records, the
 // earliest record wins, and within one record the checks run in the order
 // below, so the message names the same clash as a scan in record order.
+/**
+ * @param {AliasIndex} index
+ * @param {string} heard
+ * @param {string} term
+ */
 function checkAliasWithIndex(index, heard, term) {
   const checked = checkPhraseInputs(heard, term);
   const { key, term: canonical, canonicalKey } = checked;
+  /** @type {AliasClash | null} */
   let clash = null;
+  /**
+   * @param {string | undefined} owner
+   * @param {number} kind
+   * @param {() => string} message
+   */
   const consider = (owner, kind, message) => {
     if (owner === undefined || owner === canonical) return;
     const at = index.order.get(owner) ?? Infinity;
@@ -154,12 +202,18 @@ function checkAliasWithIndex(index, heard, term) {
   consider(canonicalOwner, 2, () =>
     aliasesI18n().t("vocab.alias.termReplaced", { term: canonical, owner: canonicalOwner })
   );
-  if (clash) throw new Error(clash.message());
+  // `consider` assigns clash in a closure, which tsc's narrowing can't see.
+  if (clash) throw new Error(/** @type {AliasClash} */ (clash).message());
   return { key, heard: checked.heard, term: canonical };
 }
 
 // The same check against a plain list of normalized records, for callers
 // adding a single rule (rememberAlias).
+/**
+ * @param {AliasRecord[]} records
+ * @param {string} heard
+ * @param {string} term
+ */
 function checkAlias(records, heard, term) {
   return checkAliasWithIndex(aliasIndexOf(records), heard, term);
 }
@@ -170,9 +224,15 @@ function checkAlias(records, heard, term) {
 // `onDrop(reason, message)` reports each dropped entry: `reason` in English for
 // the log, `message` the same as a sentence for the user. Idempotent: normalizing the
 // output again returns an equal value.
-/** @param {(reason: string, message: string) => void} [onDrop] */
+/**
+ * @param {unknown} value
+ * @param {(reason: string, message: string) => void} [onDrop]
+ * @returns {AliasRecord[]}
+ */
 function normalizeAliases(value, onDrop = () => {}) {
+  /** @type {AliasRecord[]} */
   const records = [];
+  /** @type {Map<string, AliasRecord>} */
   const byTerm = new Map();
   const index = newAliasIndex();
   let count = 0;
@@ -194,7 +254,10 @@ function normalizeAliases(value, onDrop = () => {}) {
       try {
         checked = checkAliasWithIndex(index, heard, term);
       } catch (err) {
-        onDrop(err.message, aliasesI18n().t("vocab.alias.notSaved", { reason: err.message }));
+        onDrop(
+          /** @type {Error} */ (err).message,
+          aliasesI18n().t("vocab.alias.notSaved", { reason: /** @type {Error} */ (err).message })
+        );
         continue;
       }
       if (index.owned.has(checked.key)) {
@@ -219,6 +282,10 @@ function normalizeAliases(value, onDrop = () => {}) {
 }
 
 // Flat heard → term pairs keyed by aliasKey, in stored order.
+/**
+ * @param {unknown} records
+ * @returns {Map<string, AliasPair>}
+ */
 function aliasPairs(records) {
   const pairs = new Map();
   for (const record of normalizeAliases(records)) {
@@ -231,11 +298,13 @@ function aliasPairs(records) {
 // (a second owner, a spelling that is itself replaced, past the limit) throws
 // instead of being dropped: this builds what a user is saving, never repairs
 // a stored file.
+/** @param {Iterable<AliasPair>} pairs */
 function recordsFromPairs(pairs) {
+  /** @type {Map<string, AliasRecord>} */
   const byTerm = new Map();
   for (const { heard, term } of pairs) {
     if (!byTerm.has(term)) byTerm.set(term, { term, heard: [] });
-    byTerm.get(term).heard.push(heard);
+    /** @type {AliasRecord} */ (byTerm.get(term)).heard.push(heard);
   }
   // Coded as a refusal worded for the user (translated), which main's IPC
   // shows as is (main/error-text.js SHOWN_AS_THROWN).
@@ -248,6 +317,11 @@ function recordsFromPairs(pairs) {
 // form, like mergeVocabulary: a pair the form removed goes, a pair it added or
 // changed comes in (the later, explicit choice of owner wins), and pairs
 // another window added while the form was open stay.
+/**
+ * @param {unknown} baseline
+ * @param {unknown} edited
+ * @param {unknown} live
+ */
 function mergeAliases(baseline, edited, live) {
   const before = aliasPairs(baseline);
   const wanted = aliasPairs(edited);
@@ -273,6 +347,11 @@ function mergeAliases(baseline, edited, live) {
 
 // Add one heard → term rule (Replace & remember with "Always replace"). Throws
 // a message fit for the correction window on a conflict or a full list.
+/**
+ * @param {unknown} records
+ * @param {string} heard
+ * @param {string} term
+ */
 function rememberAlias(records, heard, term) {
   const current = normalizeAliases(records);
   const checked = checkAlias(current, heard, term);
@@ -287,6 +366,7 @@ function rememberAlias(records, heard, term) {
 
 // The Settings textarea: one canonical term per line, its heard forms first.
 //   air heart, ear heart -> Earheart
+/** @param {unknown} records */
 function formatAliases(records) {
   return normalizeAliases(records)
     .map((r) => `${r.heard.join(", ")} -> ${r.term}`)
@@ -296,10 +376,17 @@ function formatAliases(records) {
 // Parse the textarea back into records. Throws, naming the line, on anything
 // that isn't a valid rule or that would give one heard form two owners: an
 // alias is never dropped behind the user's back.
+/**
+ * @param {unknown} text
+ * @returns {AliasRecord[]}
+ */
 function parseAliases(text) {
+  /** @type {AliasRecord[]} */
   const records = [];
+  /** @type {Map<string, AliasRecord>} */
   const byTerm = new Map();
   const index = newAliasIndex();
+  /** @type {Map<AliasRecord, Set<string>>} */
   const recordKeys = new Map();
   let count = 0;
   const lines = String(text).split("\n");
@@ -319,7 +406,7 @@ function parseAliases(text) {
       try {
         checked = checkAliasWithIndex(index, heard, term);
       } catch (err) {
-        throw new Error(t("vocab.alias.lineProblem", { line: line1, message: err.message }));
+        throw new Error(t("vocab.alias.lineProblem", { line: line1, message: /** @type {Error} */ (err).message }));
       }
       if (!record) {
         record = { term: checked.term, heard: [] };
@@ -328,7 +415,7 @@ function parseAliases(text) {
         recordKeys.set(record, new Set());
         indexTerm(index, checked.term);
       }
-      const seen = recordKeys.get(record);
+      const seen = /** @type {Set<string>} */ (recordKeys.get(record));
       if (!seen.has(checked.key)) {
         seen.add(checked.key);
         indexHeard(index, checked.key, checked.term);
@@ -342,6 +429,7 @@ function parseAliases(text) {
 }
 
 // Canonical terms, for the cleanup prompt's preferred-vocabulary block.
+/** @param {unknown} records */
 function aliasTerms(records) {
   return normalizeAliases(records).map((r) => r.term);
 }
@@ -354,13 +442,20 @@ const WORD = "[\\p{L}\\p{M}\\p{N}_]";
 const PROTECTED =
   /```[\s\S]*?(?:```|$)|(?<!`)(`{1,2})(?!`)[^\n]*?(?<!`)\1(?!`)|\b[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+|[^\s`]*[\\/][^\s`]*|~[^\s`]*/giu;
 
+/** @param {string} text */
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const MATCHER_CACHE_MAX = 8;
+/** @typedef {{ ordered: AliasPair[], pattern: RegExp }} AliasMatcher */
+/** @type {Map<string, AliasMatcher | null>} */
 const matcherCache = new Map();
 
+/**
+ * @param {unknown} records
+ * @returns {AliasMatcher | null}
+ */
 function compileAliasMatcher(records) {
   let cacheKey = null;
   try {
@@ -369,7 +464,7 @@ function compileAliasMatcher(records) {
     cacheKey = null;
   }
   if (cacheKey !== null && matcherCache.has(cacheKey)) {
-    const cached = matcherCache.get(cacheKey);
+    const cached = /** @type {AliasMatcher | null} */ (matcherCache.get(cacheKey));
     // Refresh insertion order for LRU eviction.
     matcherCache.delete(cacheKey);
     matcherCache.set(cacheKey, cached);
@@ -378,7 +473,8 @@ function compileAliasMatcher(records) {
   const pairs = [...aliasPairs(records).values()];
   if (pairs.length === 0) {
     if (cacheKey !== null) {
-      if (matcherCache.size >= MATCHER_CACHE_MAX) matcherCache.delete(matcherCache.keys().next().value);
+      if (matcherCache.size >= MATCHER_CACHE_MAX)
+        matcherCache.delete(/** @type {string} */ (matcherCache.keys().next().value));
       matcherCache.set(cacheKey, null);
     }
     return null;
@@ -394,7 +490,8 @@ function compileAliasMatcher(records) {
     pattern: new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu"),
   };
   if (cacheKey !== null) {
-    if (matcherCache.size >= MATCHER_CACHE_MAX) matcherCache.delete(matcherCache.keys().next().value);
+    if (matcherCache.size >= MATCHER_CACHE_MAX)
+      matcherCache.delete(/** @type {string} */ (matcherCache.keys().next().value));
     matcherCache.set(cacheKey, compiled);
   }
   return compiled;
@@ -402,6 +499,11 @@ function compileAliasMatcher(records) {
 
 // Replace every heard form in `text` with its canonical term. Pure and total:
 // any string in, a string out; anything that isn't one comes back unchanged.
+/**
+ * @param {string} text
+ * @param {unknown} records
+ * @returns {string}
+ */
 function applyAliases(text, records) {
   if (typeof text !== "string" || !text || !Array.isArray(records) || records.length === 0) return text;
   const matcher = compileAliasMatcher(records);

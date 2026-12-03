@@ -3,10 +3,13 @@
 // dozen lines, one rule per line, so a plain LCS table over lines is enough.
 // Pure, so it is unit-tested directly (test/unit.test.js).
 
+/** @typedef {{ op: "same" | "del" | "add", line: string }} DiffLine */
+/** @typedef {{ op: "skip", count: number }} DiffSkip */
+
 /**
  * @param {string} from  the user's prompt
  * @param {string} to    the new default
- * @returns {{ op: "same" | "del" | "add", line: string }[]}
+ * @returns {DiffLine[]}
  */
 function diffLines(from, to) {
   const a = String(from).split("\n");
@@ -18,6 +21,7 @@ function diffLines(from, to) {
       lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
     }
   }
+  /** @type {DiffLine[]} */
   const out = [];
   let i = 0;
   let j = 0;
@@ -41,15 +45,17 @@ function diffLines(from, to) {
  * The diff as shown: each change keeps `context` unchanged lines on either
  * side, and a longer unchanged stretch folds into one { op: "skip", count }
  * entry, so the changes are on screen without scrolling past the whole prompt.
- * @param {{ op: string, line: string }[]} diff  from diffLines
+ * @param {DiffLine[]} diff  from diffLines
  * @param {number} [context]
+ * @returns {(DiffLine | DiffSkip)[]}
  */
 function foldUnchanged(diff, context = 1) {
   const near = diff.map((_, i) => diff.slice(Math.max(0, i - context), i + context + 1).some((d) => d.op !== "same"));
+  /** @type {(DiffLine | DiffSkip)[]} */
   const out = [];
   for (const [i, d] of diff.entries()) {
     if (d.op !== "same" || near[i]) out.push(d);
-    else if (out.length && out[out.length - 1].op === "skip") out[out.length - 1].count++;
+    else if (out.length && out[out.length - 1].op === "skip") /** @type {DiffSkip} */ (out[out.length - 1]).count++;
     else out.push({ op: "skip", count: 1 });
   }
   return out;

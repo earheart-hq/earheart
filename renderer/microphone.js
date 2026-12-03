@@ -1,5 +1,6 @@
 // Shared microphone constraints and error classification for the overlay.
 
+/** @param {string | null} [deviceId] the saved device; none means the default */
 function microphoneConstraints(deviceId) {
   return {
     deviceId: deviceId ? { exact: deviceId } : undefined,
@@ -10,6 +11,7 @@ function microphoneConstraints(deviceId) {
   };
 }
 
+/** @param {any} error whatever getUserMedia threw (caught, so untyped); read defensively */
 function isMissingMicrophone(error) {
   return error?.name === "OverconstrainedError" && error?.constraint === "deviceId";
 }
@@ -19,6 +21,7 @@ function microphoneI18n() {
   return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
 }
 
+/** @param {any} error whatever getUserMedia threw (caught, so untyped); read defensively */
 function microphoneErrorMessage(error) {
   const { t } = microphoneI18n();
   const detail = error?.message || error?.name || t("mic.unknownError");

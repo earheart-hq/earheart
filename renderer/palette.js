@@ -5,10 +5,11 @@ const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const search = $("search");
 const results = $("results");
 const status = $("status");
-let items = [],
+let items = /** @type {IpcPaletteItem[]} */ ([]),
   selected = -1,
   generation = 0,
   executing = false;
+/** @param {number} index the option to mark selected; -1 for none */
 function select(index) {
   selected = index;
   for (const [i, option] of [...results.querySelectorAll('[role="option"]')].entries()) {
@@ -30,6 +31,7 @@ async function refresh() {
     const old = items[selected];
     items = response.items;
     results.replaceChildren();
+    /** @type {string | undefined} */
     let group;
     items.forEach((item, i) => {
       if (item.group !== group) {

@@ -4,6 +4,7 @@
 // still accepts it, since a server on the local network is a real setup.
 // Pure: no DOM, no Electron; loaded as a classic script and by tests.
 
+/** @param {string} hostname a parsed URL's hostname */
 function isLoopbackHost(hostname) {
   const host = hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost")) return true;
@@ -13,6 +14,10 @@ function isLoopbackHost(hostname) {
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
+/**
+ * @param {unknown} url a Base URL field's value; anything but a non-empty string reads as safe
+ * @returns {boolean}
+ */
 function plainHttpToRemote(url) {
   if (typeof url !== "string" || !url.trim()) return false;
   let parsed;

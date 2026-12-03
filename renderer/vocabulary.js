@@ -1,5 +1,9 @@
 // Shared by the settings form and main: merge concurrent dictionary edits by
 // intent, retaining additions made in the correction window while a form is open.
+/**
+ * @param {unknown} terms
+ * @returns {string[]}
+ */
 function vocabularyTerms(terms) {
   return [
     ...new Set(
@@ -11,6 +15,12 @@ function vocabularyTerms(terms) {
   ];
 }
 
+/**
+ * @param {unknown} baseline
+ * @param {unknown} edited
+ * @param {unknown} live
+ * @returns {string[]}
+ */
 function mergeVocabulary(baseline, edited, live) {
   const before = new Set(vocabularyTerms(baseline));
   const wanted = vocabularyTerms(edited);
@@ -23,6 +33,12 @@ function mergeVocabulary(baseline, edited, live) {
 
 // Keep the form's line formatting while adding/removing concurrent terms.
 // A blank line the user is currently typing on must not vanish on an update.
+/**
+ * @param {unknown} baseline
+ * @param {string} text
+ * @param {unknown} live
+ * @returns {string}
+ */
 function mergeVocabularyText(baseline, text, live) {
   const merged = new Set(mergeVocabulary(baseline, text.split("\n"), live));
   const lines = text.split("\n").filter((line) => !line.trim() || merged.has(line.trim()));
@@ -41,6 +57,7 @@ function vocabularyI18n() {
   return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
 }
 
+/** @param {unknown} term */
 function validTerm(term) {
   return (
     typeof term === "string" &&
@@ -53,6 +70,10 @@ function validTerm(term) {
 // Why a dictionary cannot be saved as it stands, or "" when it is within
 // VOCAB_LIMITS. Settings blocks Save on this rather than dropping terms, so a
 // big paste is never silently truncated.
+/**
+ * @param {unknown} terms
+ * @returns {string}
+ */
 function dictionaryProblem(terms) {
   const list = vocabularyTerms(terms);
   const long = list.find((term) => !validTerm(term));
@@ -74,6 +95,11 @@ function dictionaryProblem(terms) {
 // Add `additions` to `terms` until a limit would be crossed. Returns the new
 // list, the terms that went in and the ones left out (invalid, duplicate or
 // over a limit), so a review UI can say what it skipped.
+/**
+ * @param {unknown} terms
+ * @param {unknown} additions
+ * @returns {{ terms: string[], added: string[], skipped: string[] }}
+ */
 function addVocabulary(terms, additions) {
   const dictionary = vocabularyTerms(terms);
   const have = new Set(dictionary);
@@ -95,6 +121,11 @@ function addVocabulary(terms, additions) {
   return { terms: dictionary, added, skipped };
 }
 
+/**
+ * @param {unknown} terms
+ * @param {unknown} spelling
+ * @returns {string[]}
+ */
 function rememberVocabulary(terms, spelling) {
   if (typeof spelling !== "string" || !spelling.trim()) throw new Error(vocabularyI18n().t("vocab.enterSpelling"));
   const term = spelling.trim();
