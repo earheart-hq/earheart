@@ -192,6 +192,38 @@ test("every key used by the code exists in English", () => {
   for (const key of used) assert.ok(Object.hasOwn(catalogs.en, key), `used key ${key} missing from en`);
 });
 
+// Keys the code builds at run time from a prefix, so no literal names them.
+// Each entry is a prefix with the place that builds it; add one only for a
+// real template, never to park a key nothing uses.
+const DYNAMIC_KEY_PREFIXES = [
+  "hotkey.slot.", // main/hotkeys.js slotName: `hotkey.slot.${label}`
+];
+
+test("every key in English is used by the code (no dead catalog entries)", () => {
+  const sources = [path.join(__dirname, "..", "preload.js")];
+  for (const dir of ["main", "renderer"]) {
+    for (const f of fs.readdirSync(path.join(__dirname, "..", dir), { recursive: true })) {
+      if (/\.(js|html)$/.test(f) && !f.startsWith("locales")) sources.push(path.join(__dirname, "..", dir, f));
+    }
+  }
+  const all = sources.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+  const used = new Set();
+  // A key named in code: t("…"), an error-code table, a labelKey…
+  for (const m of all.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_-]+)+)["'`]/g)) used.add(m[1]);
+  for (const m of all.matchAll(/data-i18n="([^"]+)"/g)) used.add(m[1]);
+  for (const m of all.matchAll(/data-i18n-attr="([^"]+)"/g)) {
+    for (const pair of m[1].split(";")) used.add(pair.split(":").slice(1).join(":").trim());
+  }
+  // Every allowlisted prefix must still be built somewhere.
+  for (const prefix of DYNAMIC_KEY_PREFIXES) {
+    assert.ok(all.includes(`\`${prefix}\${`), `allowlisted prefix ${prefix} is no longer built in code`);
+  }
+  const unused = Object.keys(catalogs.en).filter(
+    (key) => key !== "meta.name" && !used.has(key) && !DYNAMIC_KEY_PREFIXES.some((p) => key.startsWith(p))
+  );
+  assert.deepEqual(unused, [], "remove unused keys from every catalog (en.js, ro.js)");
+});
+
 // ---- page coverage ----
 
 const { untranslated } = require("./helpers/html-text");
