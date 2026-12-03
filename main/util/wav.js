@@ -267,7 +267,24 @@ function toPcm16(samples, pad = 0) {
   return pcm;
 }
 
+/**
+ * A Buffer over a WAV's bytes as the overlay's IPC send delivers them: an
+ * ArrayBuffer (what the overlay sends) or any view of one (the IPC guard lets
+ * those through too). A view is read by its own byte range, wherever it sits
+ * in its buffer: Buffer.from on a typed array would copy element values, and
+ * it refuses a DataView. No copy; a Buffer comes back as it is. Throws for a
+ * detached buffer.
+ *
+ * @param {ArrayBuffer | ArrayBufferView} audio
+ * @returns {Buffer}
+ */
+function wavBytes(audio) {
+  if (Buffer.isBuffer(audio)) return audio;
+  return ArrayBuffer.isView(audio) ? Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength) : Buffer.from(audio);
+}
+
 module.exports = {
+  wavBytes,
   encodeWav,
   encodeSilenceWav,
   wavToFloat32,

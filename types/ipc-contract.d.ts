@@ -178,6 +178,13 @@ interface IpcDownloadProgress {
   file?: string | null;
 }
 
+/** A models:progress event: every one carries `total` and `fraction`
+ * (main/engines/model-manager.js), unlike a status row's `download`. */
+interface IpcDownloadProgressEvent extends IpcDownloadProgress {
+  total: number;
+  fraction: number;
+}
+
 /** One model's row in models:status. */
 interface IpcModelStatus {
   id: string;
@@ -213,7 +220,8 @@ interface IpcHistoryEntry {
 /** main/audio-store.js status(). */
 interface IpcRecordingsStatus {
   secure: boolean;
-  reason: string;
+  /** Why recordings can't be encrypted; null while storage is secure. */
+  reason: string | null;
   key: "ok" | "locked" | "lost" | "none";
   count: number;
   bytes: number;
@@ -221,14 +229,15 @@ interface IpcRecordingsStatus {
   lastError: { code: string; at: string } | null;
 }
 
-/** A History change result (main/history.js remove/clear). */
-interface IpcHistoryChange {
-  ok: boolean;
-  removed?: boolean;
-  error?: string;
-  /** The kept recording could not be deleted. */
-  audioError?: string;
-}
+/** A History change result (main/history.js remove/clear). A failure always
+ * carries its error code. */
+type IpcHistoryChange =
+  | (IpcOk & {
+      removed?: boolean;
+      /** The kept recording could not be deleted. */
+      audioError?: string;
+    })
+  | IpcFailure;
 
 /** main/recordings.js createRetranscriber run(). */
 interface IpcRetranscribeResult {
@@ -534,7 +543,7 @@ interface IpcEventContract {
     payload: { fromWizard: boolean; section: string | undefined; model: boolean; query?: string; entryId?: string };
   };
   "history:changed": { payload?: { updated: true } };
-  "models:progress": { payload: IpcModelRef & IpcDownloadProgress };
+  "models:progress": { payload: IpcModelRef & IpcDownloadProgressEvent };
   "models:done": { payload: IpcModelRef & IpcDownloadResult };
   "updates:state": { payload: IpcUpdateState };
   "settings:changed": { payload: { previous: IpcFormSync; current: IpcFormSync } };

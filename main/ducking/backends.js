@@ -370,8 +370,10 @@ function createMacBackend(run) {
     same: (a, b) => a === b,
     // Many outputs snap to 1/16 steps (6.25 points): up to ~3 points of
     // rounding; a volume-key press moves a whole step and is not mistaken.
-    /** @param {number} got @param {number} asked */
-    matches: (got, asked) => Math.abs(got - asked) <= 3,
+    // A readback can be null (the output has no volume control now), and
+    // null matches no level.
+    /** @param {number | null} got @param {number | null} asked */
+    matches: (got, asked) => got !== null && asked !== null && Math.abs(got - asked) <= 3,
     // Every caller has just read() the default device (lower, restore): the
     // set goes out at once, without a second system_profiler (#369; that
     // lookup cost most of a second and narrowed no window — a switch can land

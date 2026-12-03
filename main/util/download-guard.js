@@ -70,15 +70,14 @@ function idleWatchdog(ms, signal) {
   /** @type {NodeJS.Timeout | null} */
   let timer = null;
   const touch = () => {
-    // clearTimeout(null) is a no-op, as for undefined.
-    clearTimeout(/** @type {NodeJS.Timeout | undefined} */ (timer));
+    clearTimeout(timer ?? undefined);
     timer = setTimeout(() => controller.abort(stalledError(ms)), ms);
   };
   touch();
   return {
     signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     touch,
-    stop: () => clearTimeout(/** @type {NodeJS.Timeout | undefined} */ (timer)),
+    stop: () => clearTimeout(timer ?? undefined),
     get stalled() {
       return controller.signal.aborted && !signal?.aborted;
     },

@@ -12,10 +12,6 @@
   let unloading = false;
   let anyLoaded = false;
 
-  // IpcRuntimeStats.cleanupPlacement, read with its unknown (null) layer counts
-  // as numbers: null compares false, which is the "no figure" wording.
-  /** @typedef {{ backend: string | null, gpuLayers: number, totalLayers: number }} RuntimePlacement */
-
   /** @type {Record<string, string>} */
   const BACKENDS = { cuda: "CUDA", vulkan: "Vulkan", metal: "Metal" };
 
@@ -44,9 +40,11 @@
   /** @param {IpcRuntimeStats} stats */
   function sttDetail(stats) {
     if (!stats.stt) return "";
-    // null (not measured) compares false, the "no size" wording.
-    const kib = /** @type {number} */ (stats.sttMemoryKiB);
-    return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
+    // null: not measured, the "no size" wording.
+    const kib = stats.sttMemoryKiB;
+    return kib !== null && kib > 0
+      ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) })
+      : i18n.t("runtime.inRamNoSize");
   }
 
   // Layers offloaded against the model's total is what says VRAM or RAM:
@@ -54,21 +52,23 @@
   /** @param {IpcRuntimeStats} stats */
   function cleanupDetail(stats) {
     if (!stats.cleanup) return "";
-    // null (not measured) compares false, the "no size" / "no total" wording.
-    const kib = /** @type {number} */ (stats.cleanupMemoryKiB);
-    const place = /** @type {RuntimePlacement | null} */ (stats.cleanupPlacement);
-    if (place?.backend && place.gpuLayers > 0) {
+    // null: not measured, the "no size" / "no total" wording.
+    const kib = stats.cleanupMemoryKiB;
+    const size = kib !== null && kib > 0 ? formatBytes(kib * 1024) : "";
+    const place = stats.cleanupPlacement;
+    const gpuLayers = place?.gpuLayers ?? null;
+    if (place?.backend && gpuLayers !== null && gpuLayers > 0) {
+      const total = place.totalLayers;
       const params = {
         backend: BACKENDS[place.backend] || place.backend,
-        layers: place.gpuLayers,
-        total: place.totalLayers,
+        layers: gpuLayers,
+        total,
       };
-      if (!(place.totalLayers > 0)) return i18n.t("runtime.onGpuNoTotal", params);
-      return i18n.t(place.gpuLayers >= place.totalLayers ? "runtime.onGpu" : "runtime.onGpuPartly", params);
+      if (total === null || !(total > 0)) return i18n.t("runtime.onGpuNoTotal", params);
+      return i18n.t(gpuLayers >= total ? "runtime.onGpu" : "runtime.onGpuPartly", params);
     }
-    if (place)
-      return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
-    return kib > 0 ? i18n.t("runtime.workerRam", { size: formatBytes(kib * 1024) }) : "";
+    if (place) return size ? i18n.t("runtime.inRam", { size }) : i18n.t("runtime.inRamNoSize");
+    return size ? i18n.t("runtime.workerRam", { size }) : "";
   }
 
   /**
@@ -140,7 +140,7 @@
       interval = setInterval(refresh, 5000);
     } else {
       // clearInterval(null) is a no-op, as when nothing was running.
-      clearInterval(/** @type {ReturnType<typeof setInterval> | undefined} */ (interval));
+      clearInterval(interval ?? undefined);
       interval = null;
       revision++;
     }

@@ -23,7 +23,8 @@ import {
 import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
 // The settings object being edited. Typed without null: the wizard loads it
-// from settings:get before any step's handler can run.
+// from settings:get before any step's handler can run (setLoaded keeps the
+// steps inert and Back/Next disabled until bootWizard has it).
 /** @type {IpcSettings} */
 export let current = /** @type {any} */ (null);
 // The shared fields as this window last saw them from main; sent with the
@@ -771,9 +772,7 @@ async function finish() {
 /** @param {unknown} err */
 function showLoadFailure(err) {
   console.error("Setup failed to load:", err);
-  /** @type {HTMLElement} */ (document.querySelector("main")).inert = true;
-  $("back").disabled = true;
-  $("next").disabled = true;
+  setLoaded(false);
   const message = document.createElement("span");
   message.className = "status err";
   message.setAttribute("role", "alert");
@@ -782,12 +781,10 @@ function showLoadFailure(err) {
   retry.textContent = i18n.t("rt.retry");
   // Loads again in place: a page reload counts as navigating away, which
   // the window guard refuses (main/window-guard.js).
+  // The steps stay inert until that load succeeds.
   retry.addEventListener("click", () => {
     message.remove();
     retry.remove();
-    /** @type {HTMLElement} */ (document.querySelector("main")).inert = false;
-    $("back").disabled = false;
-    $("next").disabled = false;
     bootWizard();
   });
   /** @type {HTMLElement} */ ($("next").parentElement).prepend(message, retry);
@@ -809,6 +806,9 @@ async function bootWizard() {
   showForPlatform(document, { platform, wayland: data.wayland });
   cleanupStyles = data.cleanupStyles || [];
   baseline = sharedBaseline(current);
+  // What the steps' handlers read is set. The rest of this function runs
+  // before any of them can (nothing below awaits).
+  setLoaded(true);
 
   hotkeyInput.value = displayHotkey(current.hotkey);
   $("cleanup-enabled").checked = current.cleanup.enabled;
@@ -835,6 +835,19 @@ async function bootWizard() {
   showStep(0);
   settingsChangesReady();
 }
+
+// Every step's handlers read `current`, so none may run before bootWizard has
+// loaded it: the steps are inert (no click, key or focus reaches them) and
+// Back/Next are disabled until then. Skip stays live: main saves the defaults
+// itself. The listeners outside the steps (models:progress / models:done, the
+// language change, settings changes) read no `current` or wait for it.
+/** @param {boolean} loaded */
+function setLoaded(loaded) {
+  /** @type {HTMLElement} */ (document.querySelector("main")).inert = !loaded;
+  $("back").disabled = !loaded;
+  $("next").disabled = !loaded;
+}
+setLoaded(false);
 bootWizard();
 
 // A UI-language change (#349): data-i18n markup is already re-applied; redo

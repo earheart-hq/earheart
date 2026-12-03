@@ -133,7 +133,7 @@ function paletteBlocksDictation() {
 // overlay error would end it: left alone, it would ignore every later press.
 /**
  * @param {number} sid
- * @param {ArrayBuffer | Buffer} wav the overlay's capture, or a retry's held Buffer
+ * @param {IpcAudio} wav the overlay's capture, or a retry's held Buffer
  * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
  */
 function runTake(sid, wav, opts) {

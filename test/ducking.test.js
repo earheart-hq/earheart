@@ -1080,6 +1080,31 @@ test("macOS backend: the set goes out at once, and a switch before it shows in t
   );
 });
 
+test("macOS backend: a readback with no volume control never matches a level, low ones included", () => {
+  const backend = b.createMacBackend(async () => "");
+  for (const asked of [0, 2, 3, 40]) assert.strictEqual(backend.matches(null, asked), false, `asked ${asked}`);
+  assert.strictEqual(backend.matches(2, 2), true);
+});
+
+test("macOS backend + controller: a marker for an output that now has no volume control is not restored", async () => {
+  // Null minus a level is the level itself, so a low marker (2) once read as
+  // still held and its prior level was written to a device with no volume.
+  const tools = fakeMacTools();
+  tools.volumes.Speakers = "missing value";
+  const store = memoryStore({
+    mechanism: "osascript",
+    device: "Speakers|",
+    prior: 50,
+    target: 2,
+    unconfirmed: true,
+    at: Date.now(),
+  });
+  await setup({ backend: b.createMacBackend(tools.run), store }).ducker.recover();
+  assert.ok(!tools.calls.includes("set"), "nothing is written");
+  assert.strictEqual(tools.volumes.Speakers, "missing value");
+  assert.strictEqual(store.peek(), null);
+});
+
 test("macOS backend + controller: a switch between the restore's read and its set keeps the marker, and the original is restored once back", async () => {
   const tools = fakeMacTools();
   const backend = b.createMacBackend(tools.run);

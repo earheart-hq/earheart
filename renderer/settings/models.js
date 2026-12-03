@@ -15,7 +15,10 @@ import { renderSetupBanner } from "./system.js";
 /** The two engines with built-in models: their element ids start with it.
  * @typedef {"stt" | "cleanup"} ModelKind */
 /** A kind's model row as renderManage built it; only `modelId` when the
- * selected model isn't in the status list (no row drawn).
+ * selected model isn't in the status list (no row drawn). The select's options
+ * are rebuilt from that list whenever it changes, so that `modelId` is "" (no
+ * option selected) and never matches a real model id: a row found by a real id
+ * is a full one.
  * @typedef {{ modelId: string, bar?: HTMLDivElement, fill?: HTMLDivElement, status?: HTMLSpanElement, btn?: HTMLButtonElement }} ManageRow */
 /** A download this window shows: its 0..1 progress and the line beside the bar.
  * @typedef {{ fraction: number, message: string }} ModelDownload */
@@ -97,7 +100,7 @@ function showModelError(modelId, error) {
   for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
     const ui = /** @type {Partial<ManageRow>} */ (manage[kind]);
     if (ui && ui.modelId === modelId) {
-      // A row whose model wasn't in the status list has no status span.
+      // Matched by a real model id, so a full row with its status span (ManageRow).
       /** @type {HTMLSpanElement} */ (ui.status).textContent = error;
       /** @type {HTMLSpanElement} */ (ui.status).className = "status err";
     }
@@ -228,7 +231,8 @@ export async function finishModelDownload(result) {
   const selectedModelId = /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId;
   await refreshModels({ [kind]: selectedModelId });
   if (!ok && /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId === modelId) {
-    // A row whose model wasn't in the status list has only `modelId`.
+    // Matched by a real model id, so a full row (ManageRow): refreshModels just
+    // selected and drew it, or failed and left the row it had.
     const ui = /** @type {Required<ManageRow>} */ (manage[kind]);
     ui.bar.hidden = true;
     ui.btn.textContent = cancelled ? i18n.t("models.download") : i18n.t("models.retryDownload");
@@ -405,14 +409,13 @@ earheart.on("models:progress", (p) => {
     download = { fraction: 0, message: i18n.t("download.downloading") };
     modelDownloads.set(key, download);
   }
-  // Main's progress events always carry it (main/engines/model-manager.js).
-  download.fraction = /** @type {number} */ (p.fraction);
+  download.fraction = p.fraction;
   download.message = progressLabel(p);
   renderSetupBanner();
   const m = /** @type {Partial<ManageRow>} */ (manage[/** @type {ModelKind} */ (p.kind)]);
   if (m && m.modelId === p.modelId && m.fill) {
     // A row with a bar is a full one (renderManage), so it has its status too.
-    m.fill.style.width = `${Math.round(/** @type {number} */ (p.fraction) * 100)}%`;
+    m.fill.style.width = `${Math.round(p.fraction * 100)}%`;
     /** @type {HTMLSpanElement} */ (m.status).textContent = download.message;
     /** @type {HTMLSpanElement} */ (m.status).className = "status";
   }

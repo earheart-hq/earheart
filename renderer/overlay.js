@@ -1110,8 +1110,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           // flight; never let a stale session's samples leak into the current one.
           if (!recording || recording.clockSwapping || recording.recorder !== recorder) return;
           if (event.data.samples?.length) {
-            // clearTimeout(null) is a no-op.
-            clearTimeout(/** @type {number} */ (recording.clockProbeId));
+            clearTimeout(recording.clockProbeId ?? undefined);
             recording.clockProbeId = null;
           }
           // Pause handshake: {drained} confirms the worklet flushed its partial
@@ -1442,7 +1441,7 @@ function teardown({ collectTail = false } = {}) {
   if (!recording) return null;
   const rec = recording;
   recording = null;
-  clearTimeout(/** @type {number} */ (rec.clockProbeId)); // a no-op when null
+  clearTimeout(rec.clockProbeId ?? undefined);
   clearInterval(rec.timerId);
   if (rec.maxTimerId) clearTimeout(rec.maxTimerId);
   if (rec.partialTimerId) clearInterval(rec.partialTimerId);
@@ -1461,7 +1460,7 @@ function teardown({ collectTail = false } = {}) {
         let fallback = null;
         // done runs from the timer or a later message, both after fallback is set.
         const done = () => {
-          clearTimeout(/** @type {number} */ (fallback));
+          clearTimeout(fallback ?? undefined);
           rec.recorder.port.onmessage = null;
           resolve();
         };

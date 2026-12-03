@@ -2197,6 +2197,25 @@ test("pipeline: only a new dictation that transcribes lets the failed take go", 
   assert.deepStrictEqual(rig.log.delivered, ["said again"]);
 });
 
+// The IPC guard lets any ArrayBuffer view through, not only an ArrayBuffer:
+// a take sent as a typed array or DataView partway into its buffer is
+// transcribed from its own bytes (Buffer.from copies a typed array's element
+// values, and refuses a DataView).
+test("pipeline: a take sent as a view partway into its buffer is transcribed from the view's own bytes", async () => {
+  const take = speechWav(1);
+  const backing = new ArrayBuffer(take.length + 8);
+  new Uint8Array(backing).set(take, 4);
+  for (const view of [new Int16Array(backing, 4, take.length / 2), new DataView(backing, 4, take.length)]) {
+    const stt = flakyStt();
+    stt.down = false;
+    const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+    await rig.dictate(view);
+    assert.strictEqual(stt.seen.length, 1, view.constructor.name);
+    assert.ok(Buffer.from(take).equals(Buffer.from(stt.seen[0])), view.constructor.name);
+    assert.deepStrictEqual(rig.log.delivered, ["the whole explanation"], view.constructor.name);
+  }
+});
+
 // A take that fails before its audio is readable (here an ArrayBuffer the IPC
 // guard accepts but that was detached on the way, so Buffer.from throws) has
 // nothing to hold: the card offers no retry, the notice says nothing was

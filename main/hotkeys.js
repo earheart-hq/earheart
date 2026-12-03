@@ -160,9 +160,11 @@ const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : register
 
 /**
  * One slot's outcome, as Settings reads it. `accelerator` is added by
- * toHotkeyResults (and by the voice command hotkey's status).
+ * toHotkeyResults (and by the voice command hotkey's status); `warning` only
+ * by the voice command hotkey's status (commandHotkeyNotice).
  *
- * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, cleared?: boolean, error?: string, accelerator?: string}} HotkeyResult
+ * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, cleared?: boolean, error?: string, accelerator?: string,
+ *   warning?: string}} HotkeyResult
  */
 
 /** @typedef {{record: HotkeyResult, pause: HotkeyResult}} PairResults */
@@ -182,6 +184,7 @@ const ok = (key) => (key ? { ok: true } : { ok: true, empty: true });
  */
 function attemptRegister(key, onTrigger) {
   try {
+    // Set: applyAll's one caller (main.js applyHotkeys) passes all five handlers.
     return globalShortcut.register(key, /** @type {() => void} */ (onTrigger)) ? { ok: true } : { ok: false };
   } catch (error) {
     return /** @type {Attempt} */ ({ ok: false, error });
