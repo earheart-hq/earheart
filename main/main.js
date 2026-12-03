@@ -440,6 +440,16 @@ function main() {
               // the window closes, and the install starts again.
               return windows.requestSettingsClose({ onClosed: () => updates.installNow() });
             },
+            // Asked again right before the installer or swap script starts,
+            // after the verify (and on macOS the extraction): a correction
+            // edited since keeps its draft and the update goes back to
+            // "ready". Settings needs no second ask: before-quit holds the
+            // quit for it only briefly (SETTINGS_ANSWER_MS), never cancels it.
+            confirmHandoff: () => {
+              if (!windows.confirmCorrectionClose()) return false;
+              windows.closeCorrection();
+              return true;
+            },
           });
         } catch (err) {
           logger.warn(`update check setup failed: ${err.message}`);
@@ -583,7 +593,12 @@ function main() {
   // every window to close and the overlay refuses; electron#5891). Destroy
   // it first so quitting from the tray actually exits.
   app.on("before-quit", (event) => {
-    if (!windows.confirmCorrectionClose()) {
+    // Once an update installer or swap script is running, nothing may cancel
+    // the quit (it would race the live app, or leave macOS at "installing"):
+    // the correction draft was asked about right before the hand-off, so the
+    // editor closes without asking again.
+    if (updates.installHandedOff()) windows.discardCorrection();
+    else if (!windows.confirmCorrectionClose()) {
       event.preventDefault();
       return;
     }

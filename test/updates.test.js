@@ -1174,6 +1174,72 @@ test("a confirmation that throws or answers non-true counts as no", POSIX, async
   );
 });
 
+// Review C6: confirmInstall runs before the long re-verify (and on macOS the
+// extraction and signature check). A correction edited in that time used to
+// cancel the quit after the installer or swap script was already running,
+// leaving macOS stuck at "installing". It is now asked about right before the
+// hand-off (confirmHandoff); kept, nothing starts and the update is ready
+// again. Once handed off, installHandedOff() tells before-quit that nothing
+// may cancel the quit any more.
+for (const kind of ["mac-app", "nsis", "appimage"]) {
+  test(`${kind}: a draft kept at the hand-off starts nothing and leaves the update ready; agreed, the hand-off is final`, async (t) => {
+    let target = null;
+    let ctx;
+    if (kind === "mac-app") {
+      asMacApp(t);
+      ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto() });
+    } else if (kind === "nsis") {
+      overrideProcess(t, { platform: "win32" });
+      preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+      delete process.env.PORTABLE_EXECUTABLE_FILE;
+      ctx = loadUpdates(t, { isPackaged: true });
+    } else {
+      if (process.platform === "win32") return t.skip("POSIX permissions and symlinks");
+      const appImage = asAppImage(t);
+      ctx = loadUpdates(t, { isPackaged: true });
+      target = appImage(ctx.root);
+    }
+    const seen = [];
+    let answer = false;
+    ctx.updates.init({
+      confirmInstall: () => true,
+      confirmHandoff: () => {
+        seen.push({ status: ctx.updates.getState().status, spawned: ctx.calls.spawn.length });
+        return answer;
+      },
+    });
+    await download(ctx.updates);
+
+    await ctx.updates.installNow();
+
+    assert.deepStrictEqual(seen, [{ status: "installing", spawned: 0 }], "asked after the verify, before any spawn");
+    assert.strictEqual(ctx.updates.getState().status, "ready", "not stuck at installing");
+    assert.strictEqual(ctx.calls.spawn.length, 0);
+    assert.strictEqual(ctx.calls.quit, 0);
+    assert.strictEqual(ctx.updates.installHandedOff(), false);
+    if (target) assert.strictEqual(fs.readFileSync(target, "utf8"), "old app\n", "the AppImage is not replaced");
+
+    answer = true;
+    await ctx.updates.installNow();
+    assert.strictEqual(seen.length, 2);
+    assert.strictEqual(ctx.calls.spawn.length, 1);
+    assert.strictEqual(ctx.calls.quit, 1);
+    assert.strictEqual(ctx.updates.installHandedOff(), true);
+  });
+}
+
+test("an installer that fails to start is not a hand-off", async (t) => {
+  overrideProcess(t, { platform: "win32" });
+  preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+  delete process.env.PORTABLE_EXECUTABLE_FILE;
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: new Error("spawn UNKNOWN") });
+  ctx.updates.init({});
+  await download(ctx.updates);
+  await ctx.updates.installNow();
+  assert.strictEqual(ctx.updates.getState().status, "error");
+  assert.strictEqual(ctx.updates.installHandedOff(), false);
+});
+
 test("a download that finishes while idle asks before installing straight away", POSIX, async (t) => {
   const appImage = asAppImage(t);
   const ctx = loadUpdates(t, { isPackaged: true, dictation: "idle" });

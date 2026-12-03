@@ -1121,6 +1121,19 @@ test("uncopied corrections require confirmation on native close and quit", () =>
   assert.strictEqual(windows.getCorrectionText(), "");
 });
 
+// Review C6: a quit for an update installer that is already running must not
+// be cancelled by the editor's own close prompt.
+test("discardCorrection closes a dirty editor without asking, so a quit for an install can't be cancelled", () => {
+  const { windows, calls } = loadWindows({ confirm: () => 0 }); // "Keep editing", were it asked
+  const win = windows.openCorrection({ text: "original" });
+  windows.setCorrectionDirty(win.webContents, true);
+  windows.discardCorrection();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0);
+  assert.strictEqual(windows.confirmCorrectionClose(), true);
+  windows.discardCorrection(); // nothing open: a no-op
+});
+
 test("a successfully copied draft closes without discard confirmation", () => {
   const { windows, calls } = loadWindows();
   const win = windows.openCorrection({ text: "original" });
