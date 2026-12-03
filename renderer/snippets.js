@@ -19,6 +19,17 @@
 // a single pass: what a tag inserts (the clipboard above all) is never scanned
 // for tags again.
 
+/** @typedef {{ id: string, triggers: string[], content: string }} SnippetRecord */
+/**
+ * What renderSnippet's tags read: the clipboard text, the clock, an IANA zone.
+ * @typedef {{ clipboard?: string, now?: Date, timeZone?: string }} SnippetContext
+ */
+/**
+ * One stored entry made valid, or why it can't be.
+ * @typedef {{ record: SnippetRecord, problem?: undefined, trigger?: undefined }
+ *   | { record?: undefined, problem: string, trigger?: boolean }} CleanedSnippet
+ */
+
 const SnippetsLib = (() => {
   const aliasKeyOf = typeof require === "function" ? require("./aliases").aliasKey : aliasKey;
 
@@ -45,9 +56,14 @@ const SnippetsLib = (() => {
   // read as placeholders.
   const TAG_NAMES = { clipboard: "{{clipboard}}", date: "{{date}}", time: "{{time}}", timezone: "{{timezone}}" };
 
+  /** @param {unknown} text */
   const cleanTrigger = (text) => String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
 
   // Why `text` can't be a trigger, or "" when it can.
+  /**
+   * @param {unknown} text
+   * @returns {string}
+   */
   function triggerProblem(text) {
     const { t } = snippetsI18n();
     if (typeof text !== "string" || !text.trim()) return t("snippets.enterTrigger");
@@ -59,7 +75,9 @@ const SnippetsLib = (() => {
   }
 
   // `{{...}}` spans whose name is not one of the tags, as typed.
+  /** @param {unknown} content */
   function unknownTags(content) {
+    /** @type {string[]} */
     const bad = [];
     for (const m of String(content).matchAll(TAG_PATTERN)) {
       if (!SNIPPET_TAGS.includes(m[1].trim().toLowerCase())) bad.push(m[0]);
@@ -69,6 +87,11 @@ const SnippetsLib = (() => {
 
   // Why `content` can't be a snippet body, or "". Unknown tags only count
   // when `strictTags`: stored files are read leniently.
+  /**
+   * @param {unknown} content
+   * @param {boolean} [strictTags]
+   * @returns {string}
+   */
   function contentProblem(content, strictTags) {
     const { t } = snippetsI18n();
     if (typeof content !== "string" || !content.trim()) return t("snippets.enterContent");
@@ -85,10 +108,16 @@ const SnippetsLib = (() => {
     return "";
   }
 
+  /** @param {string} content */
   const normalizeContent = (content) => content.replace(/\r\n?/g, "\n");
 
   // One record made valid, or the reason it can't be. Triggers are cleaned and
   // deduplicated within the record; the cross-record rules are the callers'.
+  /**
+   * @param {any} entry a stored or submitted entry, not validated yet
+   * @param {boolean} strictTags
+   * @returns {CleanedSnippet}
+   */
   function cleanRecord(entry, strictTags) {
     const { t } = snippetsI18n();
     if (!entry || typeof entry !== "object") return { problem: t("snippets.notObject") };
@@ -96,6 +125,7 @@ const SnippetsLib = (() => {
     const content = typeof entry.content === "string" ? normalizeContent(entry.content) : entry.content;
     const problem = contentProblem(content, strictTags);
     if (problem) return { problem };
+    /** @type {string[]} */
     const triggers = [];
     const seen = new Set();
     for (const raw of Array.isArray(entry.triggers) ? entry.triggers : []) {
@@ -117,8 +147,13 @@ const SnippetsLib = (() => {
   // be hand-edited or written by another version. Invalid snippets are
   // dropped; a trigger claimed twice stays with the first snippet that has it.
   // Idempotent. `onDrop(reason)` reports each dropped entry.
-  /** @param {(reason: string) => void} [onDrop] */
+  /**
+   * @param {unknown} value
+   * @param {(reason: string) => void} [onDrop]
+   * @returns {SnippetRecord[]}
+   */
   function normalizeSnippets(value, onDrop = () => {}) {
+    /** @type {SnippetRecord[]} */
     const records = [];
     const ids = new Set();
     const owned = new Set();
@@ -153,14 +188,22 @@ const SnippetsLib = (() => {
   // would refuse, so an old file can never block saving something else.
   // Every throw is a translated refusal, coded so main's IPC shows it as is
   // (main/error-text.js SHOWN_AS_THROWN).
+  /** @param {string} message */
   const refused = (message) => Object.assign(new Error(message), { code: "SETTINGS_REFUSED" });
+  /**
+   * @param {unknown} value
+   * @param {{ trusted?: SnippetRecord[] }} [options]
+   * @returns {SnippetRecord[]}
+   */
   function validateSnippets(value, { trusted = [] } = {}) {
     const { t } = snippetsI18n();
     if (!Array.isArray(value)) throw refused(t("snippets.listInvalid"));
     if (value.length > SNIPPET_MAX) throw refused(t("snippets.tooMany", { max: String(SNIPPET_MAX) }));
     const same = new Map(trusted.map((r) => [r?.id, JSON.stringify(r)]));
+    /** @type {SnippetRecord[]} */
     const out = [];
     const ids = new Set();
+    /** @type {Map<string, string>} */
     const owners = new Map();
     value.forEach((entry, index) => {
       const unchanged = same.get(entry?.id) === JSON.stringify(entry);
@@ -188,16 +231,23 @@ const SnippetsLib = (() => {
   // edited while the form was open stay. Throws (so the save fails and the
   // live list is untouched) when the union breaks a rule, e.g. two windows
   // each gave a different snippet the same trigger.
+  /**
+   * @param {unknown} baseline
+   * @param {unknown} edited
+   * @param {unknown} live
+   */
   function mergeSnippets(baseline, edited, live) {
+    /** @param {unknown} list */
     const key = (list) => new Map(normalizeSnippets(list).map((r) => [r.id, r]));
     const before = key(baseline);
     const wanted = key(edited);
     const current = key(live);
+    /** @type {Map<string, SnippetRecord>} */
     const result = new Map();
     for (const [id, record] of wanted) {
       const touched = JSON.stringify(before.get(id)) !== JSON.stringify(record);
       if (touched) result.set(id, record);
-      else if (current.has(id)) result.set(id, current.get(id));
+      else if (current.has(id)) result.set(id, /** @type {SnippetRecord} */ (current.get(id)));
       // untouched here and gone from live: deleted elsewhere, stays deleted
     }
     for (const [id, record] of current) {
@@ -217,7 +267,12 @@ const SnippetsLib = (() => {
 
   // Calendar parts of `now` in `timeZone` (an IANA name). A name the runtime
   // doesn't know falls back to the system zone, never throws.
+  /**
+   * @param {Date} now
+   * @param {string | undefined} timeZone
+   */
   function zoneParts(now, timeZone) {
+    /** @param {string | undefined} zone */
     const build = (zone) => {
       const f = new Intl.DateTimeFormat("en-CA", {
         ...(zone ? { timeZone: zone } : {}),
@@ -247,9 +302,15 @@ const SnippetsLib = (() => {
 
   // Replace the tags in `content`. `context`: { clipboard, now, timeZone }.
   // One pass over the original text, so inserted text is never re-read.
+  /**
+   * @param {string} content
+   * @param {SnippetContext} [context]
+   * @returns {string}
+   */
   function renderSnippet(content, context = {}) {
     if (typeof content !== "string" || !content.includes("{{")) return content;
     // The clock is read once, on the first time tag, so they all agree.
+    /** @type {ReturnType<typeof zoneParts> | null} */
     let when = null;
     const parts = () => {
       when ??= zoneParts(context.now ?? new Date(), context.timeZone);
@@ -263,10 +324,11 @@ const SnippetsLib = (() => {
     };
     return content.replace(TAG_PATTERN, (whole, name) => {
       const tag = name.trim().toLowerCase();
-      return SNIPPET_TAGS.includes(tag) ? values[tag]() : whole;
+      return SNIPPET_TAGS.includes(tag) ? values[/** @type {keyof typeof values} */ (tag)]() : whole;
     });
   }
 
+  /** @param {unknown} records */
   const usesClipboard = (records) =>
     (Array.isArray(records) ? records : []).some(
       (r) =>

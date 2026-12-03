@@ -1,5 +1,9 @@
 // English: the canonical catalog. Keys are stable and semantic; see
 // docs/localization.md for the entry format and the review rules.
+/**
+ * The global object as this file uses it (main has no window globals).
+ * @typedef {{ EarheartLocales?: Record<string, Record<string, string | Record<string, string>>> }} LocalesRoot
+ */
 ((root) => {
   const catalog = {
     // The language's own name, shown in the language picker. Never translated.
@@ -1284,4 +1288,4 @@
     root.EarheartLocales = root.EarheartLocales || {};
     root.EarheartLocales.en = catalog;
   }
-})(typeof globalThis !== "undefined" ? globalThis : this);
+})(/** @type {LocalesRoot} */ (typeof globalThis !== "undefined" ? globalThis : this));

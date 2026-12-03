@@ -10,20 +10,23 @@
 
 ((root) => {
   const core = root.EarheartI18n;
+  /** @type {Set<(locale: string) => void>} */
   const listeners = new Set();
   let rev = -1;
   let current = core.createTranslator({ locale: core.DEFAULT_LOCALE });
 
   const i18n = {
-    t: (key, params) => current.t(key, params),
+    t: (/** @type {string} */ key, /** @type {Record<string, unknown> | undefined} */ params) => current.t(key, params),
     get locale() {
       return current.locale;
     },
+    /** @param {(locale: string) => void} fn */
     onChange(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
     // Exposed for tests and for pages that add DOM later.
+    /** @param {IpcLocaleState | null | undefined} state */
     apply(state) {
       if (!state || typeof state.rev !== "number" || state.rev <= rev) return false;
       rev = state.rev;
@@ -32,7 +35,7 @@
         root.document.documentElement.lang = current.locale;
         core.applyDom(root.document, current.t);
         const title = /** @type {HTMLTitleElement | null} */ (root.document.querySelector("title[data-i18n]"));
-        if (title) root.document.title = current.t(title.dataset.i18n);
+        if (title) root.document.title = current.t(/** @type {string} */ (title.dataset.i18n));
       }
       for (const fn of [...listeners]) {
         try {
@@ -54,9 +57,11 @@
     // "Error invoking remote method …" around the handler's raw error (a
     // path, a response body), so it shows the generic text, as main's
     // describeError does for an error it doesn't know.
+    /** @param {unknown} message */
     refusal(message) {
       return Object.assign(new Error(String(message ?? "")), { refusal: true });
     },
+    /** @param {{ refusal?: unknown, message?: unknown } | null | undefined} err anything thrown */
     errorText(err) {
       if (err?.refusal === true && typeof err.message === "string" && err.message) return err.message;
       return current.t("error.generic");
