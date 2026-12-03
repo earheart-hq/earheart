@@ -15,7 +15,10 @@
 // output resolves to []. Callers read the cache and refresh in the background.
 
 const { execFileAsync } = require("./util/exec-file");
+const { powershellPath, powershellArgs } = require("./util/system-tools");
+const { guardIpc } = require("./ipc-guard");
 
+/** @type {Partial<Record<NodeJS.Platform, number>>} */
 const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
 
 // --- parsers (pure; exported for the tests) ----------------------------------
@@ -23,6 +26,10 @@ const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
 // pactl -f json list sources → records. Monitor sources (the loopback of an
 // output) are virtual; bluez devices are Bluetooth. A source with a bus
 // (pci/usb/…) is physical, so both flags are false; with no hints, null.
+/**
+ * @param {string} text
+ * @returns {IpcMicRecord[]}
+ */
 function parsePactlSources(text) {
   let sources;
   try {
@@ -38,7 +45,9 @@ function parsePactlSources(text) {
     const props = source.properties || {};
     const id = String(source.name || "");
     const bluetooth =
-      /^bluez_/.test(id) || String(props["device.api"] || "").startsWith("bluez") || props["device.bus"] === "bluetooth";
+      /^bluez_/.test(id) ||
+      String(props["device.api"] || "").startsWith("bluez") ||
+      props["device.bus"] === "bluetooth";
     const monitor = /\.monitor$/.test(id) || props["device.class"] === "monitor" || source.monitor_of_sink != null;
     const abstract = ["abstract", "filter"].includes(props["device.class"]);
     const virtual = monitor || abstract;
@@ -53,6 +62,10 @@ function parsePactlSources(text) {
 }
 
 // system_profiler SPAudioDataType -json → input devices with their transport.
+/**
+ * @param {string} text
+ * @returns {IpcMicRecord[]}
+ */
 function parseSystemProfiler(text) {
   let data;
   try {
@@ -84,6 +97,10 @@ function parseSystemProfiler(text) {
 // Get-PnpDevice … | ConvertTo-Json → Bluetooth devices only. The friendly name
 // of a Bluetooth PnP node rarely equals Chromium's "Microphone (Name)" label,
 // so on Windows most devices stay unknown by design; virtual is never claimed.
+/**
+ * @param {string} text
+ * @returns {IpcMicRecord[]}
+ */
 function parsePnpDevices(text) {
   let data;
   try {
@@ -107,14 +124,25 @@ const PS_COMMAND =
   "Select-Object FriendlyName,InstanceId | ConvertTo-Json -Compress";
 
 // The command for a platform, or null where there is no probe.
+/**
+ * @param {NodeJS.Platform} platform
+ * @returns {ProbeCommand | null}
+ */
 function commandFor(platform) {
-  if (platform === "linux") return { cmd: "pactl", args: ["-f", "json", "list", "sources"], parse: parsePactlSources, env: { LC_ALL: "C" } };
-  if (platform === "darwin") return { cmd: "system_profiler", args: ["SPAudioDataType", "-json"], parse: parseSystemProfiler };
+  if (platform === "linux")
+    return { cmd: "pactl", args: ["-f", "json", "list", "sources"], parse: parsePactlSources, env: { LC_ALL: "C" } };
+  if (platform === "darwin")
+    return { cmd: "system_profiler", args: ["SPAudioDataType", "-json"], parse: parseSystemProfiler };
   if (platform === "win32") {
-    return { cmd: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", PS_COMMAND], parse: parsePnpDevices };
+    return { cmd: powershellPath(), args: powershellArgs(PS_COMMAND), parse: parsePnpDevices };
   }
   return null;
 }
+
+/**
+ * @typedef {{cmd: string, args: string[], parse: (text: string) => IpcMicRecord[], env?: Record<string, string>}} ProbeCommand
+ */
+/** @typedef {{env?: NodeJS.ProcessEnv}} RunOptions */
 
 // --- cache --------------------------------------------------------------------
 
@@ -123,6 +151,14 @@ function commandFor(platform) {
 // any failure; stale() says whether a refresh is due. `available` is true once
 // a probe returned at least one record — the Settings hint ("classification
 // unavailable") reads it.
+/**
+ * @param {{
+ *   platform?: NodeJS.Platform,
+ *   run?: (cmd: string, args: string[], opts: RunOptions) => Promise<string>,
+ *   now?: () => number,
+ *   ttlMs?: number,
+ * }} [options]
+ */
 function createProbe({
   platform = process.platform,
   run = (cmd, args, opts) => execFileAsync(cmd, args, { timeout: TIMEOUT_MS[platform] ?? 3000, ...opts }),
@@ -130,8 +166,10 @@ function createProbe({
   ttlMs = 30000,
 } = {}) {
   const command = commandFor(platform);
+  /** @type {IpcMicRecord[]} */
   let records = [];
   let at = -Infinity;
+  /** @type {Promise<IpcMicRecord[]> | null} */
   let inflight = null;
   const refresh = () => {
     if (!command) return Promise.resolve([]);
@@ -165,14 +203,19 @@ function createProbe({
 // background when it is stale. `{ wait: ms }` (Settings, the wizard) waits for
 // a first answer up to that long; the overlay passes nothing, so a take never
 // waits on a slow tool.
-let probe = null;
+/** @typedef {ReturnType<typeof createProbe>} Probe */
+// Set by init() before the handler that reads it is registered.
+/** @type {Probe} */
+let probe = /** @type {Probe} */ (/** @type {unknown} */ (null));
 
-function init(ipcMain) {
+/** @param {Electron.IpcMain} rawIpcMain */
+function init(rawIpcMain) {
+  const ipcMain = guardIpc(rawIpcMain);
   probe = createProbe();
   probe.refresh();
-  ipcMain.handle("mics:classes", async (event, request) => {
+  ipcMain.handle("mics:classes", async (_event, request) => {
     const wait = Math.min(Math.max(Number(request?.wait) || 0, 0), 10000);
-    let inflight = probe.stale() ? probe.refresh() : probe.pending();
+    const inflight = probe.stale() ? probe.refresh() : probe.pending();
     if (wait > 0 && inflight && probe.get().length === 0) {
       await Promise.race([inflight, new Promise((resolve) => setTimeout(resolve, wait))]);
     }

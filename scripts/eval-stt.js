@@ -159,11 +159,31 @@ const LOCK_POLL_MS = 30000;
 
 function parseArgs(argv) {
   const opts = {
-    models: null, limit: 0, keep: false, exploratory: false, resume: false, discover: [],
-    quietLoad: QUIET_LOAD, pass: "both", combine: [], otherRunPattern: OTHER_RUN_PATTERN, cpuLock: null,
+    models: null,
+    limit: 0,
+    keep: false,
+    exploratory: false,
+    resume: false,
+    discover: [],
+    quietLoad: QUIET_LOAD,
+    pass: "both",
+    combine: [],
+    otherRunPattern: OTHER_RUN_PATTERN,
+    cpuLock: null,
     resumeAcrossCode: false,
   };
-  const valued = new Set(["--out", "--cache-dir", "--models", "--limit", "--report", "--log", "--quiet-load", "--pass", "--other-run-pattern", "--cpu-lock"]);
+  const valued = new Set([
+    "--out",
+    "--cache-dir",
+    "--models",
+    "--limit",
+    "--report",
+    "--log",
+    "--quiet-load",
+    "--pass",
+    "--other-run-pattern",
+    "--cpu-lock",
+  ]);
   for (let i = 0; i < argv.length; i++) {
     let arg = argv[i];
     let value = null;
@@ -195,26 +215,59 @@ function parseArgs(argv) {
       while (argv[i + 1] && !argv[i + 1].startsWith("--")) target.push(argv[++i]);
     };
     switch (arg) {
-      case "--out": opts.out = value; break;
-      case "--cache-dir": opts.cacheDir = value; break;
-      case "--models": opts.models = value.split(",").filter(Boolean); break;
-      case "--limit": opts.limit = count(); break;
-      case "--report": opts.report = value; break;
-      case "--log": opts.log = value; break;
-      case "--quiet-load": opts.quietLoad = load(); break;
-      case "--other-run-pattern": opts.otherRunPattern = value; break;
-      case "--cpu-lock": opts.cpuLock = path.resolve(value); break;
+      case "--out":
+        opts.out = value;
+        break;
+      case "--cache-dir":
+        opts.cacheDir = value;
+        break;
+      case "--models":
+        opts.models = value.split(",").filter(Boolean);
+        break;
+      case "--limit":
+        opts.limit = count();
+        break;
+      case "--report":
+        opts.report = value;
+        break;
+      case "--log":
+        opts.log = value;
+        break;
+      case "--quiet-load":
+        opts.quietLoad = load();
+        break;
+      case "--other-run-pattern":
+        opts.otherRunPattern = value;
+        break;
+      case "--cpu-lock":
+        opts.cpuLock = path.resolve(value);
+        break;
       case "--pass":
         if (!["both", "accuracy", "speed"].includes(value)) throw new Error(`--pass must be accuracy, speed or both`);
         opts.pass = value;
         break;
-      case "--combine": pushList(opts.combine); break;
-      case "--keep": opts.keep = true; break;
-      case "--exploratory": opts.exploratory = true; break;
-      case "--resume": opts.resume = true; break;
-      case "--resume-across-code": opts.resume = true; opts.resumeAcrossCode = true; break;
-      case "--verify-shipped": opts.verifyShipped = true; break;
-      case "--discover": pushList(opts.discover); break;
+      case "--combine":
+        pushList(opts.combine);
+        break;
+      case "--keep":
+        opts.keep = true;
+        break;
+      case "--exploratory":
+        opts.exploratory = true;
+        break;
+      case "--resume":
+        opts.resume = true;
+        break;
+      case "--resume-across-code":
+        opts.resume = true;
+        opts.resumeAcrossCode = true;
+        break;
+      case "--verify-shipped":
+        opts.verifyShipped = true;
+        break;
+      case "--discover":
+        pushList(opts.discover);
+        break;
       default:
         // Chromium's own switches (--no-sandbox, …) reach the script too.
         if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
@@ -307,7 +360,7 @@ async function verifyShipped() {
   let ok = true;
   for (const model of registry.listModels("stt")) {
     // Catalog URLs are /<owner>/<repo>/resolve/<commit>/<file>.
-    const [owner, repo, /* "resolve" */, commit] = new URL(model.files[0].url).pathname.split("/").filter(Boolean);
+    const [owner, repo, /* "resolve" */ , commit] = new URL(model.files[0].url).pathname.split("/").filter(Boolean);
     const found = await discover(`${owner}/${repo}@${commit}`);
     const byName = new Map(found.files.map((f) => [f.name, f]));
     for (const file of model.files) {
@@ -357,7 +410,11 @@ async function prepareCorpus(cacheDir, limit, { speed = false } = {}) {
     await fsp.rm(clipsDir, { recursive: true, force: true });
     await fsp.mkdir(clipsDir, { recursive: true });
     const tarPath = path.join(dir, "audio.tar");
-    await pipeline(fs.createReadStream(path.join(dir, corpus.archive)), zlib.createGunzip(), fs.createWriteStream(tarPath));
+    await pipeline(
+      fs.createReadStream(path.join(dir, corpus.archive)),
+      zlib.createGunzip(),
+      fs.createWriteStream(tarPath)
+    );
     const fd = fs.openSync(tarPath, "r");
     try {
       const readAt = (offset, length) => {
@@ -620,7 +677,13 @@ function ablation(corpus, decodes) {
 
 async function measureModel(entry, ctx) {
   const { model, role, arm } = entry;
-  const row = { id: model.id, label: model.label, role, arm, path: arm === "exploratory" || role === "calibration" ? "direct" : "worker" };
+  const row = {
+    id: model.id,
+    label: model.label,
+    role,
+    arm,
+    path: arm === "exploratory" || role === "calibration" ? "direct" : "worker",
+  };
   // One install check: it decides both what the disk guard still needs to
   // fit and the cached/fetch label below.
   const cached = manager.isInstalled(ctx.cacheDir, model);
@@ -653,7 +716,9 @@ async function measureModel(entry, ctx) {
     row.numThreads = loaded.numThreads;
     row.provider = loaded.provider;
     if (loaded.provider !== "cpu" || loaded.numThreads !== APP_THREADS) {
-      throw new Error(`worker ran provider=${loaded.provider} threads=${loaded.numThreads}, app uses cpu/${APP_THREADS}`);
+      throw new Error(
+        `worker ran provider=${loaded.provider} threads=${loaded.numThreads}, app uses cpu/${APP_THREADS}`
+      );
     }
     // Declared warm-up clip: the corpus's first utterance, decoded twice.
     const warm = ctx.corpus.clips[0];
@@ -687,7 +752,12 @@ async function measureModel(entry, ctx) {
       ...scoreDecodes(ctx.corpus, decodes),
       ...e.styleRates(decodes.map((d) => d.text)),
     });
-    row.decodes = decodes.map(({ file, text, decodeMs, wallMs }) => ({ file, text, decodeMs, wallMs: Math.round(wallMs * 10) / 10 }));
+    row.decodes = decodes.map(({ file, text, decodeMs, wallMs }) => ({
+      file,
+      text,
+      decodeMs,
+      wallMs: Math.round(wallMs * 10) / 10,
+    }));
     if (row.emptyRate > MAX_EMPTY_RATE) {
       row.status = "failed";
       row.reason = `empty-output rate ${(row.emptyRate * 100).toFixed(1)} % > ${MAX_EMPTY_RATE * 100} %`;
@@ -703,7 +773,10 @@ async function measureModel(entry, ctx) {
     // default and anything clearing Q3; the speed pass never.
     const baseline = row.path === "direct" ? ctx.calibration : ctx.bracketFirst;
     const passesQ3 =
-      row.status === "measured" && baseline && role !== "calibration" && model.id !== manifest.BASELINE_ID &&
+      row.status === "measured" &&
+      baseline &&
+      role !== "calibration" &&
+      model.id !== manifest.BASELINE_ID &&
       e.classify(baseline, row).eligible;
     const isDefaultRun = model.id === manifest.BASELINE_ID && (role === "bracket-first" || role === "calibration");
     const wantLongForm =
@@ -735,13 +808,20 @@ async function measureModel(entry, ctx) {
             text: r.text,
           });
         } catch (err) {
-          row.longForm.push({ label: clip.label, audioSec: clip.audioSec, utterances: clip.utterances, error: String(err.message || err), wer: 1, wordRatio: 0 });
+          row.longForm.push({
+            label: clip.label,
+            audioSec: clip.audioSec,
+            utterances: clip.utterances,
+            error: String(err.message || err),
+            wer: 1,
+            wordRatio: 0,
+          });
         }
       }
     }
   } catch (err) {
     row.status = "failed";
-    row.reason = String((err && err.message) || err);
+    row.reason = String(err?.message || err);
   } finally {
     rec.close();
     row.otherRun = sampler.stop();
@@ -859,7 +939,7 @@ function machine() {
     // Not a git checkout — record nothing rather than guess.
   }
   return {
-    cpu: cpus[0] && cpus[0].model,
+    cpu: cpus[0]?.model,
     logicalCpus: cpus.length,
     appThreads: APP_THREADS,
     ramGb: Math.round(os.totalmem() / 2 ** 30),
@@ -888,13 +968,17 @@ const plan = (opts) =>
 // unit-tested; these are the run's own settings for it.
 const judgeDefaults = () => ({ baselineId: manifest.BASELINE_ID, quietLoad: QUIET_LOAD, bracketDrift: BRACKET_DRIFT });
 const judge = (acc, spds, overrides = {}) =>
-  e.judge(acc, spds.map((res) => ({ res, name: res === acc ? "this run" : path.basename(res.file || "") })), { ...judgeDefaults(), ...overrides });
+  e.judge(
+    acc,
+    spds.map((res) => ({ res, name: res === acc ? "this run" : path.basename(res.file || "") })),
+    { ...judgeDefaults(), ...overrides }
+  );
 
 function runStatus(result, opts) {
   const rows = result.rows;
-  const haveBaselines = registry.listModels("stt").every((m) =>
-    rows.some((r) => r.id === m.id && r.status === "measured" && r.role !== "calibration")
-  );
+  const haveBaselines = registry
+    .listModels("stt")
+    .every((m) => rows.some((r) => r.id === m.id && r.status === "measured" && r.role !== "calibration"));
   // A skipped row (disk guard) is work not done, exactly like a failed one.
   const failed = rows.some((r) => r.status === "failed" || r.status === "skipped");
   if (opts.models || opts.limit) return "partial (development subset)";
@@ -943,7 +1027,8 @@ function combine(accFile, speedFiles, overrides = {}) {
     // Speed numbers are published as the accuracy pass's machine's: refuse
     // any pass measured on another machine or runtime.
     const differs = e.runtimeMismatches(acc.machine, res.machine);
-    if (differs.length) throw new Error(`${f}: measured on a different machine or runtime than ${accFile}: ${differs.join("; ")}`);
+    if (differs.length)
+      throw new Error(`${f}: measured on a different machine or runtime than ${accFile}: ${differs.join("; ")}`);
     res.file = f;
     return res;
   });
@@ -956,16 +1041,21 @@ function combine(accFile, speedFiles, overrides = {}) {
     passes: {
       accuracy: { file: path.basename(accFile), status: acc.status, command: acc.command, machine: acc.machine },
       speed: spds.map((spd) => ({
-        file: path.basename(spd.file), status: spd.status, command: spd.command, cpuLock: lockOfPass(spd), machine: spd.machine,
+        file: path.basename(spd.file),
+        status: spd.status,
+        command: spd.command,
+        cpuLock: lockOfPass(spd),
+        machine: spd.machine,
         corpus: { subset: spd.corpus.subset, utterances: spd.corpus.utterances, audioSec: spd.corpus.audioSec },
       })),
     },
   };
   judge(out, spds, overrides);
   const mainOk = spds[0] && spds[0].status === "speed complete";
-  out.status = mainOk && acc.status === "accuracy complete" && out.speedClean
-    ? "complete"
-    : `accuracy: ${acc.status}; speed: ${spds[0] ? spds[0].status : "not measured"}`;
+  out.status =
+    mainOk && acc.status === "accuracy complete" && out.speedClean
+      ? "complete"
+      : `accuracy: ${acc.status}; speed: ${spds[0] ? spds[0].status : "not measured"}`;
   return out;
 }
 // `file` is the user's --out path, possibly in a folder others can write: the
@@ -1032,8 +1122,12 @@ async function run(opts) {
   if (previous) {
     const compat = e.resumeCompatibility(previous, result, { acrossCode: opts.resumeAcrossCode });
     if (!compat.ok) {
-      throw new Error(`--resume: ${out} is not this run:\n  ${compat.problems.join("\n  ")}` +
-        (compat.problems.every((p) => p.startsWith("measuring code")) ? "\n  (--resume-across-code carries rows across a code change, recorded)" : ""));
+      throw new Error(
+        `--resume: ${out} is not this run:\n  ${compat.problems.join("\n  ")}` +
+          (compat.problems.every((p) => p.startsWith("measuring code"))
+            ? "\n  (--resume-across-code carries rows across a code change, recorded)"
+            : "")
+      );
     }
     // Each reused row keeps its own measuredWith; this names the file they came from.
     result.resumed = {
@@ -1042,12 +1136,22 @@ async function run(opts) {
       rows: 0,
     };
   }
-  const ctx = { opts, appendLog, cacheDir, corpus, longForm: buildLongForm(allClips), ablation: null, bracketFirst: null, calibration: null };
+  const ctx = {
+    opts,
+    appendLog,
+    cacheDir,
+    corpus,
+    longForm: buildLongForm(allClips),
+    ablation: null,
+    bracketFirst: null,
+    calibration: null,
+  };
   const order = plan(opts);
   for (const entry of order) {
-    const earlier = previous && previous.rows.find((r) => r.id === entry.model.id && r.role === entry.role);
+    const earlier = previous?.rows.find((r) => r.id === entry.model.id && r.role === entry.role);
     const reused = e.rowReusable(earlier, entry.model) ? earlier : null;
-    if (earlier && !reused && earlier.status === "measured") log(`${entry.model.id} (${entry.role}): files changed since ${out}, measuring again`);
+    if (earlier && !reused && earlier.status === "measured")
+      log(`${entry.model.id} (${entry.role}): files changed since ${out}, measuring again`);
     let row;
     if (reused) {
       row = reused;
@@ -1060,8 +1164,11 @@ async function run(opts) {
       const lockWaitMs = opts.pass === "accuracy" ? await waitForLock(opts.cpuLock, entry.model.id, appendLog) : 0;
       const attempts = [];
       for (;;) {
-        const waited = opts.pass === "accuracy" ? null : await waitForQuiet(opts.quietLoad, opts.otherRunPattern, appendLog);
-        appendLog(`start ${entry.model.id} (${entry.role})${attempts.length ? ` — speed attempt ${attempts.length + 1}` : ""}`);
+        const waited =
+          opts.pass === "accuracy" ? null : await waitForQuiet(opts.quietLoad, opts.otherRunPattern, appendLog);
+        appendLog(
+          `start ${entry.model.id} (${entry.role})${attempts.length ? ` — speed attempt ${attempts.length + 1}` : ""}`
+        );
         row = await measureModel(entry, ctx);
         row.quietWait = waited;
         // A skipped (disk guard) or failed row has no decodes to judge and no
@@ -1069,8 +1176,14 @@ async function run(opts) {
         if (row.status !== "measured") break;
         // Clean only if the gate held AND no other-run process was seen at
         // any sample during the decodes (unknown counts as not clean).
-        row.contended = !waited || !waited.quiet || row.otherRun.active !== false;
-        attempts.push({ contended: row.contended, decodeRtf: row.decodeRtf, otherRun: row.otherRun, loadavgBefore: row.loadavgBefore, loadavgAfter: row.loadavgAfter });
+        row.contended = !waited?.quiet || row.otherRun.active !== false;
+        attempts.push({
+          contended: row.contended,
+          decodeRtf: row.decodeRtf,
+          otherRun: row.otherRun,
+          loadavgBefore: row.loadavgBefore,
+          loadavgAfter: row.loadavgAfter,
+        });
         if (opts.pass === "accuracy" || !row.contended || attempts.length >= SPEED_ATTEMPTS) break;
         log(`${entry.model.id} (${entry.role}): contended (other run ${row.otherRun.active}), re-measuring when quiet`);
       }
@@ -1085,7 +1198,10 @@ async function run(opts) {
       result.resumed.rows++;
       // Rows from before per-row provenance existed can only be traced to the
       // file they were reused from, which may itself have been resumed.
-      if (!row.measuredWith) row.measuredWith = { unknown: `resumed from a file measured with ${previous.machine.measuringCode.slice(0, 8)}` };
+      if (!row.measuredWith)
+        row.measuredWith = {
+          unknown: `resumed from a file measured with ${previous.machine.measuringCode.slice(0, 8)}`,
+        };
     }
     // A reused default row still yields the ablation (from its stored decodes).
     if (reused && row.role === "bracket-first" && opts.pass !== "speed" && !ctx.ablation && row.decodes) {
@@ -1094,9 +1210,10 @@ async function run(opts) {
     if (row.role === "bracket-first" && row.status === "measured") ctx.bracketFirst = row;
     if (row.role === "calibration" && row.status === "measured") ctx.calibration = row;
     result.rows.push(row);
-    const summary = row.status === "measured"
-      ? `wer_norm ${(row.werNorm * 100).toFixed(2)} % decodeRtf ${row.decodeRtf.toFixed(4)}`
-      : `${row.status}: ${row.reason}`;
+    const summary =
+      row.status === "measured"
+        ? `wer_norm ${(row.werNorm * 100).toFixed(2)} % decodeRtf ${row.decodeRtf.toFixed(4)}`
+        : `${row.status}: ${row.reason}`;
     log(`${entry.model.id} (${entry.role}): ${summary}`);
     appendLog(`done ${entry.model.id} (${entry.role}) ${summary}`);
     result.ablation = ctx.ablation;
@@ -1125,18 +1242,26 @@ const num = (x, d = 3) => (x === undefined || x === null || Number.isNaN(x) ? "�
 function reportHeader(result) {
   const lines = [];
   const c = result.corpus;
-  lines.push(`Corpus: ${c.source} ${c.id} @ ${c.commit.slice(0, 8)} — ${c.utterances} utterances, ${c.referenceWords} words, ${(c.audioSec / 60).toFixed(1)} min (${c.subset || "all"})`);
+  lines.push(
+    `Corpus: ${c.source} ${c.id} @ ${c.commit.slice(0, 8)} — ${c.utterances} utterances, ${c.referenceWords} words, ${(c.audioSec / 60).toFixed(1)} min (${c.subset || "all"})`
+  );
   const m = result.machine;
-  lines.push(`Machine: ${m.cpu}, ${m.logicalCpus} logical CPUs, ${m.ramGb} GB, ${m.platform}; Electron ${m.versions.electron}, sherpa-onnx-node ${m.versions.sherpaOnnxNode}; CPU, ${m.appThreads} threads`);
+  lines.push(
+    `Machine: ${m.cpu}, ${m.logicalCpus} logical CPUs, ${m.ramGb} GB, ${m.platform}; Electron ${m.versions.electron}, sherpa-onnx-node ${m.versions.sherpaOnnxNode}; CPU, ${m.appThreads} threads`
+  );
   for (const f of result.speedFiles || []) {
     const b = f.brackets;
-    lines.push(`Speed from ${f.file}: ${f.subset}, ${f.utterances} utterances; default first/last ${num(b.first, 4)} / ${num(b.last, 4)} (drift ${pct(b.drift, 1)} %, limit ${BRACKET_DRIFT * 100} %)${b.stable ? "" : ` — NOT USABLE: ${b.reason}`}`);
+    lines.push(
+      `Speed from ${f.file}: ${f.subset}, ${f.utterances} utterances; default first/last ${num(b.first, 4)} / ${num(b.last, 4)} (drift ${pct(b.drift, 1)} %, limit ${BRACKET_DRIFT * 100} %)${b.stable ? "" : ` — NOT USABLE: ${b.reason}`}`
+    );
   }
-  if (lockOfPass(result) || (result.passes && result.passes.speed && result.passes.speed.every((p) => p.cpuLock))) {
+  if (lockOfPass(result) || result.passes?.speed?.every((p) => p.cpuLock)) {
     lines.push("Every speed timing was taken while holding cpu-quiet.lock, shared with the parallel cleanup run.");
   }
-  if (result.resumed && result.resumed.acrossCode) {
-    lines.push(`Resumed across a code change: ${result.resumed.rows} rows were measured by code ${result.resumed.fromMeasuringCode.slice(0, 8)}, not this run's (see each row's measuredWith).`);
+  if (result.resumed?.acrossCode) {
+    lines.push(
+      `Resumed across a code change: ${result.resumed.rows} rows were measured by code ${result.resumed.fromMeasuringCode.slice(0, 8)}, not this run's (see each row's measuredWith).`
+    );
   }
   lines.push(`Status: ${result.status}`);
   return lines;
@@ -1145,7 +1270,7 @@ function reportHeader(result) {
 // Per-timing statement of the conditions: was the other run's process seen,
 // and the 1-minute load average before / after the model.
 function conditionsCell(x) {
-  const la = x.loadavg || [x.loadavgBefore && x.loadavgBefore[0], x.loadavgAfter && x.loadavgAfter[0]];
+  const la = x.loadavg || [x.loadavgBefore?.[0], x.loadavgAfter?.[0]];
   const other = x.otherRunIdle !== undefined ? x.otherRunIdle : x.otherRun && x.otherRun.active === false;
   return `cleanup run ${other ? "idle" : "ACTIVE or unknown"}, load ${num(la[0], 1)}–${num(la[1], 1)}`;
 }
@@ -1154,16 +1279,22 @@ function conditionsCell(x) {
 // a contended time — the footnote for it.
 function reportTable(result) {
   const lines = [];
-  lines.push("| model | role | path | wer_norm % | wer_verbatim % | Δ vs default (95 % CI), pts | decode RTF (p50 / p95) | speedup | cold load s | first decode s | speed measured with | punct % | caps % | size MB | verdict |");
+  lines.push(
+    "| model | role | path | wer_norm % | wer_verbatim % | Δ vs default (95 % CI), pts | decode RTF (p50 / p95) | speedup | cold load s | first decode s | speed measured with | punct % | caps % | size MB | verdict |"
+  );
   lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
   let contendedShown = false;
   for (const r of result.rows) {
     if (r.status !== "measured") {
-      lines.push(`| ${r.id} | ${r.role} | ${r.path} | — | — | — | — | — | — | — | — | — | — | — | ${r.status}: ${r.reason} |`);
+      lines.push(
+        `| ${r.id} | ${r.role} | ${r.path} | — | — | — | — | — | — | — | — | — | — | — | ${r.status}: ${r.reason} |`
+      );
       continue;
     }
     const v = r.vsDefault;
-    const ci = v ? `${pct(v.deltaWer)} (${pct(v.bootstrap.lo)} … ${pct(v.bootstrap.hi)})${v.bootstrap.separable ? "" : " n.s."}` : "—";
+    const ci = v
+      ? `${pct(v.deltaWer)} (${pct(v.bootstrap.lo)} … ${pct(v.bootstrap.hi)})${v.bootstrap.separable ? "" : " n.s."}`
+      : "—";
     // Clean speed when there is one; otherwise this row's own (contended) numbers, marked.
     const sp = r.speed || (r.contended === false ? r : null);
     let speedCell;
@@ -1178,11 +1309,16 @@ function reportTable(result) {
       loadCell = `${num(r.coldLoadWallMs / 1000, 1)}* | ${num(r.firstDecodeMs / 1000, 2)}*`;
     }
     lines.push(
-      `| ${r.id} | ${r.role} | ${r.path} | ${pct(r.werNorm)} | ${pct(r.werVerbatim)} | ${ci} | ${speedCell} | ${v && v.speedup ? `${num(v.speedup, 2)}x` : "—"} | ${loadCell} | ${condCell} | ${pct(r.punctuationRate, 0)} | ${pct(r.capitalisationRate, 0)} | ${Math.round(r.bytes / 1e6)} | ${r.verdict || (r.role.startsWith("bracket") || r.role === "calibration" ? "reference" : "baseline")}${r.catalogued ? " (catalogued)" : ""} |`
+      `| ${r.id} | ${r.role} | ${r.path} | ${pct(r.werNorm)} | ${pct(r.werVerbatim)} | ${ci} | ${speedCell} | ${v?.speedup ? `${num(v.speedup, 2)}x` : "—"} | ${loadCell} | ${condCell} | ${pct(r.punctuationRate, 0)} | ${pct(r.capitalisationRate, 0)} | ${Math.round(r.bytes / 1e6)} | ${r.verdict || (r.role.startsWith("bracket") || r.role === "calibration" ? "reference" : "baseline")}${r.catalogued ? " (catalogued)" : ""} |`
     );
   }
   const others = result.rows.flatMap((r) =>
-    (r.speedAttempts || []).filter((a) => a.used === false).map((a) => `- ${r.id} (${r.role}): decode RTF ${num(a.decodeRtf, 4)} in ${a.file}, end load ${num(a.endLoad, 1)} — not used: ${a.reason || "an earlier clean attempt is used"}`)
+    (r.speedAttempts || [])
+      .filter((a) => a.used === false)
+      .map(
+        (a) =>
+          `- ${r.id} (${r.role}): decode RTF ${num(a.decodeRtf, 4)} in ${a.file}, end load ${num(a.endLoad, 1)} — not used: ${a.reason || "an earlier clean attempt is used"}`
+      )
   );
   if (others.length) {
     lines.push("");
@@ -1202,7 +1338,9 @@ function reportLongForm(result) {
   const lines = ["", "| model | role | clip | WER % | word ratio | decode RTF |", "|---|---|---|---|---|---|"];
   for (const r of long) {
     for (const l of r.longForm) {
-      lines.push(`| ${r.id} | ${r.role} | ${l.label} (${num(l.audioSec, 0)} s) | ${pct(l.wer)} | ${num(l.wordRatio, 3)} | ${l.error ? `error: ${l.error}` : `${num(l.decodeRtf, 4)}${r.contended ? "*" : ""}`} |`);
+      lines.push(
+        `| ${r.id} | ${r.role} | ${l.label} (${num(l.audioSec, 0)} s) | ${pct(l.wer)} | ${num(l.wordRatio, 3)} | ${l.error ? `error: ${l.error}` : `${num(l.decodeRtf, 4)}${r.contended ? "*" : ""}`} |`
+      );
     }
   }
   return lines;
@@ -1210,12 +1348,18 @@ function reportLongForm(result) {
 
 function reportAblation(result) {
   if (!result.ablation) return [];
-  return ["", `Normalisation ablation on the default (wer_norm %): all stages ${pct(result.ablation.all)}; ` +
-    Object.entries(result.ablation).filter(([k]) => k !== "all").map(([k, v]) => `${k.replace("without_", "without ")} ${pct(v)}`).join("; ")];
+  return [
+    "",
+    `Normalisation ablation on the default (wer_norm %): all stages ${pct(result.ablation.all)}; ` +
+      Object.entries(result.ablation)
+        .filter(([k]) => k !== "all")
+        .map(([k, v]) => `${k.replace("without_", "without ")} ${pct(v)}`)
+        .join("; "),
+  ];
 }
 
 function reportSkipped(result) {
-  if (!result.skipped || !result.skipped.length) return [];
+  if (!result.skipped?.length) return [];
   return ["", "Surveyed and not measured:", ...result.skipped.map((s) => `- ${s.repo}: ${s.reason}`)];
 }
 
@@ -1253,7 +1397,8 @@ async function main() {
     return 0;
   }
   if (!opts.out) throw new Error("--out <file.json> is required for a measurement run");
-  if (!process.versions.electron) throw new Error("a measurement run needs Electron: npx electron scripts/eval-stt.js …");
+  if (!process.versions.electron)
+    throw new Error("a measurement run needs Electron: npx electron scripts/eval-stt.js …");
   return run(opts);
 }
 
@@ -1264,7 +1409,7 @@ if (process.versions.electron || require.main === module) {
   main().then(
     (code) => (process.versions.electron ? require("electron").app.exit(code) : process.exit(code)),
     (err) => {
-      log("failed:", (err && err.stack) || err);
+      log("failed:", err?.stack || err);
       if (process.versions.electron) require("electron").app.exit(1);
       else process.exit(1);
     }
@@ -1272,6 +1417,17 @@ if (process.versions.electron || require.main === module) {
 }
 
 module.exports = {
-  parseArgs, combine, report, runStatus, runExitCode, assertContentionObservable,
-  diskCheck, diskBlocked, MIN_FREE_BYTES, DISK_BUDGET_BYTES, workerRecognizer, directRecognizer, writeJson,
+  parseArgs,
+  combine,
+  report,
+  runStatus,
+  runExitCode,
+  assertContentionObservable,
+  diskCheck,
+  diskBlocked,
+  MIN_FREE_BYTES,
+  DISK_BUDGET_BYTES,
+  workerRecognizer,
+  directRecognizer,
+  writeJson,
 };

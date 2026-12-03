@@ -77,6 +77,11 @@ const SPEECH_MIN_SEC = 0.6;
 const FLOOR_QUIET_WINDOWS = 3;
 
 // Root mean square of samples in [from, to).
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} from
+ * @param {number} to
+ */
 function rms(samples, from, to) {
   let sum = 0;
   for (let i = from; i < to; i++) sum += samples[i] * samples[i];
@@ -86,6 +91,11 @@ function rms(samples, from, to) {
 // RMS per fixed-size window, in order. A chunk too short to hold one full
 // window is measured whole rather than skipped: reporting "no speech" because
 // there was no room to look is the one answer that loses words.
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {number[]}
+ */
 function windowRmsSeries(samples, sampleRate) {
   const size = Math.max(1, Math.floor(SPEECH_WINDOW_SEC * sampleRate));
   const out = [];
@@ -106,31 +116,81 @@ function windowRmsSeries(samples, sampleRate) {
 // scales the evidence demanded with the LENGTH of the chunk, so the 20 s chunks
 // the hard cap produces — the ones most likely to reach this probe — were the
 // ones asked for the most pauses, which is backwards.
+/** @param {number[]} rmsSeries */
 function noiseFloor(rmsSeries) {
   const sorted = [...rmsSeries].sort((a, b) => a - b);
   return sorted[Math.min(FLOOR_QUIET_WINDOWS - 1, sorted.length - 1)];
 }
 
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
 function containsSpeech(samples, sampleRate) {
   const series = windowRmsSeries(samples, sampleRate);
   if (!series.length) return false;
   // Whichever bar is easier to clear — min() is how "either one counts" is
   // spelled once the two bars are numbers.
-  const threshold = Math.min(
-    SPEECH_RMS,
-    Math.max(SILENCE_RMS, noiseFloor(series) * SPEECH_OVER_FLOOR)
-  );
+  const threshold = Math.min(SPEECH_RMS, Math.max(SILENCE_RMS, noiseFloor(series) * SPEECH_OVER_FLOOR));
   // Never ask for more windows than the chunk has: a chunk shorter than
   // SPEECH_MIN_SEC would otherwise be unable to report speech by arithmetic.
-  const needed = Math.max(
-    1,
-    Math.min(series.length, Math.round(SPEECH_MIN_SEC / SPEECH_WINDOW_SEC))
-  );
+  const needed = Math.max(1, Math.min(series.length, Math.round(SPEECH_MIN_SEC / SPEECH_WINDOW_SEC)));
   let loud = 0;
   for (const windowRms of series) {
     if (windowRms >= threshold && ++loud >= needed) return true;
   }
   return false;
+}
+
+// Is this audio nothing but background — dead air, or room tone that holds one
+// level throughout? containsSpeech() can't tell steady room tone from a voice
+// that never pauses (see the top of this file), so a "no" from it alone is not
+// enough to drop a whole take. This asks the other question, on finer windows:
+// a voice, even a whisper with no pause in it, rises and falls with every
+// syllable; a fan or line hiss doesn't. Anything that moves — a voice, a
+// distant door, a keyboard — is NOT background, so the caller decodes it
+// (the decoder, not this, decides what was said). Used by
+// main/chunked-decode.js to skip a take with nothing to hear.
+//
+// 50 ms windows resolve a syllable (~250 ms); STEADY_SPREAD is how far the
+// loud windows may sit above the quiet ones (STEADY_LOUD_Q vs 10th
+// percentile) and still be one steady sound — 6 dB, where a voice swings 20 dB
+// or more. Synthetic fan, pink, brown and hum noise peaks at 1.8x over a 12 s
+// take; FLEURS speech at -30/-40 dB under noise as loud as the voice mostly
+// clears 2x at the 99th percentile and not at the 90th, so the loud end is
+// read near the top. It is never one of the top STEADY_MIN_LOUD windows,
+// though: a key click lights one or two, a word (MIN_SOUND_SEC in
+// main/chunked-decode.js) at least three.
+const STEADY_WINDOW_SEC = 0.05;
+const STEADY_SPREAD = 2;
+const STEADY_LOUD_Q = 0.99;
+const STEADY_MIN_LOUD = 3;
+// Dead air: about 3 LSB of 16-bit audio. Deliberately far below SILENCE_RMS.
+// A -40 dB voice (the probe's own floor is 2x SILENCE_RMS = 0.003) sits
+// wholly under SILENCE_RMS and was dropped as background; the spread, not an
+// absolute level, is what tells it from a steady room. Windows under this are
+// left out of the spread, so a mic that starts in digital silence and then
+// hisses steadily still reads as one steady sound.
+const DEAD_AIR_RMS = 0.0001;
+
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
+function steadyBackground(samples, sampleRate) {
+  const size = Math.max(1, Math.floor(STEADY_WINDOW_SEC * sampleRate));
+  const series = [];
+  for (let start = 0; start + size <= samples.length; start += size) {
+    series.push(rms(samples, start, start + size));
+  }
+  if (!series.length && samples.length) series.push(rms(samples, 0, samples.length));
+  const live = series.filter((x) => x >= DEAD_AIR_RMS).sort((a, b) => a - b);
+  if (!live.length) return true; // dead air
+  const loudIndex = Math.max(0, Math.min(Math.floor(STEADY_LOUD_Q * live.length), live.length - STEADY_MIN_LOUD));
+  const quiet = live[Math.floor(0.1 * live.length)];
+  return live[loudIndex] < quiet * STEADY_SPREAD;
 }
 
 // The verdict that ships with a chunk on `audio:partial`. Only a committed
@@ -139,10 +199,16 @@ function containsSpeech(samples, sampleRate) {
 // scan over the growing live buffer on every interval for an answer nobody
 // reads. Kept here rather than inline at the send site so the "committed only"
 // rule is testable.
+/**
+ * @param {boolean} final
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
 function chunkSpeechVerdict(final, samples, sampleRate) {
   return final ? containsSpeech(samples, sampleRate) : false;
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { containsSpeech, chunkSpeechVerdict };
+  module.exports = { containsSpeech, chunkSpeechVerdict, steadyBackground };
 }

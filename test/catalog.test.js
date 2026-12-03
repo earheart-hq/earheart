@@ -73,7 +73,10 @@ test("a custom model the registry drops leaves a trace in the log, not just the 
   } finally {
     logger.warn = original;
   }
-  assert.ok(warnings.some((w) => /invalid path segment: \.\.\/escape/.test(w)), JSON.stringify(warnings));
+  assert.ok(
+    warnings.some((w) => /invalid path segment: \.\.\/escape/.test(w)),
+    JSON.stringify(warnings)
+  );
 });
 
 test("a save that leaves the custom models alone doesn't re-register them", (t) => {
@@ -83,7 +86,10 @@ test("a save that leaves the custom models alone doesn't re-register them", (t) 
   t.after(unbind);
   const original = registry.setCustomModels;
   let calls = 0;
-  registry.setCustomModels = (...args) => { calls++; return original(...args); };
+  registry.setCustomModels = (...args) => {
+    calls++;
+    return original(...args);
+  };
   try {
     settings.save({ ...settings.get(), overlay: { x: 2 } }); // an overlay drag
     assert.strictEqual(calls, 0);
@@ -91,5 +97,22 @@ test("a save that leaves the custom models alone doesn't re-register them", (t) 
     assert.strictEqual(calls, 1);
   } finally {
     registry.setCustomModels = original;
+  }
+});
+
+// A hand-edited row whose gguf is a falsy non-object (false, "", 0) names no
+// loadable file: it is dropped as an invalid path segment, not registered
+// without a model file.
+test("a custom model whose gguf is a falsy non-object is dropped", (t) => {
+  t.after(() => registry.setCustomModels([]));
+  const original = logger.warn;
+  logger.warn = () => {};
+  try {
+    for (const gguf of [false, "", 0]) {
+      registry.setCustomModels([{ ...custom("custom-acme-g"), gguf }]);
+      assert.strictEqual(registry.getModel("cleanup", "custom-acme-g"), null, JSON.stringify(gguf));
+    }
+  } finally {
+    logger.warn = original;
   }
 });

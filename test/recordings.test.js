@@ -14,7 +14,10 @@ const WAV = Buffer.from("RIFF....WAVE");
 
 function deferred() {
   let resolve, reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   return { promise, resolve, reject };
 }
 
@@ -24,14 +27,36 @@ function harness(over = {}) {
   let clock = 1_000;
   const r = createRetranscriber({
     read: over.read || (() => ({ ok: true, wav: WAV })),
-    transcribe: over.transcribe || (async () => { calls.transcribe++; return { text: "new raw" }; }),
-    clean: over.clean || (async (raw) => { calls.clean++; return { text: `Clean ${raw}.`, cleaned: true }; }),
-    setRetry: over.setRetry || ((id, retry) => { stored.push({ id, retry }); return { ok: true, stored: true }; }),
+    transcribe:
+      over.transcribe ||
+      (async () => {
+        calls.transcribe++;
+        return { text: "new raw" };
+      }),
+    clean:
+      over.clean ||
+      (async (raw) => {
+        calls.clean++;
+        return { text: `Clean ${raw}.`, cleaned: true };
+      }),
+    setRetry:
+      over.setRetry ||
+      ((id, retry) => {
+        stored.push({ id, retry });
+        return { ok: true, stored: true };
+      }),
     canStart: over.canStart || (() => true),
     now: () => clock,
     onSettled: () => calls.settled++,
   });
-  return { r, stored, calls, tick: (ms) => { clock += ms; } };
+  return {
+    r,
+    stored,
+    calls,
+    tick: (ms) => {
+      clock += ms;
+    },
+  };
 }
 
 test("a retry stores its result beside the entry and delivers nothing", async () => {
@@ -39,7 +64,19 @@ test("a retry stores its result beside the entry and delivers nothing", async ()
   const res = await r.run(ID);
   assert.equal(res.ok, true);
   assert.equal(res.stored, true);
-  assert.deepEqual(stored, [{ id: ID, retry: { seq: 1000, at: new Date(1000).toISOString(), raw: "new raw", text: "Clean new raw.", cleaned: true, status: "done" } }]);
+  assert.deepEqual(stored, [
+    {
+      id: ID,
+      retry: {
+        seq: 1000,
+        at: new Date(1000).toISOString(),
+        raw: "new raw",
+        text: "Clean new raw.",
+        cleaned: true,
+        status: "done",
+      },
+    },
+  ]);
   assert.equal(calls.transcribe, 1);
   assert.equal(calls.settled, 1);
 });
@@ -83,7 +120,8 @@ test("missing or unreadable audio is an answer, not a stored failure", async () 
 
 test("cancelled by a new dictation: marked cancelled, no text, and retryable", async () => {
   const { r, stored } = harness({
-    transcribe: (wav, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    transcribe: (_wav, signal) =>
+      new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
   });
   const run = r.run(ID);
   assert.equal(r.cancel(), true);
@@ -96,7 +134,12 @@ test("cancelled by a new dictation: marked cancelled, no text, and retryable", a
 
 test("a cancel during cleanup still counts as cancelled", async () => {
   let rr;
-  const { r, stored } = harness({ clean: async (raw) => { rr.cancel(); return { text: "late", cleaned: true }; } });
+  const { r, stored } = harness({
+    clean: async (_raw) => {
+      rr.cancel();
+      return { text: "late", cleaned: true };
+    },
+  });
   rr = r;
   await r.run(ID);
   assert.equal(stored[0].retry.status, "cancelled");
@@ -104,7 +147,11 @@ test("a cancel during cleanup still counts as cancelled", async () => {
 });
 
 test("a failed transcription is marked failed with the reason", async () => {
-  const { r, stored } = harness({ transcribe: async () => { throw new Error("service down"); } });
+  const { r, stored } = harness({
+    transcribe: async () => {
+      throw new Error("service down");
+    },
+  });
   assert.equal((await r.run(ID)).ok, true);
   assert.equal(stored[0].retry.status, "failed");
   assert.equal(stored[0].retry.error, "service down");
@@ -149,7 +196,12 @@ test("export writes the original WAV bytes to the chosen file", (t) => {
 test("a failed export leaves no partial file and returns the code", (t) => {
   const dir = tmp(t);
   const dest = path.join(dir, "dictation.wav");
-  const flaky = { ...fs, renameSync() { throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); } };
+  const flaky = {
+    ...fs,
+    renameSync() {
+      throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    },
+  };
   assert.deepEqual(exportWav(WAV, dest, flaky), { ok: false, error: "ENOSPC" });
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.deepEqual(exportWav(WAV, path.join(dir, "missing-dir", "x.wav")), { ok: false, error: "ENOENT" });
@@ -174,10 +226,14 @@ test("export fails rather than write into a file already at its temp path", (t) 
   const dir = tmp(t);
   const dest = path.join(dir, "dictation.wav");
   let planted = null;
-  const result = exportWav(WAV, dest, plantingAt((file) => {
-    planted = file;
-    fs.writeFileSync(file, "someone else's");
-  }));
+  const result = exportWav(
+    WAV,
+    dest,
+    plantingAt((file) => {
+      planted = file;
+      fs.writeFileSync(file, "someone else's");
+    })
+  );
   assert.deepEqual(result, { ok: false, error: "EEXIST" });
   assert.equal(fs.readFileSync(planted, "utf8"), "someone else's", "untouched, and not ours to remove");
   assert.equal(fs.existsSync(dest), false, "nothing lands under the chosen name");
@@ -191,14 +247,21 @@ test("export never writes through a symlink planted at its temp path", POSIX, (t
   // The name an export used to pick, planted ahead of time…
   fs.symlinkSync(victim, `${dest}.${process.pid}.tmp`);
   // …and a link at the name it picks now.
-  const result = exportWav(WAV, dest, plantingAt((file) => fs.symlinkSync(victim, file)));
+  const result = exportWav(
+    WAV,
+    dest,
+    plantingAt((file) => fs.symlinkSync(victim, file))
+  );
   assert.deepEqual(result, { ok: false, error: "EEXIST" });
   assert.equal(fs.readFileSync(victim, "utf8"), "keep me", "the symlink's target gets no audio");
   assert.equal(fs.statSync(victim).mode & 0o777, 0o644);
   assert.equal(fs.existsSync(dest), false, "nothing lands under the chosen name");
   const left = fs.readdirSync(dir);
   assert.equal(left.length, 2);
-  assert.ok(left.every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()), "the planted links aren't ours to remove");
+  assert.ok(
+    left.every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()),
+    "the planted links aren't ours to remove"
+  );
 });
 
 test("export picks an unpredictable temp name beside the destination", (t) => {
@@ -210,7 +273,10 @@ test("export picks an unpredictable temp name beside the destination", (t) => {
   assert.deepEqual(exportWav(WAV, dest, recording), { ok: true });
   assert.equal(seen.length, 2);
   assert.notEqual(seen[0], seen[1]);
-  assert.ok(seen.every((file) => path.dirname(file) === dir), "the temp sits beside the destination");
+  assert.ok(
+    seen.every((file) => path.dirname(file) === dir),
+    "the temp sits beside the destination"
+  );
   assert.ok(!seen.includes(`${dest}.${process.pid}.tmp`), "not the old pid-derived name");
   assert.deepEqual(fs.readdirSync(dir), ["a.wav"]);
   assert.ok(fs.readFileSync(dest).equals(WAV));
@@ -227,4 +293,97 @@ test("recordings are kept only when the user opted in and History is on", () => 
   assert.equal(shouldKeep({ recordings: { keep: false }, history: { enabled: true } }), false);
   assert.equal(shouldKeep({ recordings: { keep: true }, history: { enabled: false } }), false);
   assert.equal(shouldKeep({ history: { enabled: true } }), false);
+});
+
+// A lowered recordings limit deletes nothing until it has stood a while
+// (main/recordings.js LIMIT_SETTLE_MS): Settings applies fields live, so a
+// limit can pass through values the user never meant. The real store, under
+// a temp userData, with a keyring that round-trips.
+function loadRecordings(t, historyIds) {
+  const { withStubs } = require("./helpers/stub-modules");
+  const { keyring } = require("./helpers/safe-storage");
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-recordings-"));
+  t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
+  const recordingsPath = require.resolve("../main/recordings");
+  const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(recordingsPath)] });
+  let recordings;
+  withStubs(
+    {
+      [resolveFrom("electron")]: {
+        app: { getPath: () => userData, isReady: () => true },
+        safeStorage: keyring(),
+      },
+      [resolveFrom("./history")]: { list: () => historyIds.map((id) => ({ id })) },
+      [resolveFrom("./util/logger")]: { info() {}, warn() {}, error() {} },
+    },
+    [recordingsPath],
+    () => {
+      recordings = require(recordingsPath);
+    }
+  );
+  return { recordings, dir: path.join(userData, "audio") };
+}
+
+const limits = (maxAgeDays, maxMegabytes = 1024) => ({ recordings: { maxAgeDays, maxMegabytes } });
+
+// One recording kept ten days ago.
+async function keepTenDaysOld(recordings, dir) {
+  const kept = await recordings.getStore().save(ID, WAV, { limits: limits(30).recordings, keepIds: new Set([ID]) });
+  assert.equal(kept.ok, true, JSON.stringify(kept));
+  const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+  for (const name of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, name), tenDaysAgo, tenDaysAgo);
+}
+
+test("a lowered recordings limit waits to settle, so a value passed through on the way deletes nothing", async (t) => {
+  const { recordings, dir } = loadRecordings(t, [ID]);
+  await keepTenDaysOld(recordings, dir);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let live = limits(30);
+  let redraws = 0;
+  recordings.startPruning(
+    () => live,
+    () => redraws++
+  );
+  // "30" backspaced to "3", a pause (saved), then "14".
+  live = limits(3);
+  assert.deepEqual(recordings.prune(live, limits(30)), [], "3 days is held while it settles");
+  // The hourly prune in between applies the looser limit too.
+  assert.deepEqual(recordings.prune(live), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS / 2);
+  live = limits(14);
+  assert.deepEqual(recordings.prune(live, limits(3)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS / 2 + 1);
+  assert.equal(redraws, 0, "the 3 never settled: the change to 14 started the wait again");
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 0, "14 days settled and keeps a ten-day-old recording");
+  assert.deepEqual(recordings.prune(limits(365, 10240)), [], "nothing was deleted");
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.startsWith(ID)),
+    true
+  );
+});
+
+test("a deliberate lower still applies once it has settled, and a raised limit at once", async (t) => {
+  const { recordings, dir } = loadRecordings(t, [ID]);
+  await keepTenDaysOld(recordings, dir);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let live = limits(30);
+  let redraws = 0;
+  recordings.startPruning(
+    () => live,
+    () => redraws++
+  );
+  live = limits(7);
+  assert.deepEqual(recordings.prune(live, limits(30)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 1, "the settled limit pruned and History redrew");
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.startsWith(ID)),
+    false
+  );
+  // Nothing held after a raise: the limit in force is the new one.
+  live = limits(60);
+  assert.deepEqual(recordings.prune(live, limits(7)), []);
+  t.mock.timers.tick(recordings.LIMIT_SETTLE_MS);
+  assert.equal(redraws, 1);
 });

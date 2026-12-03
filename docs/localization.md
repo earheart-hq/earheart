@@ -21,8 +21,8 @@ an OS language change while the app runs applies on restart or the next save.
 
 `main/i18n.js` holds the effective locale. On every *successful* settings save
 whose resolved locale changed, main pushes `{ locale, rev }` on `i18n:changed`
-to every window (Settings, wizard, overlay, correction), retitles the open
-windows and rebuilds the tray. Windows ask `i18n:get` at start; `rev` makes them
+to every window (Settings, wizard, overlay, correction, Commands, the voice
+command card), retitles the open windows and rebuilds the tray. Windows ask `i18n:get` at start; `rev` makes them
 ignore a stale reply that lost a race with a newer change. No window reloads, so
 unsaved edits, correction drafts and an active capture are untouched.
 
@@ -68,13 +68,26 @@ shows a generic readable message. In development a one-time
   default.
 - Every page loads `i18n.js`, every `locales/*.js` and `i18n-client.js` before
   its own scripts (`test/i18n.test.js` enforces this).
+- Every visible string in a page — text, `placeholder`, `title`, `aria-label`,
+  `alt` — carries a marker. `test/i18n.test.js` scans each `renderer/*.html`
+  and fails on unmarked text; only `<code>`/`<kbd>` content, text with no
+  letters and a short explicit list (the brand, key names, sample values) are
+  exempt. `data-i18n` replaces the element's text, so put it only on an element
+  with no child elements: wrap each text run of a mixed sentence in its own
+  `<span data-i18n>`.
+- Text a script sets on an element that also has static markup is reset by the
+  next locale change: re-render it from `i18n.onChange` (listeners run after
+  the markup is re-applied).
+- Code a page and main (or a Node test) both load reaches the translator
+  through a small module-local accessor that falls back to `main/i18n` or an
+  English translator when there is no window `i18n`.
 
 ## Adding a language
 
 1. Copy `renderer/locales/en.js` to `<tag>.js`; keep every key and placeholder.
 2. Translate the values; set `meta.name` to the language's own name.
-3. Register it in `renderer/locales/index.js` and add its `<script>` to the four
-   pages (`settings`, `wizard`, `overlay`, `correction`).
+3. Register it in `renderer/locales/index.js` and add its `<script>` to every
+   page (`renderer/*.html`).
 4. `node --test test/i18n.test.js` checks missing and extra keys, placeholders,
    plural shape, and that every key used in code exists in English.
 5. Have a fluent reviewer read the complete catalog **and** the rendered screens
@@ -95,15 +108,17 @@ shows a generic readable message. In development a one-time
   picker, because it has not been reviewed by a fluent reviewer. After the task
   owner signs off the catalog and the rendered screens, fill in its `Reviewed:`
   line, uncomment its line in `index.js`, remove the "NOT REGISTERED" note and
-  add its `<script>` to the four pages. Tests and `settings-smoke` register it
+  add its `<script>` to every page. Tests and `settings-smoke` register it
   temporarily.
-- **Runtime strings** in `settings.js` and `wizard.js` (save/test feedback,
-  download and update status, History and recordings controls) use
-  `i18n.t("rt.…")`. They are formatted when shown, so a status already on screen
-  keeps its language until its next update; static copy and the overlay
-  re-render immediately. A few computed messages (model-download progress,
-  permission and ducking status helpers, usage figures, cleanup preset labels)
-  remain English.
+- **Every page** (Settings, wizard, overlay, correction, Commands and the
+  voice command card) has its static copy tagged, and the window scripts
+  format their runtime text (save/test feedback, download and update status,
+  History, models, usage figures, permission and ducking status, snippets and
+  formatting rules, the voice command card's phases) through `i18n.t`. Views
+  that stay on screen (History, model rows, usage, the wizard, the command
+  card, the overlay) redraw on a language change; a one-off status message
+  keeps its language until its next update. Text that main sends (model and
+  style labels, engine and service error reasons) is shown as given.
 - `settings-smoke` checks Romanian at the minimum Settings, wizard and
   correction sizes for clipped controls and sideways scrolling.
 - Native macOS/Windows acceptance (system-locale selection, tray labels, OS
@@ -112,5 +127,12 @@ shows a generic readable message. In development a one-time
 ### Error text
 
 `main/error-text.js` formats an error from its `i18n: { key, params }` (set by
-`main/services/transport-error.js`); any other error shows the generic message.
-Raw response bodies, exception strings and credentials are never interpolated.
+`main/services/transport-error.js`, the download guards, and `userError` for a
+refusal written for the user) or from its code (`CODE_KEYS`, which covers every
+code a window is told about); any other error shows the generic message. Only
+`SETTINGS_REFUSED`, worded with `t()` where it is thrown, is shown as thrown.
+Raw response bodies, exception strings and credentials are never interpolated,
+and string parameters are clipped (80 characters; 240 for a refusal, which may
+name file paths or a typed address). A new refusal gets its key
+in `KEYS` or `CODE_KEYS` and in every catalog; `test/i18n.test.js` fails on a
+missing one, and on a catalog key no code uses.

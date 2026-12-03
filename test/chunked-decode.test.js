@@ -21,7 +21,10 @@ function wav(seconds, gaps = []) {
 }
 
 const engineError = (code, exitCode) =>
-  Object.assign(new Error(code === "ENGINE_TIMEOUT" ? "engine request 'transcribe' timed out" : "engine process exited"), { code, exitCode });
+  Object.assign(
+    new Error(code === "ENGINE_TIMEOUT" ? "engine request 'transcribe' timed out" : "engine process exited"),
+    { code, exitCode }
+  );
 
 // A fake worker: decodes attempt N to "aN", records every input's duration, and
 // fails the attempts listed in `failures` ({ [attemptIndex]: error }).
@@ -64,7 +67,10 @@ test("chunked decode: speech with no pause under the cap is one decode, untouche
   assert.deepStrictEqual(w.inputs, [15]);
   assert.strictEqual(r.text, "a0");
   assert.strictEqual(r.partial, false);
-  assert.deepStrictEqual(r.pieces.map((p) => [p.fromFrame, p.toFrame, p.ok]), [[0, 15 * SR, true]]);
+  assert.deepStrictEqual(
+    r.pieces.map((p) => [p.fromFrame, p.toFrame, p.ok]),
+    [[0, 15 * SR, true]]
+  );
 });
 
 test("chunked decode: each stretch between pauses is its own decode", async () => {
@@ -81,7 +87,19 @@ test("chunked decode: each stretch between pauses is its own decode", async () =
 });
 
 test("chunked decode: no worker input exceeds the cap, pieces tile the recording in order", async () => {
-  for (const [seconds, gaps] of [[21, []], [124.5, [[30, 30.5]]], [182.9, []], [310.9, [[100, 100.3], [200, 201]]], [600, []]]) {
+  for (const [seconds, gaps] of [
+    [21, []],
+    [124.5, [[30, 30.5]]],
+    [182.9, []],
+    [
+      310.9,
+      [
+        [100, 100.3],
+        [200, 201],
+      ],
+    ],
+    [600, []],
+  ]) {
     const w = fakeWorker();
     const input = wav(seconds, gaps);
     const decodeMs = [];
@@ -134,10 +152,16 @@ test("chunked decode: a piece that fails on both passes is left out, later piece
   });
   assert.strictEqual(r.text, "a0 a3");
   assert.strictEqual(r.partial, true);
-  assert.deepStrictEqual(r.pieces.map((p) => p.ok), [true, false, true]);
+  assert.deepStrictEqual(
+    r.pieces.map((p) => p.ok),
+    [true, false, true]
+  );
   assert.strictEqual(r.pieces[1].code, "ENGINE_EXITED");
   assert.strictEqual(r.pieces[1].exitCode, 134);
-  assert.ok(warned.some((m) => /134/.test(m)), "the exit code is logged");
+  assert.ok(
+    warned.some((m) => /134/.test(m)),
+    "the exit code is logged"
+  );
 });
 
 test("chunked decode: an error the worker replied with is not retried", async () => {
@@ -159,10 +183,16 @@ test("chunked decode: a piece lost to a crash is recovered by the end-of-run pas
   });
   assert.strictEqual(r.text, "a0 a4 a3", "the recovered words land in recording order");
   assert.strictEqual(r.partial, false, "nothing is missing any more");
-  assert.deepStrictEqual(r.pieces.map((p) => p.ok), [true, true, true]);
+  assert.deepStrictEqual(
+    r.pieces.map((p) => p.ok),
+    [true, true, true]
+  );
   assert.strictEqual(r.pieces[1].code, undefined, "the first pass's failure is cleared");
   assert.strictEqual(r.pieces[1].attempts, 3);
-  assert.ok(warned.some((m) => /1 piece\(s\) missing after the first pass/.test(m)), "the recovery is logged");
+  assert.ok(
+    warned.some((m) => /1 piece\(s\) missing after the first pass/.test(m)),
+    "the recovery is logged"
+  );
 });
 
 test("chunked decode: pieces skipped once the budget ran out are tried in the recovery pass", async () => {
@@ -228,7 +258,10 @@ test("chunked decode: two failed pieces in a row stop the run, keeping what deco
   assert.strictEqual(r.text, "a0");
   assert.strictEqual(r.partial, true);
   assert.strictEqual(r.pieces.length, 5);
-  assert.ok(r.pieces.slice(3).every((p) => !p.ok && p.skipped), "the rest are marked, not tried");
+  assert.ok(
+    r.pieces.slice(3).every((p) => !p.ok && p.skipped),
+    "the rest are marked, not tried"
+  );
 });
 
 test("chunked decode: nothing recovered at all throws the worker's error", async () => {
@@ -238,7 +271,11 @@ test("chunked decode: nothing recovered at all throws the worker's error", async
   assert.strictEqual(w.inputs.length, 4, "both passes were tried before giving up");
   // A model that isn't downloaded keeps today's error path too.
   await assert.rejects(
-    transcribeChunked(wav(10), { runTranscribe: async () => { throw new Error("model not installed"); } }),
+    transcribeChunked(wav(10), {
+      runTranscribe: async () => {
+        throw new Error("model not installed");
+      },
+    }),
     /model not installed/
   );
 });
@@ -278,16 +315,21 @@ test("chunked decode: a cancelled session stops between pieces", async () => {
   assert.strictEqual(r.stale, true);
   // A failure caused by the cancel is not an error either.
   const r2 = await transcribeChunked(wav(10), {
-    runTranscribe: async () => { cancelled = true; throw new Error("aborted"); },
+    runTranscribe: async () => {
+      cancelled = true;
+      throw new Error("aborted");
+    },
     stale: () => cancelled,
   });
   assert.strictEqual(r2.stale, true);
 });
 
-test("chunked decode: an empty recording is one (empty) decode", async () => {
+test("chunked decode: an empty recording is one piece, empty, with nothing to decode", async () => {
   const w = fakeWorker();
   const r = await transcribeChunked(encodeWav(new Int16Array(0)), { runTranscribe: w.runTranscribe });
-  assert.strictEqual(w.inputs.length, 1);
+  assert.strictEqual(r.pieces.length, 1);
+  assert.strictEqual(w.inputs.length, 0);
+  assert.strictEqual(r.text, "");
   assert.strictEqual(r.partial, false);
 });
 
@@ -316,7 +358,13 @@ test("chunked decode: a speech piece that decodes to no text is re-decoded with 
 // pause, 10 s of speech: the middle piece is short (about 1.6 s with its
 // half-pauses), the length of every empty piece the lab recorded.
 function shortMarkedWav() {
-  const parts = [[10, 8000], [0.4, 0], [1.2, 6000], [0.4, 0], [10, 8000]];
+  const parts = [
+    [10, 8000],
+    [0.4, 0],
+    [1.2, 6000],
+    [0.4, 0],
+    [10, 8000],
+  ];
   const samples = new Int16Array(Math.round(parts.reduce((n, [sec]) => n + sec, 0) * SR));
   let at = 0;
   for (const [sec, amp] of parts) {
@@ -342,7 +390,10 @@ test("chunked decode: a short empty speech piece among decoded ones stays incomp
   const empty = r.pieces.filter((p) => p.unconfirmed);
   assert.strictEqual(empty.length, 1);
   assert.ok((empty[0].toFrame - empty[0].fromFrame) / SR < 2);
-  assert.ok(warned.some((m) => /no text/.test(m) && /1\.[0-9]+ s/.test(m)), `logged with its length: ${warned}`);
+  assert.ok(
+    warned.some((m) => /no text/.test(m) && /1\.[0-9]+ s/.test(m)),
+    `logged with its length: ${warned}`
+  );
 });
 
 test("chunked decode: a long empty piece among decoded ones counts as lost", async () => {
@@ -356,14 +407,23 @@ test("chunked decode: a long empty piece among decoded ones counts as lost", asy
   assert.strictEqual(r.text, "w0 w1");
   assert.strictEqual(r.partial, true);
   const lost = r.pieces.filter((p) => !p.ok);
-  assert.deepStrictEqual(lost.map((p) => [p.fromFrame / SR, p.toFrame / SR, p.code]), [[20, 40, "EMPTY_SPEECH"]]);
+  assert.deepStrictEqual(
+    lost.map((p) => [p.fromFrame / SR, p.toFrame / SR, p.code]),
+    [[20, 40, "EMPTY_SPEECH"]]
+  );
 });
 
 test("chunked decode: speech that yields no text anywhere is never a silent empty dictation", async () => {
   // Review A:correctness-1's case: every piece empty would otherwise pass as
   // "nobody spoke" — the salvage is used, or it is an error.
-  const r = await transcribeChunked(wav(10), { runTranscribe: async () => "", salvageText: "already decoded live words" });
-  assert.deepStrictEqual([r.text, r.partial, r.pieces[0].ok, r.pieces[0].code], ["already decoded live words", true, false, "EMPTY_SPEECH"]);
+  const r = await transcribeChunked(wav(10), {
+    runTranscribe: async () => "",
+    salvageText: "already decoded live words",
+  });
+  assert.deepStrictEqual(
+    [r.text, r.partial, r.pieces[0].ok, r.pieces[0].code],
+    ["already decoded live words", true, false, "EMPTY_SPEECH"]
+  );
   await assert.rejects(transcribeChunked(wav(10), { runTranscribe: async () => "" }), /no text/);
   const kept = await transcribeChunked(wav(10), { runTranscribe: async () => "", prefixText: "committed" });
   assert.deepStrictEqual([kept.text, kept.partial], ["committed", true]);
@@ -372,10 +432,17 @@ test("chunked decode: speech that yields no text anywhere is never a silent empt
 test("chunked decode: silence that decodes to no text is fine, with no second try", async () => {
   const silent = encodeWav(new Int16Array(10 * SR));
   let calls = 0;
-  const r = await transcribeChunked(silent, { runTranscribe: async () => (calls++, "") });
+  // Noise gating off, so the silent take reaches the decoder (with it on, a
+  // silent take isn't decoded at all; see "a one-piece take of ...").
+  const r = await transcribeChunked(silent, {
+    runTranscribe: async () => {
+      calls++;
+      return "";
+    },
+    minSoundSec: 0,
+  });
   assert.deepStrictEqual([r.text, r.partial, r.pieces[0].ok, calls], ["", false, true, 1]);
 });
-
 
 test("chunked decode: a failed piece is filled from the committed live-preview chunk over it", async () => {
   // A broken snapshot's words can't lead the transcript, but the chunks over
@@ -439,7 +506,10 @@ test("chunked decode: an unconfirmed empty piece is filled from committed live-p
     salvageChunks: [salvage(10.2, 11.8, "live words")],
   });
   const empty = r.pieces.filter((p) => p.unconfirmed);
-  assert.deepStrictEqual(empty.map((p) => [p.fromFrame / SR, p.toFrame / SR]), [[10.2, 11.8]]);
+  assert.deepStrictEqual(
+    empty.map((p) => [p.fromFrame / SR, p.toFrame / SR]),
+    [[10.2, 11.8]]
+  );
   assert.strictEqual(r.text, "w0 live words w1");
   // The words were delivered, so the transcript is not incomplete.
   assert.strictEqual(r.partial, false);
@@ -463,7 +533,10 @@ test("chunked decode: the padded retry never sends more than the cap", async () 
   assert.deepStrictEqual(atCap.seen, [20]);
   // Just under it the pad shrinks to what fits: 0.15 s a side.
   const under = await run(19.7);
-  assert.deepStrictEqual(under.seen.map((s) => +s.toFixed(3)), [19.7, 20]);
+  assert.deepStrictEqual(
+    under.seen.map((s) => +s.toFixed(3)),
+    [19.7, 20]
+  );
   assert.strictEqual(under.r.text, "committed rescued");
 });
 
@@ -537,7 +610,14 @@ function dictationWav(seconds, loud, marked = []) {
 
 test("chunked decode: a word cut off by a hesitation is decoded with its sentence", async () => {
   // 5 s, a 0.8 s hesitation, a 0.6 s fragment, 3 s of silence, 6 s.
-  const input = dictationWav(15.4, [[0, 5], [9.4, 15.4]], [[5.8, 6.4]]);
+  const input = dictationWav(
+    15.4,
+    [
+      [0, 5],
+      [9.4, 15.4],
+    ],
+    [[5.8, 6.4]]
+  );
   const w = fakeWorker();
   const seenMarked = [];
   const r = await transcribeChunked(input, {
@@ -558,7 +638,14 @@ test("chunked decode: a word cut off by a hesitation is decoded with its sentenc
 test("chunked decode: a merged piece reaches the worker with its long pause shortened", async () => {
   // A 0.5 s fragment 5 s from either neighbour merges; the decode is
   // squeezed to well under its raw range.
-  const input = dictationWav(26, [[0, 5], [15.5, 26]], [[10, 10.5]]);
+  const input = dictationWav(
+    26,
+    [
+      [0, 5],
+      [15.5, 26],
+    ],
+    [[10, 10.5]]
+  );
   const w = fakeWorker();
   const r = await transcribeChunked(input, { runTranscribe: w.runTranscribe });
   assert.strictEqual(w.inputs.length, 2);
@@ -571,13 +658,50 @@ test("chunked decode: a merged piece reaches the worker with its long pause shor
   assert.ok(Math.abs(w.inputs[0] - 8.5) < 0.1, `decoded ${w.inputs[0]} s, expected 8.5`);
 });
 
+test("chunked decode: a take at another sample rate is cut, squeezed and re-encoded at its own rate", async () => {
+  // Every producer in the app writes 16 kHz, but nothing enforces it: a 48 kHz
+  // take was planned at 48 kHz and then squeezed and re-encoded as if it were
+  // 16 kHz, so the worker heard it three times too slow (#427 audit 04 N4).
+  const rate = 48000;
+  const samples = new Int16Array(26 * rate);
+  for (const [from, to] of [
+    [0, 5],
+    [10, 10.5],
+    [15.5, 26],
+  ]) {
+    for (let i = from * rate; i < to * rate; i++) samples[i] = i % 2 ? 8000 : -8000;
+  }
+  const w = fakeWorker();
+  const rates = [];
+  await transcribeChunked(encodeWav(samples, rate), {
+    runTranscribe: async (piece, opts) => {
+      rates.push(piece.readUInt32LE(24));
+      return w.runTranscribe(piece, opts);
+    },
+  });
+  // The same plan as the 16 kHz take in the test above: 8.5 s squeezed first.
+  assert.strictEqual(w.inputs.length, 2, `inputs ${w.inputs}`);
+  assert.ok(Math.abs(w.inputs[0] - 8.5) < 0.1, `decoded ${w.inputs[0]} s, expected 8.5`);
+  assert.deepStrictEqual(rates, [rate, rate]);
+});
+
 test("chunked decode: a merged piece that decodes empty is retried padded from its squeezed audio", async () => {
   // The padded retry is a worker input like any other: built from what the
   // decoder saw (8.5 s), not from the 13 s raw range.
-  const input = dictationWav(26, [[0, 5], [15.5, 26]], [[10, 10.5]]);
+  const input = dictationWav(
+    26,
+    [
+      [0, 5],
+      [15.5, 26],
+    ],
+    [[10, 10.5]]
+  );
   const seen = [];
   const r = await transcribeChunked(input, {
-    runTranscribe: async (w) => (seen.push(wavDurationSec(w)), seen.length === 1 ? "" : "rescued"),
+    runTranscribe: async (w) => {
+      seen.push(wavDurationSec(w));
+      return seen.length === 1 ? "" : "rescued";
+    },
   });
   assert.strictEqual(seen.length, 3, `inputs ${seen}`);
   assert.ok(Math.abs(seen[1] - seen[0] - 0.5) < 0.01, `padded ${seen[1]} s from ${seen[0]} s`);
@@ -591,17 +715,26 @@ test("chunked decode: no worker input passes the cap when salvage cuts land insi
   // 1 s, 30 s of quiet, 1 s: merged and squeezed it is one 2.5 s decode, but
   // a broken snapshot's chunk edge at 22.5 s leaves 21.5 s of unsqueezable
   // edge quiet on one side of it — held to the cap all the same.
-  const input = dictationWav(32, [[0, 1], [31, 32]]);
+  const input = dictationWav(32, [
+    [0, 1],
+    [31, 32],
+  ]);
   const w = fakeWorker();
   await transcribeChunked(input, { runTranscribe: w.runTranscribe, salvageChunks: [salvage(22.5, 32, "kept")] });
-  assert.ok(w.inputs.every((sec) => sec <= MAX_DECODE_SECONDS), `inputs ${w.inputs}`);
+  assert.ok(
+    w.inputs.every((sec) => sec <= MAX_DECODE_SECONDS),
+    `inputs ${w.inputs}`
+  );
 });
 
 test("chunked decode: every worker input stays under the cap, whatever the dictation looks like", async () => {
   // Seeded fuzz over the shapes the dictation handling deals in: fragments,
   // clicks, short words, long pauses, and a broken snapshot's salvage edges.
   let seed = 7;
-  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed / 2 ** 31;
+  };
   const maxSec = 8;
   for (let run = 0; run < 60; run++) {
     const loud = [];
@@ -614,27 +747,57 @@ test("chunked decode: every worker input stays under the cap, whatever the dicta
     }
     const input = dictationWav(t + 0.5, loud);
     const from = rand() * t;
-    const salvageChunks = rand() < 0.5 ? [salvage(+from.toFixed(2), +Math.min(t, from + 5 + rand() * 20).toFixed(2), "s")] : [];
+    const salvageChunks =
+      rand() < 0.5 ? [salvage(+from.toFixed(2), +Math.min(t, from + 5 + rand() * 20).toFixed(2), "s")] : [];
     const w = fakeWorker();
     await transcribeChunked(input, { runTranscribe: w.runTranscribe, maxSec, salvageChunks });
-    assert.ok(w.inputs.every((sec) => sec <= maxSec + 1e-9), `run ${run}: inputs ${w.inputs.filter((s) => s > maxSec)}`);
+    assert.ok(
+      w.inputs.every((sec) => sec <= maxSec + 1e-9),
+      `run ${run}: inputs ${w.inputs.filter((s) => s > maxSec)}`
+    );
   }
 });
 
 test("chunked decode: a short word taken for noise is never squeezed out of a merged piece", async () => {
   // A 0.08 s "a" alone in a 2 s pause is short enough to count as noise, but
   // it is sound: it reaches the decoder, and no cut goes through it.
-  const input = dictationWav(9.08, [[0, 1], [8.08, 9.08]], [[4, 4.08]]);
+  const input = dictationWav(
+    9.08,
+    [
+      [0, 1],
+      [8.08, 9.08],
+    ],
+    [[4, 4.08]]
+  );
   const seen = [];
-  const r = await transcribeChunked(input, { runTranscribe: async (w) => (seen.push(holdsMarked(w)), "words") });
+  const r = await transcribeChunked(input, {
+    runTranscribe: async (w) => {
+      seen.push(holdsMarked(w));
+      return "words";
+    },
+  });
   assert.ok(seen.some(Boolean), "the word reached the decoder");
-  for (const p of r.pieces) assert.ok(p.toFrame <= 4 * SR || p.fromFrame >= 4.08 * SR || (p.fromFrame <= 4 * SR && p.toFrame >= 4.08 * SR), "no cut inside the word");
+  for (const p of r.pieces)
+    assert.ok(
+      p.toFrame <= 4 * SR || p.fromFrame >= 4.08 * SR || (p.fromFrame <= 4 * SR && p.toFrame >= 4.08 * SR),
+      "no cut inside the word"
+    );
 });
 
 test("chunked decode: a recording of nothing but noise, in pieces, is an empty dictation without a decode", async () => {
-  const input = dictationWav(10, [], [[2, 2.01], [7, 7.01]]);
+  const input = dictationWav(
+    10,
+    [],
+    [
+      [2, 2.01],
+      [7, 7.01],
+    ]
+  );
   const w = fakeWorker();
-  const r = await transcribeChunked(input, { runTranscribe: w.runTranscribe, salvageChunks: [salvage(3, 6, "unused")] });
+  const r = await transcribeChunked(input, {
+    runTranscribe: w.runTranscribe,
+    salvageChunks: [salvage(3, 6, "unused")],
+  });
   assert.ok(r.pieces.length > 1);
   assert.deepStrictEqual([w.inputs.length, r.text, r.partial], [0, "", false]);
 });
@@ -642,19 +805,42 @@ test("chunked decode: a recording of nothing but noise, in pieces, is an empty d
 test("chunked decode: a click between thoughts never reaches the decoder", async () => {
   // Without noise handling the click is its own piece, and the model makes a
   // word of it ("A", "You").
-  const input = dictationWav(14, [[0, 5], [9, 14]], [[6.99, 7.01]]);
+  const input = dictationWav(
+    14,
+    [
+      [0, 5],
+      [9, 14],
+    ],
+    [[6.99, 7.01]]
+  );
   const seen = [];
-  await transcribeChunked(input, { runTranscribe: async (p) => (seen.push(holdsMarked(p)), "words"), minUtteranceSec: 0 });
+  await transcribeChunked(input, {
+    runTranscribe: async (p) => {
+      seen.push(holdsMarked(p));
+      return "words";
+    },
+    minUtteranceSec: 0,
+  });
   assert.strictEqual(seen.length, 2, `decodes ${seen.length}`);
   const old = [];
-  await transcribeChunked(input, { runTranscribe: async (p) => (old.push(holdsMarked(p)), "words"), minUtteranceSec: 0, minSoundSec: 0 });
+  await transcribeChunked(input, {
+    runTranscribe: async (p) => {
+      old.push(holdsMarked(p));
+      return "words";
+    },
+    minUtteranceSec: 0,
+    minSoundSec: 0,
+  });
   assert.strictEqual(old.length, 3, "off: the click was decoded alone");
   assert.ok(old.some(Boolean));
 });
 
 test("chunked decode: a piece with nothing to hear is not decoded, and the rest still are", async () => {
   // Salvage edges carve a silent piece out of a long pause.
-  const input = dictationWav(14, [[0, 5], [9, 14]]);
+  const input = dictationWav(14, [
+    [0, 5],
+    [9, 14],
+  ]);
   const w = fakeWorker();
   const r = await transcribeChunked(input, {
     runTranscribe: w.runTranscribe,
@@ -683,6 +869,268 @@ test("chunked decode: a quiet voice below the silence level is still decoded", a
     runTranscribe: w.runTranscribe,
     salvageChunks: [salvage(5, 10, "unused")],
   });
-  assert.ok(r.pieces.every((p) => !p.noise || !(p.fromFrame < 9 * SR && p.toFrame > 6 * SR)), "the voiced stretch was not gated");
+  assert.ok(
+    r.pieces.every((p) => !p.noise || !(p.fromFrame < 9 * SR && p.toFrame > 6 * SR)),
+    "the voiced stretch was not gated"
+  );
   assert.ok(w.inputs.length >= 1);
+});
+
+/* ---------------- a whole take with nothing to hear ---------------- */
+
+// Deterministic noise in [-amp, amp]: steady room tone, no pauses, no voice.
+function noiseSamples(seconds, amp, seed = 1) {
+  const samples = new Int16Array(Math.round(seconds * SR));
+  let s = seed;
+  for (let i = 0; i < samples.length; i++) {
+    s = (s * 1103515245 + 12345) % 2 ** 31;
+    samples[i] = Math.round((s / 2 ** 31 - 0.5) * 2 * amp);
+  }
+  return samples;
+}
+
+// A voice with no pause in it: a carrier whose loudness rises and falls at a
+// syllable rate (~4 Hz), the way speech does and steady room tone doesn't.
+function voicedSamples(seconds, peakAmp, floorAmp = 0) {
+  const samples = new Int16Array(Math.round(seconds * SR));
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SR;
+    const envelope = 0.5 - 0.5 * Math.cos(2 * Math.PI * 4 * t); // 0..1 per syllable
+    const carrier = Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t);
+    samples[i] = Math.round(peakAmp * envelope * carrier * 0.66) + (i % 2 ? floorAmp : -floorAmp);
+  }
+  return samples;
+}
+
+for (const [name, samples] of [
+  ["digital silence", new Int16Array(2 * SR)],
+  ["a short take of dead air", new Int16Array(Math.round(0.4 * SR))],
+  ["low steady room noise", noiseSamples(3, 60)],
+  ["louder steady room noise", noiseSamples(2, 150, 7)],
+]) {
+  test(`chunked decode: a one-piece take of ${name} is an empty dictation, never decoded`, async () => {
+    // Nothing upstream checks a whole take for speech, and the model invents
+    // a word from silence ("You.") that would be cleaned and pasted.
+    const w = fakeWorker();
+    const r = await transcribeChunked(encodeWav(samples, SR), { runTranscribe: w.runTranscribe });
+    assert.strictEqual(r.pieces.length, 1);
+    assert.deepStrictEqual([w.inputs.length, r.text, r.partial], [0, "", false]);
+    assert.strictEqual(r.pieces[0].noise, true);
+  });
+}
+
+for (const [name, samples] of [
+  [
+    "a tone burst",
+    (() => {
+      const s = new Int16Array(2 * SR);
+      for (let i = Math.round(0.5 * SR); i < Math.round(1.2 * SR); i++)
+        s[i] = Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / SR));
+      return s;
+    })(),
+  ],
+  ["normal speech with no pause", voicedSamples(1.5, 6000)],
+  ["a whisper with no pause, below the silence level", voicedSamples(1.5, 250)],
+  ["a whisper over room noise, wall to wall", voicedSamples(2, 300, 40)],
+  [
+    "a whisper after a breath of quiet",
+    (() => {
+      const s = new Int16Array(3 * SR);
+      s.set(voicedSamples(2, 200), SR);
+      return s;
+    })(),
+  ],
+]) {
+  test(`chunked decode: a one-piece take of ${name} is still decoded`, async () => {
+    const w = fakeWorker();
+    const r = await transcribeChunked(encodeWav(samples, SR), { runTranscribe: w.runTranscribe });
+    assert.strictEqual(w.inputs.length, 1, `decodes ${w.inputs.length}`);
+    assert.strictEqual(r.text, "a0");
+  });
+}
+
+test("chunked decode: noise gating off decodes a silent one-piece take as before", async () => {
+  const w = fakeWorker();
+  const r = await transcribeChunked(encodeWav(new Int16Array(2 * SR), SR), {
+    runTranscribe: w.runTranscribe,
+    minSoundSec: 0,
+  });
+  assert.deepStrictEqual([w.inputs.length, r.text], [1, "a0"]);
+});
+
+/* ---- Memory on long takes (#427 M7) and remote pieces (#427 M5) ---- */
+
+const v8 = require("node:v8");
+const vm = require("node:vm");
+const { splitPoints, QUIET_RMS } = require("../main/util/split-silence");
+const { transcribeRemote, REMOTE_MAX_SECONDS } = require("../main/chunked-decode");
+
+// A forced GC, so "alive" means referenced rather than not yet collected.
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
+
+// Deterministic dictation-like PCM16: 2-8 s bursts of syllable-modulated
+// noise with 0.3-1.5 s of near-silence between them.
+function burstyPcm(seconds, seed = 7) {
+  let s = seed;
+  const rand = () => {
+    s = (s * 1103515245 + 12345) >>> 0;
+    return s / 2 ** 32;
+  };
+  const pcm = new Int16Array(Math.round(seconds * SR));
+  let i = 0;
+  while (i < pcm.length) {
+    const burst = Math.round((2 + rand() * 6) * SR);
+    for (let k = 0; k < burst && i < pcm.length; k++, i++) {
+      const env = 0.5 + 0.5 * Math.sin((2 * Math.PI * 4 * k) / SR);
+      pcm[i] = Math.round((rand() * 2 - 1) * 0.25 * env * 32767);
+    }
+    const pause = Math.round((0.3 + rand() * 1.2) * SR);
+    for (let k = 0; k < pause && i < pcm.length; k++, i++) pcm[i] = Math.round((rand() * 2 - 1) * 0.002 * 32767);
+  }
+  return pcm;
+}
+
+test("chunked decode: cuts planned on PCM16 at PCM16 scale are exactly the float cuts", () => {
+  // The planner reads the take's own Int16 samples instead of a float copy of
+  // the whole take; scaled by a power of two, every sum and comparison is the
+  // same, so the cuts must be identical — on every option shape the app uses.
+  const shapes = [
+    { maxSec: 20, minSoundSec: 0.15, minUtteranceSec: 2, keepPauseSec: 0.5 },
+    { maxSec: 20 },
+    { maxSec: 7, minPauseSec: Infinity },
+    { maxSec: 300, minPauseSec: Infinity, lookbackSec: 30 },
+  ];
+  for (const seed of [1, 2, 3]) {
+    const pcm = burstyPcm(seed === 3 ? 700 : 120, seed);
+    const float = Float32Array.from(pcm, (x) => x / 32768);
+    for (const shape of shapes) {
+      const want = splitPoints(float, SR, shape);
+      const got = splitPoints(pcm, SR, { ...shape, quietRms: QUIET_RMS * 32768 });
+      assert.deepStrictEqual(got, want, `seed ${seed}, ${JSON.stringify(shape)}`);
+    }
+  }
+});
+
+test("chunked decode: a long take is decoded without a float copy of the whole take alive", async () => {
+  // Built in a helper, so the Int16 samples it was encoded from are garbage
+  // by the time the baseline is read.
+  const makeTake = () => encodeWav(burstyPcm(600), SR); // 10 min: ~19 MB of WAV, ~38 MB as floats
+  const take = makeTake();
+  gc();
+  const base = process.memoryUsage().arrayBuffers;
+  let peak = 0;
+  const result = await transcribeChunked(take, {
+    runTranscribe: async () => {
+      gc();
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers - base);
+      return "w";
+    },
+  });
+  assert.ok(result.pieces.length > 10);
+  assert.ok(peak < take.length / 4, `alive beyond the take while decoding: ${(peak / 1e6).toFixed(1)} MB`);
+});
+
+test("remote pieces: a take within the cap is one request with the take itself", async () => {
+  const take = wav(REMOTE_MAX_SECONDS);
+  const sent = [];
+  const result = await transcribeRemote(take, {
+    runTranscribe: async (w) => {
+      sent.push(w);
+      return " whole take ";
+    },
+  });
+  assert.deepStrictEqual(sent, [take]);
+  assert.deepStrictEqual(result, { text: "whole take", partial: false });
+});
+
+test("remote pieces: the cap keeps each upload of 16 kHz PCM16 well under 25 MB", () => {
+  assert.strictEqual(REMOTE_MAX_SECONDS, 300);
+  assert.ok(44 + REMOTE_MAX_SECONDS * SR * 2 < 25 * 1024 * 1024 * 0.5);
+});
+
+test("remote pieces: a long take goes up in order, pieces at most the cap, cut in a pause, joined", async () => {
+  // 12.5 minutes: speech with a 0.6 s pause every 9 s.
+  const gaps = [];
+  for (let t = 9; t < 750; t += 9) gaps.push([t, t + 0.6]);
+  const take = wav(750, gaps);
+  const sent = [];
+  const result = await transcribeRemote(take, {
+    runTranscribe: async (w) => {
+      sent.push(w);
+      return `p${sent.length}`;
+    },
+  });
+  assert.strictEqual(sent.length, 3);
+  const secs = sent.map(wavDurationSec);
+  for (const sec of secs) assert.ok(sec <= REMOTE_MAX_SECONDS, `a ${sec} s upload`);
+  assert.ok(Math.abs(secs.reduce((a, b) => a + b, 0) - 750) < 0.01, `every frame sent once: ${secs}`);
+  // Each cut lands inside a pause, not mid-speech.
+  let at = 0;
+  for (const sec of secs.slice(0, -1)) {
+    at += sec;
+    assert.ok(
+      gaps.some(([a, b]) => at >= a && at <= b),
+      `cut at ${at.toFixed(2)} s is in a pause`
+    );
+  }
+  assert.deepStrictEqual(result, { text: "p1 p2 p3", partial: false });
+});
+
+test("remote pieces: a take just over the cap is never followed by a sliver of its own", async () => {
+  // Just over the cap, and over it with quiet at the end (people pause before
+  // they stop): a cut at the ceiling would leave a clip too short to send.
+  const silentEnd = wav(REMOTE_MAX_SECONDS + 0.5, [[REMOTE_MAX_SECONDS - 0.2, REMOTE_MAX_SECONDS + 0.5]]);
+  for (const take of [wav(REMOTE_MAX_SECONDS + 0.05), silentEnd]) {
+    const sent = [];
+    await transcribeRemote(take, {
+      runTranscribe: async (w) => {
+        sent.push(w);
+        return "ok";
+      },
+    });
+    assert.deepStrictEqual(sent, [take], `${wavDurationSec(take)} s: one request`);
+  }
+  // Further over, the last piece is a real one.
+  const sent = [];
+  await transcribeRemote(wav(REMOTE_MAX_SECONDS + 5), {
+    runTranscribe: async (w) => {
+      sent.push(wavDurationSec(w));
+      return "ok";
+    },
+  });
+  assert.strictEqual(sent.length, 2);
+  assert.ok(Math.min(...sent) >= 2, `pieces: ${sent}`);
+});
+
+test("remote pieces: a failed piece fails the take (its audio is kept for a retry); nothing after it is sent", async () => {
+  const take = wav(700);
+  let n = 0;
+  const err = Object.assign(new Error("HTTP 401"), { status: 401 });
+  await assert.rejects(
+    transcribeRemote(take, {
+      runTranscribe: async () => {
+        if (++n === 2) throw err;
+        return "ok";
+      },
+    }),
+    (e) => e === err
+  );
+  assert.strictEqual(n, 2);
+});
+
+test("remote pieces: a cancelled take stops between pieces", async () => {
+  const take = wav(700);
+  let n = 0;
+  let cancelled = false;
+  const result = await transcribeRemote(take, {
+    runTranscribe: async () => {
+      n++;
+      cancelled = true;
+      return "ok";
+    },
+    stale: () => cancelled,
+  });
+  assert.strictEqual(n, 1);
+  assert.strictEqual(result.stale, true);
 });

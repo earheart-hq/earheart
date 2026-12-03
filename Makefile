@@ -26,6 +26,18 @@ run: ## Run the app in development
 test: ## Run unit tests
 	npm test
 
+.PHONY: typecheck
+typecheck: ## Type-check the JS with tsc (tsconfig.json for main/, tsconfig.renderer.json for renderer/)
+	npm run typecheck
+
+.PHONY: lint
+lint: ## Lint and format-check with Biome (biome check)
+	npm run lint
+
+.PHONY: coverage
+coverage: ## Run unit tests with Node's built-in coverage report (no threshold)
+	npm run test:coverage
+
 .PHONY: smoke
 smoke: ## Boot the app headlessly and exit (CI-style sanity check)
 	xvfb-run -a npx electron . --smoke-test --no-sandbox
@@ -42,6 +54,10 @@ double-tap-check: ## Drive a real global shortcut with xdotool key events (Linux
 overlay-smoke: ## Drive the overlay with a fake mic and check capture/UI sync
 	xvfb-run -a npx electron scripts/overlay-smoke.js --no-sandbox
 
+.PHONY: overlay-crash-smoke
+overlay-crash-smoke: ## Crash the overlay's renderer and check the reload backoff, give-up notice and recovery
+	xvfb-run -a npx electron scripts/overlay-crash-smoke.js --no-sandbox
+
 .PHONY: settings-smoke
 settings-smoke: ## Drive the settings window and check its UI, microphone picker, and live settings sync
 	xvfb-run -a npx electron scripts/settings-smoke.js --no-sandbox
@@ -49,6 +65,10 @@ settings-smoke: ## Drive the settings window and check its UI, microphone picker
 .PHONY: command-smoke
 command-smoke: ## Drive the voice command card and check rendering, Apply/Copy rules, cancellation and sender checks
 	xvfb-run -a npx electron scripts/command-smoke.js --no-sandbox
+
+.PHONY: net-smoke
+net-smoke: ## Run the HTTP client under Electron's net.fetch against local servers (retry classes, redirects, timeouts)
+	xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox
 
 .PHONY: icons
 icons: ## Regenerate app/tray icons into assets/
@@ -122,19 +142,25 @@ dist-win-docker: ## Cross-build Windows packages from Linux via Docker+Wine
 
 .PHONY: install-stt
 install-stt: ## Create the stt-server virtualenv and install it (uv)
-	cd stt-server && uv sync --locked
+	cd stt-server && uv sync --locked --extra cpu
 
 .PHONY: test-stt
 test-stt: ## Run the stt-server endpoint tests (no model downloads)
-	cd stt-server && uv run --locked --extra test python -m pytest
+	cd stt-server && uv run --locked --extra cpu --extra test python -m pytest
+
+# Pinned like the CI actions; bump the version here and in ci.yml together.
+.PHONY: lint-stt
+lint-stt: ## Lint and format-check the stt-server with ruff
+	cd stt-server && uvx ruff@0.17.6 check
+	cd stt-server && uvx ruff@0.17.6 format --check
 
 .PHONY: run-stt
 run-stt: ## Run the local Parakeet STT server (downloads model on first run)
-	cd stt-server && uv run --locked earheart-stt
+	cd stt-server && uv run --locked --extra cpu earheart-stt
 
 .PHONY: run-stt-int8
 run-stt-int8: ## Run the STT server with the smaller/faster int8 model
-	cd stt-server && uv run --locked earheart-stt --quantization int8
+	cd stt-server && uv run --locked --extra cpu earheart-stt --quantization int8
 
 # ----- housekeeping ---------------------------------------------------------
 

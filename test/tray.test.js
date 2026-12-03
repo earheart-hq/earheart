@@ -18,7 +18,7 @@ const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(trayP
 
 // Load the real tray.js + settings.js against fakes and init() the tray.
 // `menus` collects every menu template the tray builds, newest last.
-function loadTray(t, { historyEntries = [], stored, dock } = {}) {
+function loadTray(t, { historyEntries = [], stored, dock, commands } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-tray-"));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
@@ -30,9 +30,13 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
   const copies = [];
   const entries = historyEntries;
   class FakeTray {
-    constructor(image) { images.push(image); }
+    constructor(image) {
+      images.push(image);
+    }
     on() {}
-    setImage(image) { images.push(image); }
+    setImage(image) {
+      images.push(image);
+    }
     setToolTip() {}
     setContextMenu(menu) {
       menus.push(menu);
@@ -55,9 +59,13 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
         createFromPath: () => ({ isEmpty: () => false }),
         createEmpty: () => ({}),
       },
-      clipboard: { writeText: (text) => copies.push(text) },
+      clipboard: {
+        writeText: async (text) => {
+          copies.push(text);
+        },
+      },
     },
-    [resolveFrom("./windows")]: { openSettings: opts => destinations.push(opts) },
+    [resolveFrom("./windows")]: { openSettings: (opts) => destinations.push(opts) },
     [resolveFrom("./updates")]: { getState: () => ({ status: "idle" }) },
     [resolveFrom("./history")]: { list: () => entries },
     [resolveFrom("./engines/registry")]: {
@@ -70,6 +78,7 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
       error() {},
     },
   };
+  if (commands) stubs[resolveFrom("./commands")] = commands;
 
   // deliver.js too: it binds the electron stub (the clipboard the copy tests
   // read) when first loaded, so a cached copy would write to an earlier test's.
@@ -87,16 +96,37 @@ function loadTray(t, { historyEntries = [], stored, dock } = {}) {
     cancel() {},
     failedTake: null,
     calls: [],
-    getFailedTake() { return this.failedTake; },
-    onFailedTakeChange(listener) { this.failedTakeChanged = listener; },
-    retryFailedTake() { this.calls.push("retry"); },
-    discardFailedTake() { this.calls.push("discard"); },
+    getFailedTake() {
+      return this.failedTake;
+    },
+    onFailedTakeChange(listener) {
+      this.failedTakeChanged = listener;
+    },
+    retryFailedTake() {
+      this.calls.push("retry");
+    },
+    discardFailedTake() {
+      this.calls.push("discard");
+    },
     undelivered: null,
-    getUndelivered() { return this.undelivered; },
+    getUndelivered() {
+      return this.undelivered;
+    },
   };
   tray.init({ quit() {}, dock }, pipeline);
   const file = path.join(userData, "settings.json");
-  return { tray, pipeline, images, settings, menus, destinations, warnings, notifications, copies, readFile: () => JSON.parse(fs.readFileSync(file, "utf8")) };
+  return {
+    tray,
+    pipeline,
+    images,
+    settings,
+    menus,
+    destinations,
+    warnings,
+    notifications,
+    copies,
+    readFile: () => JSON.parse(fs.readFileSync(file, "utf8")),
+  };
 }
 
 const item = (menu, label) => menu.find((entry) => entry.label === label);
@@ -108,6 +138,29 @@ const MODES = [
 ];
 
 const customModel = { id: "custom-acme-foo", kind: "cleanup", label: "foo", custom: true };
+
+// The menu fires a voice command and forgets it: a start that fails (the card
+// window can't open) is logged, never an unhandled rejection.
+test("a voice command that fails to start from the tray is logged, not an unhandled rejection", async (t) => {
+  const commands = {
+    isRecording: () => false,
+    begin: async () => {
+      throw new Error("card failed to open");
+    },
+  };
+  const { menus, warnings } = loadTray(t, { commands });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  item(menus.at(-1), "Voice command…").click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepStrictEqual(unhandled, []);
+  assert.ok(
+    warnings.some((line) => line.includes("card failed to open")),
+    "the failure is logged"
+  );
+});
 
 // #190: the radios used to save the settings object captured when the menu
 // was built, so a click wiped anything saved since without a tray rebuild.
@@ -210,9 +263,10 @@ for (const platform of ["win32", "darwin", "linux"]) {
         tray.refresh();
       }
       if (platform === "win32") {
-        assert.deepStrictEqual(images.map((image) => path.basename(image)), [
-          "tray.ico", "tray.ico", "tray-recording.ico", "tray.ico", "tray.ico",
-        ]);
+        assert.deepStrictEqual(
+          images.map((image) => path.basename(image)),
+          ["tray.ico", "tray.ico", "tray-recording.ico", "tray.ico", "tray.ico"]
+        );
         for (const file of new Set(images)) {
           const ico = fs.readFileSync(file);
           assert.equal(ico.readUInt16LE(0), 0);
@@ -330,7 +384,13 @@ test("the macOS Dock and tray statistics actions both navigate to Usage", (t) =>
   Object.defineProperty(process, "platform", { value: "darwin" });
   t.after(() => Object.defineProperty(process, "platform", original));
   let dockMenu;
-  const { menus, destinations } = loadTray(t, { dock: { setMenu(menu) { dockMenu = menu; } } });
+  const { menus, destinations } = loadTray(t, {
+    dock: {
+      setMenu(menu) {
+        dockMenu = menu;
+      },
+    },
+  });
   for (const menu of [menus.at(-1), dockMenu]) item(menu, "App statistics…").click();
   assert.deepEqual(destinations, [{ section: "usage" }, { section: "usage" }]);
 });

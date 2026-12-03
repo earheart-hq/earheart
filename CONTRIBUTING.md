@@ -24,12 +24,16 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make deps-update` | Install with `npm install`, which may update `package-lock.json` (commit the result) |
 | `make run` | Run the app in development |
 | `make test` | Run unit tests (`node --test`, 30 s per-test timeout) |
+| `make typecheck` | Type-check the JavaScript with `tsc` (`npm run typecheck`) |
+| `make lint` | Lint and format-check with Biome (`npm run lint`; `npm run format` rewrites) |
+| `make coverage` | Run unit tests with Node's built-in coverage report (`npm run test:coverage`) |
 | `make smoke` | Boot the app headlessly and exit (CI-style sanity check) |
 | `make engine-smoke` | Boot the engine worker, round-trip a ping, and load both native addons |
+| `make net-smoke` | Run the HTTP client on Electron's `net.fetch` against local servers (retry classes, redirects, timeouts) |
 | `make overlay-smoke` | Drive the overlay with a fake mic and check capture/UI sync |
+| `make overlay-crash-smoke` | Crash the overlay's renderer and check the reload backoff, give-up notice and recovery |
 | `make double-tap-check` | Drive a real global shortcut with xdotool key events through the double-tap recognizer (Linux/X11, needs `xdotool`) |
 | `make settings-smoke` | Drive the settings window and check its UI, microphone picker, and live settings sync |
-| `make approval-smoke` | Drive the Tools settings, the approval window and a fixture MCP server end to end |
 | `make command-smoke` | Drive the voice command card and check rendering, Apply/Copy rules, cancellation and sender checks |
 | `make icons` | Regenerate app/tray icons into `assets/` |
 | `make screenshots` | Regenerate README screenshots into `docs/screenshots/` |
@@ -39,6 +43,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make dist-win-docker` | Cross-build Windows packages from Linux via Docker+Wine |
 | `make install-stt` | Create the stt-server virtualenv and install it (uv) |
 | `make test-stt` | Run the stt-server endpoint tests (no model downloads) |
+| `make lint-stt` | Lint and format-check the stt-server with ruff |
 | `make run-stt` | Run the local Parakeet STT server |
 | `make run-stt-int8` | Run the STT server with the smaller/faster int8 model |
 | `make clean` | Remove build output |
@@ -48,7 +53,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 
 ```bash
 cd stt-server
-uv run earheart-stt            # or: pip install . && earheart-stt
+uv run --extra cpu earheart-stt   # or: pip install ".[cpu]" && earheart-stt
 ```
 
 The first run downloads the Parakeet model (≈ 2.4 GB; pass
@@ -69,10 +74,11 @@ placeholders, plurals and the review rules for adding a language are in
 npm test                       # unit tests (node --test, 30 s per-test timeout, no framework)
 make smoke                     # boots the full app with --smoke-test and exits
 make engine-smoke              # boot the engine worker, round-trip a ping
+make net-smoke                 # the HTTP client on Electron's net.fetch against local servers
 make overlay-smoke             # drive the overlay with a fake mic, check capture/UI sync
+make overlay-crash-smoke       # crash the overlay renderer, check reload backoff and recovery
 make double-tap-check          # real global shortcut via xdotool through the double-tap recognizer (Linux/X11)
 make settings-smoke            # drive the settings window, check the page rail, search and live apply
-make approval-smoke            # tool servers: settings card, approval window, fixture MCP server
 make command-smoke             # drive the voice command card, check Apply/Copy/cancel rules
 ```
 
@@ -82,7 +88,11 @@ surfaces here rather than at runtime. The overlay-smoke step drives the real
 overlay page against Chromium's fake audio device and asserts the dictation
 capture contract: "Listening…" only appears once samples actually flow, the
 captured WAV covers everything said from that moment, and stop/cancel racing
-mic startup still resolve. The settings-smoke step drives the real settings
+mic startup still resolve. The overlay-crash-smoke step kills the real
+overlay's renderer and asserts the crash-loop guard: one crash reloads at once,
+more within a minute wait 1, 2 and 4 s, the fifth stops reloading and raises
+the crash-loop notice, and the next dictation brings back an overlay that
+records. The settings-smoke step drives the real settings
 window and asserts the settings-page contract: one page shows at a time and
 scrolls inside the panel, the rail switches pages by click and arrow key and
 hands focus to the page heading, Search settings filters rows across pages,
@@ -101,15 +111,51 @@ The command-smoke step drives the real voice command card (#344)
 with the session's edges faked and asserts that it never takes focus, renders
 the selection, instruction and result as text, applies only a valid result to
 an unchanged target (otherwise Copy only), drops a late result after Cancel, and
-answers only its own window. The double-tap-check step drives a real global
-shortcut through xdotool and runs on Linux only. CI runs all seven checks
-(everything else on every platform); it cannot prove native selection capture
+answers only its own window. The net-smoke step runs the app's HTTP client on
+Electron's `net.fetch` (what the app uses, for the system proxy and trust
+store) against local servers and checks its retry classes, redirects and
+timeouts; the unit tests only ever run it on Node's fetch. The double-tap-check
+step drives a real global shortcut through xdotool and runs on Linux only. CI
+runs the unit tests (once per platform, with the coverage report on Linux) and
+every check above (everything but double-tap-check on every platform); it cannot prove native selection capture
 or paste, which are checked by hand per OS ([docs/commands.md](docs/commands.md)).
 Built-in models download to Electron's `userData/models` on first use; the
 smoke checks don't need them present.
 
+### Static checks and coverage
+
+```bash
+npm run typecheck              # tsc over the JS (no build step, nothing emitted)
+npm run lint                   # Biome linter
+npm run test:coverage          # unit tests plus a coverage table for main/ and renderer/
+```
+
+The code stays plain JavaScript: `tsconfig.json` sets `checkJs`, so JSDoc
+annotations are what `tsc` checks, in `strict` mode. It covers all of `main/`
+and `preload.js`, plus the shared renderer modules main requires;
+`main/renderer-globals.d.ts` names the window globals those test for.
+`tsconfig.renderer.json` checks all of `renderer/` against the DOM library,
+with the shared declarations in `renderer/types/`: the preload bridge's
+channels per window (`bridge.d.ts`, held equal to `preload.js` by a test), the
+classic-script globals the pages share (`globals.d.ts`), and each page's
+element ids by tag (`page-ids.d.ts`, generated: after changing an id in a
+page's HTML, run `node scripts/gen-page-ids.js`). `npm run typecheck` runs both
+configs. Under `strict`, give every parameter its real type; keep `any` for
+values that really are arbitrary (parsed JSON before validation, a payload not
+yet checked). Where tsc can't see that a value is set, cast it, e.g.
+`/** @type {BrowserWindow} */ (win)`. Where null can actually reach the code,
+handle it rather than cast it away. `@ts-ignore` and `@ts-expect-error` aren't
+used. Biome's
+formatter is off until one dedicated reformat commit, and each rule switched off
+in `biome.jsonc` is debt to pay down, not a style choice. `.editorconfig` sets
+the basics (2-space indent, LF, final newline). Coverage has no threshold. CI
+runs all three on Linux, plus `make lint-stt` for the Python server.
+
+There are no pre-commit hooks: hook managers install into `.git/hooks`, which
+every worktree of a clone shares, so run the checks yourself (or rely on CI).
+
 The optional Python STT server has endpoint tests too: run `make test-stt`
-(or, from `stt-server/`, `uv run --locked --extra test python -m pytest`). CI
+(or, from `stt-server/`, `uv run --locked --extra cpu --extra test python -m pytest`). CI
 runs the same suite with synthetic WAV uploads and fake recognizers, without
 downloading or loading speech models.
 
@@ -173,7 +219,9 @@ conventional-commit prefix of the PR title
 The workflow bumps `package.json`, writes the PR title into `CHANGELOG.md`,
 commits both as `release: vX.Y.Z` to main, tags it, and dispatches the release
 builds. Each platform builds locally and boots its packaged app with native-engine
-checks before uploading installers to the draft release. Linux and Windows also
+checks, and reads its Electron fuses back against `electron-builder.yml`
+(`node scripts/check-fuses.js`, which also checks a local `dist/` build),
+before uploading installers to the draft release. Linux and Windows also
 check that files referenced by the updater feed exist. Installer uploads refuse
 an already-published release; use a fresh tag. The draft goes live only after all
 three platforms succeed — so a half-built release is never published.
@@ -235,14 +283,26 @@ EARHEART_UPDATE_FEED=file:///tmp/feed npm start
 
 ## Architecture
 
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the processes, windows and the
+dictation pipeline fit together. The file-by-file map:
+
 ```
 main/                    Electron main process
   main.js                lifecycle, single-instance, --toggle/--pause/--discard forwarding
-  pipeline.js            record → transcribe → clean → deliver state machine
+  pipeline.js            dictation facade: start/stop/cancel, composes dictation/
+  dictation/             the pipeline in pieces: state.js (states + transition
+                         table), session.js, take-context.js, overlay-bridge.js,
+                         transcribe.js, process-take.js (STT → clean → deliver),
+                         retry.js (failed take), retranscribe.js,
+                         cleanup-readiness.js, idle-eviction.js, ipc.js
   live-preview.js        live transcript while recording; committed chunks
                          become the final transcript's prefix (built-in STT)
   chunked-decode.js      built-in STT decoded one utterance at a time
-  ipc.js                 IPC handlers for forms + transcript corrections
+  ipc.js                 IPC orchestrator: shared deps, then registers the handlers in ipc/
+  ipc/settings.js        settings + wizard saves (commitSettings), hotkeys, permissions
+  ipc/models.js          built-in model downloads/removal, custom HF models, STT/cleanup tests
+  ipc/history.js         correction editor, History search/delete, kept recordings
+  ipc/runtime.js         memory/GPU metrics, idle model unloading, updater
   cleanup-styles.js      cleanup style presets (Verbatim / Clean / Polished)
   autostart.js           start-on-login per OS
   hotkeys.js             global shortcut registration (released while a field captures)
@@ -251,12 +311,12 @@ main/                    Electron main process
   text-expansions.js     spoken trigger → saved snippet matcher (docs/snippets.md)
   formatting-profiles.js destination-aware formatting styles and rules (docs/formatting-profiles.md)
   context-detector.js    frontmost app / browser host for those rules
-  vocab-learn.js         "Learn from a folder": bounded, symlink-safe term suggestions
   mic-probe.js           which inputs are Bluetooth/virtual, for automatic mic choice (docs/microphone-selection.md)
-  agent-tasks.js, agent-api.js, agents/   send a reviewed brief to Codex/Claude Code and track it (docs/agent-tasks.md)
   commands/              voice command mode: session, selection capture, platform edges (docs/commands.md)
-  tools/                 local MCP tool servers: client, policy, approvals, store (docs/tools.md)
   palette.js             Commands (keyboard search) (docs/command-palette.md)
+  failed-take.js         the last take whose transcription failed, in memory, for Retry
+  error-text.js          user-facing error text in the UI language (allowlisted keys only)
+  appearance.js          light / dark / system palette → nativeTheme.themeSource
   setup-notices.js       launch policy + "fix your setup" notices (→ Settings)
   settings.js            JSON settings with deep-merged defaults, atomic 0600 writes
   secret-store.js        remote API keys at rest: safeStorage encryption + status
@@ -265,7 +325,7 @@ main/                    Electron main process
   audio-store.js         kept recordings (#343): AES-GCM files under a safeStorage-wrapped key, limits
   recordings.js          when a recording is kept, pruning, export, retranscription (no delivery)
   tray.js                tray icon + menu
-  windows.js             overlay + settings + wizard + correction windows (one factory)
+  windows.js             overlay, settings, wizard, correction, Commands and command-card windows (one factory)
   window-guard.js        navigation lock + permission policy for app windows
   wake.js                macOS sleep/unlock: re-join the hidden overlay to all Spaces (#353)
   updates.js             in-app updater: check, download to userData/updates, verify, re-verify, install
@@ -273,6 +333,7 @@ main/                    Electron main process
   services/release-notes.js   what's-new: CHANGELOG.md ⇄ release-notes.json
   services/stt.js        OpenAI-compatible transcription client
   services/cleanup.js    OpenAI-compatible chat client
+  services/transform.js  voice-command rewrite client (only the service set for Commands)
   services/models-remote.js   list a remote service's models (Settings)
   services/hf-models.js  discover custom Hugging Face models (GGUF, sherpa-onnx)
   services/route.js      route a stage to the built-in engine or HTTP client
@@ -286,8 +347,10 @@ main/                    Electron main process
     engine-worker.js     utilityProcess: sherpa-onnx (STT) + node-llama-cpp;
                          forked once per engine (two workers)
     host.js              createHost() factory: one worker process per host
+    child-gone.js        logs why an engine worker died (crash, OOM, launch failure)
     index.js             facade routing STT → sttHost, cleanup → cleanupHost
   output/deliver.js      clipboard + per-OS paste keystroke injection
+  output/single-line.js  "Deliver as one line": join line breaks before delivery
   ducking/               lower other audio while capturing (opt-in, #340)
     backends.js          per-OS volume read/write: pactl, wpctl, osascript, PowerShell
     controller.js        owners, ownership-checked restore, crash marker (pure)
@@ -317,8 +380,21 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   i18n.js, i18n-client.js, locales/   UI-language catalogs and the window-side translator
   snippets.js, vocab-packs.js         snippet records and starter vocabulary packs (shared with main)
   mic-policy.js          automatic microphone choice (Bluetooth/virtual rules)
-  palette.*, command.*, approval.*    the Commands, voice-command and tool-approval windows
-  tools-settings.js      Settings → Advanced → Tools card
+  settings.js            Settings window (ES module entry): form populate/collect, live apply;
+                         imports its sections and boots the page
+  settings/state.js      the state the Settings sections share, one setter per binding
+  settings/models.js     built-in engines, model downloads, connection tests, custom HF models
+  settings/history.js    History list and kept recordings
+  settings/automation.js formatting by destination and spoken snippets
+  settings/system.js     wizard handoff, error log, macOS permissions, navigation, updates
+  settings/init.js       window bootstrap (bootSettings, run by settings.js)
+  forms/                 ES modules the Settings and wizard pages import (no bundler),
+                         and Node tests import too; the other helpers stay classic
+                         scripts the pages load first
+  overlay.*, wizard.*    the recording overlay and the first-run wizard
+  palette.*, command.*   the Commands and voice-command windows
+  model-progress.js, model-save.js, runtime-stats.js, usage-stats.js, prompt-diff.js,
+  confirm-dialog.js, hotkey-names.js, platform-context.js   small shared UI helpers
   ducking-status.js      "Lower other audio" status line (settings + wizard)
 stt-server/              Python: FastAPI + onnx-asr Parakeet server (optional)
 ```
@@ -340,10 +416,17 @@ download's `error` until a new transfer starts, so a window opened after the
 `models:done` broadcast (the wizard's Settings handoff) still shows it. Main owns transfer lifetimes;
 wizard records survive step navigation and consume progress plus terminal
 events. `models:download` with `join: true` returns an in-flight transfer's
-own outcome instead of "Already downloading", without taking it over.
+own outcome instead of "Already downloading" (a reply with `running: true`),
+without taking it over.
 Settings' live apply uses it (`renderer/settings.js`, "live apply"). There is
 no Save button: `requestSave` calls `saveSettings` a beat after a switch, select
 or hotkey changes, and after a pause in typing or when a text field loses focus.
+Number, base URL and API key fields apply only when their edit ends (change,
+Enter, leaving the field, closing the window, a quit or an install); until
+then a save sends their saved value, so a half-typed limit, address or key is
+never stored. A lowered recordings limit also deletes nothing for two minutes
+(`main/recordings.js`). A refused save stays in the header line with its
+Retry until the edit is applied or reverted.
 `renderer/model-save.js` lists the built-in models the form would run that
 aren't downloaded; any the change newly selects go to `settings:save` held at
 the saved value, then `downloadThenSwitch` downloads each (one transfer per
@@ -383,7 +466,7 @@ Design constraints worth keeping:
   installed, so upgrades never force a re-download. Instead, re-adding a custom
   model whose definition changed (or one with no stored definition) deletes the
   bytes under its id before saving the new definition. Removing a model first
-  aborts and awaits its download (`main/ipc.js`). A delete that fails (e.g.
+  aborts and awaits its download (`main/ipc/models.js`). A delete that fails (e.g.
   EBUSY on Windows) is reported, and the custom definition is kept so the user
   can retry.
 - **Updates stage privately and are re-verified before install.** The updater
@@ -395,8 +478,8 @@ Design constraints worth keeping:
   before installing and refuses a mismatch (#186).
 - **Each window holds only its own page and its own channels.** Every app
   window is built by `createAppWindow` in `main/windows.js`, which passes a role
-  (`--earheart-role=overlay|settings|wizard|correction`) to the sandboxed preload and
-  installs the navigation guard from `main/window-guard.js`: a page can't
+  (`--earheart-role=overlay|settings|wizard|correction|palette|command`) to the
+  sandboxed preload and installs the navigation guard from `main/window-guard.js`: a page can't
   navigate the window away (a dropped file or link, a `location` assignment),
   open a popup, or attach a `<webview>`. `preload.js` exposes only that role's
   channels, and a missing or unknown role gets none, so the overlay — which
@@ -413,7 +496,7 @@ Design constraints worth keeping:
   see [docs/live-transcription-plan.md](docs/live-transcription-plan.md)).
 - **Audio ducking follows capture, not the state machine.** The overlay
   reports `record:capture` (first samples, pause, resume, a mic track that
-  ended); `main/pipeline.js` turns any exit from `recording` into "not
+  ended); `main/dictation/session.js` turns any exit from `recording` into "not
   capturing" and hands the edge to `main/ducking/` through
   `onCaptureChange`. The controller never blocks the pipeline: OS tools run
   serialized in the background with timeouts, and a restore writes the prior
@@ -460,7 +543,7 @@ Design constraints worth keeping:
   memory equal to disk. Every writer spread-saves from a fresh `get()` read at
   the moment it saves, never a snapshot captured earlier (a menu build, or
   before an `await`). The Settings and wizard forms save through
-  `commitSettings` in `main/ipc.js`: keys only main writes (overlay position,
+  `commitSettings` in `main/ipc/settings.js`: keys only main writes (overlay position,
   custom models, updater bookkeeping) always keep their live value, and fields
   both sides write (output mode, update reminders) keep a main-side change the
   form hadn't seen yet, judged against the `baseline` the form sends. Every
@@ -482,8 +565,29 @@ Design constraints worth keeping:
   the OS provides real secret storage; on Linux without a keyring
   (`basic_text` backend) they stay plaintext and Settings says so. Memory,
   `settings.get()` and the renderer only ever see plaintext keys, never
-  ciphertext. `safeStorage` answers only after app `ready`, so settings load
-  before then isn't cached and `save()` refuses. See `main/secret-store.js`.
+  ciphertext. Only the async `safeStorage` methods are used (the sync ones
+  are deprecated in Electron 45 and removed in 46): startup awaits
+  `settings.init()` after app `ready`, which decrypts the keys once (and
+  re-encrypts any `shouldReEncrypt` asks for); before it, `get()` isn't
+  cached and `save()` refuses. `get()` and `save()` stay synchronous:
+  `save()` writes ciphertext made beforehand, so code that saves a newly
+  entered key awaits `settings.sealKeys(next)` first (the form commit does).
+  See `main/secret-store.js`.
+- **Settings have a schema version, and one set of rules.**
+  `main/settings-schema.js` holds `schemaVersion`, the ordered one-shot
+  migrations (a file without a version runs them all once, then is written
+  back stamped, so a deliberate value is never "corrected" again), and
+  `sanitize()`, which checks every field against DEFAULTS-derived rules
+  (number ranges, enum values, types, list normalizers) on load and on every
+  save. A new field needs a rule (a test enforces it); a format change needs
+  a new migration appended with the next number, plus a fixture in
+  `test/fixtures/settings/`. A file that can't be read or parsed is moved to
+  `settings.json.corrupt-<timestamp>` and the user gets a notice with the
+  path; if it can't be moved, `save()` refuses rather than write over it.
+- **Every settings writer gets main's reactions.** `settings.save()` emits
+  `onChanged`, and main.js hangs the pipeline, double-tap, updater, recording
+  prune, ducking, Enter-to-stop and command-hotkey reactions there, so the
+  tray, the updater, an overlay drag or a model handler can't skip them.
 - **Kept recordings are opt-in and fail closed** (`main/audio-store.js`,
   `main/recordings.js`, #343). With `recordings.keep` off (the default)
   no new recording is written; ones kept earlier stay until pruned or
@@ -542,7 +646,7 @@ make screenshots       # runs scripts/screenshots.js under xvfb
 ```
 
 Set `EARHEART_SCREENSHOTS_DIR` to capture the comparison set in another
-directory, including Usage, tool approval, and voice commands in both palettes.
+directory, including Usage and voice commands in both palettes.
 
 The capture runs in a throwaway demo profile (`scripts/demo-profile.js`) with
 fixed settings, never your own: your hotkeys, microphone and setup don't reach

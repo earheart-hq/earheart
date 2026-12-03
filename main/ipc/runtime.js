@@ -1,14 +1,23 @@
 // Runtime memory/GPU metrics, idle model unloading, and self-updater IPC handlers.
 
+const { guardIpc } = require("../ipc-guard");
+
+/**
+ * @param {import("../ipc-guard").IpcDeps} deps
+ * @param {{canUnloadModels?: () => boolean}} hooks canUnloadModels: no dictation is running
+ */
 function registerRuntimeIpc(deps, hooks) {
-  const { ipcMain, app, engines, updates, logger } = deps;
+  const { ipcMain: rawIpcMain, app, engines, updates, logger } = deps;
+  const ipcMain = guardIpc(rawIpcMain);
   const { canUnloadModels = () => true } = hooks;
 
   ipcMain.handle("usage:runtime", async () => {
     // Electron reports working set in KiB for each process, including the
     // utility processes that hold the models. Shared pages can count twice.
+    /** @type {number | null} */
     let memoryKiB = null;
     const pids = engines.workerPids();
+    /** @type {{stt: number | null, cleanup: number | null}} */
     const workerKiB = { stt: null, cleanup: null };
     try {
       const metrics = app.getAppMetrics();
@@ -16,12 +25,13 @@ function registerRuntimeIpc(deps, hooks) {
       if (sizes.length && sizes.every((size) => Number.isFinite(size) && size > 0)) {
         memoryKiB = sizes.reduce((sum, size) => sum + size, 0);
       }
-      for (const kind of ["stt", "cleanup"]) {
+      for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
         const size = pids[kind] && metrics.find((metric) => metric.pid === pids[kind])?.memory?.workingSetSize;
-        if (Number.isFinite(size) && size > 0) workerKiB[kind] = size;
+        // Finite: a number.
+        if (Number.isFinite(size) && /** @type {number} */ (size) > 0) workerKiB[kind] = /** @type {number} */ (size);
       }
     } catch (err) {
-      logger.warn("app memory metrics unavailable:", err.message);
+      logger.warn("app memory metrics unavailable:", /** @type {Error} */ (err).message);
     }
     const models = engines.loadedModels();
     const placement = models.cleanup ? await engines.cleanupPlacement().catch(() => null) : null;

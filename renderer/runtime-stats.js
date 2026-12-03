@@ -1,54 +1,80 @@
 // Sample only while the resource figures are on screen. Closing Settings or
 // scrolling away leaves the tray app with no background monitoring work.
 (() => {
-  const card = document.getElementById("runtime-card");
-  const unloadButton = document.getElementById("runtime-unload");
-  const unloadStatus = document.getElementById("runtime-unload-status");
+  // The ids below are in settings.html, which loads this script.
+  const card = /** @type {HTMLElement} */ (document.getElementById("runtime-card"));
+  const unloadButton = /** @type {HTMLButtonElement} */ (document.getElementById("runtime-unload"));
+  const unloadStatus = /** @type {HTMLElement} */ (document.getElementById("runtime-unload-status"));
+  /** @type {ReturnType<typeof setInterval> | null} */
   let interval = null;
   let inView = false;
   let revision = 0;
   let unloading = false;
   let anyLoaded = false;
 
+  /** @type {Record<string, string>} */
   const BACKENDS = { cuda: "CUDA", vulkan: "Vulkan", metal: "Metal" };
 
+  /** @param {number} bytes */
   function formatBytes(bytes) {
     const gib = bytes >= 1024 ** 3;
     const value = bytes / (gib ? 1024 ** 3 : 1024 ** 2);
     return value.toLocaleString(i18n.locale, { maximumFractionDigits: gib ? 2 : 0 }) + (gib ? " GiB" : " MiB");
   }
 
+  /**
+   * @param {string} id one of the runtime figures, each with its `${id}-detail` node
+   * @param {string} text
+   * @param {string} [detail]
+   */
   function show(id, text, detail) {
-    const main = document.getElementById(id);
+    const main = /** @type {HTMLElement} */ (document.getElementById(id));
     main.textContent = text;
     main.title = text;
-    const node = document.getElementById(id + "-detail");
+    const node = /** @type {HTMLElement} */ (document.getElementById(`${id}-detail`));
     node.textContent = detail || "";
     node.hidden = !detail;
   }
 
   // Speech always runs on the CPU, so its weights sit in its worker's RAM.
+  /** @param {IpcRuntimeStats} stats */
   function sttDetail(stats) {
     if (!stats.stt) return "";
+    // null: not measured, the "no size" wording.
     const kib = stats.sttMemoryKiB;
-    return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
+    return kib !== null && kib > 0
+      ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) })
+      : i18n.t("runtime.inRamNoSize");
   }
 
   // Layers offloaded against the model's total is what says VRAM or RAM:
   // llama.cpp quietly falls back to the CPU when the GPU can't fit it.
+  /** @param {IpcRuntimeStats} stats */
   function cleanupDetail(stats) {
     if (!stats.cleanup) return "";
+    // null: not measured, the "no size" / "no total" wording.
     const kib = stats.cleanupMemoryKiB;
+    const size = kib !== null && kib > 0 ? formatBytes(kib * 1024) : "";
     const place = stats.cleanupPlacement;
-    if (place && place.backend && place.gpuLayers > 0) {
-      const params = { backend: BACKENDS[place.backend] || place.backend, layers: place.gpuLayers, total: place.totalLayers };
-      if (!(place.totalLayers > 0)) return i18n.t("runtime.onGpuNoTotal", params);
-      return i18n.t(place.gpuLayers >= place.totalLayers ? "runtime.onGpu" : "runtime.onGpuPartly", params);
+    const gpuLayers = place?.gpuLayers ?? null;
+    if (place?.backend && gpuLayers !== null && gpuLayers > 0) {
+      const total = place.totalLayers;
+      const params = {
+        backend: BACKENDS[place.backend] || place.backend,
+        layers: gpuLayers,
+        total,
+      };
+      if (total === null || !(total > 0)) return i18n.t("runtime.onGpuNoTotal", params);
+      return i18n.t(gpuLayers >= total ? "runtime.onGpu" : "runtime.onGpuPartly", params);
     }
-    if (place) return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
-    return kib > 0 ? i18n.t("runtime.workerRam", { size: formatBytes(kib * 1024) }) : "";
+    if (place) return size ? i18n.t("runtime.inRam", { size }) : i18n.t("runtime.inRamNoSize");
+    return size ? i18n.t("runtime.workerRam", { size }) : "";
   }
 
+  /**
+   * @param {IpcRuntimeStats} stats
+   * @returns {[string, string]}
+   */
   function gpuFigures(stats) {
     const gpu = stats.gpu;
     if (gpu && gpu.total > 0) {
@@ -71,8 +97,10 @@
     const stats = await earheart.invoke("usage:runtime").catch(() => null);
     if (ticket !== revision) return;
     const unavailable = i18n.t("runtime.unavailable");
-    const kib = stats?.memoryKiB;
-    document.getElementById("runtime-memory").textContent = kib > 0 ? formatBytes(kib * 1024) : unavailable;
+    // null or undefined (no figure, no reply) compares false: "unavailable".
+    const kib = /** @type {number} */ (stats?.memoryKiB);
+    /** @type {HTMLElement} */ (document.getElementById("runtime-memory")).textContent =
+      kib > 0 ? formatBytes(kib * 1024) : unavailable;
     if (!stats) {
       show("runtime-stt", unavailable);
       show("runtime-cleanup", unavailable);
@@ -93,10 +121,13 @@
     unloadStatus.hidden = false;
     const result = await earheart.invoke("usage:unload-models").catch(() => null);
     unloadStatus.textContent = i18n.t(
-      result?.ok ? "runtime.unloaded"
-        : result?.reason === "dictating" ? "runtime.unloadDictating"
-        : result?.reason === "busy" ? "runtime.unloadBusy"
-        : "runtime.unloadFailed"
+      result?.ok
+        ? "runtime.unloaded"
+        : result?.reason === "dictating"
+          ? "runtime.unloadDictating"
+          : result?.reason === "busy"
+            ? "runtime.unloadBusy"
+            : "runtime.unloadFailed"
     );
     unloading = false;
     await refresh();
@@ -108,7 +139,8 @@
       refresh();
       interval = setInterval(refresh, 5000);
     } else {
-      clearInterval(interval);
+      // clearInterval(null) is a no-op, as when nothing was running.
+      clearInterval(interval ?? undefined);
       interval = null;
       revision++;
     }
@@ -119,5 +151,7 @@
     sync();
   }).observe(card);
   document.addEventListener("visibilitychange", sync);
-  i18n.onChange(() => { if (interval !== null) refresh(); });
+  i18n.onChange(() => {
+    if (interval !== null) refresh();
+  });
 })();

@@ -16,6 +16,7 @@
 // initial guess, and a failed save must never disturb a dictation.
 
 const fs = require("node:fs");
+const { writeFileAtomic } = require("./atomic-write");
 
 const DEFAULTS = {
   initial: 0.25, // conservative guess: Parakeet is faster than realtime on CPU
@@ -25,9 +26,10 @@ const DEFAULTS = {
   cap: 0.9, // estimated progress never exceeds this
 };
 
+/** @param {Partial<typeof DEFAULTS>} [options] */
 function createRtfEstimator(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
-  const clamp = (x) => Math.min(cfg.max, Math.max(cfg.min, x));
+  const clamp = (/** @type {number} */ x) => Math.min(cfg.max, Math.max(cfg.min, x));
   let rtf = clamp(cfg.initial);
 
   function estimate() {
@@ -36,6 +38,10 @@ function createRtfEstimator(options = {}) {
 
   // Fold one completed decode into the average. Non-positive or non-finite
   // inputs are ignored — a garbage sample must not poison the estimate.
+  /**
+   * @param {number} audioDurationSec
+   * @param {number} elapsedSec
+   */
   function record(audioDurationSec, elapsedSec) {
     if (!Number.isFinite(audioDurationSec) || audioDurationSec <= 0) return;
     if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) return;
@@ -46,6 +52,10 @@ function createRtfEstimator(options = {}) {
   // Estimated completion ratio after `elapsedSec` of decoding `audioDurationSec`
   // of audio, capped so a too-optimistic estimate stalls visibly instead of
   // lying about being finished.
+  /**
+   * @param {number} elapsedSec
+   * @param {number} audioDurationSec
+   */
   function progressAt(elapsedSec, audioDurationSec) {
     if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) return 0;
     if (!Number.isFinite(audioDurationSec) || audioDurationSec <= 0) return 0;
@@ -61,7 +71,12 @@ function createRtfEstimator(options = {}) {
 // learned decode speed carries across app restarts. The file holds the current
 // EMA value ({ "rtf": 0.08 }), which already encodes the recency weighting;
 // persisting it is equivalent to replaying the recent runs on the next launch.
+/**
+ * @param {string} filePath
+ * @param {Partial<typeof DEFAULTS>} [options]
+ */
 function createPersistedRtfEstimator(filePath, options = {}) {
+  /** @type {number | undefined} */
   let initial;
   try {
     const stored = JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -69,26 +84,21 @@ function createPersistedRtfEstimator(filePath, options = {}) {
   } catch {
     // Missing or corrupt state: start from the default guess.
   }
-  const inner = createRtfEstimator(
-    initial !== undefined ? { ...options, initial } : options
-  );
+  const inner = createRtfEstimator(initial !== undefined ? { ...options, initial } : options);
 
+  /**
+   * @param {number} audioDurationSec
+   * @param {number} elapsedSec
+   */
   function record(audioDurationSec, elapsedSec) {
     const before = inner.estimate();
     inner.record(audioDurationSec, elapsedSec);
     const next = inner.estimate();
     if (next === before) return; // rejected sample (or no-op fold): nothing new
-    const tempPath = `${filePath}.${process.pid}.tmp`;
     try {
-      fs.writeFileSync(tempPath, JSON.stringify({ rtf: next }), { mode: 0o600 });
-      fs.renameSync(tempPath, filePath);
+      writeFileAtomic(filePath, JSON.stringify({ rtf: next }));
     } catch {
       // Best effort — this session still benefits from the in-memory value.
-      try {
-        fs.unlinkSync(tempPath);
-      } catch {
-        // The temporary file may never have been created.
-      }
     }
   }
 

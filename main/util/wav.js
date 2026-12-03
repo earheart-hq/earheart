@@ -10,6 +10,11 @@
 const SAMPLE_RATE = 16000;
 
 // Write the canonical 44-byte mono PCM16 RIFF header.
+/**
+ * @param {Buffer} buf
+ * @param {number} dataSize
+ * @param {number} sampleRate
+ */
 function writeWavHeader(buf, dataSize, sampleRate) {
   buf.write("RIFF", 0);
   buf.writeUInt32LE(36 + dataSize, 4);
@@ -52,48 +57,70 @@ function encodeSilenceWav(seconds) {
 }
 
 /**
- * Decode a mono PCM16 WAV buffer to float32 samples in [-1, 1], the shape the
- * in-process Parakeet engine wants. Walks the RIFF chunk list to find `fmt `
- * (for the sample rate) and `data`, so it tolerates WAVs with extra chunks.
+ * The PCM16 samples of a WAV buffer as an Int16Array over the buffer's own
+ * bytes (interleaved when there is more than one channel) — no copy, unless
+ * the data starts at an odd address (see pcm16View). A long take is planned
+ * from this rather than from a float copy twice its size (see
+ * main/chunked-decode.js). Walks the RIFF chunk list to find `fmt ` (for the
+ * sample rate) and `data`, so it tolerates WAVs with extra chunks.
  *
- * Only the format the overlay produces is supported: PCM (format 1), 16-bit,
- * mono. Anything else throws; the selected built-in STT call rejects without
+ * Only the format the overlay produces is supported: PCM (format 1), 16-bit.
+ * Anything else throws; the selected built-in STT call rejects without
  * retrying through HTTP.
  *
  * @param {Buffer} buf
- * @returns {{ samples: Float32Array, sampleRate: number }}
+ * @returns {{ pcm: Int16Array, channels: number, frameCount: number, sampleRate: number }}
  */
-function wavToFloat32(buf) {
+function wavPcm16(buf) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
-  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" ||
-      buf.toString("ascii", 8, 12) !== "WAVE") {
+  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
     throw new Error("Not a RIFF/WAVE file");
   }
-  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } =
-    parseRiffChunks(buf);
+  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } = parseRiffChunks(buf);
 
   if (dataOffset < 0) throw new Error("WAV has no data chunk");
   // channels < 1 included: a zero-channel fmt chunk would otherwise make
   // frameCount Infinity and surface as a raw RangeError instead of this.
   if (format !== 1 || bitsPerSample !== 16 || channels < 1) {
-    throw new Error(
-      `Unsupported WAV format (format=${format}, bits=${bitsPerSample}, channels=${channels})`
-    );
+    throw new Error(`Unsupported WAV format (format=${format}, bits=${bitsPerSample}, channels=${channels})`);
   }
 
   const frameCount = Math.floor(dataSize / 2 / channels);
+  return { pcm: pcm16View(buf, dataOffset, frameCount * channels), channels, frameCount, sampleRate };
+}
+
+/**
+ * Mono PCM16 samples `[from, to)` as float32 in [-1, 1] — wavToFloat32's
+ * scale, for one stretch of a take at a time.
+ * @param {Int16Array} pcm
+ * @param {number} [from]
+ * @param {number} [to]
+ * @returns {Float32Array}
+ */
+function pcm16ToFloat32(pcm, from = 0, to = pcm.length) {
+  const samples = new Float32Array(Math.max(0, to - from));
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm[from + i] / 32768;
+  return samples;
+}
+
+/**
+ * Decode a mono PCM16 WAV buffer to float32 samples in [-1, 1], the shape the
+ * in-process Parakeet engine wants. Validates like wavPcm16 (and throws the
+ * same errors); more than one channel is mixed down to mono.
+ *
+ * @param {Buffer} buf
+ * @returns {{ samples: Float32Array, sampleRate: number }}
+ */
+function wavToFloat32(buf) {
+  const { pcm, channels, frameCount, sampleRate } = wavPcm16(buf);
+  // The common case (overlay audio is mono): a straight scale.
+  if (channels === 1) return { samples: pcm16ToFloat32(pcm), sampleRate };
+  // Mixdown to mono by averaging channels.
   const samples = new Float32Array(frameCount);
-  const pcm = pcm16View(buf, dataOffset, frameCount * channels);
-  if (channels === 1) {
-    // The common case (overlay audio is mono): a straight scale.
-    for (let i = 0; i < frameCount; i++) samples[i] = pcm[i] / 32768;
-  } else {
-    // Mixdown to mono by averaging channels.
-    for (let i = 0; i < frameCount; i++) {
-      let acc = 0;
-      for (let c = 0; c < channels; c++) acc += pcm[i * channels + c];
-      samples[i] = acc / channels / 32768;
-    }
+  for (let i = 0; i < frameCount; i++) {
+    let acc = 0;
+    for (let c = 0; c < channels; c++) acc += pcm[i * channels + c];
+    samples[i] = acc / channels / 32768;
   }
   return { samples, sampleRate };
 }
@@ -101,6 +128,12 @@ function wavToFloat32(buf) {
 // Int16Array view over a buffer's PCM16 bytes. Typed arrays need 2-byte
 // alignment; Buffer pool slices can start at an odd byte, so that rare case
 // gets an aligned copy — still one memcpy, not a per-sample loop.
+/**
+ * @param {Buffer} buf
+ * @param {number} offset
+ * @param {number} count
+ * @returns {Int16Array}
+ */
 function pcm16View(buf, offset, count) {
   const byteOffset = buf.byteOffset + offset;
   if ((byteOffset & 1) === 0) {
@@ -115,6 +148,7 @@ function pcm16View(buf, offset, count) {
 // need. Tolerant by design: absent chunks leave the canonical defaults (16 kHz
 // mono PCM16, no data) for the caller to judge — wavToFloat32 validates and
 // throws, wavDurationSec floors.
+/** @param {Buffer} buf */
 function parseRiffChunks(buf) {
   let sampleRate = SAMPLE_RATE;
   let format = 1;
@@ -185,8 +219,7 @@ function wavSampleFrames(buf) {
  */
 function wavSlice(buf, fromFrame, toFrame) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
-  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } =
-    parseRiffChunks(buf);
+  const { format, channels, sampleRate, bitsPerSample, dataOffset, dataSize } = parseRiffChunks(buf);
   if (dataOffset < 0 || format !== 1 || bitsPerSample !== 16 || channels !== 1) {
     throw new Error("Unsupported WAV for slicing (need mono PCM16)");
   }
@@ -216,6 +249,7 @@ function wavSliceFromFrame(buf, fromFrame) {
 
 // One PCM16 sample from a float in [-1, 1]: the inverse of wavToFloat32's
 // /32768, clamped so a sum or a full-scale peak can't wrap around.
+/** @param {number} x */
 function toPcm16Sample(x) {
   return Math.max(-32768, Math.min(32767, Math.round(x * 32768)));
 }
@@ -233,10 +267,29 @@ function toPcm16(samples, pad = 0) {
   return pcm;
 }
 
+/**
+ * A Buffer over a WAV's bytes as the overlay's IPC send delivers them: an
+ * ArrayBuffer (what the overlay sends) or any view of one (the IPC guard lets
+ * those through too). A view is read by its own byte range, wherever it sits
+ * in its buffer: Buffer.from on a typed array would copy element values, and
+ * it refuses a DataView. No copy; a Buffer comes back as it is. Throws for a
+ * detached buffer.
+ *
+ * @param {ArrayBuffer | ArrayBufferView} audio
+ * @returns {Buffer}
+ */
+function wavBytes(audio) {
+  if (Buffer.isBuffer(audio)) return audio;
+  return ArrayBuffer.isView(audio) ? Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength) : Buffer.from(audio);
+}
+
 module.exports = {
+  wavBytes,
   encodeWav,
   encodeSilenceWav,
   wavToFloat32,
+  wavPcm16,
+  pcm16ToFloat32,
   toPcm16,
   toPcm16Sample,
   wavDurationSec,

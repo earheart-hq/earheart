@@ -9,6 +9,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+/** @type {string | null} */
 let logPath = null;
 let ready = false;
 let handlersInstalled = false;
@@ -21,20 +22,42 @@ const MAX_BYTES = 5 * 1024 * 1024;
 // app.getPath("logs") is the platform's conventional logs location
 // (~/.config/<app>/logs on Linux, ~/Library/Logs/<app> on macOS,
 // %APPDATA%\<app>\logs on Windows). Fall back to userData, then cwd, so the
-// logger degrades gracefully if a path can't be resolved.
+// logger degrades gracefully if a path can't be resolved. `own`: the directory
+// is the app's, so its permissions are ours to set (never the cwd's).
 function resolveDir() {
   try {
     const { app } = require("electron");
     try {
-      return app.getPath("logs");
+      return { dir: app.getPath("logs"), own: true };
     } catch {
-      return app.getPath("userData");
+      return { dir: app.getPath("userData"), own: true };
     }
   } catch {
-    return process.cwd();
+    return { dir: process.cwd(), own: false };
   }
 }
 
+// The log records paths, model and repo names, hotkeys and service error text,
+// so it is owner-only, like settings, history and recordings: 0700 for its
+// directory, 0600 for the file. A mode passed at creation covers new files;
+// this tightens what an earlier release created under the umask. Best effort.
+/**
+ * @param {string} target
+ * @param {number} mode
+ */
+function ownerOnly(target, mode) {
+  if (process.platform === "win32") return;
+  try {
+    fs.chmodSync(target, mode);
+  } catch {
+    // Not there yet, or not ours to change: never block logging on it.
+  }
+}
+
+/**
+ * @param {string} file
+ * @param {number} [maxBytes]
+ */
 function rotateIfLarge(file, maxBytes = MAX_BYTES) {
   try {
     if (fs.statSync(file).size <= maxBytes) return;
@@ -53,6 +76,11 @@ function rotateIfLarge(file, maxBytes = MAX_BYTES) {
 // levels, so the log has it and a cause that points back at itself stops.
 const CAUSE_DEPTH = 3;
 
+/**
+ * @param {Error} err
+ * @param {number} [depth]
+ * @returns {string}
+ */
 function fmtError(err, depth = 0) {
   const text = err.stack || err.message;
   if (err.cause === undefined || depth >= CAUSE_DEPTH) return text;
@@ -60,6 +88,10 @@ function fmtError(err, depth = 0) {
   return `${text}\nCaused by: ${cause}`;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function fmt(value) {
   if (value instanceof Error) return fmtError(value);
   if (typeof value === "string") return value;
@@ -70,18 +102,24 @@ function fmt(value) {
   }
 }
 
+/**
+ * @param {"ERROR" | "WARN" | "INFO"} level
+ * @param {unknown[]} args
+ */
 function write(level, args) {
   const body = args.map(fmt).join(" ");
   // Mirror to the console (dev visibility), preserving the existing prefix.
-  const console_ =
-    level === "ERROR" ? console.error : level === "WARN" ? console.warn : console.log;
+  const console_ = level === "ERROR" ? console.error : level === "WARN" ? console.warn : console.log;
   console_(`[earheart] ${body}`);
   // Best-effort append to the file. Synchronous so an error is on disk before
   // the next line runs — a crash right after logging still keeps the record.
   try {
     if (ready) {
-      rotateIfLarge(logPath);
-      fs.appendFileSync(logPath, `${new Date().toISOString()} [${level}] ${body}\n`);
+      // ready is only set once logPath is.
+      rotateIfLarge(/** @type {string} */ (logPath));
+      fs.appendFileSync(/** @type {string} */ (logPath), `${new Date().toISOString()} [${level}] ${body}\n`, {
+        mode: 0o600,
+      });
     }
   } catch {
     // Never let logging throw into the caller.
@@ -94,13 +132,16 @@ function write(level, args) {
 function init() {
   if (!ready) {
     try {
-      const dir = resolveDir();
-      fs.mkdirSync(dir, { recursive: true });
+      const { dir, own } = resolveDir();
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (own) ownerOnly(dir, 0o700);
       logPath = path.join(dir, "earheart.log");
       rotateIfLarge(logPath);
+      ownerOnly(logPath, 0o600);
+      ownerOnly(`${logPath}.1`, 0o600);
       ready = true;
     } catch (err) {
-      console.warn(`[earheart] file logging unavailable: ${err.message}`);
+      console.warn(`[earheart] file logging unavailable: ${/** @type {Error} */ (err).message}`);
     }
   }
   if (!handlersInstalled) {
@@ -109,9 +150,7 @@ function init() {
     // a tray app, and silently dropping the user into a dead state is worse than
     // recording the fault and staying up.
     process.on("uncaughtException", (err) => write("ERROR", ["uncaughtException:", err]));
-    process.on("unhandledRejection", (reason) =>
-      write("ERROR", ["unhandledRejection:", reason])
-    );
+    process.on("unhandledRejection", (reason) => write("ERROR", ["unhandledRejection:", reason]));
   }
   if (logPath) write("INFO", [`logging to ${logPath}`]);
   return logPath;
@@ -119,8 +158,11 @@ function init() {
 
 module.exports = {
   init,
+  /** @type {(...args: unknown[]) => void} */
   error: (...args) => write("ERROR", args),
+  /** @type {(...args: unknown[]) => void} */
   warn: (...args) => write("WARN", args),
+  /** @type {(...args: unknown[]) => void} */
   info: (...args) => write("INFO", args),
   getLogPath: () => logPath,
   rotateIfLarge,

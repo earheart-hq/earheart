@@ -24,8 +24,14 @@ test("cleanup-arms: no two arms share a directive and a sampling profile", () =>
   // Every raw arm is either kept or reported as dropped — nothing vanishes.
   assert.strictEqual(ALL_ARMS.length + DROPPED_ARMS.length, RAW_ARMS.length);
   for (const d of DROPPED_ARMS) {
-    assert.ok(RAW_ARMS.some((a) => a.id === d.id), `${d.id} is not a raw arm`);
-    assert.ok(ALL_ARMS.some((a) => a.id === d.sameAs), `${d.sameAs} is not a kept arm`);
+    assert.ok(
+      RAW_ARMS.some((a) => a.id === d.id),
+      `${d.id} is not a raw arm`
+    );
+    assert.ok(
+      ALL_ARMS.some((a) => a.id === d.sameAs),
+      `${d.sameAs} is not a kept arm`
+    );
   }
 });
 
@@ -57,7 +63,10 @@ test("cleanup-arms: dedupeArms keeps the first of equal arms, ignoring sampling 
   // selectArms works over any deduplicated table, with its own dropped list
   // and the setting's own name.
   assert.deepStrictEqual(ids(selectArms(kept, "d,a", { dropped, label: "X" })), ["a", "d"]);
-  assert.throws(() => selectArms(kept, "b", { dropped, label: "X" }), /^Error: X: unknown arm "b" \(it is the same as a/);
+  assert.throws(
+    () => selectArms(kept, "b", { dropped, label: "X" }),
+    /^Error: X: unknown arm "b" \(it is the same as a/
+  );
 });
 
 test("cleanup-arms: selectArms validates ARMS instead of silently narrowing the run", () => {
@@ -66,11 +75,14 @@ test("cleanup-arms: selectArms validates ARMS instead of silently narrowing the 
   assert.deepStrictEqual(ids(selectArms(ALL_ARMS, "")), all, "unset or empty ARMS means every arm");
   // Table order, not request order; repeats do not run an arm twice.
   assert.deepStrictEqual(ids(selectArms(ALL_ARMS, "polished/new,clean/old, clean/old")), ["clean/old", "polished/new"]);
-  assert.throws(() => selectArms(ALL_ARMS, "polished/nwe,clean/new"), (err) => {
-    assert.match(err.message, /unknown arm "polished\/nwe"/);
-    for (const id of all) assert.ok(err.message.includes(id), `error lists ${id}`);
-    return true;
-  });
+  assert.throws(
+    () => selectArms(ALL_ARMS, "polished/nwe,clean/new"),
+    (err) => {
+      assert.match(err.message, /unknown arm "polished\/nwe"/);
+      for (const id of all) assert.ok(err.message.includes(id), `error lists ${id}`);
+      return true;
+    }
+  );
   assert.throws(() => selectArms(ALL_ARMS, ","), /selects no arm/);
   // (A dropped duplicate naming its twin is pinned on a synthetic table in the
   // dedupeArms test above: today's real table drops nothing.)

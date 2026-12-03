@@ -65,6 +65,9 @@ test("the counters count exactly what the production backstop removes", () => {
     "it is very very fast and we had had enough",
     // #290: literals the backstop keeps are not counted against the model.
     'Run `echo echo` in src/um/parser.js, set it to "um", and um, the the rest.',
+    // "um" as a German / Portuguese word is kept, and so not counted.
+    "Wir treffen uns, uh, um fünf Uhr.",
+    "Tenho, erm, um carro.",
   ];
   for (const text of samples) {
     const out = stripStumbles(text);
@@ -72,6 +75,8 @@ test("the counters count exactly what the production backstop removes", () => {
     assert.strictEqual(countRepeats(out), 0, `repeat left in: ${out}`);
   }
   assert.match(stripStumbles("the UM team"), /UM/);
+  assert.strictEqual(countFillers("Wir treffen uns um acht, uh, oder?"), 1);
+  assert.strictEqual(stripStumbles("Wir treffen uns um acht, uh, oder?"), "Wir treffen uns um acht, oder?");
 });
 
 test("countMarkers counts the directive's other fillers, only where they are fillers", () => {
@@ -111,10 +116,11 @@ test("lengthRatio compares code points, output over input", () => {
 });
 
 test("contentWords drops function words and fillers, keeps content", () => {
-  assert.deepStrictEqual(
-    contentWords("So um, the Parser and the renderer's tests!"),
-    ["parser", "renderer's", "tests"]
-  );
+  assert.deepStrictEqual(contentWords("So um, the Parser and the renderer's tests!"), [
+    "parser",
+    "renderer's",
+    "tests",
+  ]);
 });
 
 test("content retention is a multiset recall of the input's content words", () => {
@@ -141,10 +147,7 @@ test("echo detection: prompt fragments, labels, thinking and preambles", () => {
   assert.strictEqual(detectEcho("<think>the user wants</think> hello", PROMPT), true);
   assert.strictEqual(detectEcho("Here is the cleaned text: hello", PROMPT), true);
   assert.strictEqual(detectEcho("```\nhello\n```", PROMPT), true);
-  assert.strictEqual(
-    detectEcho("Rules: Reproduce negations and scope limits exactly as spoken", PROMPT),
-    true
-  );
+  assert.strictEqual(detectEcho("Rules: Reproduce negations and scope limits exactly as spoken", PROMPT), true);
   assert.strictEqual(detectEcho("Editing style: tidy", PROMPT), true);
   // "No quotes": a reply wrapped whole in quotation marks.
   assert.strictEqual(detectEcho('"I wanted to ask about the pipeline."', PROMPT), true);
@@ -258,11 +261,7 @@ const run = (over = {}) => ({
 
 test("summarizeRuns groups by corpus/style and sums stumbles", () => {
   const clean = fluent(FLUENT.raw.replace(/\b(um|uh)\b,?\s*/gi, ""));
-  const sum = summarizeRuns([
-    run(),
-    run({ wallMs: 3000, score: clean }),
-    run({ style: "polished", wallMs: 2000 }),
-  ]);
+  const sum = summarizeRuns([run(), run({ wallMs: 3000, score: clean }), run({ style: "polished", wallMs: 2000 })]);
   const fc = sum["fluent/clean"];
   assert.strictEqual(fc.n, 2);
   assert.strictEqual(fc.fillers, 6 + clean.fillers);
@@ -290,11 +289,22 @@ test("nearestComparator picks the byte-nearest Gemma, ties to the smaller", () =
 });
 
 // Summaries for the bar: stumbles/cleanRuns/fidelity/wall per FLUENT style.
-const side = ({ stumbles = 6, cleanRuns = 0, polished = 6, wall = 1000, retention = 1, fails = 0, licence = "apache-2.0" } = {}) => ({
+const side = ({
+  stumbles = 6,
+  cleanRuns = 0,
+  polished = 6,
+  wall = 1000,
+  retention = 1,
+  fails = 0,
+  licence = "apache-2.0",
+} = {}) => ({
   licence,
   summary: {
     "fluent/clean": {
-      stumbles, cleanRuns, fidelityFails: fails, medianRetention: retention,
+      stumbles,
+      cleanRuns,
+      fidelityFails: fails,
+      medianRetention: retention,
       wallMs: { median: wall, min: wall, max: wall },
     },
     "fluent/polished": { stumbles: polished, fidelityFails: 0 },
@@ -322,7 +332,10 @@ test("meetsBar refuses faster-but-lossy", () => {
 });
 
 test("meetsBar refuses a quality tie, even when faster (strict AC6)", () => {
-  const r = meetsBar(side({ stumbles: 0, cleanRuns: 5, polished: 0, wall: 100 }), side({ stumbles: 0, cleanRuns: 5, polished: 0, licence: "gemma" }));
+  const r = meetsBar(
+    side({ stumbles: 0, cleanRuns: 5, polished: 0, wall: 100 }),
+    side({ stumbles: 0, cleanRuns: 5, polished: 0, licence: "gemma" })
+  );
   assert.strictEqual(r.quality, false);
   assert.strictEqual(r.pass, false);
 });
@@ -424,17 +437,29 @@ test("scoreOutput: a case change to a path or identifier fails fidelity", () => 
 });
 
 test("scoreOutput: ordinary casing fixes and spoken code made literal still pass", () => {
-  const prose = scoreOutput({ input: "so the readme says hello world.", output: "So the README says hello world.", corpus: "fluent" });
+  const prose = scoreOutput({
+    input: "so the readme says hello world.",
+    output: "So the README says hello world.",
+    corpus: "fluent",
+  });
   assert.strictEqual(prose.literalLost, 0);
   assert.strictEqual(prose.fidelityOk, true);
   // The base prompt turns spoken code into code: a literal appears, none is lost.
-  const spoken = scoreOutput({ input: "call get user by id on the client.", output: "Call getUserById on the client.", corpus: "other" });
+  const spoken = scoreOutput({
+    input: "call get user by id on the client.",
+    output: "Call getUserById on the client.",
+    corpus: "other",
+  });
   assert.strictEqual(spoken.literalLost, 0);
   assert.strictEqual(spoken.deliveredLiteralLost, 0);
 });
 
 test("scoreOutput: a dotfile is a literal, case and all", () => {
-  const s = scoreOutput({ input: "Open .env and check the settings.", output: "Open .ENV and check the settings.", corpus: "fluent" });
+  const s = scoreOutput({
+    input: "Open .env and check the settings.",
+    output: "Open .ENV and check the settings.",
+    corpus: "fluent",
+  });
   assert.strictEqual(s.literalLost, 1);
   assert.strictEqual(s.fidelityOk, false);
 });
@@ -450,7 +475,10 @@ test("scoreOutput: annotated literals match exactly, spaces and punctuation incl
 });
 
 test("literalTokens: prose that only looks like a path stays prose", () => {
-  assert.deepStrictEqual(literalTokens("See e.g. the u.s. office at 10 a.m. a.k.a. noon and/or yes/no, version 1.2.3 and v2.0."), []);
+  assert.deepStrictEqual(
+    literalTokens("See e.g. the u.s. office at 10 a.m. a.k.a. noon and/or yes/no, version 1.2.3 and v2.0."),
+    []
+  );
   // ...but a one-letter file name is a file name.
   assert.deepStrictEqual(literalTokens("Open x.c and a.h."), ["x.c", "a.h"]);
   const c = scoreOutput({ input: "Open x.c and check it.", output: "Open X.c and check it.", corpus: "fluent" });
@@ -471,7 +499,9 @@ test("scoreOutput: annotated literals replace the heuristic", () => {
 
 test("literalTokens: paths, flags and identifiers, never plain prose", () => {
   assert.deepStrictEqual(
-    literalTokens("Run `npm test -- --watch` in ./src and ~/notes, see README.md, set max_tokens on MyClass and call fooBar()."),
+    literalTokens(
+      "Run `npm test -- --watch` in ./src and ~/notes, see README.md, set max_tokens on MyClass and call fooBar()."
+    ),
     ["--watch", "./src", "~/notes", "README.md", "max_tokens", "MyClass", "fooBar"]
   );
   assert.deepStrictEqual(literalTokens("Hello there, World. It's fine — not a / or a/ path."), []);

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title data-i18n="window.wizard.title">Welcome to Earheart</title>
     <link rel="stylesheet" href="tokens.css" />
@@ -36,7 +36,7 @@
                 ><kbd id="demo-mod">Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span
               >
             </div>
-            <p class="demo-caption"><strong>1.</strong> Press the hotkey anywhere</p>
+            <p class="demo-caption"><strong>1.</strong> <span data-i18n="wizard.demoPress">Press the hotkey anywhere</span></p>
           </div>
           <div class="demo-arrow">→</div>
           <div class="demo-card">
@@ -53,14 +53,14 @@
                 </span>
               </span>
             </div>
-            <p class="demo-caption"><strong>2.</strong> Speak, press it again</p>
+            <p class="demo-caption"><strong>2.</strong> <span data-i18n="wizard.demoSpeak">Speak, press it again</span></p>
           </div>
           <div class="demo-arrow">→</div>
           <div class="demo-card">
             <div class="demo-visual">
               <span class="typed"><span class="typed-text" data-i18n="wizard.yourWordsAppear">Your words appear.</span></span>
             </div>
-            <p class="demo-caption"><strong>3.</strong> Text lands where you type</p>
+            <p class="demo-caption"><strong>3.</strong> <span data-i18n="wizard.demoLands">Text lands where you type</span></p>
           </div>
         </div>
 
@@ -81,13 +81,14 @@
           <label for="hotkey" data-i18n="wizard.globalHotkey">Global hotkey</label>
           <div class="row">
             <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:wizard.hotkeyPlaceholder" />
-            <button id="hotkey-clear" class="ghost" data-i18n="wizard.hotkeyClear">Reset</button>
+            <button type="button" id="hotkey-clear" class="ghost" data-i18n="wizard.hotkeyClear">Reset</button>
           </div>
           <p class="hint">
-            The default works fine for most people — click the box to choose
-            your own.
-            <span data-os="wayland" hidden>On Wayland, bind a system shortcut to
-            <code>earheart --toggle</code>.</span>
+            <span data-i18n="wizard.hotkeyDefaultHint">The default works fine for most people — click the box to choose
+            your own.</span>
+            <span data-os="wayland" hidden><span data-i18n="wizard.waylandShortcuts">On Wayland, GNOME asks once to allow
+            Earheart's shortcuts. If the hotkey still does nothing, bind a system
+            shortcut to</span> <code>earheart --toggle</code>.</span>
           </p>
           <p id="hotkey-status" class="status" aria-live="polite"></p>
         </div>
@@ -112,24 +113,24 @@
         <div class="field">
           <label class="choice">
             <input type="checkbox" id="mic-auto" />
-            Choose automatically
+            <span data-i18n="wizard.micAuto">Choose automatically</span>
           </label>
           <label class="choice">
             <input type="checkbox" id="mic-bluetooth" />
-            Allow Bluetooth microphones
+            <span data-i18n="wizard.micBluetooth">Allow Bluetooth microphones</span>
           </label>
           <label class="choice">
             <input type="checkbox" id="mic-virtual" />
-            Allow virtual microphones
+            <span data-i18n="wizard.micVirtual">Allow virtual microphones</span>
           </label>
-          <p class="hint">Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.</p>
+          <p class="hint" data-i18n="wizard.micAutoHint">Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.</p>
         </div>
         <!-- The same two settings as Settings → Microphone &amp; sound → Background audio
              (audio.duckOtherAudio / audio.duckLevelPercent), off unless chosen. -->
         <div class="field">
           <label class="choice">
             <input type="checkbox" id="duck-other-audio" />
-            Lower other audio while recording
+            <span data-i18n="settings.lowerOtherAudioWhileRecording">Lower other audio while recording</span>
           </label>
           <p class="hint" data-i18n="wizard.musicVideosAndCallsGet">
             Music, videos and calls get quieter while the microphone is
@@ -139,7 +140,7 @@
         <div class="field">
           <label for="duck-level" data-i18n="wizard.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
           <input id="duck-level" type="number" min="0" max="80" step="5" />
-          <p id="duck-status" class="hint" aria-live="polite">Checking this system's volume controls…</p>
+          <p id="duck-status" class="hint" aria-live="polite" data-i18n="wizard.checkingVolumeControls">Checking this system's volume controls…</p>
         </div>
       </section>
 
@@ -150,8 +151,8 @@
         <div id="stt-builtin-fields">
           <div class="value-card">
             <p class="lead">
-              Earheart runs NVIDIA's <strong data-i18n="wizard.parakeet">Parakeet</strong> model right inside
-              the app — nothing to install, no separate program.
+              <span data-i18n="wizard.runsParakeetBefore">Earheart runs NVIDIA's</span> <strong data-i18n="wizard.parakeet">Parakeet</strong> <span data-i18n="wizard.runsParakeetAfter">model right inside
+              the app — nothing to install, no separate program.</span>
             </p>
             <ul class="value-list">
               <li data-i18n="wizard.yourVoiceNeverLeavesThis">Your voice never leaves this computer</li>
@@ -159,7 +160,7 @@
               <li data-i18n="wizard.understands25LanguagesAutomatically">Understands 25 languages automatically</li>
             </ul>
             <p class="hint" id="speech-download-hint"></p>
-            <p class="hint">
+            <p class="hint" data-i18n="wizard.compactModelHint">
               Setup starts with the compact ~670 MB model for a quick download.
               You can switch to the larger full-precision (~2.5 GB) model anytime
               in Settings for maximum accuracy.
@@ -184,7 +185,7 @@
         <div class="field">
           <label class="choice">
             <input type="checkbox" id="cleanup-enabled" checked />
-            Clean up transcripts automatically <span class="muted" data-i18n="wizard.recommended">(recommended)</span>
+            <span data-i18n="wizard.cleanupAutomatically">Clean up transcripts automatically</span> <span class="muted" data-i18n="wizard.recommended">(recommended)</span>
           </label>
         </div>
 
@@ -192,9 +193,9 @@
           <div id="cleanup-builtin-fields">
             <div class="value-card">
               <p class="lead">
-                Runs a language model inside the app (<strong data-i18n="wizard.granite40Micro">Granite 4.0 Micro</strong>
-                by default) — like an editor that tidies every dictation for
-                you, fully offline.
+                <span data-i18n="wizard.runsGraniteBefore">Runs a language model inside the app (</span><strong data-i18n="wizard.granite40Micro">Granite 4.0 Micro</strong>
+                <span data-i18n="wizard.runsGraniteAfter">by default) — like an editor that tidies every dictation for
+                you, fully offline.</span>
               </p>
               <details id="cleanup-customize">
                 <summary data-i18n="wizard.customize">Customize</summary>
@@ -229,20 +230,20 @@
         <div class="field">
           <label class="choice">
             <input type="radio" name="output-mode" value="paste" checked />
-            Paste into the active app
+            <span data-i18n="settings.pasteIntoTheActiveApp">Paste into the active app</span>
           </label>
           <label class="choice">
             <input type="radio" name="output-mode" value="paste-copy" />
-            Paste and keep the transcript on the clipboard
+            <span data-i18n="wizard.outputPasteCopy">Paste and keep the transcript on the clipboard</span>
           </label>
           <label class="choice">
             <input type="radio" name="output-mode" value="clipboard" />
-            Copy to clipboard only — I'll paste myself
+            <span data-i18n="wizard.outputClipboard">Copy to clipboard only — I'll paste myself</span>
           </label>
         </div>
 
         <div class="field">
-          <label data-i18n="wizard.yourSetup">Your setup</label>
+          <span class="field-label" data-i18n="wizard.yourSetup">Your setup</span>
           <dl id="summary"></dl>
           <p class="hint" id="download-cost"></p>
         </div>
@@ -265,7 +266,7 @@
         </p>
 
         <div class="row" id="download-later-row" hidden>
-          <button id="download-later" class="ghost" data-i18n="wizard.downloadLater">Download later (from Settings)</button>
+          <button type="button" id="download-later" class="ghost" data-i18n="wizard.downloadLater">Download later (from Settings)</button>
         </div>
 
         <p id="finish-status" class="status" aria-live="polite"></p>
@@ -273,14 +274,14 @@
     </main>
 
     <footer>
-      <button id="skip" class="ghost" data-i18n="wizard.skip">Skip setup</button>
+      <button type="button" id="skip" class="ghost" data-i18n="wizard.skip">Skip setup</button>
       <div class="dots" id="dots" aria-hidden="true"></div>
       <span id="step-position" class="sr-only" aria-live="polite"></span>
       <span id="dl-announce" class="sr-only" aria-live="polite"></span>
       <span id="sync-announce" class="sr-only" aria-live="polite"></span>
       <div class="nav row">
-        <button id="back" class="ghost" data-i18n="wizard.back">Back</button>
-        <button id="next" class="primary">Get started</button>
+        <button type="button" id="back" class="ghost" data-i18n="wizard.back">Back</button>
+        <button type="button" id="next" class="primary" data-i18n="wizard.getStarted">Get started</button>
       </div>
     </footer>
 
@@ -294,6 +295,8 @@
     <script src="model-progress.js"></script>
     <script src="ducking-status.js"></script>
     <script src="mic-policy.js"></script>
-    <script src="wizard.js"></script>
+    <!-- The page itself: an ES module (deferred, so it runs after the classic
+         helpers above, whose globals it uses). -->
+    <script type="module" src="wizard.js"></script>
   </body>
 </html>

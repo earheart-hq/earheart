@@ -5,24 +5,31 @@
 // like any other setting. Text goes in with textContent only, and bar widths
 // through the CSSOM (the CSP blocks inline style attributes).
 
+// The window's i18n client; under node (unit tests) an English translator.
+function usageI18n() {
+  return typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator();
+}
+
 // "2 h 41 min", "12 min", "45 s" — whole units, never "0 h".
+/** @param {number} ms */
 function usageFormatDuration(ms) {
+  const tr = usageI18n();
   const totalSec = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) : 0;
-  if (totalSec < 60) return `${totalSec} s`;
+  if (totalSec < 60) return tr.t("usage.seconds", { s: totalSec });
   const totalMin = Math.round(totalSec / 60);
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  if (!h) return `${m} min`;
-  return m ? `${h} h ${m} min` : `${h} h`;
+  if (!h) return tr.t("usage.minutes", { m });
+  return m ? tr.t("usage.hoursMinutes", { h, m }) : tr.t("usage.hours", { h });
 }
 
+/** @param {number} n */
 function usageFormatCount(n) {
   return (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString();
 }
 
-const usagePlural = (n, one, many) => `${usageFormatCount(n)} ${n === 1 ? one : many}`;
-
 // A YYYY-MM-DD day key as a local date (never parsed as UTC midnight).
+/** @param {string} key */
 function usageDate(key) {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -30,7 +37,9 @@ function usageDate(key) {
 
 // The text of every figure in the section, from a summary (main/usage.js
 // summarize). Pure, so the unit tests can pin the wording.
+/** @param {IpcUsageSummary} summary */
 function usageView(summary) {
+  const tr = usageI18n();
   const t = summary.totals;
   const longest = summary.streak.longest;
   const current = summary.streak.current;
@@ -39,34 +48,47 @@ function usageView(summary) {
     takes: usageFormatCount(t.takes),
     words: usageFormatCount(t.words),
     speech: usageFormatDuration(t.speechMs),
-    wpm: summary.avgWpm === null ? "—" : `${usageFormatCount(summary.avgWpm)} WPM`,
-    streak: longest > current ? `${usagePlural(current, "day", "days")} (best ${usageFormatCount(longest)})` : usagePlural(current, "day", "days"),
-    saved: summary.timeSavedMs === null ? "—" : `≈ ${usageFormatDuration(summary.timeSavedMs)}`,
+    wpm: summary.avgWpm === null ? "—" : tr.t("usage.wpm", { wpm: usageFormatCount(summary.avgWpm) }),
+    streak:
+      longest > current
+        ? tr.t("usage.streakWithBest", { count: current, best: usageFormatCount(longest) })
+        : tr.t("usage.streak", { count: current }),
+    saved:
+      summary.timeSavedMs === null ? "—" : tr.t("usage.saved", { duration: usageFormatDuration(summary.timeSavedMs) }),
     baseline: String(summary.typingWpm),
     readOnly:
       summary.readOnly === "newer"
-        ? "Saved by a newer version of Earheart; not updating these numbers."
+        ? tr.t("usage.readOnlyNewer")
         : summary.readOnly
-          ? "The usage file couldn't be read; not updating these numbers."
+          ? tr.t("usage.readOnlyUnreadable")
           : "",
     since: summary.since
-      ? `Counting since ${usageDate(summary.since).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}.`
+      ? tr.t("usage.since", {
+          date: usageDate(summary.since).toLocaleDateString(tr.locale, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          }),
+        })
       : "",
   };
 }
 
 // What the section says when main couldn't hand over the counts.
+/** @param {boolean} hadFigures */
 function usageLoadError(hadFigures) {
-  return hadFigures
-    ? "Usage statistics could not be refreshed; these numbers may be out of date."
-    : "Usage statistics could not be loaded.";
+  return hadFigures ? usageI18n().t("usage.refreshFailed") : usageI18n().t("usage.loadFailed");
 }
 
 (function initUsageStats() {
   if (typeof document === "undefined" || typeof earheart === "undefined") return;
-  const el = (id) => document.getElementById(id);
+  // The cast: the tag behind an id is in the markup, which tsc cannot see;
+  // renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+  /** @type {ById<SettingsPageIds>} */
+  const el = (id) => /** @type {any} */ (document.getElementById(id));
   if (!el("usage-card")) return;
 
+  /** @param {IpcUsageSummary["days"]} days */
   function renderDays(days) {
     const list = el("usage-days");
     const most = Math.max(1, ...days.map((d) => d.words));
@@ -75,7 +97,7 @@ function usageLoadError(hadFigures) {
       li.className = "usage-day";
       const date = document.createElement("span");
       date.className = "usage-day-date";
-      date.textContent = usageDate(day.date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      date.textContent = usageDate(day.date).toLocaleDateString(i18n.locale, { month: "short", day: "numeric" });
       const track = document.createElement("span");
       track.className = "usage-day-track";
       track.setAttribute("aria-hidden", "true");
@@ -85,14 +107,18 @@ function usageLoadError(hadFigures) {
       track.append(fill);
       const words = document.createElement("span");
       words.className = "usage-day-words";
-      words.textContent = usagePlural(day.words, "word", "words");
+      words.textContent = i18n.t("usage.dayWords", { count: Math.round(day.words) });
       li.append(date, track, words);
       return li;
     });
     list.replaceChildren(...rows);
   }
 
+  /** @type {IpcUsageSummary | null} */
+  let lastSummary = null;
+  /** @param {IpcUsageSummary} summary */
   function render(summary) {
+    lastSummary = summary;
     const view = usageView(summary);
     el("usage-empty").hidden = !view.empty;
     el("usage-readonly").hidden = !view.readOnly;
@@ -119,7 +145,7 @@ function usageLoadError(hadFigures) {
     try {
       res = await earheart.invoke("usage:get");
     } catch (err) {
-      res = { ok: false, error: err?.message || String(err) };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     if (ticket !== refreshing) return;
     const status = el("usage-load-status");
@@ -140,18 +166,18 @@ function usageLoadError(hadFigures) {
 
   el("usage-enabled").addEventListener("change", syncOffHint);
   el("usage-reset").addEventListener("click", async () => {
-    const question = "Reset usage statistics? Counts start again from today. Transcripts and History are not affected.";
-    if (!(await confirmDialog(question, { confirmLabel: "Reset", danger: true }))) return;
+    const question = i18n.t("usage.resetQuestion");
+    if (!(await confirmDialog(question, { confirmLabel: i18n.t("usage.resetConfirm"), danger: true }))) return;
     const status = el("usage-reset-status");
     status.textContent = ""; // emptied first, so a repeat failure is announced again
     let res;
     try {
       res = await earheart.invoke("usage:reset");
     } catch (err) {
-      res = { ok: false, error: err?.message || String(err) };
+      res = { ok: false, error: i18n.errorText(err) };
     }
     status.hidden = res?.ok !== false;
-    if (!status.hidden) status.textContent = `Could not reset: ${res.error}`;
+    if (!status.hidden) status.textContent = i18n.t("usage.resetFailed", { error: res.error });
     refresh();
   });
 
@@ -161,6 +187,10 @@ function usageLoadError(hadFigures) {
   earheart.on("settings:changed", () => {
     refresh();
     syncOffHint();
+  });
+  // A language change re-renders the figures already on screen.
+  i18n.onChange(() => {
+    if (lastSummary) render(lastSummary);
   });
   refresh();
 })();

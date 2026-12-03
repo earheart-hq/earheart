@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src blob:"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title data-i18n="window.settings.title">Earheart</title>
     <link rel="stylesheet" href="tokens.css" />
@@ -21,44 +21,46 @@
       <!-- Changes apply as they are made; this line says what happened to the
            last one (Saving…, Saved, or why it wasn't). -->
       <p id="save-status" class="status save-line" role="status" aria-live="polite"></p>
+      <!-- Shown after a refused save: sends the form again as it is. -->
+      <button type="button" id="save-retry" class="ghost" hidden data-i18n="rt.retry">Retry</button>
       <p id="commands-status" class="status" role="status"></p>
-      <button id="commands" class="ghost">Commands… <span id="commands-shortcut"></span></button>
+      <button type="button" id="commands" class="ghost"><span data-i18n="tray.commands">Commands…</span> <span id="commands-shortcut"></span></button>
     </header>
 
     <div class="deck">
       <div class="rail">
         <div class="rail-search">
           <svg class="rail-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-          <label for="settings-search" class="sr-only">Search settings</label>
+          <label for="settings-search" class="sr-only" data-i18n="settings.searchPlaceholder">Search settings</label>
           <input type="search" id="settings-search" placeholder="Search settings" data-i18n-attr="placeholder:settings.searchPlaceholder" maxlength="80" autocomplete="off" spellcheck="false" aria-controls="settings-pages" aria-describedby="settings-search-result" />
         </div>
         <nav id="tabs" aria-label="Settings sections" data-i18n-attr="aria-label:settings.tabsAriaLabel">
-          <button class="tab active" id="tabbtn-dictation" data-tab="dictation" aria-current="page">
+          <button type="button" class="tab active" id="tabbtn-dictation" data-tab="dictation" aria-current="page">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></svg>
             <span class="tab-label" data-i18n="settings.page.dictation">Dictation</span>
             <span class="tab-count" aria-hidden="true"></span>
           </button>
-          <button class="tab" data-tab="sound">
+          <button type="button" class="tab" data-tab="sound">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.4 18.4a9 9 0 0 0 0-12.8"></path></svg>
             <span class="tab-label" data-i18n="settings.page.sound">Microphone &amp; sound</span>
             <span class="tab-count" aria-hidden="true"></span>
           </button>
-          <button class="tab" data-tab="models">
+          <button type="button" class="tab" data-tab="models">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"></rect><rect width="6" height="6" x="9" y="9" rx="1"></rect><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"></path></svg>
             <span class="tab-label" data-i18n="settings.page.models">Models</span>
             <span class="tab-count" aria-hidden="true"></span>
           </button>
-          <button class="tab" data-tab="words">
+          <button type="button" class="tab" data-tab="words">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
             <span class="tab-label" data-i18n="settings.page.words">Words</span>
             <span class="tab-count" aria-hidden="true"></span>
           </button>
-          <button class="tab" data-tab="activity">
+          <button type="button" class="tab" data-tab="activity">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
             <span class="tab-label" data-i18n="settings.page.activity">Activity</span>
             <span class="tab-count" aria-hidden="true"></span>
           </button>
-          <button class="tab" data-tab="system">
+          <button type="button" class="tab" data-tab="system">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="tab-icon" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
             <span class="tab-label" data-i18n="settings.page.system">System</span>
             <span class="tab-count" aria-hidden="true"></span>
@@ -69,10 +71,10 @@
       <main id="settings-pages">
       <div id="wizard-banner" class="banner" hidden>
         <span>
-          <strong id="wizard-banner-title">You're set.</strong> <span id="wizard-saved-message"></span>
+          <strong id="wizard-banner-title" data-i18n="settings.wizardBannerSet">You're set.</strong> <span id="wizard-saved-message"></span>
           <span id="wizard-cleanup-progress" class="hint"></span>
         </span>
-        <button id="wizard-banner-dismiss" class="ghost" data-i18n="settings.wizardBannerDismiss">Dismiss</button>
+        <button type="button" id="wizard-banner-dismiss" class="ghost" data-i18n="settings.wizardBannerDismiss">Dismiss</button>
       </div>
 
       <p id="settings-search-result" class="search-result" role="status" aria-live="polite"></p>
@@ -87,42 +89,41 @@
           <p class="page-summary" data-i18n="settings.page.dictationSummary">How you start a dictation and where the words go.</p>
         </div>
 
-        <section class="group" aria-label="Essentials">
+        <section class="group" aria-label="Essentials" data-i18n-attr="aria-label:settings.essentials">
           <div class="card list">
             <div class="field inline" data-keywords="shortcut key record start stop">
               <div class="setting-text">
                 <label for="hotkey" data-i18n="settings.globalHotkey">Global hotkey</label>
                 <p class="hint">
-                  Press to start dictating, again to stop and transcribe.
-                  <span data-os="wayland" hidden>On Wayland, bind a system shortcut to
-                  <code>earheart --toggle</code>.</span>
+                  <span data-i18n="settings.hotkeyHint">Press to start dictating, again to stop and transcribe.</span>
+                  <span data-os="wayland" hidden><span data-i18n="settings.waylandShortcutsHint">On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to</span> <code>earheart --toggle</code>.</span>
                 </p>
               </div>
               <div class="row control">
                 <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:settings.hotkeyPlaceholder" />
-                <button id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
+                <button type="button" id="hotkey-clear" class="ghost" data-i18n="settings.hotkeyClear">Reset</button>
               </div>
               <p id="hotkey-status" class="status" aria-live="polite"></p>
             </div>
 
             <div class="field inline" data-keywords="double tap hands-free shortcut">
               <div class="setting-text">
-                <label for="activation-mode">Hotkey activation</label>
+                <label for="activation-mode" data-i18n="settings.activationMode">Hotkey activation</label>
                 <p class="hint">
-                  Two quick presses start hands-free dictation; one press stops it.
-                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --tap</code>.</span>
+                  <span data-i18n="settings.activationHint">Two quick presses start hands-free dictation; one press stops it.</span>
+                  <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --tap</code>.</span>
                 </p>
               </div>
               <select id="activation-mode" class="control">
-                <option value="toggle">Press once to start</option>
-                <option value="double-tap">Double-tap to start</option>
+                <option value="toggle" data-i18n="settings.activationToggle">Press once to start</option>
+                <option value="double-tap" data-i18n="settings.activationDoubleTap">Double-tap to start</option>
               </select>
             </div>
 
             <div class="field inline" id="double-tap-window-field" data-keywords="double tap timing">
               <div class="setting-text">
-                <label for="double-tap-window">Double-tap window (ms)</label>
-                <p class="hint">Longest gap between the two taps, 250–1000. Raise it if double taps are missed.</p>
+                <label for="double-tap-window" data-i18n="settings.doubleTapWindow">Double-tap window (ms)</label>
+                <p class="hint" data-i18n="settings.doubleTapWindowHint">Longest gap between the two taps, 250–1000. Raise it if double taps are missed.</p>
               </div>
               <input id="double-tap-window" class="control narrow" type="number" min="250" max="1000" step="50" />
             </div>
@@ -161,8 +162,8 @@
 
             <label class="toggle" data-keywords="enter return key stop">
               <span class="toggle-text">
-                <span class="t">Press Enter to stop and paste</span>
-                <span class="d">Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.</span>
+                <span class="t" data-i18n="settings.enterToStop">Press Enter to stop and paste</span>
+                <span class="d" data-i18n="settings.enterToStopHint">Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.</span>
               </span>
               <input type="checkbox" id="enter-to-stop" class="switch" role="switch" />
             </label>
@@ -184,12 +185,12 @@
           <div class="card list">
             <div class="field inline" data-keywords="accessibility automation macos permission paste">
               <div class="setting-text">
-                <span class="field-label">Accessibility and Automation</span>
+                <span class="field-label" data-i18n="settings.accessibilityAndAutomation">Accessibility and Automation</span>
                 <p class="hint" data-i18n="settings.autopasteTypesIntoTheFocused">
                   Auto-paste needs the Accessibility and Automation permissions. If pasting stopped working, click to check both and open the System Settings pane that needs attention.
                 </p>
               </div>
-              <button id="accessibility-fix" class="ghost control">Fix auto-paste permission…</button>
+              <button type="button" id="accessibility-fix" class="ghost control" data-i18n="settings.accessibilityFix">Fix auto-paste permission…</button>
               <p id="accessibility-status" class="status" aria-live="polite"></p>
             </div>
           </div>
@@ -202,13 +203,13 @@
               <div class="setting-text">
                 <label for="pause-hotkey" data-i18n="settings.pauseHotkey">Pause hotkey</label>
                 <p class="hint">
-                  Pauses and resumes the take without ending it.
-                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --pause</code>.</span>
+                  <span data-i18n="settings.pauseHotkeyHint">Pauses and resumes the take without ending it.</span>
+                  <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --pause</code>.</span>
                 </p>
               </div>
               <div class="row control">
                 <input id="pause-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
-                <button id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
+                <button type="button" id="pause-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
               </div>
               <p id="pause-hotkey-status" class="status" aria-live="polite"></p>
             </div>
@@ -217,13 +218,13 @@
               <div class="setting-text">
                 <label for="discard-hotkey" data-i18n="settings.discardHotkey">Discard hotkey</label>
                 <p class="hint">
-                  Throws away the dictation in progress.
-                  <span data-os="wayland" hidden>On Wayland, bind <code>earheart --discard</code>.</span>
+                  <span data-i18n="settings.discardHotkeyHint">Throws away the dictation in progress.</span>
+                  <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --discard</code>.</span>
                 </p>
               </div>
               <div class="row control">
                 <input id="discard-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.discardHotkeyPlaceholder" />
-                <button id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
+                <button type="button" id="discard-hotkey-clear" class="ghost" data-i18n="settings.discardHotkeyClear">Clear</button>
               </div>
               <p id="discard-hotkey-status" class="status" aria-live="polite"></p>
             </div>
@@ -231,23 +232,23 @@
             <div class="field inline" data-keywords="shortcut key fix spelling correction">
               <div class="setting-text">
                 <label for="correct-hotkey" data-i18n="settings.correctLastTranscriptHotkey">Correct last transcript hotkey</label>
-                <p class="hint">Opens your last transcript to fix a spelling and remember it. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --correct-last</code>.</span></p>
+                <p class="hint"><span data-i18n="settings.correctHotkeyHint">Opens your last transcript to fix a spelling and remember it.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --correct-last</code>.</span></p>
               </div>
               <div class="row control">
                 <input id="correct-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.correctHotkeyPlaceholder" />
-                <button id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
+                <button type="button" id="correct-hotkey-clear" class="ghost" data-i18n="settings.correctHotkeyClear">Clear</button>
               </div>
               <p id="correct-hotkey-status" class="status" aria-live="polite"></p>
             </div>
 
             <div class="field inline" data-keywords="shortcut key palette navigation">
               <div class="setting-text">
-                <label for="palette-hotkey">Commands hotkey</label>
-                <p class="hint">Opens navigation, actions and saved dictations. <span data-os="wayland" hidden>On Wayland, bind <code>earheart --palette</code>.</span></p>
+                <label for="palette-hotkey" data-i18n="settings.paletteHotkey">Commands hotkey</label>
+                <p class="hint"><span data-i18n="settings.paletteHotkeyHint">Opens navigation, actions and saved dictations.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --palette</code>.</span></p>
               </div>
               <div class="row control">
-                <input id="palette-hotkey" readonly placeholder="Not set — click to set" />
-                <button id="palette-hotkey-clear" class="ghost">Clear</button>
+                <input id="palette-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
+                <button type="button" id="palette-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
               </div>
               <p id="palette-hotkey-status" class="status" aria-live="polite"></p>
             </div>
@@ -256,45 +257,50 @@
 
         <section class="group" id="group-commands" aria-labelledby="commands-title">
           <h3 class="group-title" data-i18n="settings.voiceCommands" id="commands-title">Voice commands</h3>
-          <p class="group-desc">
+          <p class="group-desc" data-i18n="settings.voiceCommandsHint">
             Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.
           </p>
           <div class="card list">
             <div class="field inline" data-keywords="shortcut key rewrite write">
               <div class="setting-text">
-                <label for="commands-hotkey">Voice command hotkey</label>
-                <p class="hint"><span data-os="darwin" hidden>Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden>Also in the tray icon's menu.</span> <span data-os="wayland" hidden>On Wayland, bind <code>earheart --command</code>.</span></p>
+                <label for="commands-hotkey" data-i18n="settings.commandsHotkey">Voice command hotkey</label>
+                <p class="hint"><span data-os="darwin" hidden data-i18n="settings.commandsInMenuBar">Also in the menu bar icon's menu.</span><span data-os="not-darwin" hidden data-i18n="settings.commandsInTray">Also in the tray icon's menu.</span> <span data-os="wayland" hidden><span data-i18n="settings.waylandBind">On Wayland, bind</span> <code>earheart --command</code>.</span></p>
               </div>
               <div class="row control">
-                <input id="commands-hotkey" readonly placeholder="Not set — click to set" />
-                <button id="commands-hotkey-clear" class="ghost">Clear</button>
+                <input id="commands-hotkey" readonly placeholder="Not set — click to set" data-i18n-attr="placeholder:settings.pauseHotkeyPlaceholder" />
+                <button type="button" id="commands-hotkey-clear" class="ghost" data-i18n="settings.pauseHotkeyClear">Clear</button>
               </div>
               <p id="commands-hotkey-status" class="status" aria-live="polite"></p>
             </div>
             <div class="field" data-keywords="llm model remote openai ollama">
-              <label for="commands-engine">Writing model</label>
+              <label for="commands-engine" data-i18n="settings.commandsEngine">Writing model</label>
               <select id="commands-engine">
-                <option value="builtin">On this computer (uses the Cleanup model)</option>
-                <option value="remote">A remote service I name here</option>
+                <option value="builtin" data-i18n="settings.commandsEngineBuiltin">On this computer (uses the Cleanup model)</option>
+                <option value="remote" data-i18n="settings.commandsEngineRemote">A remote service I name here</option>
               </select>
               <p id="commands-engine-hint" class="hint"></p>
             </div>
             <div id="commands-remote" hidden>
               <p class="field notice">
-                <strong>Your selected text and what you say are sent to this service</strong>, for voice commands only.
+                <strong data-i18n="settings.commandsRemoteSent">Your selected text and what you say are sent to this service</strong><span data-i18n="settings.commandsRemoteOnly">, for voice commands only.</span>
               </p>
               <div class="field">
-                <label for="commands-url">Base URL</label>
+                <label for="commands-url" data-i18n="settings.baseUrl">Base URL</label>
                 <input id="commands-url" placeholder="https://api.example.com/v1" />
+                <p id="commands-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
               </div>
               <div class="field">
-                <label for="commands-key">API key <span class="muted">(optional for local servers)</span></label>
+                <label for="commands-key"><span data-i18n="settings.apiKey">API key</span> <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
                 <input id="commands-key" type="password" autocomplete="off" />
+                <input id="commands-key-clear" type="hidden" value="" />
+                <div class="row" id="commands-key-saved" hidden>
+                  <button id="commands-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+                </div>
                 <p id="commands-key-storage" class="hint" aria-live="polite"></p>
               </div>
               <div class="field">
-                <label for="commands-model">Model</label>
-                <input id="commands-model" placeholder="llama3.2" />
+                <label for="commands-model" data-i18n="settings.model">Model</label>
+                <input id="commands-model" placeholder="llama3.2" data-i18n-attr="placeholder:settings.cleanupModelPlaceholder" />
               </div>
             </div>
             <label class="toggle" data-keywords="apply replace selection">
@@ -310,12 +316,12 @@
 
         <details class="more" id="dictation-more">
           <summary data-i18n="settings.moreOptions">More options</summary>
-          <section class="group" aria-label="Limits">
+          <section class="group" aria-label="Limits" data-i18n-attr="aria-label:settings.limits">
             <div class="card list">
               <div class="field inline" data-keywords="max length limit cap seconds">
                 <div class="setting-text">
                   <label for="max-seconds" data-i18n="settings.maxDictationLengthS">Max dictation length (s)</label>
-                  <p class="hint">At the cap, the dictation stops and transcribes; nothing is lost. 10–3600 seconds.</p>
+                  <p class="hint" data-i18n="settings.maxSecondsHint">At the cap, the dictation stops and transcribes; nothing is lost. 10–3600 seconds.</p>
                 </div>
                 <input id="max-seconds" class="control narrow" type="number" min="10" max="3600" step="10" />
               </div>
@@ -339,30 +345,30 @@
           <div class="card list">
             <div class="field inline" data-keywords="input device mic automatic">
               <div class="setting-text">
-                <label for="mic-mode">How to choose</label>
-                <p class="hint">Automatic uses the system default if it is allowed below, otherwise the first allowed microphone.</p>
+                <label for="mic-mode" data-i18n="settings.micMode">How to choose</label>
+                <p class="hint" data-i18n="settings.micModeHint">Automatic uses the system default if it is allowed below, otherwise the first allowed microphone.</p>
               </div>
               <select id="mic-mode" class="control">
-                <option value="manual">Use the microphone below</option>
-                <option value="auto">Choose automatically</option>
+                <option value="manual" data-i18n="settings.micModeManual">Use the microphone below</option>
+                <option value="auto" data-i18n="settings.micModeAuto">Choose automatically</option>
               </select>
             </div>
             <div id="mic-auto-options" hidden>
               <label class="toggle" data-keywords="bluetooth headset airpods">
                 <span class="toggle-text">
-                  <span class="t">Allow Bluetooth microphones</span>
-                  <span class="d">Off keeps headsets out of automatic selection, so their playback quality stays high.</span>
+                  <span class="t" data-i18n="settings.micBluetooth">Allow Bluetooth microphones</span>
+                  <span class="d" data-i18n="settings.micBluetoothHint">Off keeps headsets out of automatic selection, so their playback quality stays high.</span>
                 </span>
                 <input type="checkbox" id="mic-bluetooth" class="switch" role="switch" />
               </label>
               <label class="toggle" data-keywords="virtual loopback routing">
                 <span class="toggle-text">
-                  <span class="t">Allow virtual microphones</span>
-                  <span class="d">Loopbacks and audio-routing devices.</span>
+                  <span class="t" data-i18n="settings.micVirtual">Allow virtual microphones</span>
+                  <span class="d" data-i18n="settings.micVirtualHint">Loopbacks and audio-routing devices.</span>
                 </span>
                 <input type="checkbox" id="mic-virtual" class="switch" role="switch" />
               </label>
-              <p id="mic-class-hint" class="field hint" aria-live="polite" hidden>
+              <p id="mic-class-hint" class="field hint" aria-live="polite" hidden data-i18n="settings.micClassHint">
                 This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.
               </p>
               <p id="mic-auto-status" class="hint mic-auto-status" aria-live="polite"></p>
@@ -370,7 +376,7 @@
             <div class="field inline" data-keywords="input device mic">
               <div class="setting-text">
                 <label for="mic-device" data-i18n="settings.microphone2">Microphone</label>
-                <p class="hint">Used when the choice above is this microphone. System default follows your OS.</p>
+                <p class="hint" data-i18n="settings.micDeviceHint">Used when the choice above is this microphone. System default follows your OS.</p>
                 <p id="mic-device-status" class="hint" aria-live="polite"></p>
               </div>
               <select id="mic-device" class="control">
@@ -415,7 +421,7 @@
             <div class="field inline" data-keywords="duck ducking volume level">
               <div class="setting-text">
                 <label for="duck-level" data-i18n="settings.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
-                <p id="duck-status" class="hint" aria-live="polite">Checking this system's volume controls…</p>
+                <p id="duck-status" class="hint" aria-live="polite" data-i18n="settings.duckChecking">Checking this system's volume controls…</p>
               </div>
               <input id="duck-level" class="control narrow" type="number" min="0" max="80" step="5" />
             </div>
@@ -441,11 +447,11 @@
               <div class="segmented" role="radiogroup" aria-labelledby="stt-engine-title">
                 <label>
                   <input type="radio" name="stt-engine" value="builtin" />
-                  On this computer
+                  <span data-i18n="settings.engineBuiltin">On this computer</span>
                 </label>
                 <label>
                   <input type="radio" name="stt-engine" value="external" />
-                  OpenAI-compatible
+                  <span data-i18n="settings.engineExternal">OpenAI-compatible</span>
                 </label>
               </div>
               <!-- One live region per card, wrapping both states: the pill is swapped
@@ -456,11 +462,11 @@
               <div class="state-badge-slot" aria-live="polite">
                 <div class="state-badge state-badge-private" id="stt-engine-state-builtin">
                   <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                  Runs on this device — your audio never leaves it
+                  <span data-i18n="settings.sttBuiltinBadge">Runs on this device — your audio never leaves it</span>
                 </div>
                 <div class="state-badge state-badge-external" id="stt-engine-state-external" hidden>
                   <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><line x1="21" y1="3" x2="10" y2="14"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
-                  Sends audio to the endpoint below
+                  <span data-i18n="settings.sttExternalBadge">Sends audio to the endpoint below</span>
                 </div>
               </div>
               <p class="hint" data-i18n="settings.builtinRunsNvidiaParakeetPrivately">
@@ -478,7 +484,7 @@
               <details class="fold" data-keywords="hugging face huggingface custom import sherpa onnx">
                 <summary data-i18n="settings.addAModelFromHugging">Add a model from Hugging Face</summary>
                 <div class="field">
-                  <label for="stt-hf-url" class="sr-only">Hugging Face model</label>
+                  <label for="stt-hf-url" class="sr-only" data-i18n="settings.hfModel">Hugging Face model</label>
                   <input id="stt-hf-url"
                     placeholder="csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2" data-i18n-attr="placeholder:settings.sttHfUrlPlaceholder" />
                   <div class="row">
@@ -491,8 +497,8 @@
                     <button id="stt-hf-add" type="button" data-i18n="settings.sttHfAdd">Add</button>
                   </div>
                   <p class="hint">
-                    A Hugging Face URL or owner/model of a sherpa-onnx transducer or Whisper export, such as
-                    <code>csukuangfj/sherpa-onnx-whisper-turbo</code>. Downloads are verified when Hugging Face publishes a checksum.
+                    <span data-i18n="settings.sttHfHint">A Hugging Face URL or owner/model of a sherpa-onnx transducer or Whisper export, such as</span>
+                    <code>csukuangfj/sherpa-onnx-whisper-turbo</code><span data-i18n="settings.sttHfHintEnd">. Downloads are verified when Hugging Face publishes a checksum.</span>
                   </p>
                 </div>
               </details>
@@ -502,11 +508,16 @@
               <div class="field" data-keywords="endpoint url server api">
                 <label for="stt-url" data-i18n="settings.baseUrl">Base URL</label>
                 <input id="stt-url" placeholder="http://127.0.0.1:8484/v1" data-i18n-attr="placeholder:settings.sttUrlPlaceholder" />
-                <p class="hint">The app calls <code>{base URL}/audio/transcriptions</code>.</p>
+                <p class="hint"><span data-i18n="settings.appCalls">The app calls</span> <code>{base URL}/audio/transcriptions</code>.</p>
+                <p id="stt-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
               </div>
               <div class="field" data-keywords="api key token secret">
-                <label for="stt-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
+                <label for="stt-key"><span data-i18n="settings.apiKey">API key</span> <span class="muted" data-i18n="settings.optionalForLocalServers">(optional for local servers)</span></label>
                 <input id="stt-key" type="password" autocomplete="off" />
+                <input id="stt-key-clear" type="hidden" value="" />
+                <div class="row" id="stt-key-saved" hidden>
+                  <button id="stt-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+                </div>
                 <p id="stt-key-storage" class="hint" aria-live="polite"></p>
               </div>
               <div class="field grid-2" data-keywords="speech model language">
@@ -516,7 +527,7 @@
                   <datalist id="stt-model-list"></datalist>
                 </div>
                 <div>
-                  <label for="stt-language">Language <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
+                  <label for="stt-language"><span data-i18n="settings.sttLanguage">Language</span> <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
                   <input id="stt-language" placeholder="auto" data-i18n-attr="placeholder:settings.sttLanguagePlaceholder" />
                 </div>
               </div>
@@ -526,7 +537,7 @@
                   <span id="stt-fetch-result" class="status" aria-live="polite"></span>
                 </div>
                 <div class="row">
-                  <button id="stt-test" data-i18n="settings.sttTest">Test connection</button>
+                  <button type="button" id="stt-test" data-i18n="settings.sttTest">Test connection</button>
                   <span id="stt-test-result" class="status" aria-live="polite"></span>
                 </div>
               </div>
@@ -553,11 +564,11 @@
                 <div class="segmented" role="radiogroup" aria-labelledby="cleanup-engine-title">
                   <label>
                     <input type="radio" name="cleanup-engine" value="builtin" />
-                    On this computer
+                    <span data-i18n="settings.engineBuiltin">On this computer</span>
                   </label>
                   <label>
                     <input type="radio" name="cleanup-engine" value="external" />
-                    OpenAI-compatible
+                    <span data-i18n="settings.engineExternal">OpenAI-compatible</span>
                   </label>
                 </div>
                 <!-- One live region per card, wrapping both states: the pill is swapped
@@ -568,11 +579,11 @@
                 <div class="state-badge-slot" aria-live="polite">
                   <div class="state-badge state-badge-private" id="cleanup-engine-state-builtin">
                     <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                    Runs on this device — your words never leave it
+                    <span data-i18n="settings.cleanupBuiltinBadge">Runs on this device — your words never leave it</span>
                   </div>
                   <div class="state-badge state-badge-external" id="cleanup-engine-state-external" hidden>
                     <svg class="state-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><line x1="21" y1="3" x2="10" y2="14"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
-                    Sends the transcript to the endpoint below
+                    <span data-i18n="settings.cleanupExternalBadge">Sends the transcript to the endpoint below</span>
                   </div>
                 </div>
                 <p class="hint" data-i18n="settings.builtinRunsAModelOn">
@@ -590,7 +601,7 @@
                 <details class="fold" id="cleanup-custom" data-keywords="hugging face huggingface custom import gguf">
                   <summary data-i18n="settings.addAModelFromHugging2">Add a model from Hugging Face</summary>
                   <div class="field">
-                    <label for="cleanup-hf-url" class="sr-only">Hugging Face model</label>
+                    <label for="cleanup-hf-url" class="sr-only" data-i18n="settings.hfModel">Hugging Face model</label>
                     <input id="cleanup-hf-url"
                       placeholder="unsloth/gemma-3-1b-it-GGUF" data-i18n-attr="placeholder:settings.cleanupHfUrlPlaceholder" />
                     <div class="row">
@@ -613,11 +624,16 @@
                 <div class="field" data-keywords="endpoint url server api">
                   <label for="cleanup-url" data-i18n="settings.baseUrl2">Base URL</label>
                   <input id="cleanup-url" placeholder="http://127.0.0.1:11434/v1" data-i18n-attr="placeholder:settings.cleanupUrlPlaceholder" />
-                  <p class="hint">The app calls <code>{base URL}/chat/completions</code>.</p>
+                  <p class="hint"><span data-i18n="settings.appCalls">The app calls</span> <code>{base URL}/chat/completions</code>.</p>
+                  <p id="cleanup-url-warning" class="hint err" data-i18n="settings.plainHttpWarning" hidden>This address uses plain http:// to another computer: the API key and everything sent to this service cross the network unencrypted. Use https:// unless you trust the network between you and the server.</p>
                 </div>
                 <div class="field" data-keywords="api key token secret">
-                  <label for="cleanup-key">API key <span class="muted" data-i18n="settings.optionalForLocalServers2">(optional for local servers)</span></label>
+                  <label for="cleanup-key"><span data-i18n="settings.apiKey">API key</span> <span class="muted" data-i18n="settings.optionalForLocalServers2">(optional for local servers)</span></label>
                   <input id="cleanup-key" type="password" autocomplete="off" />
+                  <input id="cleanup-key-clear" type="hidden" value="" />
+                  <div class="row" id="cleanup-key-saved" hidden>
+                    <button id="cleanup-key-remove" class="ghost" type="button" data-i18n="settings.removeSavedKey">Remove saved key</button>
+                  </div>
                   <p id="cleanup-key-storage" class="hint" aria-live="polite"></p>
                 </div>
                 <div class="field" data-keywords="cleanup model fetch">
@@ -631,7 +647,7 @@
                 </div>
                 <div class="field actions" data-keywords="test connection">
                   <div class="row" id="cleanup-test-row">
-                    <button id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
+                    <button type="button" id="cleanup-test" data-i18n="settings.cleanupTest">Test connection</button>
                     <span id="cleanup-test-result" class="status" aria-live="polite"></span>
                   </div>
                 </div>
@@ -657,7 +673,7 @@
             <div class="field inline" data-keywords="unload idle memory free ram">
               <div class="setting-text">
                 <label for="idle-unload" data-i18n="settings.unloadModelsAfterIdleMin">Unload models after idle (min)</label>
-                <p class="hint">Frees about 1.5 GB after this many idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.</p>
+                <p class="hint" data-i18n="settings.idleUnloadHint">Frees about 1.5 GB after this many idle minutes; the next dictation reloads them in a few seconds. 0 keeps them loaded.</p>
               </div>
               <input id="idle-unload" class="control narrow" type="number" min="0" max="240" step="1" />
             </div>
@@ -678,8 +694,8 @@
         </div>
 
         <div id="words-cleanup-off" class="banner" hidden>
-          <span>Cleanup is off, so style, dictionary and formatting are paused. Always replace and snippets still apply.</span>
-          <button id="words-cleanup-on" class="ghost" type="button">Turn on cleanup</button>
+          <span data-i18n="settings.wordsCleanupOff">Cleanup is off, so style, dictionary and formatting are paused. Always replace and snippets still apply.</span>
+          <button id="words-cleanup-on" class="ghost" type="button" data-i18n="settings.wordsCleanupOn">Turn on cleanup</button>
         </div>
 
         <section class="group cleanup-dependent" aria-labelledby="cleanup-style-title">
@@ -689,11 +705,11 @@
               <div class="segmented" role="radiogroup" aria-labelledby="cleanup-style-title">
                 <label>
                   <input type="radio" name="cleanup-style-mode" value="preset" />
-                  Preset
+                  <span data-i18n="settings.stylePreset">Preset</span>
                 </label>
                 <label>
                   <input type="radio" name="cleanup-style-mode" value="custom" />
-                  Custom values
+                  <span data-i18n="settings.styleCustom">Custom values</span>
                 </label>
               </div>
 
@@ -703,7 +719,7 @@
 
               <div id="cleanup-style-preset">
                 <input id="cleanup-style" type="range" min="0" max="2" step="1"
-                  aria-label="Cleanup style preset" />
+                  aria-label="Cleanup style preset" data-i18n-attr="aria-label:settings.cleanupStyleAriaLabel" />
                 <div class="row space-between" id="cleanup-style-labels">
                   <span class="muted" data-i18n="settings.closerToYourWords">Closer to your words</span>
                   <span class="muted" data-i18n="settings.morePolished">More polished</span>
@@ -713,11 +729,11 @@
 
               <div id="cleanup-style-custom">
                 <p class="hint">
-                  Higher temperature and <code>top-p</code> vary the wording more. <code>top-k</code> and <code>min-p</code> apply to the built-in engine only.
+                  <span data-i18n="settings.customHintHigher">Higher temperature and</span> <code>top-p</code> <span data-i18n="settings.customHintVary">vary the wording more.</span> <code>top-k</code> <span data-i18n="settings.customHintAnd">and</span> <code>min-p</code> <span data-i18n="settings.customHintBuiltinOnly">apply to the built-in engine only.</span>
                 </p>
                 <div class="grid-2" id="cleanup-custom-fields">
                   <div class="field">
-                    <label for="cleanup-temperature">Temperature <span class="muted">(0–2)</span></label>
+                    <label for="cleanup-temperature"><span data-i18n="settings.temperature">Temperature</span> <span class="muted">(0–2)</span></label>
                     <input id="cleanup-temperature" type="number" min="0" max="2" step="0.05" />
                     <p class="hint" data-i18n="settings.howMuchRandomnessEachWord">
                       0 always picks the most likely word; higher varies the wording. Cleanup works best at 0–0.4.
@@ -757,7 +773,7 @@
           <h3 class="group-title" id="dictionary-title" data-i18n="settings.dictionary">Dictionary</h3>
           <div class="card list">
             <div class="field" data-keywords="vocabulary terms names jargon spelling">
-              <label for="cleanup-dictionary">Preferred terms <span class="muted" data-i18n="settings.onePerLine">(one per line)</span></label>
+              <label for="cleanup-dictionary"><span data-i18n="settings.preferredTerms">Preferred terms</span> <span class="muted" data-i18n="settings.onePerLine">(one per line)</span></label>
               <textarea id="cleanup-dictionary" rows="5" spellcheck="false"
                 placeholder="Earheart&#10;sherpa-onnx&#10;Kubernetes" data-i18n-attr="placeholder:settings.cleanupDictionaryPlaceholder"></textarea>
               <p class="hint" data-i18n="settings.namesJargonAndProductTerms">
@@ -767,9 +783,9 @@
               <p id="cleanup-dictionary-error" class="status err" role="alert" hidden></p>
             </div>
             <div class="field" data-keywords="starter packs vocabulary">
-              <span class="field-label" id="vocab-packs-label">Starter packs</span>
+              <span class="field-label" id="vocab-packs-label" data-i18n="settings.starterPacks">Starter packs</span>
               <div id="vocab-packs" role="group" aria-labelledby="vocab-packs-label"></div>
-              <p class="hint">
+              <p class="hint" data-i18n="settings.starterPacksHint">
                 Curated term lists, added after your own. Turning a pack off removes only its words.
               </p>
             </div>
@@ -780,9 +796,9 @@
           <h3 class="group-title" id="aliases-title" data-i18n="settings.alwaysReplace">Always replace</h3>
           <div class="card list">
             <div class="field" data-keywords="alias replacement misheard heard spelling">
-              <label for="cleanup-aliases">Heard words → spelling <span class="muted" data-i18n="settings.oneTermPerLine">(one term per line)</span></label>
+              <label for="cleanup-aliases"><span data-i18n="settings.heardWords">Heard words → spelling</span> <span class="muted" data-i18n="settings.oneTermPerLine">(one term per line)</span></label>
               <textarea id="cleanup-aliases" rows="4" spellcheck="false" aria-describedby="cleanup-aliases-hint"
-                placeholder="air heart, ear heart -> Earheart&#10;cooper netties -> Kubernetes"></textarea>
+                placeholder="air heart, ear heart -> Earheart&#10;cooper netties -> Kubernetes" data-i18n-attr="placeholder:settings.cleanupAliasesPlaceholder"></textarea>
               <p id="cleanup-aliases-hint" class="hint" data-i18n="settings.cleanupAliasesHint">
                 Exact word replacements, applied to every dictation even with cleanup off. Code, paths and URLs are left alone.
               </p>
@@ -795,75 +811,73 @@
         <section class="group" id="group-snippets" aria-labelledby="snippets-title" data-keywords="snippet trigger phrase text expansion template">
           <div class="group-head">
             <h3 class="group-title" id="snippets-title" data-i18n="settings.snippets">Snippets</h3>
-            <button id="snippet-new" class="ghost" type="button">New snippet</button>
+            <button id="snippet-new" class="ghost" type="button" data-i18n="settings.snippetNew">New snippet</button>
           </div>
-          <p class="group-desc">
+          <p class="group-desc" data-i18n="settings.snippetsHint">
             Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.
           </p>
           <div class="card list snippets-card">
             <div class="field snippet-search">
-              <label for="snippet-search" class="sr-only">Search snippets</label>
-              <input type="search" id="snippet-search" placeholder="Search snippets" maxlength="200" autocomplete="off" spellcheck="false" />
+              <label for="snippet-search" class="sr-only" data-i18n="settings.snippetSearch">Search snippets</label>
+              <input type="search" id="snippet-search" placeholder="Search snippets" maxlength="200" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:settings.snippetSearch" />
             </div>
             <ul id="snippet-list"></ul>
             <p id="snippet-empty" class="field hint" role="status"></p>
             <p class="field snippet-foot"><span id="snippet-count" class="muted"></span></p>
           </div>
           <div class="card" id="snippet-editor" hidden>
-            <div class="card-title" id="snippet-editor-title">New snippet</div>
+            <div class="card-title" id="snippet-editor-title" data-i18n="settings.snippetNew">New snippet</div>
             <div class="field">
-              <label for="snippet-triggers">When I say <span class="muted">(one phrase per line)</span></label>
-              <textarea id="snippet-triggers" rows="2" spellcheck="false" placeholder="my address&#10;home address"></textarea>
+              <label for="snippet-triggers"><span data-i18n="settings.snippetTriggers">When I say</span> <span class="muted" data-i18n="settings.onePhrasePerLine">(one phrase per line)</span></label>
+              <textarea id="snippet-triggers" rows="2" spellcheck="false" placeholder="my address&#10;home address" data-i18n-attr="placeholder:settings.snippetTriggersPlaceholder"></textarea>
             </div>
             <div class="field">
-              <label for="snippet-content">Type this</label>
+              <label for="snippet-content" data-i18n="settings.snippetContent">Type this</label>
               <textarea id="snippet-content" rows="6" spellcheck="false" aria-describedby="snippet-content-hint"></textarea>
-              <div class="snippet-tags row" role="group" aria-label="Insert a tag">
+              <div class="snippet-tags row" role="group" aria-label="Insert a tag" data-i18n-attr="aria-label:settings.snippetTags">
                 <button type="button" class="ghost" data-snippet-tag="clipboard">{{clipboard}}</button>
                 <button type="button" class="ghost" data-snippet-tag="date">{{date}}</button>
                 <button type="button" class="ghost" data-snippet-tag="time">{{time}}</button>
                 <button type="button" class="ghost" data-snippet-tag="timezone">{{timezone}}</button>
               </div>
-              <p id="snippet-content-hint" class="hint">
+              <p id="snippet-content-hint" class="hint" data-i18n="settings.snippetTagsHint">
                 Tags insert the clipboard, date, time or time zone when you dictate. Anything else in double braces is refused.
               </p>
             </div>
             <div class="field">
-              <span class="label" id="snippet-preview-label">Preview</span>
+              <span class="label" id="snippet-preview-label" data-i18n="settings.snippetPreview">Preview</span>
               <pre id="snippet-preview" aria-labelledby="snippet-preview-label"></pre>
             </div>
             <p id="snippet-error" class="status err" role="alert" hidden></p>
             <div class="row space-between">
               <span class="row">
-                <button id="snippet-apply" class="primary" type="button">Add snippet</button>
-                <button id="snippet-cancel" class="ghost" type="button">Cancel</button>
+                <button id="snippet-apply" class="primary" type="button" data-i18n="settings.snippetAdd">Add snippet</button>
+                <button id="snippet-cancel" class="ghost" type="button" data-i18n="rt.cancel">Cancel</button>
               </span>
-              <button id="snippet-delete" class="ghost danger" type="button" hidden>Delete snippet</button>
+              <button id="snippet-delete" class="ghost danger" type="button" hidden data-i18n="settings.snippetDelete">Delete snippet</button>
             </div>
           </div>
         </section>
 
         <section class="group cleanup-dependent" aria-labelledby="formatting-title">
-          <h3 class="group-title" id="formatting-title">Formatting by destination</h3>
+          <h3 class="group-title" id="formatting-title" data-i18n="settings.formatting">Formatting by destination</h3>
           <div class="card list">
             <div class="field inline" data-keywords="capitalization punctuation format default">
               <div class="setting-text">
-                <label for="format-default">Default formatting</label>
+                <label for="format-default" data-i18n="settings.formatDefault">Default formatting</label>
               </div>
               <select id="format-default" class="control" aria-describedby="format-hint"></select>
             </div>
             <div class="field" data-keywords="rules app website per app destination">
-              <span class="field-label" id="format-rules-label">Rules</span>
+              <span class="field-label" id="format-rules-label" data-i18n="settings.formatRules">Rules</span>
               <div id="format-rules" role="list" aria-labelledby="format-rules-label"></div>
               <div class="row">
-                <button id="format-add" class="ghost" type="button">Add rule</button>
+                <button id="format-add" class="ghost" type="button" data-i18n="settings.formatAdd">Add rule</button>
               </div>
               <p id="format-hint" class="hint">
-                Capitalization and punctuation by destination.
-                <span data-os="darwin" hidden>A website rule (<code>github.com</code>) beats an app rule
-                (<code>com.apple.Terminal</code>), which beats the default. Websites are detected in Safari and
-                Chromium browsers; only the site name is read.</span>
-                <span data-os="not-darwin" hidden>Rules are detected on macOS only; on this computer the default
+                <span data-i18n="settings.formatHint">Capitalization and punctuation by destination.</span>
+                <span data-os="darwin" hidden><span data-i18n="settings.formatMacSite">A website rule (</span><code>github.com</code><span data-i18n="settings.formatMacApp">) beats an app rule (</span><code>com.apple.Terminal</code><span data-i18n="settings.formatMacEnd">), which beats the default. Websites are detected in Safari and Chromium browsers; only the site name is read.</span></span>
+                <span data-os="not-darwin" hidden data-i18n="settings.formatOtherOs">Rules are detected on macOS only; on this computer the default
                 always applies.</span>
               </p>
             </div>
@@ -882,8 +896,8 @@
                 </p>
                 <pre id="prompt-offer-diff" class="prompt-diff" tabindex="0" aria-label="Changes from your prompt to the new default" hidden data-i18n-attr="aria-label:settings.promptOfferDiffAriaLabel"></pre>
                 <div class="row">
-                  <button id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
-                  <button id="prompt-offer-keep" class="ghost">Keep mine</button>
+                  <button type="button" id="prompt-offer-use" class="ghost" data-i18n="settings.promptOfferUse">Use the new prompt</button>
+                  <button type="button" id="prompt-offer-keep" class="ghost" data-i18n="settings.promptOfferKeep">Keep mine</button>
                 </div>
                 <p id="prompt-offer-status" class="hint" role="status"></p>
               </div>
@@ -893,7 +907,7 @@
                   <p class="hint" data-i18n="settings.baseInstructionsSentWithEvery">
                     Sent with every transcript. Preset instructions and dictionary terms are added to it; Custom sends it as written.
                   </p>
-                  <button id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
+                  <button type="button" id="cleanup-prompt-reset" class="ghost" data-i18n="settings.cleanupPromptReset">Reset to default</button>
                 </div>
               </div>
             </div>
@@ -958,7 +972,7 @@
         <section class="group" id="group-recent" aria-labelledby="recent-title" data-keywords="recent transcriptions dictations search clear">
           <div class="group-head">
             <h3 class="group-title" id="recent-title" data-i18n="settings.recentTranscriptions">Recent transcriptions</h3>
-            <button id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
+            <button type="button" id="history-clear" class="ghost danger" data-i18n="settings.historyClear">Clear history</button>
           </div>
           <p id="history-clear-status" class="status err" role="alert" hidden></p>
           <div class="card list history-card">
@@ -999,7 +1013,7 @@
                 <div class="usage-stat"><dt data-i18n="settings.streak">Streak</dt><dd id="usage-streak">—</dd></div>
                 <div class="usage-stat"><dt data-i18n="settings.timeSavedEstimate">Time saved (estimate)</dt><dd id="usage-saved">—</dd></div>
               </dl>
-              <p id="usage-estimate-note" class="hint">Estimate: typing these words at <span id="usage-baseline">40</span> WPM, minus the time you spent speaking them. Not measured.</p>
+              <p id="usage-estimate-note" class="hint"><span data-i18n="settings.usageEstimateStart">Estimate: typing these words at</span> <span id="usage-baseline">40</span> <span data-i18n="settings.usageEstimateEnd">WPM, minus the time you spent speaking them. Not measured.</span></p>
             </div>
             <div class="field inline" data-keywords="typing speed wpm baseline">
               <div class="setting-text">
@@ -1030,7 +1044,7 @@
           <p class="page-summary" data-i18n="settings.page.systemSummary">Startup, appearance, language, updates and help.</p>
         </div>
 
-        <section class="group" aria-label="General">
+        <section class="group" aria-label="General" data-i18n-attr="aria-label:settings.general">
           <div class="card list">
             <label class="toggle" data-keywords="autostart login boot launch startup">
               <span class="toggle-text">
@@ -1087,15 +1101,15 @@
             <div class="field" data-keywords="updates install download version">
               <div class="dl-bar" id="update-bar" hidden><div class="dl-fill" id="update-fill"></div></div>
               <div class="row">
-                <button id="update-action" class="ghost">Check for updates</button>
-                <button id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
+                <button type="button" id="update-action" class="ghost" data-i18n="rt.checkForUpdates">Check for updates</button>
+                <button type="button" id="update-skip" class="ghost" hidden data-i18n="settings.updateSkip">Skip this version</button>
               </div>
               <span id="update-status" class="status" aria-live="polite"></span>
               <!-- Everything the update brings, version by version — the full list
                    the overlay prompt only has room to summarise. Filled from the
                    release notes published with each version. -->
               <div id="update-notes" hidden></div>
-              <p class="hint" id="update-hint">
+              <p class="hint" id="update-hint" data-i18n="settings.updateHint">
                 Updates are downloaded from the GitHub release and verified before installing.
               </p>
             </div>
@@ -1112,19 +1126,18 @@
                   Runs setup again from the start. Nothing changes until you finish.
                 </p>
               </div>
-              <button id="open-wizard" class="ghost control" data-i18n="settings.openWizard">Run the setup wizard again…</button>
+              <button type="button" id="open-wizard" class="ghost control" data-i18n="settings.openWizard">Run the setup wizard again…</button>
             </div>
             <div class="field inline" data-keywords="logs error report bug about version license">
               <div class="setting-text">
                 <span class="field-label" data-i18n="settings.about">About</span>
                 <p class="hint">
-                  Earheart <span id="version"></span> — private, hotkey-driven voice dictation.
-                  Free and open source (Apache 2.0).
+                  Earheart <span id="version"></span> <span data-i18n="settings.aboutTagline">— private, hotkey-driven voice dictation. Free and open source (Apache 2.0).</span>
                 </p>
                 <p class="hint" data-i18n="settings.errorsAreWrittenHereAttach">Errors are written here — attach it when reporting a problem.</p>
                 <p id="open-logs-result" class="status" aria-live="polite"></p>
               </div>
-              <button id="open-logs" class="ghost control" data-i18n="settings.openLogs">Open error log</button>
+              <button type="button" id="open-logs" class="ghost control" data-i18n="settings.openLogs">Open error log</button>
             </div>
           </div>
         </section>
@@ -1148,6 +1161,7 @@
     <script src="snippets.js"></script>
     <script src="prompt-diff.js"></script>
     <script src="settings-sync.js"></script>
+    <script src="url-safety.js"></script>
     <script src="permission-status.js"></script>
     <script src="model-progress.js"></script>
     <script src="model-save.js"></script>
@@ -1156,11 +1170,9 @@
     <script src="record-cues.js"></script>
     <script src="runtime-stats.js"></script>
     <script src="usage-stats.js"></script>
-    <script src="settings.js"></script>
-    <script src="settings/models.js"></script>
-    <script src="settings/history.js"></script>
-    <script src="settings/automation.js"></script>
-    <script src="settings/system.js"></script>
-    <script src="settings/init.js"></script>
+    <!-- The page itself: an ES module that imports its sections (settings/*.js)
+         and the shared form modules (forms/*.js). Deferred, so it runs after
+         the classic helpers above, whose globals it uses. -->
+    <script type="module" src="settings.js"></script>
   </body>
 </html>

@@ -8,13 +8,21 @@
 // from a stale value main has since replaced. The keys must match the `name`s
 // of SHARED_FIELDS in main/ipc.js — test/ipc-contract.test.js pins that, since
 // a key main doesn't know is skipped silently and the stale value wins.
+/** @typedef {{ term: string, heard: string[] }} SyncAlias settings.cleanup.aliases[] */
+/** @typedef {{ id: string, triggers: string[], content: string }} SyncSnippet settings.snippets[] */
+/** @typedef {IpcPayloadOf<IpcEventContract["settings:changed"]>} SyncChange */
+/** @param {IpcSettings} cfg */
 function sharedBaseline(cfg) {
   return {
     outputMode: displayedOutputMode(cfg.output),
     remind: cfg.updates?.remind !== false,
     dictionary: [...(cfg.cleanup?.dictionary || [])],
-    aliases: (cfg.cleanup?.aliases || []).map((r) => ({ term: r.term, heard: [...r.heard] })),
-    snippets: (cfg.snippets || []).map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content })),
+    aliases: (cfg.cleanup?.aliases || []).map(
+      /** @param {SyncAlias} r */ (r) => ({ term: r.term, heard: [...r.heard] })
+    ),
+    snippets: (cfg.snippets || []).map(
+      /** @param {SyncSnippet} r */ (r) => ({ id: r.id, triggers: [...r.triggers], content: r.content })
+    ),
     appearance: cfg.appearance,
     uiLanguage: cfg.uiLanguage,
   };
@@ -24,6 +32,10 @@ function sharedBaseline(cfg) {
 // clipboard" as paste mode with clipboard restore turned off; show those as
 // the explicit paste-copy mode. Mirrors effectiveOutputMode in
 // main/settings.js, which main compares the baseline against.
+/**
+ * @param {{ mode: string, restoreClipboard?: boolean }} output settings.output
+ * @returns {string}
+ */
 function displayedOutputMode(output) {
   return output.mode === "paste" && !output.restoreClipboard ? "paste-copy" : output.mode;
 }
@@ -31,7 +43,12 @@ function displayedOutputMode(output) {
 // Call `apply({ previous, current })` for every settings:changed. Changes that
 // arrive before the form has loaded its settings are queued, in order, until
 // the returned ready() runs at the end of the form's init.
+/**
+ * @param {(change: SyncChange) => void} apply
+ * @returns {() => void}
+ */
 function followSettingsChanges(apply) {
+  /** @type {SyncChange[] | null} */
   let queued = [];
   earheart.on("settings:changed", (change) => {
     if (queued) queued.push(change);
@@ -40,7 +57,8 @@ function followSettingsChanges(apply) {
   return function ready() {
     const pending = queued;
     queued = null;
-    for (const change of pending) apply(change);
+    // ready() runs once, at the end of init, so the queue is still there.
+    for (const change of /** @type {SyncChange[]} */ (pending)) apply(change);
   };
 }
 

@@ -1,6 +1,7 @@
 // Speech-to-text client. Speaks the OpenAI-compatible audio transcription
 // contract (`POST {baseUrl}/audio/transcriptions`, multipart form data), so it
-// works against the bundled Parakeet server, OpenAI, Groq, speaches, or any
+// works against the optional Parakeet server in stt-server/ (not bundled with
+// the app; run it yourself), OpenAI, Groq, speaches, or any
 // other compatible service — switching is just a base URL change.
 
 const { serviceUrl, authHeaders } = require("./service-url");
@@ -8,7 +9,7 @@ const { requestJson } = require("./transport-error");
 
 /**
  * @param {Buffer|ArrayBuffer} wav - WAV audio (16 kHz mono PCM16 expected)
- * @param {object} cfg - settings.stt slice
+ * @param {import("./service-url").ServiceConfig} cfg - settings.stt slice
  * @param {AbortSignal} [signal]
  * @returns {Promise<string>} transcribed text
  */

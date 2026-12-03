@@ -4,12 +4,15 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS } = require("../main/util/clean-budget");
+const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS, cleanBudgetMessage } = require("../main/util/clean-budget");
+const { cleanupTurnPrefix } = require("../main/util/cleanup-turn");
 const { createRequire } = require("node:module");
 
 function deferred() {
   let resolve;
-  const promise = new Promise((done) => { resolve = done; });
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 const drain = () => new Promise((resolve) => setImmediate(resolve));
@@ -17,12 +20,27 @@ const drain = () => new Promise((resolve) => setImmediate(resolve));
 // Options beyond the gates: `env` replaces the worker's process.env (CPU-only
 // by default, so the GPU attempt is skipped), `gpuFails` makes a model load on
 // a GPU-mode runtime throw, and `stopReason` is what generation reports.
+// `gpuFails` may be a function of the model path, to fail only some models;
+// `timers` replaces the worker's setInterval/clearInterval (its heartbeat).
 function worker({
-  loadGate, promptGate, promptStarted, preloadGate, preloadStarted,
-  env = { EARHEART_LLAMA_GPU: "off" }, gpuFails = false, stopReason = "eogToken",
-  contextFailsAbove = Infinity, trainContextSize, responseText,
+  loadGate,
+  promptGate,
+  promptStarted,
+  preloadGate,
+  preloadStarted,
+  env = { EARHEART_LLAMA_GPU: "off" },
+  gpuFails = false,
+  stopReason = "eogToken",
+  contextFailsAbove = Infinity,
+  trainContextSize,
+  responseText,
+  timers,
+  promptError,
 } = {}) {
   const events = [];
+  // Heartbeat message ids and runtime disposals, apart from the pinned `events`.
+  const heartbeats = [];
+  const runtimeEvents = [];
   // Kept apart from `events`, whose exact sequence the older tests pin.
   const contextEvents = [];
   const loadedModels = [];
@@ -34,8 +52,12 @@ function worker({
       // Normalized: the worker builds this object in its own vm realm.
       getLlamaCalls.push(JSON.parse(JSON.stringify(options)));
       const gpu = options?.gpu !== false;
+      const runtimeName = `runtime${getLlamaCalls.length}:${gpu ? "gpu" : "cpu"}`;
       return {
         gpu: gpu ? "cuda" : false,
+        async dispose() {
+          runtimeEvents.push(`dispose:${runtimeName}`);
+        },
         async getVramState() {
           return { total: 10 * 2 ** 30, used: 3 * 2 ** 30, free: 7 * 2 ** 30, unifiedSize: 0 };
         },
@@ -43,7 +65,7 @@ function worker({
           events.push(`load:${modelPath}`);
           if (loadGate) await loadGate.promise;
           if (modelPath === "bad") throw new Error("bad model");
-          if (gpu && gpuFails) throw new Error("out of VRAM");
+          if (gpu && (typeof gpuFails === "function" ? gpuFails(modelPath) : gpuFails)) throw new Error("out of VRAM");
           return {
             tokenize: (text) => text.split(/\s+/),
             trainContextSize,
@@ -66,18 +88,23 @@ function worker({
     },
     resolveChatWrapper: () => ({}),
     LlamaChatSession: class {
-      constructor({ contextSequence }) { this.modelPath = contextSequence.modelPath; }
+      constructor({ contextSequence }) {
+        this.modelPath = contextSequence.modelPath;
+      }
       resetChatHistory() {}
-      dispose() { events.push(`dispose-session:${this.modelPath}`); }
-      async promptWithMeta(text, { signal, maxTokens }) {
+      dispose() {
+        events.push(`dispose-session:${this.modelPath}`);
+      }
+      async promptWithMeta(_text, { signal, maxTokens }) {
         events.push(`prompt:${this.modelPath}`);
         promptOptions.push({ maxTokens });
         promptStarted?.resolve();
         if (promptGate) await promptGate.promise;
         if (signal.aborted) throw new Error("cleanup cancelled");
+        if (promptError) throw promptError;
         return { responseText: responseText ?? this.modelPath, stopReason };
       }
-      async preloadPrompt(text, { signal }) {
+      async preloadPrompt(_text, { signal }) {
         assert.equal(signal.aborted, false);
         events.push(`prime:${this.modelPath}`);
         preloadStarted?.resolve();
@@ -96,29 +123,39 @@ function worker({
   // that expression in the test copy, retaining every real handler and queue.
   const injected = source.replaceAll('import("node-llama-cpp")', "loadRuntime()");
   assert.notEqual(injected, source);
-  vm.runInNewContext(injected, {
-    require: createRequire(workerPath),
-    process: {
-      env,
-      platform: process.platform,
-      arch: process.arch,
-      parentPort: {
-        on: (event, fn) => { if (event === "message") onMessage = fn; },
-        postMessage(msg) {
-          if ("loadedModel" in msg) {
-            loadedModels.push(msg.loadedModel);
-          } else if (typeof msg.progress !== "number") {
-            pending.get(msg.id)(msg);
-            pending.delete(msg.id);
-          }
+  vm.runInNewContext(
+    injected,
+    {
+      require: createRequire(workerPath),
+      process: {
+        env,
+        platform: process.platform,
+        arch: process.arch,
+        parentPort: {
+          on: (event, fn) => {
+            if (event === "message") onMessage = fn;
+          },
+          postMessage(msg) {
+            if ("loadedModel" in msg) {
+              loadedModels.push(msg.loadedModel);
+            } else if (msg.heartbeat) {
+              heartbeats.push(msg.id);
+            } else if (typeof msg.progress !== "number") {
+              pending.get(msg.id)(msg);
+              pending.delete(msg.id);
+            }
+          },
         },
       },
+      console,
+      setInterval: timers ? timers.setInterval : setInterval,
+      clearInterval: timers ? timers.clearInterval : clearInterval,
+      AbortController,
+      Buffer,
+      loadRuntime: async () => runtime,
     },
-    console,
-    AbortController,
-    Buffer,
-    loadRuntime: async () => runtime,
-  }, { filename: workerPath });
+    { filename: workerPath }
+  );
   function send(type, args = {}) {
     const id = ++nextId;
     return new Promise((resolve) => {
@@ -126,7 +163,7 @@ function worker({
       onMessage({ data: { id, type, ...args } });
     });
   }
-  return { send, events, loadedModels, contextEvents, getLlamaCalls, promptOptions };
+  return { send, events, loadedModels, contextEvents, getLlamaCalls, promptOptions, heartbeats, runtimeEvents };
 }
 const model = (modelPath) => ({ modelPath, contextSize: 4096, cpuOnly: true });
 const turn = (modelPath) => ({ model: model(modelPath), transcript: "hello", systemPrompt: "rules" });
@@ -142,7 +179,11 @@ test("cleanup worker: model switches wait for active inference and each turn own
   const selectedA = w.send("clean", turn("A"));
   const second = w.send("clean", turn("B"));
   await drain();
-  assert.equal(w.events.some((event) => event.startsWith("dispose-")), false, w.events.join(","));
+  assert.equal(
+    w.events.some((event) => event.startsWith("dispose-")),
+    false,
+    w.events.join(",")
+  );
   promptGate.resolve();
   assert.equal((await first).result, "A");
   assert.equal((await loadB).ok, true);
@@ -174,9 +215,11 @@ test("cleanup worker: cancellation during cold load skips previews and permits f
   assert.equal((await preview).ok, false);
   assert.equal((await prime).ok, false);
   assert.equal((await final).result, "B");
-  assert.deepEqual(w.events.filter((event) => event.startsWith("prompt:")), ["prompt:B"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("prompt:")),
+    ["prompt:B"]
+  );
 });
-
 
 test("cleanup worker: a targeted abort during load leaves another caller's turn runnable", async () => {
   const loadGate = deferred();
@@ -188,7 +231,10 @@ test("cleanup worker: a targeted abort during load leaves another caller's turn 
   loadGate.resolve();
   assert.equal((await first).ok, false);
   assert.equal((await second).result, "B");
-  assert.deepEqual(w.events.filter((event) => event.startsWith("prompt:")), ["prompt:B"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("prompt:")),
+    ["prompt:B"]
+  );
 });
 
 test("cleanup worker: targeted cancellation reaches active generation and releases the queue", async () => {
@@ -204,7 +250,27 @@ test("cleanup worker: targeted cancellation reaches active generation and releas
   assert.equal(cancelled.ok, false);
   assert.match(cancelled.error, /cleanup cancelled/);
   assert.equal((await next).result, "B");
-  assert.deepEqual(w.events.filter((event) => event.startsWith("prompt:")), ["prompt:A", "prompt:B"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("prompt:")),
+    ["prompt:A", "prompt:B"]
+  );
+});
+
+test("cleanup worker: a cancelled op replies with a code and AbortError name, not just text", async () => {
+  const promptGate = deferred();
+  const promptStarted = deferred();
+  const w = worker({ promptGate, promptStarted });
+  const active = w.send("clean", { ...turn("A"), operationId: 7 });
+  await promptStarted.promise;
+  const queued = w.send("clean", { ...turn("B"), operationId: 8 });
+  await w.send("cancel-clean", { operationId: 8 });
+  promptGate.resolve();
+  assert.equal((await active).ok, true);
+  const cancelled = await queued;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.error, "cleanup cancelled", "the message stays as callers know it");
+  assert.equal(cancelled.code, "CLEANUP_CANCELLED");
+  assert.equal(cancelled.name, "AbortError");
 });
 
 test("cleanup worker: model switches wait for active prefill to finish", async () => {
@@ -241,7 +307,10 @@ test("cleanup worker: cancellation reaches active prefill and permits final clea
   assert.match(cancelled.error, /cleanup cancelled/);
   assert.equal((await final).result, "B");
   assert.equal(w.events.includes("primed:A"), false);
-  assert.deepEqual(w.events.filter((event) => event.startsWith("prompt:")), ["prompt:B"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("prompt:")),
+    ["prompt:B"]
+  );
 });
 
 test("cleanup worker: overlapping cold load-cleanup requests load the model once", async () => {
@@ -265,6 +334,21 @@ test("cleanup worker: a generation that hits its token cap is refused, not retur
   const reply = await w.send("clean", turn("A"));
   assert.equal(reply.ok, false);
   assert.equal(reply.error, CLEAN_RUNAWAY_MESSAGE);
+  assert.equal(reply.code, "CLEANUP_RUNAWAY");
+});
+
+// A runtime's own error may carry a `params` of anything (a function can't be
+// posted at all): only finite numbers cross, so the reply always goes out.
+test("cleanup worker: only the finite numbers of an error's params cross the process boundary", async () => {
+  const promptError = Object.assign(new Error("runtime failed"), {
+    params: { tokens: 12, handle: () => {}, label: "x", big: Infinity, nested: { a: 1 } },
+  });
+  const w = worker({ promptError });
+  const reply = await w.send("clean", turn("A"));
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error, "runtime failed");
+  assert.deepEqual({ ...reply.params }, { tokens: 12 }); // spread: the worker's vm realm
+  assert.doesNotThrow(() => structuredClone(reply), "the reply can be posted");
 });
 
 test("cleanup worker: a style's output ratio raises the generation cap, clamped at 2x", async () => {
@@ -274,12 +358,15 @@ test("cleanup worker: a style's output ratio raises the generation cap, clamped 
   for (const outputRatio of [undefined, 1, 2, 9]) {
     assert.equal((await w.send("clean", { ...turn("A"), transcript, outputRatio })).ok, true);
   }
-  assert.deepEqual(w.promptOptions.map((o) => o.maxTokens), [
-    10 + CLEAN_CONTEXT_SLACK_TOKENS,
-    10 + CLEAN_CONTEXT_SLACK_TOKENS,
-    20 + CLEAN_CONTEXT_SLACK_TOKENS,
-    20 + CLEAN_CONTEXT_SLACK_TOKENS,
-  ]);
+  assert.deepEqual(
+    w.promptOptions.map((o) => o.maxTokens),
+    [
+      10 + CLEAN_CONTEXT_SLACK_TOKENS,
+      10 + CLEAN_CONTEXT_SLACK_TOKENS,
+      20 + CLEAN_CONTEXT_SLACK_TOKENS,
+      20 + CLEAN_CONTEXT_SLACK_TOKENS,
+    ]
+  );
 });
 
 test("cleanup worker: a turn that can't fit the context is refused before generating", async () => {
@@ -288,7 +375,15 @@ test("cleanup worker: a turn that can't fit the context is refused before genera
   const reply = await w.send("clean", { model: tiny, transcript: "hello there", systemPrompt: "rules" });
   assert.equal(reply.ok, false);
   assert.match(reply.error, /too long/);
-  assert.equal(w.events.some((event) => event.startsWith("prompt:")), false, "nothing was generated");
+  // Coded, with the numbers its message shows, for error-text.js to key.
+  assert.equal(reply.code, "CLEANUP_TOO_LONG");
+  assert.equal(reply.params.available, 10);
+  assert.equal(reply.error, cleanBudgetMessage(reply.params.needed, reply.params.available));
+  assert.equal(
+    w.events.some((event) => event.startsWith("prompt:")),
+    false,
+    "nothing was generated"
+  );
 });
 
 test("cleanup worker: a GPU load failure retries once on a CPU-only runtime", async () => {
@@ -304,27 +399,59 @@ test("cleanup worker: a GPU load failure retries once on a CPU-only runtime", as
 
 // #297: the context is sized from the real instructions, not a fixed
 // allowance. The fake tokenizer counts whitespace-separated words, so a prompt
-// of N words is N tokens (plus the turn's own "Transcript:" label).
+// of N words is N tokens (plus the turn's own fence note and tags).
 const words = (count, word = "term") => Array.from({ length: count }, (_, i) => `${word}${i}`).join("\n");
 const budgeted = (modelPath) => ({ modelPath, contextSize: 4096, transcriptTokens: 203, cpuOnly: true });
+
+test("cleanup worker: a clean cancelled during its cold load stops before sizing the context", async () => {
+  // The load itself can't be interrupted, but growing the context for a turn
+  // nobody wants any more is wasted seconds (#427 audit 04 L7).
+  const loadGate = deferred();
+  const w = worker({ loadGate });
+  const reply = w.send("clean", { model: budgeted("A"), operationId: 3, transcript: "x", systemPrompt: words(6900) });
+  await drain();
+  await w.send("cancel-clean", { operationId: 3 });
+  loadGate.resolve();
+  const cancelled = await reply;
+  assert.equal(cancelled.code, "CLEANUP_CANCELLED");
+  assert.deepEqual(w.contextEvents, ["context:A:4096"], "no context grown for the cancelled turn");
+});
 
 test("cleanup worker: a token-dense dictionary grows the context instead of refusing a short turn", async () => {
   const w = worker();
   // ~6,900 instruction tokens: the issue's 256-term dictionary on Qwen3 4B.
-  const reply = await w.send("clean", { model: budgeted("A"), transcript: "Run the test suite.", systemPrompt: words(6900) });
+  const reply = await w.send("clean", {
+    model: budgeted("A"),
+    transcript: "Run the test suite.",
+    systemPrompt: words(6900),
+  });
   assert.equal(reply.ok, true, reply.error);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
-  assert.deepEqual(w.events.filter((event) => event.startsWith("load:")), ["load:A"], "the model is not reloaded");
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("load:")),
+    ["load:A"],
+    "the model is not reloaded"
+  );
 });
 
 test("cleanup worker: a long custom prompt past the memory ceiling is refused and names the instructions", async () => {
   const w = worker();
-  const reply = await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(20000, "rule") });
+  const reply = await w.send("clean", {
+    model: budgeted("A"),
+    transcript: "hello",
+    systemPrompt: words(20000, "rule"),
+  });
   assert.equal(reply.ok, false);
   assert.match(reply.error, /instructions and dictionary/);
   assert.match(reply.error, /Remove dictionary words or shorten the custom prompt/);
+  assert.equal(reply.code, "CLEANUP_INSTRUCTIONS_TOO_LONG");
+  assert.deepEqual(Object.keys(reply.params), ["needed", "available", "instructions"]);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:16384"], "never past the ceiling");
-  assert.equal(w.events.some((event) => event.startsWith("prompt:")), false, "nothing was generated");
+  assert.equal(
+    w.events.some((event) => event.startsWith("prompt:")),
+    false,
+    "nothing was generated"
+  );
 });
 
 test("cleanup worker: the context follows dictionary changes after the model is loaded", async () => {
@@ -336,7 +463,10 @@ test("cleanup worker: the context follows dictionary changes after the model is 
   assert.equal((await send("rules")).ok, true);
   // Grown once, kept while it still fits, back to main's size once it shrinks.
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192", "context:A:4096"]);
-  assert.deepEqual(w.events.filter((event) => event.startsWith("load:")), ["load:A"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("load:")),
+    ["load:A"]
+  );
 });
 
 test("cleanup worker: a context that can't grow refuses only a turn that doesn't fit, and isn't retried", async () => {
@@ -344,14 +474,24 @@ test("cleanup worker: a context that can't grow refuses only a turn that doesn't
   const big = await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(6900) });
   assert.equal(big.ok, false);
   assert.match(big.error, /instructions and dictionary/);
-  assert.equal(w.events.some((event) => event.startsWith("prompt:")), false, "nothing was generated");
+  assert.equal(
+    w.events.some((event) => event.startsWith("prompt:")),
+    false,
+    "nothing was generated"
+  );
   // The failed size isn't asked for again on the next dictation.
-  assert.equal((await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(6900) })).ok, false);
+  assert.equal(
+    (await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(6900) })).ok,
+    false
+  );
   // Main's size is restored, so the next ordinary turn runs without a reload.
   const small = await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: "rules" });
   assert.equal(small.ok, true, small.error);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192", "context:A:4096"]);
-  assert.deepEqual(w.events.filter((event) => event.startsWith("load:")), ["load:A"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("load:")),
+    ["load:A"]
+  );
 });
 
 test("cleanup worker: a failed grow still cleans a turn that fits main's size", async () => {
@@ -370,13 +510,20 @@ test("cleanup worker: a new floor for the same model rebuilds the context, not t
   const raised = { ...budgeted("A"), contextSize: 8192, transcriptTokens: 2025 };
   assert.equal((await w.send("clean", { model: raised, transcript: "hello", systemPrompt: "rules" })).ok, true);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
-  assert.deepEqual(w.events.filter((event) => event.startsWith("load:")), ["load:A"]);
+  assert.deepEqual(
+    w.events.filter((event) => event.startsWith("load:")),
+    ["load:A"]
+  );
 });
 
 test("cleanup worker: a prime sizes the context as the clean will, so the clean doesn't rebuild it", async () => {
   const w = worker();
   const systemPrompt = words(6900);
-  const primed = await w.send("prime-cleanup", { model: budgeted("A"), systemPrompt, text: `${systemPrompt}\n\nTranscript:\n` });
+  const primed = await w.send("prime-cleanup", {
+    model: budgeted("A"),
+    systemPrompt,
+    text: cleanupTurnPrefix(systemPrompt, ""),
+  });
   assert.equal(primed.ok, true, primed.error);
   // Already grown by the prime itself...
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
@@ -384,7 +531,10 @@ test("cleanup worker: a prime sizes the context as the clean will, so the clean 
   assert.equal((await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt })).ok, true);
   // ...so the clean neither rebuilds nor drops the primed session.
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
-  assert.deepEqual(w.events.slice(afterPrime).filter((event) => event.startsWith("dispose-")), []);
+  assert.deepEqual(
+    w.events.slice(afterPrime).filter((event) => event.startsWith("dispose-")),
+    []
+  );
 });
 
 test("cleanup worker: a 2x output ratio sizes the context for the doubled output, prime and clean alike", async () => {
@@ -396,7 +546,12 @@ test("cleanup worker: a 2x output ratio sizes the context for the doubled output
   const systemPrompt = words(1000);
   assert.equal((await w.send("clean", { model, transcript: "hello", systemPrompt })).ok, true);
   assert.deepEqual(w.contextEvents, ["context:A:4096"], "1x fits main's size");
-  const primed = await w.send("prime-cleanup", { model, systemPrompt, outputRatio: 2, text: `${systemPrompt}\n\nTranscript:\n` });
+  const primed = await w.send("prime-cleanup", {
+    model,
+    systemPrompt,
+    outputRatio: 2,
+    text: cleanupTurnPrefix(systemPrompt, ""),
+  });
   assert.equal(primed.ok, true, primed.error);
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
   assert.equal((await w.send("clean", { model, transcript: "hello", systemPrompt, outputRatio: 2 })).ok, true);
@@ -421,7 +576,10 @@ test("cleanup worker: the context never grows past the model's training context"
   assert.match(reply.error, /instructions and dictionary/);
   // 12000 rounds down to a doubling step, so the size stays one llama.cpp
   // keeps exactly and the next turn doesn't rebuild.
-  assert.equal((await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(9000) })).ok, false);
+  assert.equal(
+    (await w.send("clean", { model: budgeted("A"), transcript: "hello", systemPrompt: words(9000) })).ok,
+    false
+  );
   assert.deepEqual(w.contextEvents, ["context:A:4096", "context:A:8192"]);
 });
 
@@ -429,7 +587,12 @@ test("cleanup worker: the context never grows past the model's training context"
 
 const manyWords = (n) => Array.from({ length: n }, () => "w").join(" ");
 const command = (modelPath, over = {}) => ({
-  model: model(modelPath), operationId: 21, turn: "rules\n\nInstruction:\nshorten it\n\nResult:", maxTokens: 256, sampling: { temperature: 0.4 }, ...over,
+  model: model(modelPath),
+  operationId: 21,
+  turn: "rules\n\nInstruction:\nshorten it\n\nResult:",
+  maxTokens: 256,
+  sampling: { temperature: 0.4 },
+  ...over,
 });
 
 test("transform: preserves generated whitespace under its own output cap", async () => {
@@ -446,6 +609,7 @@ test("transform: hitting the output cap is an error, never a partial result", as
   const reply = await w.send("transform", command("A"));
   assert.equal(reply.ok, false);
   assert.match(reply.error, /length limit/);
+  assert.equal(reply.code, "TRANSFORM_TRUNCATED");
 });
 
 test("transform: an empty or whitespace-only reply is an error", async () => {
@@ -454,6 +618,7 @@ test("transform: an empty or whitespace-only reply is an error", async () => {
     const reply = await w.send("transform", command("A"));
     assert.equal(reply.ok, false);
     assert.match(reply.error, /returned no text/);
+    assert.equal(reply.code, "TRANSFORM_EMPTY");
   }
 });
 
@@ -505,7 +670,10 @@ test("memory reports a fully offloaded model and the GPU's memory", async () => 
   await w.send("load-cleanup", { ...model("A"), cpuOnly: false });
   const reply = await w.send("memory");
   assert.deepEqual(JSON.parse(JSON.stringify(reply.result)), {
-    backend: "cuda", gpuLayers: 35, totalLayers: 35, modelBytes: 2 * 2 ** 30,
+    backend: "cuda",
+    gpuLayers: 35,
+    totalLayers: 35,
+    modelBytes: 2 * 2 ** 30,
     vram: { used: 3 * 2 ** 30, total: 10 * 2 ** 30, unified: false },
   });
 });
@@ -529,4 +697,85 @@ test("memory answers while a cleanup generation is running", async () => {
   assert.equal(result.gpuLayers, 35);
   promptGate.resolve();
   assert.equal((await active).ok, true);
+});
+
+/* ---------------- heartbeat (silent phases) ---------------- */
+
+// Intervals the test fires by hand.
+function fakeTimers() {
+  const live = new Map();
+  let next = 1;
+  return {
+    live,
+    setInterval(fn, ms) {
+      const handle = { id: next++, ms, unref() {} };
+      live.set(handle.id, { fn, ms });
+      return handle;
+    },
+    clearInterval(handle) {
+      if (handle) live.delete(handle.id);
+    },
+    tick() {
+      for (const { fn } of [...live.values()]) fn();
+    },
+  };
+}
+
+test("cleanup worker: a request queued or loading sends heartbeats until it is answered", async () => {
+  // A cold load and a long prompt evaluation report no progress, and a clean
+  // queued behind another reports nothing at all; the host's silence deadline
+  // used to retire the worker mid-load.
+  const loadGate = deferred();
+  const timers = fakeTimers();
+  const w = worker({ loadGate, timers });
+  const loading = w.send("clean", turn("A"));
+  const queued = w.send("clean", turn("A"));
+  await drain();
+  assert.ok(
+    [...timers.live.values()].every(({ ms }) => ms > 0 && ms <= 30000),
+    "well inside the host's 180 s deadline"
+  );
+  timers.tick();
+  assert.deepEqual([...w.heartbeats].sort(), [1, 2]);
+  loadGate.resolve();
+  assert.equal((await loading).result, "A");
+  assert.equal((await queued).result, "A");
+  assert.equal(timers.live.size, 0, "no heartbeat outlives its request");
+  timers.tick();
+  assert.equal(w.heartbeats.length, 2);
+});
+
+test("cleanup worker: a failed request stops its heartbeat too", async () => {
+  const timers = fakeTimers();
+  const w = worker({ timers });
+  assert.equal((await w.send("clean", turn("bad"))).ok, false);
+  assert.equal(timers.live.size, 0);
+});
+
+/* ---------------- GPU fallback ---------------- */
+
+test("cleanup worker: a GPU that failed is disposed and not probed again for the next model", async () => {
+  const w = worker({ env: {}, gpuFails: true });
+  assert.equal((await w.send("load-cleanup", { modelPath: "A", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }]);
+  assert.deepEqual(w.runtimeEvents, ["dispose:runtime1:gpu"], "the failed GPU runtime is released");
+  // Another model: straight to the CPU runtime it already has.
+  assert.equal((await w.send("load-cleanup", { modelPath: "B", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }]);
+  assert.deepEqual(
+    w.events.filter((e) => e.startsWith("load:")),
+    ["load:A", "load:A", "load:B"]
+  );
+});
+
+test("cleanup worker: a model that fails on the CPU too doesn't pin the worker to the CPU", async () => {
+  // The failure was the model's, not the GPU's: the next model gets the GPU.
+  const w = worker({ env: {} });
+  assert.equal((await w.send("load-cleanup", { modelPath: "bad", contextSize: 4096, cpuOnly: false })).ok, false);
+  assert.equal((await w.send("load-cleanup", { modelPath: "A", contextSize: 4096, cpuOnly: false })).ok, true);
+  assert.deepEqual(w.getLlamaCalls, [{}, { gpu: false }, {}]);
+  assert.ok(w.runtimeEvents.includes("dispose:runtime1:gpu"));
+  assert.ok(w.runtimeEvents.includes("dispose:runtime2:cpu"), "the replaced CPU runtime is released");
+  const { result } = await w.send("memory");
+  assert.equal(result.backend, "cuda");
 });

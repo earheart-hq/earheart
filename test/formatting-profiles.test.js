@@ -19,13 +19,27 @@ test("normalizeHost reduces URLs and hosts to one comparable form", () => {
     "github.com.": "github.com",
     "  mail.example.com  ": "mail.example.com",
     "bücher.example": "xn--bcher-kva.example",
-    "localhost": "localhost",
+    localhost: "localhost",
   };
   for (const [input, want] of Object.entries(cases)) assert.strictEqual(fp.normalizeHost(input), want, input);
 });
 
 test("normalizeHost rejects anything that is not a plain host", () => {
-  for (const bad of ["", "   ", "*.github.com", "git hub.com", "[::1]", "a..b", "-bad.com", "github.com\\evil", "%67ithub.com", null, undefined, 42, "a".repeat(300) + ".com"]) {
+  for (const bad of [
+    "",
+    "   ",
+    "*.github.com",
+    "git hub.com",
+    "[::1]",
+    "a..b",
+    "-bad.com",
+    "github.com\\evil",
+    "%67ithub.com",
+    null,
+    undefined,
+    42,
+    `${"a".repeat(300)}.com`,
+  ]) {
     assert.strictEqual(fp.normalizeHost(bad), "", String(bad).slice(0, 20));
   }
 });
@@ -36,7 +50,16 @@ const app = (value, style, id = value) => ({ id, scope: { type: "app", value }, 
 
 test("lookalike domains never match a host rule", () => {
   const cfg = rules(host("github.com", "code-safe"));
-  for (const lookalike of ["notgithub.com", "github.com.evil.example", "evil-github.com", "gist.github.com", "github.co", "githubcom", "github.com.", "xn--gthub-bsa.com"]) {
+  for (const lookalike of [
+    "notgithub.com",
+    "github.com.evil.example",
+    "evil-github.com",
+    "gist.github.com",
+    "github.co",
+    "githubcom",
+    "github.com.",
+    "xn--gthub-bsa.com",
+  ]) {
     const got = fp.resolveFormatting(cfg, { host: lookalike });
     const expectMatch = lookalike === "github.com.";
     assert.strictEqual(got.source === "host", expectMatch, lookalike);
@@ -45,16 +68,23 @@ test("lookalike domains never match a host rule", () => {
 });
 
 test("precedence: host rule, then application rule, then default", () => {
-  const cfg = { defaultStyle: "chat", rules: [host("github.com", "code-safe", "h"), app("com.google.chrome", "email", "a")] };
+  const cfg = {
+    defaultStyle: "chat",
+    rules: [host("github.com", "code-safe", "h"), app("com.google.chrome", "email", "a")],
+  };
   const chrome = { id: "com.google.Chrome", name: "Chrome" };
-  assert.deepStrictEqual(
-    fp.resolveFormatting(cfg, { app: chrome, host: "github.com" }),
-    { styleId: "code-safe", source: "host", ruleId: "h", label: "github.com" }
-  );
-  assert.deepStrictEqual(
-    fp.resolveFormatting(cfg, { app: chrome, host: "other.example" }),
-    { styleId: "email", source: "app", ruleId: "a", label: "Chrome" }
-  );
+  assert.deepStrictEqual(fp.resolveFormatting(cfg, { app: chrome, host: "github.com" }), {
+    styleId: "code-safe",
+    source: "host",
+    ruleId: "h",
+    label: "github.com",
+  });
+  assert.deepStrictEqual(fp.resolveFormatting(cfg, { app: chrome, host: "other.example" }), {
+    styleId: "email",
+    source: "app",
+    ruleId: "a",
+    label: "Chrome",
+  });
   assert.strictEqual(fp.resolveFormatting(cfg, { app: { id: "com.other.app" }, host: null }).styleId, "chat");
 });
 
@@ -74,13 +104,19 @@ test("a host rule is not matched by an application id and vice versa", () => {
 test("sanitizeFormatting tolerates old and malformed files", () => {
   assert.deepStrictEqual(fp.sanitizeFormatting(undefined), { defaultStyle: "standard", rules: [] });
   assert.deepStrictEqual(fp.sanitizeFormatting("nope"), { defaultStyle: "standard", rules: [] });
-  assert.deepStrictEqual(fp.sanitizeFormatting({ defaultStyle: "wat", rules: "x" }), { defaultStyle: "standard", rules: [] });
+  assert.deepStrictEqual(fp.sanitizeFormatting({ defaultStyle: "wat", rules: "x" }), {
+    defaultStyle: "standard",
+    rules: [],
+  });
   const dropped = [];
   const out = fp.sanitizeFormatting(
     {
       defaultStyle: "chat",
       rules: [
-        null, 7, {}, { scope: { type: "host", value: "*.evil.com" }, style: "chat" },
+        null,
+        7,
+        {},
+        { scope: { type: "host", value: "*.evil.com" }, style: "chat" },
         { scope: { type: "host", value: "a.com" }, style: "nonsense" },
         { scope: { type: "other", value: "a.com" }, style: "chat" },
         host("www.GitHub.com", "chat", "one"),
@@ -90,21 +126,32 @@ test("sanitizeFormatting tolerates old and malformed files", () => {
     },
     (reason) => dropped.push(reason)
   );
-  assert.deepStrictEqual(out.rules.map((r) => [r.scope.value, r.style]), [["github.com", "chat"], ["mail.example.com", "email"]]);
+  assert.deepStrictEqual(
+    out.rules.map((r) => [r.scope.value, r.style]),
+    [
+      ["github.com", "chat"],
+      ["mail.example.com", "email"],
+    ]
+  );
   assert.strictEqual(new Set(out.rules.map((r) => r.id)).size, 2, "ids are unique");
   assert.strictEqual(out.defaultStyle, "chat");
   assert.ok(dropped.includes("duplicate scope"));
-  assert.ok(dropped.every((r) => !/evil|github/.test(r)), "reasons carry no user text");
+  assert.ok(
+    dropped.every((r) => !/evil|github/.test(r)),
+    "reasons carry no user text"
+  );
 });
 
 test("sanitizeFormatting caps the rule count", () => {
   const many = Array.from({ length: fp.MAX_RULES + 20 }, (_, i) => host(`site${i}.example`, "chat"));
   assert.strictEqual(fp.sanitizeFormatting({ rules: many }).rules.length, fp.MAX_RULES);
-  assert.strictEqual(fp.normalizeHost("a".repeat(fp.MAX_HOST_LENGTH) + ".com"), "");
+  assert.strictEqual(fp.normalizeHost(`${"a".repeat(fp.MAX_HOST_LENGTH)}.com`), "");
 });
 
 test("freezeFormatting captures the directive and is immutable", () => {
-  const frozen = fp.freezeFormatting(fp.resolveFormatting(rules(host("github.com", "code-safe")), { host: "github.com" }));
+  const frozen = fp.freezeFormatting(
+    fp.resolveFormatting(rules(host("github.com", "code-safe")), { host: "github.com" })
+  );
   assert.ok(Object.isFrozen(frozen));
   assert.strictEqual(frozen.directive, fp.formattingStyleById("code-safe").directive);
   assert.strictEqual(fp.freezeFormatting({ styleId: "bogus" }).styleId, "standard");
@@ -115,7 +162,12 @@ test("default settings carry an empty standard formatting section", () => {
 });
 
 test("standard formatting leaves every cleanup prompt byte-identical", () => {
-  const base = { systemPrompt: DEFAULTS.cleanup.systemPrompt, dictionary: ["Kubernetes"], aliases: [], custom: { temperature: 0.3 } };
+  const base = {
+    systemPrompt: DEFAULTS.cleanup.systemPrompt,
+    dictionary: ["Kubernetes"],
+    aliases: [],
+    custom: { temperature: 0.3 },
+  };
   for (const style of [...STYLES.map((s) => s.id), "custom"]) {
     const plain = resolveCleanup({ ...base, style });
     assert.deepStrictEqual(resolveCleanup({ ...base, style, formattingStyle: "standard" }), plain, style);
@@ -142,7 +194,13 @@ test("code-safe guard keeps cleaned text only when every protected token survive
   assert.ok(fp.protectedTokens(raw).length >= 5, fp.protectedTokens(raw).join(","));
   const good = "Run npm test with --watch in ./src/main_loop.js, version 1.2.3, then call getUserName";
   assert.strictEqual(fp.guardCleaned("code-safe", raw, good), good);
-  for (const broken of [good.replace("--watch", "watch"), good.replace("main_loop", "main loop"), good.replace("1.2.3", "1.2"), good.replace("getUserName", "get user name"), good.replace("./src", "src")]) {
+  for (const broken of [
+    good.replace("--watch", "watch"),
+    good.replace("main_loop", "main loop"),
+    good.replace("1.2.3", "1.2"),
+    good.replace("getUserName", "get user name"),
+    good.replace("./src", "src"),
+  ]) {
     assert.strictEqual(fp.guardCleaned("code-safe", raw, broken), raw, broken);
   }
 });

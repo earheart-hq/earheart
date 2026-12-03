@@ -90,6 +90,8 @@ function loadSection({ replies, confirmAnswer = true }) {
       },
     },
     confirmDialog: async () => confirmAnswer,
+    // The window's i18n client (renderer/i18n-client.js) in English.
+    i18n: require("./helpers/i18n-client").i18nClient(),
   };
   vm.runInNewContext(SOURCE, context);
   const el = (id) => nodes[id];
@@ -120,13 +122,25 @@ for (const [name, failure] of [
     let reply = failure;
     const s = loadSection({ replies: [() => reply] });
     await s.settle();
-    assert.deepEqual(s.shown(), { takes: "—", words: "—", speech: "—", streak: "—", status: "Usage statistics could not be loaded." });
+    assert.deepEqual(s.shown(), {
+      takes: "—",
+      words: "—",
+      speech: "—",
+      streak: "—",
+      status: "Usage statistics could not be loaded.",
+    });
     assert.equal(s.el("usage-empty").hidden, true, "no 'nothing counted' claim either");
 
     reply = { ok: true, summary: SUMMARY };
     s.listeners["usage:changed"]();
     await s.settle();
-    assert.deepEqual(s.shown(), { takes: "12", words: (1840).toLocaleString(), speech: "12 min", streak: "2 days", status: null });
+    assert.deepEqual(s.shown(), {
+      takes: "12",
+      words: (1840).toLocaleString(),
+      speech: "12 min",
+      streak: "2 days",
+      status: null,
+    });
   });
 }
 
@@ -139,7 +153,13 @@ test("usage renderer: load failure → recovery → failure keeps the numbers bu
   reply = { ok: true, summary: SUMMARY };
   s.listeners["usage:changed"]();
   await s.settle();
-  assert.deepEqual(s.shown(), { takes: "12", words: (1840).toLocaleString(), speech: "12 min", streak: "2 days", status: null });
+  assert.deepEqual(s.shown(), {
+    takes: "12",
+    words: (1840).toLocaleString(),
+    speech: "12 min",
+    streak: "2 days",
+    status: null,
+  });
   assert.equal(s.el("usage-days").children.length, 2);
 
   reply = { ok: false, error: "unavailable" };
@@ -172,10 +192,18 @@ test("usage renderer: a declined Reset sends nothing and keeps the counts", asyn
 
 for (const [name, refusal, message] of [
   ["refused", { ok: false, error: "EACCES" }, "Could not reset: EACCES"],
-  ["rejected", new Error("bridge gone"), "Could not reset: bridge gone"],
+  // A rejection's own text (Electron's "Error invoking remote method …" around
+  // the raw cause) never shows: the generic text does.
+  [
+    "rejected",
+    new Error("Error invoking remote method 'usage:reset': Error: bridge gone"),
+    "Could not reset: Something went wrong. Open the error log from Settings for details.",
+  ],
 ]) {
   test(`usage renderer: a ${name} Reset shows the error and keeps the counts`, async () => {
-    const s = loadSection({ replies: [(channel) => (channel === "usage:reset" ? refusal : { ok: true, summary: SUMMARY })] });
+    const s = loadSection({
+      replies: [(channel) => (channel === "usage:reset" ? refusal : { ok: true, summary: SUMMARY })],
+    });
     await s.settle();
     await s.el("usage-reset").listeners.click();
     await s.settle();

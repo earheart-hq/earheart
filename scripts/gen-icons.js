@@ -207,21 +207,12 @@ const RED = [
 const out = path.join(__dirname, "..", "assets");
 fs.mkdirSync(out, { recursive: true });
 
-fs.writeFileSync(
-  path.join(out, "icon.png"),
-  render(512, { bg: [0x16, 0x12, 0x1f], grad: CORAL })
-);
+fs.writeFileSync(path.join(out, "icon.png"), render(512, { bg: [0x16, 0x12, 0x1f], grad: CORAL }));
 fs.writeFileSync(path.join(out, "tray.png"), render(32, { grad: CORAL }));
-fs.writeFileSync(
-  path.join(out, "tray-recording.png"),
-  render(32, { grad: RED, dot: true })
-);
+fs.writeFileSync(path.join(out, "tray-recording.png"), render(32, { grad: RED, dot: true }));
 // macOS tray works best with a 2x variant.
 fs.writeFileSync(path.join(out, "tray@2x.png"), render(64, { grad: CORAL }));
-fs.writeFileSync(
-  path.join(out, "tray-recording@2x.png"),
-  render(64, { grad: RED, dot: true })
-);
+fs.writeFileSync(path.join(out, "tray-recording@2x.png"), render(64, { grad: RED, dot: true }));
 
 // Windows uses a multi-resolution ICO of the same artwork. Render each size
 // directly so the small waveform is not blurred by downscaling a larger PNG.

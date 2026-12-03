@@ -115,9 +115,10 @@ test("the ready notice keeps its wording", () => {
   assert.deepStrictEqual(readyNotice(""), {
     title: "Earheart is ready",
     // The tray icon is the menu bar icon on macOS.
-    body: process.platform === "darwin"
-      ? "Click Earheart's menu bar icon to get started."
-      : "Open the tray menu to get started.",
+    body:
+      process.platform === "darwin"
+        ? "Click Earheart's menu bar icon to get started."
+        : "Open the tray menu to get started.",
   });
   assert.match(readyNotice("CommandOrControl+Shift+Space").body, /^Press .+Shift\+Space to dictate\.$/);
 });
@@ -336,13 +337,10 @@ test("the prompt notice says whether the user's own prompt was left alone", () =
 const cleanupMissing = { ok: false, reason: "missing", modelId: "granite-micro", label: "Granite 4.0 Micro" };
 
 test("a launch downloads the missing speech model, then the missing cleanup model", () => {
-  assert.deepStrictEqual(
-    startupDownloads({ sttReadiness: missing, cleanupReadiness: cleanupMissing }),
-    [
-      { kind: "stt", modelId: missing.modelId, label: missing.label },
-      { kind: "cleanup", modelId: cleanupMissing.modelId, label: cleanupMissing.label },
-    ]
-  );
+  assert.deepStrictEqual(startupDownloads({ sttReadiness: missing, cleanupReadiness: cleanupMissing }), [
+    { kind: "stt", modelId: missing.modelId, label: missing.label },
+    { kind: "cleanup", modelId: cleanupMissing.modelId, label: cleanupMissing.label },
+  ]);
   assert.deepStrictEqual(
     startupDownloads({ sttReadiness: { ok: true }, cleanupReadiness: cleanupMissing }).map((d) => d.kind),
     ["cleanup"]
@@ -355,7 +353,10 @@ test("first run, the smoke test and an unknown model download nothing", () => {
   assert.deepStrictEqual(startupDownloads({ ...both, firstRun: true }), []);
   assert.deepStrictEqual(startupDownloads({ ...both, smokeTest: true }), []);
   assert.deepStrictEqual(
-    startupDownloads({ sttReadiness: { ok: false, reason: "unknown", modelId: "gone" }, cleanupReadiness: { ok: true } }),
+    startupDownloads({
+      sttReadiness: { ok: false, reason: "unknown", modelId: "gone" },
+      cleanupReadiness: { ok: true },
+    }),
     []
   );
 });
@@ -425,11 +426,14 @@ test("startup downloads run one at a time, speech first, and joining any transfe
 test("a speech model that lands says ready; cleanup announces itself elsewhere", async () => {
   const r = downloadRig({ stt: { ok: true }, cleanup: { ok: true } });
   await runStartupDownloads({ plan: fullPlan, ...r.opts });
-  assert.deepStrictEqual(r.notes.map((n) => n.title), ["Earheart is ready"]);
+  assert.deepStrictEqual(
+    r.notes.map((n) => n.title),
+    ["Earheart is ready"]
+  );
 
   const noHotkey = downloadRig({ stt: { ok: true } });
   await runStartupDownloads({ plan: fullPlan.slice(0, 1), ...noHotkey.opts, hotkeyOk: false });
-  assert.strictEqual(noHotkey.notes.length, 0, "no \"press X\" when X didn't register");
+  assert.strictEqual(noHotkey.notes.length, 0, 'no "press X" when X didn\'t register');
 });
 
 test("a failed speech download says why and leads to Settings; cleanup still tries", async () => {
@@ -443,7 +447,10 @@ test("a failed speech download says why and leads to Settings; cleanup still tri
   assert.ok(r.notes[0].body.length <= BODY_MAX);
   assert.strictEqual(r.notes[0].critical, true);
   assert.strictEqual(r.calls.length, 2);
-  assert.deepStrictEqual(results.map((x) => x.ok), [false, true]);
+  assert.deepStrictEqual(
+    results.map((x) => x.ok),
+    [false, true]
+  );
 });
 
 test("a cancelled download is quiet, a failed cleanup is only logged, and a throw never escapes", async () => {
@@ -452,9 +459,11 @@ test("a cancelled download is quiet, a failed cleanup is only logged, and a thro
   assert.strictEqual(r.notes.length, 0);
   assert.strictEqual(r.warnings.length, 1);
   assert.match(r.warnings[0], /cleanup model granite-micro: disk full/);
-  assert.deepStrictEqual(results.map((x) => x.ok), [false, false]);
+  assert.deepStrictEqual(
+    results.map((x) => x.ok),
+    [false, false]
+  );
 });
-
 
 test("startup skips queued models deselected while speech downloads", async () => {
   let cleanupEnabled = true;

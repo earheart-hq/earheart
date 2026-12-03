@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: every job only reads the repo. Checkouts also drop the
+# token from .git/config (persist-credentials: false) so `npm ci` install
+# scripts and the test suites can't pick it up; nothing here pushes.
+permissions:
+  contents: read
+
 jobs:
   app:
     # The in-process engines ship per-platform native binaries, so exercise
@@ -22,6 +28,8 @@ jobs:
     # GNU Make. Golden rule 5: change a step and its target together.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -29,11 +37,27 @@ jobs:
       # Electron fetches its binary on first use; parallel test files that each
       # trigger that download race and fail, so fetch it once up front.
       - run: npx --no install-electron # make install
-      # Bound the step so a hang fails in minutes, not at the job limit. (On
-      # Windows a hung child can outlive this and the log is then lost.)
+      # The unit suite runs once per OS. Bound the step so a hang fails in
+      # minutes, not at the job limit. (On Windows a hung child can outlive
+      # this and the log is then lost.)
       - name: Unit tests
+        if: runner.os != 'Linux'
         timeout-minutes: 8
         run: npm test # make test
+      # On Linux the same suite runs with the coverage report (the same files
+      # and flags as npm test, so it fails the same way). Coverage is
+      # informational: no threshold.
+      - name: Unit tests with coverage
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: npm run test:coverage # make coverage
+      # Static checks are platform-independent, so they run once, on Linux.
+      - name: Type-check
+        if: runner.os == 'Linux'
+        run: npm run typecheck # make typecheck
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: npm run lint # make lint
       # Electron needs a display; Linux runners are headless so wrap with xvfb.
       # make smoke
       - name: Smoke test (headless)
@@ -52,6 +76,16 @@ jobs:
       - name: Engine worker boot
         if: runner.os != 'Linux'
         run: npx electron scripts/engine-smoke.js --no-sandbox
+      # The unit tests only ever run Node's fetch; this runs the HTTP client on
+      # Electron's net.fetch (what the app uses, for the system proxy and trust
+      # store) against local servers: retry classes, redirects, timeouts.
+      # make net-smoke
+      - name: HTTP client on net.fetch (headless)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx electron scripts/net-smoke.js --no-sandbox
+      - name: HTTP client on net.fetch
+        if: runner.os != 'Linux'
+        run: npx electron scripts/net-smoke.js --no-sandbox
       # Drive the real overlay page against Chromium's fake audio device and
       # verify the capture/UI sync contract: "Listening…" appears only once
       # samples actually flow, and the captured WAV covers everything said
@@ -63,6 +97,17 @@ jobs:
       - name: Overlay capture sync
         if: runner.os != 'Linux'
         run: npx electron scripts/overlay-smoke.js --no-sandbox
+      # Kill the real overlay's renderer and verify the crash-loop guard
+      # (audit L4) on real Chromium events: one crash reloads at once, more
+      # within a minute wait 1/2/4 s, the fifth gives up with a notice, and the
+      # next dictation brings back an overlay that records.
+      # make overlay-crash-smoke
+      - name: Overlay crash recovery (headless)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx electron scripts/overlay-crash-smoke.js --no-sandbox
+      - name: Overlay crash recovery
+        if: runner.os != 'Linux'
+        run: npx electron scripts/overlay-crash-smoke.js --no-sandbox
       # Real OS key events (xdotool on Xvfb) through a real globalShortcut into
       # the double-tap recognizer: double tap, single tap, held-key auto-repeat.
       # make double-tap-check
@@ -104,6 +149,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the engines.node floor
         id: floor
         run: |
@@ -135,6 +182,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: No tracked symlinks
         run: |
           # Mode 120000 is git's symlink mode. The repo has none, and none is
@@ -161,14 +210,32 @@ jobs:
     runs-on: ubuntu-latest
     # uv sync plus pytest: typically 1-2 min.
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported floor (pyproject requires-python) and the newest
+        # release: the lock resolves some packages per Python version.
+        python: ["3.11", "3.14"]
+    env:
+      # uv picks the interpreter from this, so the steps stay the Makefile's.
+      UV_PYTHON: ${{ matrix.python }}
     defaults:
       run:
         working-directory: stt-server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # make lint-stt (ruff pinned there too; bump both together)
+      - name: Ruff lint
+        run: uvx ruff@0.17.6 check
+      - name: Ruff format check
+        run: uvx ruff@0.17.6 format --check
+      - name: Interpreter
+        run: uv run --locked --extra cpu python -VV
       - name: Endpoint tests (no model downloads)
         # make test-stt (this job already runs inside stt-server/)
-        run: uv run --locked --extra test python -m pytest
+        run: uv run --locked --extra cpu --extra test python -m pytest
       - name: Entry-point smoke
-        run: uv run --locked earheart-stt --help
+        run: uv run --locked --extra cpu earheart-stt --help

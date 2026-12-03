@@ -57,8 +57,9 @@ const ROLES = {
     ],
   },
   palette: {
-    LISTEN: [], SEND: [],
-    INVOKE: ["palette:query", "palette:execute", "palette:close"],
+    LISTEN: ["i18n:changed"],
+    SEND: [],
+    INVOKE: ["i18n:get", "palette:query", "palette:execute", "palette:close"],
   },
   settings: {
     LISTEN: [
@@ -70,8 +71,9 @@ const ROLES = {
       "updates:state",
       "settings:changed",
       "usage:changed",
+      "settings:close-request",
     ],
-    SEND: ["hotkeys:capture"],
+    SEND: ["hotkeys:capture", "settings:dirty", "settings:draft-dropped"],
     INVOKE: [
       "palette:open",
       "i18n:get",
@@ -118,7 +120,8 @@ const ROLES = {
     ],
   },
   correction: {
-    LISTEN: ["correction:notice", "i18n:changed"], SEND: ["correction:dirty"],
+    LISTEN: ["correction:notice", "i18n:changed"],
+    SEND: ["correction:dirty"],
     INVOKE: ["i18n:get", "correction:get", "correction:remember", "transcript:copy", "correction:close"],
   },
   // The voice command card (#344): it renders the selected text, the spoken
@@ -126,9 +129,10 @@ const ROLES = {
   // nothing about settings, history or models. Each handler in
   // main/commands/ipc.js also checks that the sender IS this window.
   command: {
-    LISTEN: ["command:state"],
+    LISTEN: ["i18n:changed", "command:state"],
     SEND: [],
     INVOKE: [
+      "i18n:get",
       "command:get",
       "command:stop",
       "command:cancel",
@@ -157,12 +161,18 @@ const ROLES = {
 
 const NO_CHANNELS = { LISTEN: [], SEND: [], INVOKE: [] };
 
+/** @typedef {keyof typeof ROLES} Role */
+
+/**
+ * @param {string[]} argv
+ * @returns {Role | null}
+ */
 function roleFromArgv(argv) {
   const PREFIX = "--earheart-role=";
   const given = argv.filter((arg) => typeof arg === "string" && arg.startsWith(PREFIX));
   if (given.length !== 1) return null;
   const role = given[0].slice(PREFIX.length);
-  return Object.hasOwn(ROLES, role) ? role : null;
+  return Object.hasOwn(ROLES, role) ? /** @type {Role} */ (role) : null;
 }
 
 const role = roleFromArgv(process.argv);
@@ -171,6 +181,10 @@ const LISTEN = new Set(allowed.LISTEN);
 const SEND = new Set(allowed.SEND);
 const INVOKE = new Set(allowed.INVOKE);
 
+/**
+ * @param {Set<string>} set
+ * @param {string} channel
+ */
 function check(set, channel) {
   if (!set.has(channel)) {
     throw new Error(`Unknown channel: ${channel} (not allowed in the ${role ?? "unknown"} window)`);
@@ -182,16 +196,29 @@ contextBridge.exposeInMainWorld("earheart", {
   // platform's own places — the tray, or on macOS the menu bar. Not a secret,
   // and read here because the page itself never sees `process`.
   platform: process.platform,
+  /**
+   * @param {string} channel
+   * @param {(payload: unknown) => void} callback
+   */
   on(channel, callback) {
     check(LISTEN, channel);
-    const handler = (event, payload) => callback(payload);
+    /** @param {Electron.IpcRendererEvent} _event @param {unknown} payload */
+    const handler = (_event, payload) => callback(payload);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
+  /**
+   * @param {string} channel
+   * @param {unknown} payload
+   */
   send(channel, payload) {
     check(SEND, channel);
     ipcRenderer.send(channel, payload);
   },
+  /**
+   * @param {string} channel
+   * @param {unknown} payload
+   */
   invoke(channel, payload) {
     check(INVOKE, channel);
     return ipcRenderer.invoke(channel, payload);

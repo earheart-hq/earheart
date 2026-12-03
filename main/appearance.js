@@ -19,10 +19,17 @@ const windows = require("./windows");
 const APPEARANCES = ["system", "light", "dark"];
 
 // The themeSource for a stored value; anything unknown follows the OS.
+/**
+ * @param {unknown} value a stored setting, not yet validated
+ * @returns {Electron.NativeTheme["themeSource"]}
+ */
 function themeSourceFor(value) {
-  return APPEARANCES.includes(value) ? value : "system";
+  return APPEARANCES.includes(/** @type {string} */ (value))
+    ? /** @type {Electron.NativeTheme["themeSource"]} */ (value)
+    : "system";
 }
 
+/** @param {unknown} value */
 function apply(value) {
   const source = themeSourceFor(value);
   if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
@@ -36,7 +43,7 @@ function init() {
   if (started) return;
   started = true;
   apply(settings.get().appearance);
-  settings.onChanged(({ current }) => apply(current.appearance));
+  settings.onChanged(/** @param {{ current: IpcSettings }} change */ ({ current }) => apply(current.appearance));
   nativeTheme.on("updated", () => windows.refreshInk());
 }
 

@@ -24,10 +24,15 @@
 // same file serve both without a bundler.
 
 // Lowercase, strip surrounding punctuation, for content comparison.
+/** @param {string} s */
 function normToken(s) {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+/**
+ * @param {string | null | undefined} rawText the raw partial transcript
+ * @param {string | null | undefined} cleanText the cleaned-up prefix, if cleanup has run
+ */
 function reconcileTranscript(rawText, cleanText) {
   const raw = (rawText || "").trim();
   const clean = (cleanText || "").trim();

@@ -20,7 +20,7 @@ const {
   collapseRepeats,
   FILLER,
   REPEAT,
-  isStrippableFiller,
+  fillerFilter,
   maskLiterals,
 } = require("../main/util/stumble-strip");
 
@@ -32,9 +32,11 @@ function editable(text) {
   return maskLiterals(text)?.masked ?? "";
 }
 
-// Counts what the backstop would strip (an all-caps "UM" is kept as an acronym).
+// Counts what the backstop would strip (an all-caps "UM" is kept as an
+// acronym, and "um" in a text that may be German or Portuguese as a word).
 function countFillers(text) {
-  return (editable(text).match(FILLER) || []).filter(isStrippableFiller).length;
+  const t = editable(text);
+  return (t.match(FILLER) || []).filter(fillerFilter(t)).length;
 }
 
 // The rest of the fillers the Clean and Polished directives tell the model to
@@ -93,7 +95,7 @@ const isFillerWord = (w) => (w.match(FILLER) || [])[0] === w;
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'-]*/gu;
 
 function words(text) {
-  return (text.toLowerCase().replace(/’/g, "'").match(WORD) || []);
+  return text.toLowerCase().replace(/’/g, "'").match(WORD) || [];
 }
 
 function contentWords(text) {
@@ -301,8 +303,16 @@ function scoreOutput({ input, output, stopReason, systemPrompt = "", corpus = "f
   const novel = novelContentRatio(input, text);
   const [lo, hi] = corpus === "fluent" ? FIDELITY.ratio.fluent : FIDELITY.ratio.other;
   const fidelityOk =
-    !runaway && !empty && !echo && !refusal && critical.lost === 0 && literal.lost === 0 &&
-    ratio >= lo && ratio <= hi && retention >= FIDELITY.minRetention && novel <= FIDELITY.maxNovel;
+    !runaway &&
+    !empty &&
+    !echo &&
+    !refusal &&
+    critical.lost === 0 &&
+    literal.lost === 0 &&
+    ratio >= lo &&
+    ratio <= hi &&
+    retention >= FIDELITY.minRetention &&
+    novel <= FIDELITY.maxNovel;
   const deliveredFidelityOk = fidelityOk && deliveredCritical.lost === 0 && deliveredLiteral.lost === 0;
   return {
     fillers: countFillers(text),
@@ -355,7 +365,11 @@ function decodeTokensPerSecond(genTokens, firstTokenMs, endMs, firstBatch = 1) {
 // score}) into one summary per corpus/style.
 function summarizeRuns(runs) {
   const groups = {};
-  for (const r of runs) (groups[`${r.corpus}/${r.style}`] ||= []).push(r);
+  for (const r of runs) {
+    const key = `${r.corpus}/${r.style}`;
+    groups[key] ||= [];
+    groups[key].push(r);
+  }
   const out = {};
   for (const [key, rs] of Object.entries(groups)) {
     const sum = (f) => rs.reduce((n, r) => n + f(r), 0);
@@ -460,8 +474,7 @@ function meetsBar(candidate, comparator) {
     quality: cs.stumbles < gs.stumbles && cs.cleanRuns >= gs.cleanRuns,
     polished: Boolean(cp && gp) && cp.stumbles <= gp.stumbles,
     fidelity:
-      cs.fidelityFails === 0 && Boolean(cp) && cp.fidelityFails === 0 &&
-      cs.medianRetention >= gs.medianRetention,
+      cs.fidelityFails === 0 && Boolean(cp) && cp.fidelityFails === 0 && cs.medianRetention >= gs.medianRetention,
     speed: cs.wallMs.median <= gs.wallMs.median,
   };
   r.pass = r.licence && r.quality && r.polished && r.fidelity && r.speed;

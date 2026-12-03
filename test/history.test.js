@@ -8,20 +8,13 @@ const { withStubs } = require("./helpers/stub-modules");
 function loadHistory(userData = "/unused") {
   const historyPath = require.resolve("../main/history");
   const electronPath = require.resolve("electron");
-  return withStubs(
-    { [electronPath]: { app: { getPath: () => userData } } },
-    [historyPath],
-    () => require(historyPath)
-  );
+  return withStubs({ [electronPath]: { app: { getPath: () => userData } } }, [historyPath], () => require(historyPath));
 }
 
 test("history keeps valid transcripts while ignoring malformed rows", () => {
   const { validEntries } = loadHistory();
   const good = { text: "Keep my words", at: "2026-09-10T00:00:00.000Z" };
-  assert.deepStrictEqual(
-    validEntries([null, 1, "text", {}, { text: 42 }, good]),
-    [good]
-  );
+  assert.deepStrictEqual(validEntries([null, 1, "text", {}, { text: 42 }, good]), [good]);
 });
 
 test("history treats a non-array JSON value as empty", () => {
@@ -47,7 +40,99 @@ test("history preserves a corrupt file before accepting new entries", async (t) 
   assert.strictEqual(saved[0].text, "new words");
   assert.match(saved[0].at, /^20\d\d-/);
   if (process.platform !== "win32") assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")), []);
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")),
+    []
+  );
+});
+
+test("history that can't be read is never overwritten by a new entry", async (t) => {
+  // An unreadable file (EACCES, a locked file on Windows) used to load as an
+  // empty list, and the next add() replaced it, losing every transcript in it
+  // (#427 audit 01 L10). usage.js already refuses to write in that case.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "history.json");
+  const body = JSON.stringify([{ id: "kept-1", text: "precious words", at: "2026-01-01T00:00:00.000Z" }]);
+  fs.writeFileSync(file, body);
+  const history = loadHistory(dir);
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return realRead.call(this, p, ...rest);
+  };
+  try {
+    history.add({ text: "new words" }, { enabled: true, limit: 100 });
+    assert.strictEqual(history.list()[0].text, "new words", "this session still shows it");
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    fs.readFileSync = realRead;
+  }
+  assert.strictEqual(fs.readFileSync(file, "utf8"), body);
+});
+
+test("history keeps a copy of a file whose bad rows it is about to drop", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "history.json");
+  const body = JSON.stringify([{ id: "a", text: "good" }, { id: "b", text: 42 }, null]);
+  fs.writeFileSync(file, body);
+  const history = loadHistory(dir);
+  history.add({ text: "new" }, { enabled: true, limit: 100 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const backup = fs.readdirSync(dir).find((name) => name.startsWith("history.json.corrupt-"));
+  assert.ok(backup, "the rows that didn't load are kept somewhere");
+  assert.strictEqual(fs.readFileSync(path.join(dir, backup), "utf8"), body);
+  assert.deepStrictEqual(
+    JSON.parse(fs.readFileSync(file, "utf8")).map((e) => e.text),
+    ["new", "good"]
+  );
+});
+
+test("history copies a file with bad rows aside once, not on every launch", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify([{ id: "a", text: "good" }, null]));
+  for (let launch = 0; launch < 3; launch++) {
+    assert.deepStrictEqual(
+      loadHistory(dir)
+        .list()
+        .map((e) => e.text),
+      ["good"]
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.strictEqual(fs.readdirSync(dir).filter((name) => name.startsWith("history.json.corrupt-")).length, 1);
+});
+
+// A History limit set by hand above 10000 (no release capped it) must not be
+// clamped by the settings schema and then trim History on the next take.
+test("a hand-edited History limit above 10000 keeps every entry through an add", async (t) => {
+  const { sanitize } = require("../main/settings-schema");
+  const { DEFAULTS, deepMerge } = require("../main/settings");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const at = "2026-09-10T00:00:00.000Z";
+  const old = Array.from({ length: 12000 }, (_, i) => ({ text: `entry ${i}`, at }));
+  fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify(old));
+  const cfg = sanitize(deepMerge(DEFAULTS, { history: { enabled: true, limit: 50000 } }), DEFAULTS).history;
+  const history = loadHistory(dir);
+
+  history.add({ text: "new" }, cfg);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, "history.json"), "utf8"));
+  assert.strictEqual(saved.length, 12001);
+  assert.strictEqual(saved.at(-1).text, "entry 11999");
+});
+
+test("history.list() hands out a copy, so a caller can't reorder History", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const history = loadHistory(dir);
+  history.add({ text: "one" }, { enabled: true, limit: 100 });
+  history.list().length = 0;
+  assert.strictEqual(history.list().length, 1);
 });
 
 test("history removes a temp file when the replacement fails", async (t) => {
@@ -65,7 +150,10 @@ test("history removes a temp file when the replacement fails", async (t) => {
     fs.renameSync = originalRename;
   }
 
-  assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")), []);
+  assert.deepStrictEqual(
+    fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")),
+    []
+  );
 });
 
 /* ---- Clear history only clears what it deleted (#287) ---- */
@@ -95,8 +183,18 @@ for (const code of ["EPERM", "EBUSY", "EACCES"]) {
       fs.unlinkSync = original;
     }
     assert.deepStrictEqual(result, { ok: false, error: code }, "the code, not a message with the user's path");
-    assert.deepStrictEqual(history.list().map((e) => e.text), ["keep me"], "still shown, for a retry");
-    assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["keep me"], "and still on disk");
+    assert.deepStrictEqual(
+      history.list().map((e) => e.text),
+      ["keep me"],
+      "still shown, for a retry"
+    );
+    assert.deepStrictEqual(
+      loadHistory(dir)
+        .list()
+        .map((e) => e.text),
+      ["keep me"],
+      "and still on disk"
+    );
   });
 }
 
@@ -142,7 +240,12 @@ test("a failed clear keeps the pending write, so the entry still reaches disk", 
     fs.unlinkSync = original;
   }
   await flush();
-  assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["pending", "first"]);
+  assert.deepStrictEqual(
+    loadHistory(dir)
+      .list()
+      .map((e) => e.text),
+    ["pending", "first"]
+  );
 });
 
 /* ---- Stable entry ids (#342; the contract #343 builds on) ---- */
@@ -158,7 +261,13 @@ test("add stamps each entry with a UUID and returns it", async (t) => {
   assert.match(second, UUID);
   assert.notStrictEqual(first, second);
   await flush();
-  assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.id), [second, first], "the ids survive a restart");
+  assert.deepStrictEqual(
+    loadHistory(dir)
+      .list()
+      .map((e) => e.id),
+    [second, first],
+    "the ids survive a restart"
+  );
 });
 
 test("add keeps a caller's own UUID and replaces any other id", (t) => {
@@ -170,7 +279,17 @@ test("add keeps a caller's own UUID and replaces any other id", (t) => {
   assert.notStrictEqual(again, session, "no two entries ever share an id");
   // Only a UUID v4: a short or guessable id from a caller is not one it
   // generated fresh for this session.
-  for (const id of ["session-1", "", "has space", "../escape", "x".repeat(65), session.toUpperCase(), "0f8fad5b-d9cb-169f-a165-70867728950e", 42, null]) {
+  for (const id of [
+    "session-1",
+    "",
+    "has space",
+    "../escape",
+    "x".repeat(65),
+    session.toUpperCase(),
+    "0f8fad5b-d9cb-169f-a165-70867728950e",
+    42,
+    null,
+  ]) {
     const stored = history.add({ id, text: "bad id" }, CFG);
     assert.match(stored, UUID, JSON.stringify(id));
     assert.notStrictEqual(stored, id);
@@ -208,7 +327,11 @@ test("rows saved before ids existed load unchanged and get ids that stick", asyn
 
   await flush(); // the migration is written once
   const reloaded = loadHistory(dir).list();
-  assert.deepStrictEqual(reloaded.map((e) => e.id), loaded.map((e) => e.id), "same ids after a restart");
+  assert.deepStrictEqual(
+    reloaded.map((e) => e.id),
+    loaded.map((e) => e.id),
+    "same ids after a restart"
+  );
 });
 
 test("a history whose rows all have ids is not rewritten on load", async (t) => {
@@ -258,7 +381,11 @@ test("search needs every term, in any order, in the text or the original", (t) =
     { text: "🚀 ship it" },
   ]);
   assert.deepStrictEqual(texts(history.search({ query: "  migration   RUN " })), ["Run the migration."]);
-  assert.deepStrictEqual(texts(history.search({ query: "uh migration" })), ["Run the migration."], "the pre-cleanup words count");
+  assert.deepStrictEqual(
+    texts(history.search({ query: "uh migration" })),
+    ["Run the migration."],
+    "the pre-cleanup words count"
+  );
   assert.deepStrictEqual(texts(history.search({ query: "run" })), ["Run the migration.", "Run the tests"]);
   assert.deepStrictEqual(texts(history.search({ query: "🚀" })), ["🚀 ship it"]);
   assert.deepStrictEqual(texts(history.search({ query: "run ship" })), []);
@@ -292,7 +419,10 @@ test("an offset past the matches falls back to the last page, and no match is an
 });
 
 test("search bounds what one request can ask for", (t) => {
-  const history = seeded(t, Array.from({ length: 70 }, (_, i) => `entry ${i}`));
+  const history = seeded(
+    t,
+    Array.from({ length: 70 }, (_, i) => `entry ${i}`)
+  );
   assert.strictEqual(history.search({ limit: 1000 }).entries.length, history.MAX_PAGE);
   assert.strictEqual(history.search({ limit: 0 }).limit, 1);
   for (const limit of [2.5, "10", NaN, null]) assert.strictEqual(history.search({ limit }).limit, 20, String(limit));
@@ -312,7 +442,10 @@ test("deleting one entry keeps its neighbours, in order, after a restart", async
   const middle = history.add({ text: "private" }, CFG);
   history.add({ text: "newest", incomplete: true }, CFG);
   await flush();
-  const before = history.list().filter((e) => e.id !== middle).map((e) => ({ ...e }));
+  const before = history
+    .list()
+    .filter((e) => e.id !== middle)
+    .map((e) => ({ ...e }));
 
   assert.deepStrictEqual(history.remove(middle), { ok: true, removed: true });
   assert.deepStrictEqual(history.list(), before);
@@ -350,9 +483,23 @@ for (const code of ["EPERM", "EBUSY", "ENOSPC"]) {
       fs.renameSync = original;
     }
     assert.deepStrictEqual(result, { ok: false, error: code }, "the code, not a message with the user's path");
-    assert.deepStrictEqual(history.list().map((e) => e.text), ["neighbour", "keep me"], "still shown, for a retry");
-    assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["neighbour", "keep me"], "and still on disk");
-    assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")), [], "no temp file left");
+    assert.deepStrictEqual(
+      history.list().map((e) => e.text),
+      ["neighbour", "keep me"],
+      "still shown, for a retry"
+    );
+    assert.deepStrictEqual(
+      loadHistory(dir)
+        .list()
+        .map((e) => e.text),
+      ["neighbour", "keep me"],
+      "and still on disk"
+    );
+    assert.deepStrictEqual(
+      fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")),
+      [],
+      "no temp file left"
+    );
     assert.deepStrictEqual(history.remove(id), { ok: true, removed: true }, "a retry works once the file is free");
   });
 }
@@ -366,7 +513,12 @@ test("a delete before the pending write lands can't be undone by that write", as
   history.add({ text: "after" }, CFG); // queues another write
   await flush();
   await flush();
-  assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["after", "kept"]);
+  assert.deepStrictEqual(
+    loadHistory(dir)
+      .list()
+      .map((e) => e.text),
+    ["after", "kept"]
+  );
 });
 
 test("a failed delete keeps the pending write, so queued entries still reach disk", async (t) => {
@@ -385,7 +537,12 @@ test("a failed delete keeps the pending write, so queued entries still reach dis
     fs.renameSync = original;
   }
   await flush();
-  assert.deepStrictEqual(loadHistory(dir).list().map((e) => e.text), ["pending", "first"]);
+  assert.deepStrictEqual(
+    loadHistory(dir)
+      .list()
+      .map((e) => e.text),
+    ["pending", "first"]
+  );
 });
 
 // Retranscription results (#343) sit beside the original, never over it.
@@ -396,14 +553,26 @@ test("setRetry keeps the original transcript and the entry count", async (t) => 
   const id = history.add({ raw: "orig raw", text: "Orig text.", cleaned: true }, cfg);
   history.add({ raw: "other", text: "other", cleaned: false }, cfg);
   const before = history.list().find((e) => e.id === id);
-  const retry = { seq: 1, at: "2026-11-04T10:00:00.000Z", status: "done", raw: "new raw", text: "New text.", cleaned: true };
+  const retry = {
+    seq: 1,
+    at: "2026-11-04T10:00:00.000Z",
+    status: "done",
+    raw: "new raw",
+    text: "New text.",
+    cleaned: true,
+  };
   assert.deepStrictEqual(history.setRetry(id, retry), { ok: true, stored: true });
   const after = history.list().find((e) => e.id === id);
   assert.strictEqual(history.list().length, 2, "a retry is not a new dictation");
   for (const field of ["raw", "text", "cleaned", "at", "id"]) assert.strictEqual(after[field], before[field], field);
   assert.deepStrictEqual(after.retry, retry);
   // Durable across a restart.
-  assert.deepStrictEqual(loadHistory(dir).list().find((e) => e.id === id).retry, retry);
+  assert.deepStrictEqual(
+    loadHistory(dir)
+      .list()
+      .find((e) => e.id === id).retry,
+    retry
+  );
 });
 
 test("an older retry finishing late can't overwrite a newer result", (t) => {
@@ -419,10 +588,17 @@ test("a retry for a deleted entry is dropped; a failed write changes nothing", (
   const dir = historyDir(t);
   const history = loadHistory(dir);
   const id = history.add({ raw: "a", text: "a", cleaned: false }, { enabled: true, limit: 100 });
-  assert.deepStrictEqual(history.setRetry("4a1b2c3d-0000-4000-8000-000000000000", { seq: 1, status: "done" }), { ok: true, stored: false });
+  assert.deepStrictEqual(history.setRetry("4a1b2c3d-0000-4000-8000-000000000000", { seq: 1, status: "done" }), {
+    ok: true,
+    stored: false,
+  });
   const realRename = fs.renameSync;
-  fs.renameSync = () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); };
-  t.after(() => { fs.renameSync = realRename; });
+  fs.renameSync = () => {
+    throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+  };
+  t.after(() => {
+    fs.renameSync = realRename;
+  });
   assert.deepStrictEqual(history.setRetry(id, { seq: 1, status: "done", text: "x" }), { ok: false, error: "EPERM" });
   fs.renameSync = realRename;
   assert.strictEqual(history.list()[0].retry, undefined);

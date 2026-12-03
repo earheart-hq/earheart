@@ -90,7 +90,15 @@ test("cueStep sequences: rapid start → stop before samples plays nothing", () 
 });
 
 test("cueStep sequences: a normal take plays one start and one stop, a second stop is silent", () => {
-  const { cues, state } = run([ev("start"), ev("samples"), ev("samples"), ev("guardDone"), ev("samples"), ev("stop"), ev("stop")]);
+  const { cues, state } = run([
+    ev("start"),
+    ev("samples"),
+    ev("samples"),
+    ev("guardDone"),
+    ev("samples"),
+    ev("stop"),
+    ev("stop"),
+  ]);
   assert.deepStrictEqual(cues, ["start:1", "stop:1"]);
   assert.strictEqual(state.phase, "ended");
 });
@@ -120,7 +128,9 @@ test("cueStep sequences: a track that ends mid-take errors once, and the later s
 test("cueStep sequences: a cancel in any phase plays no end cue", () => {
   assert.deepStrictEqual(run([ev("start"), ev("cancel")]).cues, []);
   assert.deepStrictEqual(run([ev("start"), ev("samples"), ev("cancel"), ev("stop")]).cues, ["start:1"]);
-  assert.deepStrictEqual(run([ev("start"), ev("samples"), ev("guardDone"), ev("cancel"), ev("stop")]).cues, ["start:1"]);
+  assert.deepStrictEqual(run([ev("start"), ev("samples"), ev("guardDone"), ev("cancel"), ev("stop")]).cues, [
+    "start:1",
+  ]);
 });
 
 test("cueStep sequences: stopping during the cue window pairs the start with a stop", () => {
@@ -214,7 +224,12 @@ test("admitChunk: cuts each post at the guard frame by capture position", () => 
   assert.strictEqual(out.guardDone, true);
   // After the guard / no guard / no frame: passes whole.
   const c = chunk(5, 20);
-  for (const [frame, until] of [[20, 10], [20, 0], [NaN, 10], [undefined, 10]]) {
+  for (const [frame, until] of [
+    [20, 10],
+    [20, 0],
+    [NaN, 10],
+    [undefined, 10],
+  ]) {
     out = admitChunk(c, frame, until);
     assert.strictEqual(out.kept, c, `${frame} ${until}`);
     assert.strictEqual(out.guardDone, true);
@@ -256,9 +271,21 @@ test("start-cue guard: the cue window never reaches the take, however posts arri
     steady: { batches: Array.from({ length: 40 }, (_, i) => [i]), cueAtFrame: 0 },
     // A renderer stall: the first eight posts arrive together, late. The main
     // thread's clock has run ahead by then, so the cue is scheduled later.
-    bunched: { batches: [[0, 1, 2, 3, 4, 5, 6, 7], ...Array.from({ length: 32 }, (_, i) => [i + 8])], cueAtFrame: 8 * 512 },
+    bunched: {
+      batches: [[0, 1, 2, 3, 4, 5, 6, 7], ...Array.from({ length: 32 }, (_, i) => [i + 8])],
+      cueAtFrame: 8 * 512,
+    },
     // The first post is delivered a full second after capture began.
-    late: { batches: [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31], ...Array.from({ length: 40 }, (_, i) => [i + 32])], cueAtFrame: RATE },
+    late: {
+      batches: [
+        [
+          0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+          30, 31,
+        ],
+        ...Array.from({ length: 40 }, (_, i) => [i + 32]),
+      ],
+      cueAtFrame: RATE,
+    },
   };
   for (const [name, { batches, cueAtFrame }] of Object.entries(scenarios)) {
     const { kept, until, cueEndFrame } = replayCapture({ batches, cueAtFrame, ctxLatency: latency });
@@ -363,7 +390,7 @@ test("playCue: a failure at any stage leaves nothing sounding and never throws",
     const { ctx, log } = fakeContext({ throwOn: stage });
     const cue = playCue(ctx, "start", 1);
     // Null only when nothing started; a note that began keeps its guard.
-    if (stage === "start2") assert.ok(cue && cue.rolledBack, stage);
+    if (stage === "start2") assert.ok(cue?.rolledBack, stage);
     else assert.strictEqual(cue, null, stage);
     for (const osc of log.oscillators) {
       if (osc.startAt !== undefined) {
@@ -463,7 +490,14 @@ test("createCuePlayer: a stale park never suspends a context a newer session use
   timers.runAll();
   assert.strictEqual(log.suspends, 1);
   // A context whose suspend throws doesn't throw out of the timer.
-  player.park({ suspend: () => { throw new Error("closed"); } }, 10);
+  player.park(
+    {
+      suspend: () => {
+        throw new Error("closed");
+      },
+    },
+    10
+  );
   assert.doesNotThrow(() => timers.runAll());
 });
 
@@ -493,7 +527,13 @@ test("playCue: a failure after the first note started still guards what it emitt
   assert.ok(cue.endTime >= Math.max(...first.stops), `${cue.endTime} ≥ ${Math.max(...first.stops)}`);
   assert.ok(cue.endTime >= first.startAt + CUES.start[0].dur);
   // So the guard is not zero, and covers it plus latency and tail.
-  const until = guardEndFrame({ cueEnd: cue.endTime, outputLatency: 0, baseLatency: 0, inputLatency: 0, sampleRate: RATE });
+  const until = guardEndFrame({
+    cueEnd: cue.endTime,
+    outputLatency: 0,
+    baseLatency: 0,
+    inputLatency: 0,
+    sampleRate: RATE,
+  });
   assert.ok(until >= Math.ceil((first.startAt + CUES.start[0].dur + GUARD_TAIL_S) * RATE));
   // stop() on a rolled-back handle is a no-op (already silenced).
   const stopsBefore = first.stops.length;

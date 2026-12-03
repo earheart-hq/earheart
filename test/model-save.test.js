@@ -13,7 +13,13 @@ const status = {
     { id: "gemma", label: "Gemma", installed: false },
   ],
 };
-const cfg = ({ stt = "parakeet", sttEngine = "builtin", cleanup = "granite", cleanupEngine = "builtin", enabled = true } = {}) => ({
+const cfg = ({
+  stt = "parakeet",
+  sttEngine = "builtin",
+  cleanup = "granite",
+  cleanupEngine = "builtin",
+  enabled = true,
+} = {}) => ({
   stt: { engine: sttEngine, builtin: { model: stt } },
   cleanup: { enabled, engine: cleanupEngine, builtin: { model: cleanup } },
 });
@@ -23,7 +29,10 @@ test("installed selections need no download", () => {
 });
 
 test("used lists only the built-in engines the settings would run", () => {
-  assert.deepEqual(ModelSave.used(cfg()), [["stt", "parakeet"], ["cleanup", "granite"]]);
+  assert.deepEqual(ModelSave.used(cfg()), [
+    ["stt", "parakeet"],
+    ["cleanup", "granite"],
+  ]);
   assert.deepEqual(ModelSave.used(cfg({ sttEngine: "remote", enabled: false })), []);
   assert.deepEqual(ModelSave.used(cfg({ cleanupEngine: "remote" })), [["stt", "parakeet"]]);
 });

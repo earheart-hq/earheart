@@ -28,10 +28,10 @@ function dist(t, files, feed = WIN_FEED) {
 
 test("feedFiles reads every url and the path, once each", () => {
   assert.deepStrictEqual(feedFiles(WIN_FEED), ["Earheart-Setup-0.42.0.exe"]);
-  assert.deepStrictEqual(
-    feedFiles("files:\n  - url: 'a b.AppImage'\n  - url: \"c.deb\"\npath: a b.AppImage\r\n"),
-    ["a b.AppImage", "c.deb"]
-  );
+  assert.deepStrictEqual(feedFiles("files:\n  - url: 'a b.AppImage'\n  - url: \"c.deb\"\npath: a b.AppImage\r\n"), [
+    "a b.AppImage",
+    "c.deb",
+  ]);
 });
 
 test("a feed whose installer is present passes", (t) => {

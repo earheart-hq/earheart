@@ -81,8 +81,11 @@ starts a fresh one. Its memory use is not measured yet.
   macOS's 0–100 integer, Windows' scalar). One step up or down counts as
   your change. A change you make in the instant between Earheart's set and
   its readback is yours too: the readback must match what was asked for
-  exactly on Linux, within 0.0001 on Windows, within 3 points on macOS — or
-  nothing is held.
+  exactly on Linux, within 3 points on macOS, and on Windows within 0.0001
+  or, for an output with hardware volume steps that snaps the level to the
+  nearest step, anywhere nearer the lowered level than the prior one — or
+  nothing is held. What is held, and compared at the restore, is the level
+  the device reported after the set, not the one asked for.
   **Known limit (macOS):** macOS may snap the level to a device's hardware
   steps, so Earheart accepts a readback up to 3 points from what it set. A
   change of 1–3 points made by hand in the ~0.1 s between Earheart's set and
@@ -147,7 +150,10 @@ same either way.
 ## Recovery
 
 Before lowering, Earheart writes `audio-duck.json` to its user-data folder:
-the tool, the device, the prior volume and the lowered one. It is removed
+the tool, the device, the prior volume and the lowered one (first the level
+asked for, then the one the device reported once the set is read back; a
+marker left between the two is judged by the same readback rule as the set,
+so a device that snapped to a hardware step is still restored). It is removed
 once the restore is settled. A marker found at launch is restored by the same
 rule as above — only when that device still reads the lowered level — and
 cleared; a marker from another tool, or older than 7 days, is cleared without

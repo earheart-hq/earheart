@@ -90,7 +90,10 @@ Pruning deletes three kinds of recording, in this order:
 A single recording bigger than the whole size limit isn't kept, and neither
 is a new one when older recordings that would have to go to make room can't
 be deleted (held open): the size limit is never exceeded. Pruning runs
-at startup, every hour, after each save, and whenever settings change. It
+at startup, every hour, after each save, and whenever settings change. A
+lowered limit deletes nothing until it has stood for two minutes (so a value
+passed through while correcting a field never deletes anything); until then
+the looser of the old and new limits applies. A raised limit applies at once. It
 runs whether or not Keep recordings is on, so turning it off never strands
 recordings past their limits.
 
@@ -132,7 +135,8 @@ entry, not to a dictation:
   `safeStorage`.
 - `main/recordings.js` decides when audio is kept, runs pruning and export,
   and holds the retranscriber.
-- `main/pipeline.js` keeps a dictation's audio after `history.add` and wires
+- `main/dictation/process-take.js` keeps a dictation's audio after `history.add`;
+  `main/dictation/retranscribe.js` wires
   `retranscribe()` to the engines without delivery.
 - `main/ipc.js` handles `history:audio-get`, `history:audio-export`,
   `history:retranscribe`, `recordings:status` and `recordings:clear`, which

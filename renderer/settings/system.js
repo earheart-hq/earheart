@@ -1,8 +1,60 @@
 // Settings: setup wizard, error log, macOS permissions, navigation, and updates.
 
+import { $ } from "../forms/dom.js";
+import { unsavedEdits, withEdits } from "../forms/settings-form.js";
+import {
+  baseline,
+  current,
+  formBaseline,
+  formReady,
+  keyStorage,
+  modelStatus,
+  nextNavigation,
+  platform,
+  promptOffer,
+  savedSetup,
+  setBaseline,
+  setCurrent,
+  setKeyStorage,
+  setSavedSetup,
+  settingsNavigation,
+} from "./state.js";
+import {
+  adoptKeys,
+  cleanSettings,
+  collect,
+  flushSaves,
+  formChanged,
+  markClean,
+  openSection,
+  populate,
+  renderKeyStorage,
+  renderMicPolicy,
+  renderPromptOffer,
+  renderStyleLabel,
+  renderUrlWarnings,
+  setSaveStatus,
+  showHotkeys,
+  syncCleanupEnabled,
+  syncStyleMode,
+  updateVocabCount,
+} from "../settings.js";
+import { invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
+import {
+  HISTORY_PAGE_SIZE,
+  historyQuery,
+  historyRender,
+  renderHistory,
+  setHistoryPage,
+  setHistoryQuery,
+} from "./history.js";
+import { renderSnippets, snippetsList } from "./automation.js";
+
 /* ---------- setup wizard ---------- */
 
-$("open-wizard").addEventListener("click", () => {
+// A change still on its way goes first: the wizard starts from what is saved.
+$("open-wizard").addEventListener("click", async () => {
+  await flushSaves();
   earheart.invoke("wizard:open");
 });
 
@@ -18,26 +70,27 @@ $("open-logs").addEventListener("click", async () => {
       // "folder" = the logs directory, because nothing has faulted yet.
       el.textContent =
         result.action === "revealed"
-          ? "Opened its folder — no app is set up for .log files"
+          ? i18n.t("rt.logOpenedFolder")
           : result.action === "folder"
-            ? "Nothing logged yet — opened the logs folder"
+            ? i18n.t("rt.logNothingYet")
             : result.path;
       el.className = "status";
     } else {
       // Opening can fail (no default handler for .log); still show where it is.
-      el.textContent = result.path ? `Couldn't open it — find it at ${result.path}` : result.error;
+      el.textContent = result.path ? i18n.t("rt.logOpenFailedAt", { path: result.path }) : result.error;
       el.className = "status err";
     }
   } catch (err) {
     // A bridge-level throw (e.g. a channel missing from the preload allowlist)
     // must surface here, not die as an unhandled rejection.
-    el.textContent = i18n.t("rt.couldntOpenTheLogMessage", { message: err.message });
+    el.textContent = i18n.t("rt.couldntOpenTheLogMessage", { message: i18n.errorText(err) });
     el.className = "status err";
   }
 });
 
 /* ---------- macOS auto-paste (Accessibility + Automation) permissions ---------- */
 
+/** @param {string} text @param {string} [cls] */
 function setAccessibilityStatus(text, cls = "status") {
   const el = $("accessibility-status");
   el.textContent = text;
@@ -48,10 +101,14 @@ $("accessibility-fix").addEventListener("click", async () => {
   const btn = $("accessibility-fix");
   btn.disabled = true;
   // The check can sit on a macOS permission prompt for up to half a minute.
-  setAccessibilityStatus("Checking… answer the macOS prompt if one appears.");
+  setAccessibilityStatus(i18n.t("rt.accessibilityChecking"));
   try {
-    const { text, cls } = permissionFixStatus(await earheart.invoke("permissions:accessibility-fix"));
-    setAccessibilityStatus(text, cls);
+    const result = await invokeSafe("permissions:accessibility-fix");
+    if (result.ok === false) setAccessibilityStatus(result.error, "status err");
+    else {
+      const { text, cls } = permissionFixStatus(result);
+      setAccessibilityStatus(text, cls);
+    }
   } finally {
     btn.disabled = false;
   }
@@ -63,68 +120,132 @@ $("accessibility-fix").addEventListener("click", async () => {
 // has clicked Fix (so an empty status stays empty).
 window.addEventListener("focus", async () => {
   if (platform !== "darwin" || !$("accessibility-status").textContent) return;
-  const status = permissionCheckStatus(await earheart.invoke("permissions:accessibility-check"));
+  const check = await invokeSafe("permissions:accessibility-check");
+  // A failed re-check keeps the status the Fix left.
+  const status = check.ok === false ? null : permissionCheckStatus(check);
   if (status) setAccessibilityStatus(status.text, status.cls);
 });
 
-// Saved setup uses committed settings, independently of unsaved form edits.
-let savedSetup = null;
-let formBaseline = new Map();
-let formReady = false;
-let pendingNavigation = null;
-function formSnapshot() {
-  return new Map([...document.querySelectorAll("input, select, textarea")].map((el) =>
-    [el, { value: el.value, checked: el.checked }]));
+/** Where a settings:navigate (or the window's own URL, at load) points.
+ * @typedef {{ fromWizard: boolean, section: string | null | undefined, model: boolean, query?: string | null, entryId?: string | null }} SettingsDestination */
+
+// A jump asked for before the form loaded, taken once it has.
+/** @type {SettingsDestination | null} */
+export let pendingNavigation = null;
+/** @returns {import("./state.js").FormSnapshot} */
+export function formSnapshot() {
+  const fields = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>} */ (
+    document.querySelectorAll("input, select, textarea")
+  );
+  // Only an <input> has `checked`; the others read as undefined, as they always did.
+  return new Map([...fields].map((el) => [el, { value: el.value, checked: "checked" in el ? el.checked : undefined }]));
 }
-function renderSetupBanner() {
+export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
-  const speech = modelStatus.stt.find((m) => m.id === savedSetup.stt.builtin?.model);
+  // savedSetup was checked just above; the callback runs before this returns.
+  const speech = modelStatus.stt.find((m) => m.id === /** @type {IpcSettings} */ (savedSetup).stt.builtin?.model);
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
-  $("wizard-banner-title").textContent = unavailable ? "Setup saved." : "You\u0027re set.";
+  $("wizard-banner-title").textContent = unavailable ? i18n.t("rt.setupSavedTitle") : i18n.t("rt.setupDoneTitle");
   $("wizard-saved-message").textContent = unavailable
-    ? "Your setup is saved. Download speech in Settings → Models before dictating."
-    : "Your setup is saved — click into any text field and press " + displayHotkey(savedSetup.hotkey) + " to dictate.";
+    ? i18n.t("rt.setupSavedDownloadSpeech")
+    : i18n.t("rt.setupSavedPressHotkey", { hotkey: displayHotkey(savedSetup.hotkey) });
   const id = savedSetup.cleanup.builtin?.model;
   const usesCleanup = savedSetup.cleanup.enabled && savedSetup.cleanup.engine === "builtin";
   const download = usesCleanup && modelDownloads.get(modelDownloadKey("cleanup", id));
   // From status, not only live events: a background cleanup download can fail
   // before this window subscribed to models:done.
   const cleanup = usesCleanup && modelStatus.cleanup.find((m) => m.id === id);
+  // Follows the message above in the same line: hence the leading space.
   $("wizard-cleanup-progress").textContent = download
-    ? " Cleanup downloading — " + download.message + ". Dictations use raw transcripts until it is ready."
+    ? ` ${i18n.t("rt.setupCleanupDownloading", { message: download.message })}`
     : cleanup && !cleanup.installed
       ? cleanup.error
-        ? " Cleanup download failed (" + cleanup.error + "). Dictations use raw transcripts; retry it in Settings → Models."
-        : " Cleanup isn't downloaded. Dictations use raw transcripts; download it in Settings → Models."
+        ? ` ${i18n.t("rt.setupCleanupFailed", { error: cleanup.error })}`
+        : ` ${i18n.t("rt.setupCleanupMissing")}`
       : "";
 }
-async function navigateSettings(destination) {
-  const navigationVersion = ++settingsNavigation;
-  if (!formReady) { pendingNavigation = destination; return; }
+i18n.onChange(renderSetupBanner);
+/** @param {SettingsDestination} destination */
+export async function navigateSettings(destination) {
+  const navigationVersion = nextNavigation();
+  if (!formReady) {
+    pendingNavigation = destination;
+    return;
+  }
   if (destination.fromWizard) {
+    // The wizard saved: show what it saved, and keep every edit made here
+    // that isn't saved yet, on screen AND in what Save stores (M1). Edits
+    // live in three places: the controls (compared with formBaseline), the
+    // hotkeys held only in `current` (compared with cleanSettings), and the
+    // snippets (merged by id, like a change saved elsewhere).
     const before = formSnapshot();
-    const dirty = new Map([...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id))));
-    savedSetup = (await earheart.invoke("settings:get")).settings;
-    current = savedSetup;
-    baseline = sharedBaseline(current);
+    const dirty = new Map(
+      [...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id)))
+    );
+    // Set by markClean at the first load, which formReady (checked above) follows.
+    const heldEdits = unsavedEdits(/** @type {IpcSettings} */ (cleanSettings), collect());
+    const snippetBase = baseline.snippets;
+    const editedSnippets = snippetsList();
+    let data;
+    try {
+      data = await earheart.invoke("settings:get");
+      // The IPC guard's refusal is { ok: false, error }, which the reply type leaves out.
+      if (!data?.settings) throw i18n.refusal(/** @type {Partial<IpcFailure>} */ (data)?.error || i18n.t("rt.noReply"));
+    } catch (err) {
+      // The form keeps what it had; Save still merges with disk in main.
+      setSaveStatus(i18n.t("rt.setupReloadFailed", { message: i18n.errorText(err) }), "err");
+      return;
+    }
+    setSavedSetup(data.settings);
+    setCurrent(structuredClone(data.settings));
+    setBaseline(sharedBaseline(current));
+    adoptKeys(data);
+    setKeyStorage(data.keyStorage || keyStorage);
     await refreshModels();
     populate();
-  renderPromptOffer();
-    formBaseline = formSnapshot();
-    lastSent = formSignature();
+    renderPromptOffer();
+    // Disk as the wizard left it is the new "clean"; the edits go back on top.
+    markClean();
+    setCurrent(withEdits(current, heldEdits));
+    try {
+      current.snippets = SnippetsLib.mergeSnippets(snippetBase, editedSnippets, current.snippets);
+    } catch {
+      // The lists clash: keep this window's and the old baseline, so Save
+      // names the clash instead of dropping either side.
+      current.snippets = editedSnippets;
+      baseline.snippets = snippetBase;
+    }
     for (const [el, value] of dirty) {
       el.value = value.value;
-      if ("checked" in el) el.checked = value.checked;
+      // An <input>'s snapshot always has `checked`.
+      if ("checked" in el) el.checked = /** @type {boolean} */ (value.checked);
     }
+    showHotkeys();
+    renderSnippets();
+    // What the restored values drive.
+    $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
+    $("usage-off-hint").hidden = $("usage-enabled").checked;
+    updateVocabCount();
+    renderMicPolicy();
+    renderKeyStorage();
+    renderUrlWarnings();
     syncCleanupEnabled();
-    renderStyleLabel(); syncStyleMode();
-    syncEngine("stt"); syncEngine("cleanup");
+    renderStyleLabel();
+    syncStyleMode();
+    syncEngine("stt");
+    syncEngine("cleanup");
     $("wizard-banner").hidden = false;
     // Edits made here before the wizard finished are applied on top of it.
     formChanged();
   }
   renderSetupBanner();
-  if (!["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(destination.section)) return;
+  // A missing section (null, undefined) is in no list: includes() says false.
+  if (
+    !["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(
+      /** @type {string} */ (destination.section)
+    )
+  )
+    return;
   if (destination.section === "usage") {
     // History can change the scroll target above Usage; wait for it to settle.
     let history;
@@ -136,20 +257,26 @@ async function navigateSettings(destination) {
   }
   // A pending new default prompt is what a Cleanup notification points at.
   const promptAnchor = destination.section === "cleanup" && promptOffer && !destination.model ? "group-prompt" : null;
-  openSection(destination.section, { focusSection: true, ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}) });
+  // One of the sections listed above.
+  openSection(/** @type {string} */ (destination.section), {
+    focusSection: true,
+    ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}),
+  });
   if (destination.section === "history" && typeof destination.query === "string") {
-    historyQuery = destination.query.slice(0, 200);
+    setHistoryQuery(destination.query.slice(0, 200));
     $("history-search").value = historyQuery;
-    historyPage = 0;
+    setHistoryPage(0);
     if (destination.entryId) {
       const page = await earheart.invoke("history:search", { query: historyQuery, limit: 50 });
       if (navigationVersion !== settingsNavigation) return;
-      const index = page.ok ? page.entries.findIndex(item => item.id === destination.entryId) : -1;
-      if (index >= 0) historyPage = Math.floor(index / HISTORY_PAGE_SIZE);
+      const index = page.ok ? page.entries.findIndex((item) => item.id === destination.entryId) : -1;
+      if (index >= 0) setHistoryPage(Math.floor(index / HISTORY_PAGE_SIZE));
     }
     await renderHistory();
     if (navigationVersion !== settingsNavigation) return;
-    const card = [...$("history-list").children].find(item => item.dataset.id === destination.entryId);
+    const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(
+      (item) => item.dataset.id === destination.entryId
+    );
     if (card) {
       card.tabIndex = -1;
       card.focus();
@@ -158,22 +285,25 @@ async function navigateSettings(destination) {
       $("history-search").focus();
       if (destination.entryId) {
         $("history-clear-status").hidden = false;
-        $("history-clear-status").textContent = "This transcript is no longer in the matching History results.";
+        $("history-clear-status").textContent = i18n.t("rt.historyEntryNotInResults");
       }
     }
   }
-  if (destination.model && ["stt", "cleanup"].includes(destination.section)) {
-    const target = $(destination.section + "-model-manage");
+  if (destination.model && ["stt", "cleanup"].includes(/** @type {string} */ (destination.section))) {
+    const target = $(`${destination.section}-model-manage`);
     target?.scrollIntoView({ block: "center" });
     target?.querySelector("button")?.focus({ preventScroll: true });
   }
 }
 earheart.on("settings:navigate", (destination) => navigateSettings(destination));
-$("wizard-banner-dismiss").addEventListener("click", () => { $("wizard-banner").hidden = true; });
+$("wizard-banner-dismiss").addEventListener("click", () => {
+  $("wizard-banner").hidden = true;
+});
 
 /* ---------- updates ---------- */
 
 // Last state pushed from main; drives what the action button does on click.
+/** @type {IpcUpdateState | null} */
 let updateState = null;
 
 // The changes waiting in the update, version by version, so the decision is
@@ -181,6 +311,7 @@ let updateState = null;
 // release and fetched over the network, so they never become markup. Kept up
 // until the update is gone (unlike the overlay's summary, which steps aside
 // once the download starts) — this is the page you come to to read them.
+/** @param {IpcUpdateState["notes"]} entries */
 function renderUpdateNotes(entries) {
   const box = $("update-notes");
   const blocks = (entries || []).flatMap((entry) => {
@@ -200,7 +331,8 @@ function renderUpdateNotes(entries) {
   box.hidden = !blocks.length;
 }
 
-function renderUpdateState(u) {
+/** @param {IpcUpdateState} u */
+export function renderUpdateState(u) {
   updateState = u;
   const action = $("update-action");
   const status = $("update-status");
@@ -229,7 +361,7 @@ function renderUpdateState(u) {
       status.className = "status ok";
       break;
     case "downloading": {
-      const pct = Math.round(((u.progress && u.progress.fraction) || 0) * 100);
+      const pct = Math.round((u.progress?.fraction || 0) * 100);
       $("update-fill").style.width = `${pct}%`;
       action.textContent = i18n.t("rt.cancel");
       status.textContent = i18n.t("rt.downloadingPct", { pct });
@@ -245,8 +377,8 @@ function renderUpdateState(u) {
       status.textContent = "";
       break;
     case "error":
-      action.textContent = u.latest ? "Retry update" : "Check for updates";
-      status.textContent = u.error || "Update failed";
+      action.textContent = u.latest ? i18n.t("rt.retryUpdate") : i18n.t("rt.checkForUpdates");
+      status.textContent = u.error || i18n.t("rt.updateFailed");
       status.className = "status err";
       break;
     default:
@@ -256,7 +388,7 @@ function renderUpdateState(u) {
 }
 
 $("update-action").addEventListener("click", async () => {
-  const u = updateState || { status: "idle" };
+  const u = /** @type {Partial<IpcUpdateState>} */ (updateState || { status: "idle" });
   if (u.status === "downloading") {
     earheart.invoke("updates:cancel");
   } else if (u.status === "ready") {
@@ -275,4 +407,6 @@ $("update-action").addEventListener("click", async () => {
 $("update-skip").addEventListener("click", () => earheart.invoke("updates:skip"));
 
 earheart.on("updates:state", renderUpdateState);
-
+i18n.onChange(() => {
+  if (updateState) renderUpdateState(updateState);
+});

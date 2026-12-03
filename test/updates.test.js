@@ -14,9 +14,11 @@ const assert = require("node:assert");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { EventEmitter } = require("node:events");
 const { withStubs } = require("./helpers/stub-modules");
 const childProcess = require("node:child_process");
 
@@ -36,7 +38,8 @@ function overrideProcess(t, values) {
   for (const [key, value] of Object.entries(values)) {
     const before = Object.getOwnPropertyDescriptor(process, key);
     Object.defineProperty(process, key, { value, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(process, key, before));
+    // getSystemVersion is Electron's; plain Node has none to put back.
+    t.after(() => (before ? Object.defineProperty(process, key, before) : delete process[key]));
   }
 }
 
@@ -55,7 +58,7 @@ function assetNameFor(platform) {
   return `Earheart-${LATEST}.AppImage`;
 }
 
-function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
+function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes), size = bytes.length } = {}) {
   const name = assetNameFor(process.platform);
   fs.writeFileSync(path.join(dir, name), bytes);
   fs.writeFileSync(
@@ -65,7 +68,7 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
       "files:",
       `  - url: ${name}`,
       `    sha512: ${sha}`,
-      `    size: ${bytes.length}`,
+      `    size: ${size}`,
       `path: ${name}`,
       `sha512: ${sha}`,
       "",
@@ -74,7 +77,21 @@ function writeFeed(dir, { bytes = ASSET_BYTES, sha = sha512(bytes) } = {}) {
   return name;
 }
 
-function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", feedOpts, spawnSyncImpl } = {}) {
+function loadUpdates(
+  t,
+  {
+    stored,
+    isPackaged = false,
+    dictation = "recording",
+    feedOpts,
+    execImpl,
+    spawnError,
+    verifyMacSignature,
+    realFeedGate = false,
+    guard,
+    shell = {},
+  } = {}
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const userData = path.join(root, "userData");
@@ -85,8 +102,9 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
   if (stored) fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(stored));
   const assetName = writeFeed(feedDir, feedOpts);
 
-  const calls = { spawn: [], spawnSync: [], quit: 0 };
+  const calls = { spawn: [], spawnSync: [], exec: [], quit: 0, verify: [], notify: [] };
   const logs = { warn: [], error: [] };
+  const feedUrl = pathToFileURL(feedDir).href;
   const stubs = {
     [resolveFrom("electron")]: {
       app: {
@@ -97,10 +115,18 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
         quit: () => calls.quit++,
       },
       Notification: class {
+        static isSupported() {
+          return true;
+        }
+        constructor(note) {
+          this.note = note;
+        }
         on() {}
-        show() {}
+        show() {
+          calls.notify.push(this.note);
+        }
       },
-      shell: {},
+      shell,
     },
     [resolveFrom("./windows")]: {
       broadcast() {},
@@ -111,7 +137,28 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
       openSettings() {},
     },
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => dictation },
-    [resolveFrom("./util/mac-signature")]: { ensureMacSignature() {} },
+    // The macOS install runs ditto and xattr through here, off the main
+    // thread (#427 audit 01 L13); spawnSync is still recorded to prove it.
+    [resolveFrom("./util/exec-file")]: {
+      async execFileAsync(cmd, args, options) {
+        calls.exec.push([cmd, args, options]);
+        return execImpl ? execImpl(cmd, args, options) : "";
+      },
+    },
+    [resolveFrom("./util/mac-signature")]: {
+      async verifyMacSignature(bundle) {
+        calls.verify.push(bundle);
+        if (verifyMacSignature) return verifyMacSignature(bundle);
+        return "verified";
+      },
+    },
+    // A packaged build ignores EARHEART_UPDATE_FEED (see update-feed.test.js),
+    // so these packaged-install tests hand the file:// feed in through the gate.
+    [resolveFrom("./services/update-feed")]: realFeedGate
+      ? feed
+      : { ...feed, resolveFeedBase: () => ({ base: feedUrl, overridden: true, ignored: null }) },
+    // The download guards with test-sized limits (idle interval, free space).
+    ...(guard ? { [resolveFrom("./util/download-guard")]: guard } : {}),
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
       DEFAULT_CLEANUP_MODEL: "cleanup-default",
@@ -125,13 +172,17 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
 
   // updates.js destructures spawn/spawnSync at load, so the fakes stick.
   const { spawn, spawnSync } = childProcess;
+  // A child that starts (or, with spawnError, fails to: a missing or
+  // quarantined installer) on the next tick, as a real one reports it.
   childProcess.spawn = (...args) => {
     calls.spawn.push(args);
-    return { unref() {} };
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    process.nextTick(() => (spawnError ? child.emit("error", spawnError) : child.emit("spawn")));
+    return child;
   };
   childProcess.spawnSync = (...args) => {
     calls.spawnSync.push(args);
-    return spawnSyncImpl ? spawnSyncImpl(...args) : { status: 0 };
+    return { status: 0 };
   };
   let updates;
   try {
@@ -144,12 +195,13 @@ function loadUpdates(t, { stored, isPackaged = false, dictation = "recording", f
     childProcess.spawnSync = spawnSync;
   }
   preserveEnv(t, "EARHEART_UPDATE_FEED");
-  process.env.EARHEART_UPDATE_FEED = pathToFileURL(feedDir).href;
+  process.env.EARHEART_UPDATE_FEED = feedUrl;
   t.after(() => updates.dispose());
   const stagingDir = path.join(userData, "updates");
   return {
     updates,
     root,
+    feedDir,
     temp,
     stagingDir,
     staged: path.join(stagingDir, assetName),
@@ -196,7 +248,141 @@ function asMacApp(t) {
   return bundle;
 }
 
+// The tray and Settings fire startUpdate and forget it. Where the update can't
+// be installed in place (a packaged .deb here), it opens the releases page; a
+// browser that won't open is logged, never an unhandled rejection.
+test("opening the releases page that fails is logged, not an unhandled rejection", async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  preserveEnv(t, "APPIMAGE");
+  delete process.env.APPIMAGE;
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    shell: {
+      openExternal: async () => {
+        throw new Error("no browser");
+      },
+    },
+  });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  ctx.updates.init();
+  assert.strictEqual(ctx.updates.getState().method, "open-releases");
+  ctx.updates.startUpdate();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepStrictEqual(unhandled, []);
+  assert.ok(
+    ctx.logs.warn.some((line) => line.includes("no browser")),
+    "the failure is logged"
+  );
+});
+
 // --- AC4: download and verify against a real file:// feed -----------------
+
+// A host that sends more than the feed's size is cut off at that size, before
+// it can fill the disk: never staged, even when the hash would match.
+test("a download larger than the feed's size fails and leaves nothing staged", async (t) => {
+  const ctx = loadUpdates(t, { feedOpts: { size: ASSET_BYTES.length - 1 } });
+  ctx.updates.init({});
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /larger than expected/);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+// #427 audit 05 L2: a half-open connection must not hold the banner at
+// "Downloading 43%" (and block check()) for minutes: with no bytes for the idle
+// interval the download fails as stalled, an error rather than a cancel.
+test("an update download that stops sending bytes fails as stalled", { timeout: 10000 }, async (t) => {
+  const realGuard = require("../main/util/download-guard");
+  const ctx = loadUpdates(t, {
+    realFeedGate: true,
+    guard: { ...realGuard, DOWNLOAD_IDLE_MS: 150 },
+  });
+  const server = http.createServer((req, res) => {
+    const file = path.join(ctx.feedDir, decodeURIComponent(req.url.slice(1)));
+    if (!fs.existsSync(file)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    const body = fs.readFileSync(file);
+    res.setHeader("content-length", body.length);
+    if (file.endsWith(".yml")) res.end(body);
+    else res.write(body.subarray(0, 4)); // then silence, connection open
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  process.env.EARHEART_UPDATE_FEED = `http://127.0.0.1:${server.address().port}/`;
+  ctx.updates.init({});
+
+  const started = Date.now();
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error", "a stall is an error, not a silent return to available");
+  assert.match(s.error, /stopped receiving data/);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+// L3: an update that cannot fit is refused up front in plain words, and a disk
+// that fills mid-stream is reported the same way, never as raw ENOSPC text.
+test("an update that cannot fit on the disk is refused before downloading", async (t) => {
+  const realGuard = require("../main/util/download-guard");
+  const asked = [];
+  const ctx = loadUpdates(t, {
+    guard: {
+      ...realGuard,
+      ensureFreeSpace: (dir, needed) => {
+        asked.push(needed);
+        return realGuard.ensureFreeSpace(dir, needed, { statfs: async () => ({ bavail: 0, bsize: 4096 }) });
+      },
+    },
+  });
+  ctx.updates.init({});
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.doesNotMatch(s.error, /ENOSPC/);
+  assert.match(s.error, /space/i);
+  assert.deepStrictEqual(asked, [ASSET_BYTES.length]);
+  assert.deepStrictEqual(fs.readdirSync(ctx.stagingDir), []);
+});
+
+test("a disk that fills during an update download is reported in plain words", async (t) => {
+  const ctx = loadUpdates(t);
+  ctx.updates.init({});
+  const { Writable } = require("node:stream");
+  const { createWriteStream } = fs;
+  fs.createWriteStream = (file, ...rest) =>
+    String(file).endsWith(".part")
+      ? new Writable({
+          write(_chunk, _enc, cb) {
+            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+          },
+        })
+      : createWriteStream(file, ...rest);
+  t.after(() => {
+    fs.createWriteStream = createWriteStream;
+  });
+
+  await download(ctx.updates);
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.doesNotMatch(s.error, /ENOSPC|no space left on device/);
+  assert.match(s.error, /disk filled up/);
+});
 
 test("a wrong sha512 fails with Checksum mismatch and leaves nothing staged", async (t) => {
   const ctx = loadUpdates(t, { feedOpts: { sha: sha512(Buffer.from("something else")) } });
@@ -251,6 +437,53 @@ test("a skipped version stays idle on an automatic check and shows on a manual o
   await ctx.updates.check({ manual: true });
   assert.strictEqual(ctx.updates.getState().status, "available");
   assert.strictEqual(ctx.updates.getState().latest, LATEST);
+});
+
+// Electron 44+ builds won't open on macOS 12: a Mac below the minimum is told
+// once instead of being handed an update it can't launch.
+test("on macOS older than MIN_MACOS an update is never offered or downloaded", async (t) => {
+  asMacApp(t);
+  overrideProcess(t, { getSystemVersion: () => "12.7.4" });
+  const ctx = loadUpdates(t, { isPackaged: true, dictation: "idle" });
+  ctx.updates.init({});
+
+  await ctx.updates.check();
+  let s = ctx.updates.getState();
+  assert.strictEqual(s.status, "idle");
+  assert.strictEqual(s.latest, null);
+  assert.strictEqual(ctx.calls.notify.length, 1);
+  assert.match(ctx.calls.notify[0].body, /needs macOS 13 or later/);
+
+  // A later poll stays quiet: the notice is said once.
+  await ctx.updates.check();
+  assert.strictEqual(ctx.calls.notify.length, 1);
+
+  // Nothing to start: no download, nothing staged.
+  await ctx.updates.startUpdate();
+  assert.strictEqual(ctx.updates.getState().status, "idle");
+  assert.ok(!fs.existsSync(ctx.staged));
+
+  // A check the user asked for answers in Settings, not with a toast.
+  await ctx.updates.check({ manual: true });
+  s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.strictEqual(s.latest, null);
+  assert.match(s.error, new RegExp(`${LATEST.replace(/\./g, "\\.")} needs macOS 13 or later`));
+  assert.strictEqual(ctx.calls.notify.length, 1);
+  await ctx.updates.startUpdate();
+  assert.ok(!fs.existsSync(ctx.staged));
+});
+
+test("on macOS at MIN_MACOS the update is offered as usual", async (t) => {
+  asMacApp(t);
+  overrideProcess(t, { getSystemVersion: () => "13.0.1" });
+  const ctx = loadUpdates(t, { isPackaged: true, dictation: "idle" });
+  ctx.updates.init({});
+
+  await ctx.updates.check({ manual: true });
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "available");
+  assert.strictEqual(s.latest, LATEST);
 });
 
 test("check() while ready is a no-op", async (t) => {
@@ -550,32 +783,76 @@ test("installWindows runs the verified setup silently and quits", async (t) => {
   assert.strictEqual(ctx.calls.quit, 1);
 });
 
-// Stand-in for ditto: "extract" a bundle reporting `version`, or fail.
+// An installer that can't start (AV quarantined it, the file vanished) used to
+// surface as an uncaught 'error' after the app had already quit, un-updated.
+test("an installer that fails to start reports an error and doesn't quit", async (t) => {
+  overrideProcess(t, { platform: "win32" });
+  preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+  delete process.env.PORTABLE_EXECUTABLE_FILE;
+  const failed = Object.assign(new Error("spawn UNKNOWN"), { code: "UNKNOWN" });
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: failed });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  assert.strictEqual(ctx.calls.spawn.length, 1);
+  assert.strictEqual(ctx.calls.quit, 0);
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /spawn UNKNOWN/);
+});
+
+test("a relaunch script that fails to start reports an error and doesn't quit", POSIX, async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-appimage-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, "Earheart.AppImage");
+  fs.writeFileSync(target, "old");
+  preserveEnv(t, "APPIMAGE");
+  process.env.APPIMAGE = target;
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: new Error("spawn /bin/sh ENOENT") });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  assert.strictEqual(ctx.calls.quit, 0);
+  assert.strictEqual(ctx.updates.getState().status, "error");
+  assert.match(ctx.updates.getState().error, /ENOENT/);
+});
+
+// Stand-in for ditto: "extract" a bundle reporting `version`, or fail the
+// way execFileAsync does (its message is the tool's stderr).
 function fakeDitto({ version = LATEST, status = 0 } = {}) {
-  return (cmd, args) => {
-    if (cmd !== "/usr/bin/ditto") return { status: 0 };
-    if (status !== 0) return { status, stderr: "boom" };
+  return async (cmd, args) => {
+    if (cmd !== "/usr/bin/ditto") return "";
+    if (status !== 0) throw new Error("boom");
     const contents = path.join(args[2], "Earheart.app", "Contents");
     fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true });
     fs.writeFileSync(
       path.join(contents, "Info.plist"),
       `<key>CFBundleShortVersionString</key>\n<string>${version}</string>`
     );
-    return { status: 0 };
+    return "";
   };
 }
 
 test("installMac swaps in the extracted bundle through the swap script", async (t) => {
   const bundle = asMacApp(t);
-  const ctx = loadUpdates(t, { isPackaged: true, spawnSyncImpl: fakeDitto() });
+  const ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto() });
   ctx.updates.init({});
   await download(ctx.updates);
 
   await ctx.updates.installNow();
 
   assert.strictEqual(ctx.updates.getState().error, null);
-  assert.strictEqual(ctx.calls.spawnSync[0][0], "/usr/bin/ditto");
-  assert.deepStrictEqual(ctx.calls.spawnSync[0][1], ["-xk", ctx.staged, path.join(ctx.stagingDir, "staging")]);
+  assert.strictEqual(ctx.calls.exec[0][0], "/usr/bin/ditto");
+  assert.deepStrictEqual(ctx.calls.exec[0][1], ["-xk", ctx.staged, path.join(ctx.stagingDir, "staging")]);
+  // Minutes, not execFileAsync's 10 s default: a 200 MB bundle on a slow disk.
+  assert.ok(ctx.calls.exec[0][2].timeout >= 60 * 1000);
+  // Nothing blocks the main process while the archive is extracted.
+  assert.deepStrictEqual(ctx.calls.spawnSync, []);
   assert.strictEqual(ctx.calls.spawn.length, 1);
   const [cmd, args] = ctx.calls.spawn[0];
   const script = path.join(ctx.stagingDir, "swap.sh");
@@ -600,7 +877,7 @@ for (const [name, ditto, error] of [
 ]) {
   test(`installMac stops without swapping on ${name}`, async (t) => {
     asMacApp(t);
-    const ctx = loadUpdates(t, { isPackaged: true, spawnSyncImpl: fakeDitto(ditto) });
+    const ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto(ditto) });
     ctx.updates.init({});
     await download(ctx.updates);
 
@@ -614,6 +891,92 @@ for (const [name, ditto, error] of [
     assert.ok(!fs.existsSync(path.join(ctx.stagingDir, "swap.sh")));
   });
 }
+
+// A bundle that doesn't carry Earheart's Developer ID signature is never
+// swapped in: the running app stays, the failure lands in state.error.
+test("installMac aborts without swapping when the signature check fails", async (t) => {
+  const bundle = asMacApp(t);
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    execImpl: fakeDitto(),
+    verifyMacSignature: async () => {
+      throw new Error("The downloaded update isn't signed by Earheart's developer, so it was not installed");
+    },
+  });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.match(s.error, /isn't signed by Earheart's developer/);
+  assert.deepStrictEqual(ctx.calls.verify, [path.join(ctx.stagingDir, "staging", "Earheart.app")]);
+  // Only the extraction ran: no codesign --sign, no xattr, no swap, no quit.
+  assert.deepStrictEqual(
+    ctx.calls.exec.map(([cmd]) => cmd),
+    ["/usr/bin/ditto"]
+  );
+  assert.strictEqual(ctx.calls.spawn.length, 0);
+  assert.strictEqual(ctx.calls.quit, 0);
+  assert.ok(!fs.existsSync(path.join(ctx.stagingDir, "swap.sh")));
+  assert.ok(ctx.logs.error.some((line) => /isn't signed/.test(line)));
+  assert.ok(!fs.existsSync(`${bundle}.update-old`));
+});
+
+// The overlay shows a refused signature as a translated sentence; codesign's
+// output (which names the staging bundle under userData) is only logged.
+test("a refused macOS signature shows the coded sentence, and codesign's output only in the log", async (t) => {
+  asMacApp(t);
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const catalogs = require("../renderer/locales");
+  const ctx = loadUpdates(t, {
+    isPackaged: true,
+    execImpl: fakeDitto(),
+    verifyMacSignature: (bundle) =>
+      verifyMacSignature(bundle, {
+        run: async () => {
+          throw new Error(`${bundle}: code object is not signed at all`);
+        },
+      }),
+  });
+  ctx.updates.init({});
+  await download(ctx.updates);
+
+  await ctx.updates.installNow();
+
+  const s = ctx.updates.getState();
+  assert.strictEqual(s.status, "error");
+  assert.strictEqual(s.error, catalogs.en["error.updateSignatureRefused"]);
+  assert.ok(!s.error.includes(ctx.stagingDir) && !s.error.includes("code object"), s.error);
+  assert.ok(
+    ctx.logs.error.some((line) => line.includes("code object is not signed at all") && line.includes("staging")),
+    ctx.logs.error.join("\n")
+  );
+  assert.strictEqual(ctx.calls.spawn.length, 0);
+  assert.strictEqual(ctx.calls.quit, 0);
+});
+
+test("a packaged build ignores EARHEART_UPDATE_FEED and reads the release feed", async (t) => {
+  overrideProcess(t, { platform: "linux" });
+  const ctx = loadUpdates(t, { isPackaged: true, realFeedGate: true });
+  const requested = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    return { status: 404, ok: false, text: async () => "" };
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  await ctx.updates.check({ manual: true });
+
+  assert.ok(process.env.EARHEART_UPDATE_FEED.startsWith("file://"));
+  assert.ok(requested.length >= 1);
+  for (const url of requested) assert.ok(url.startsWith(feed.DEFAULT_FEED_BASE), url);
+  assert.ok(ctx.logs.warn.some((line) => /EARHEART_UPDATE_FEED is ignored in packaged builds/.test(line)));
+});
 
 // --- AC5: leftover sweep follows the staging dir --------------------------
 
@@ -790,7 +1153,13 @@ test("a confirmation that throws or answers non-true counts as no", POSIX, async
   const appImage = asAppImage(t);
   const ctx = loadUpdates(t, { isPackaged: true });
   appImage(ctx.root);
-  const answers = [() => { throw new Error("dialog failed"); }, () => undefined, () => "yes"];
+  const answers = [
+    () => {
+      throw new Error("dialog failed");
+    },
+    () => undefined,
+    () => "yes",
+  ];
   ctx.updates.init({ confirmInstall: () => answers.shift()() });
   await download(ctx.updates);
 
@@ -799,7 +1168,76 @@ test("a confirmation that throws or answers non-true counts as no", POSIX, async
   assert.strictEqual(ctx.updates.getState().status, "ready");
   assert.strictEqual(ctx.calls.spawn.length, 0);
   assert.strictEqual(ctx.calls.quit, 0);
-  assert.ok(ctx.logs.warn.some((line) => line.includes("dialog failed")), ctx.logs.warn.join("\n"));
+  assert.ok(
+    ctx.logs.warn.some((line) => line.includes("dialog failed")),
+    ctx.logs.warn.join("\n")
+  );
+});
+
+// Review C6: confirmInstall runs before the long re-verify (and on macOS the
+// extraction and signature check). A correction edited in that time used to
+// cancel the quit after the installer or swap script was already running,
+// leaving macOS stuck at "installing". It is now asked about right before the
+// hand-off (confirmHandoff); kept, nothing starts and the update is ready
+// again. Once handed off, installHandedOff() tells before-quit that nothing
+// may cancel the quit any more.
+for (const kind of ["mac-app", "nsis", "appimage"]) {
+  test(`${kind}: a draft kept at the hand-off starts nothing and leaves the update ready; agreed, the hand-off is final`, async (t) => {
+    let target = null;
+    let ctx;
+    if (kind === "mac-app") {
+      asMacApp(t);
+      ctx = loadUpdates(t, { isPackaged: true, execImpl: fakeDitto() });
+    } else if (kind === "nsis") {
+      overrideProcess(t, { platform: "win32" });
+      preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+      delete process.env.PORTABLE_EXECUTABLE_FILE;
+      ctx = loadUpdates(t, { isPackaged: true });
+    } else {
+      if (process.platform === "win32") return t.skip("POSIX permissions and symlinks");
+      const appImage = asAppImage(t);
+      ctx = loadUpdates(t, { isPackaged: true });
+      target = appImage(ctx.root);
+    }
+    const seen = [];
+    let answer = false;
+    ctx.updates.init({
+      confirmInstall: () => true,
+      confirmHandoff: () => {
+        seen.push({ status: ctx.updates.getState().status, spawned: ctx.calls.spawn.length });
+        return answer;
+      },
+    });
+    await download(ctx.updates);
+
+    await ctx.updates.installNow();
+
+    assert.deepStrictEqual(seen, [{ status: "installing", spawned: 0 }], "asked after the verify, before any spawn");
+    assert.strictEqual(ctx.updates.getState().status, "ready", "not stuck at installing");
+    assert.strictEqual(ctx.calls.spawn.length, 0);
+    assert.strictEqual(ctx.calls.quit, 0);
+    assert.strictEqual(ctx.updates.installHandedOff(), false);
+    if (target) assert.strictEqual(fs.readFileSync(target, "utf8"), "old app\n", "the AppImage is not replaced");
+
+    answer = true;
+    await ctx.updates.installNow();
+    assert.strictEqual(seen.length, 2);
+    assert.strictEqual(ctx.calls.spawn.length, 1);
+    assert.strictEqual(ctx.calls.quit, 1);
+    assert.strictEqual(ctx.updates.installHandedOff(), true);
+  });
+}
+
+test("an installer that fails to start is not a hand-off", async (t) => {
+  overrideProcess(t, { platform: "win32" });
+  preserveEnv(t, "PORTABLE_EXECUTABLE_FILE");
+  delete process.env.PORTABLE_EXECUTABLE_FILE;
+  const ctx = loadUpdates(t, { isPackaged: true, spawnError: new Error("spawn UNKNOWN") });
+  ctx.updates.init({});
+  await download(ctx.updates);
+  await ctx.updates.installNow();
+  assert.strictEqual(ctx.updates.getState().status, "error");
+  assert.strictEqual(ctx.updates.installHandedOff(), false);
 });
 
 test("a download that finishes while idle asks before installing straight away", POSIX, async (t) => {

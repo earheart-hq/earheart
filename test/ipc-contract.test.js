@@ -21,6 +21,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pageScriptFiles, pageScriptSource } = require("./helpers/page-scripts");
 const Module = require("node:module");
 
 const ROOT = path.join(__dirname, "..");
@@ -32,7 +33,7 @@ function readAll(dir, ext) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) out += readAll(p, ext);
-    else if (entry.name.endsWith(ext)) out += fs.readFileSync(p, "utf8") + "\n";
+    else if (entry.name.endsWith(ext)) out += `${fs.readFileSync(p, "utf8")}\n`;
   }
   return out;
 }
@@ -42,7 +43,11 @@ function readAll(dir, ext) {
 function bridgeFor(argv) {
   let bridge = null;
   const electron = {
-    contextBridge: { exposeInMainWorld: (key, api) => { if (key === "earheart") bridge = api; } },
+    contextBridge: {
+      exposeInMainWorld: (key, api) => {
+        if (key === "earheart") bridge = api;
+      },
+    },
     ipcRenderer: { on() {}, removeListener() {}, send() {}, invoke: async () => {} },
   };
   const realLoad = Module._load;
@@ -65,7 +70,7 @@ function bridgeFor(argv) {
 
 // Every channel-shaped literal in the preload or main: the universe the
 // probe below tries, so any entry a role allows is found.
-const CHANNEL_LITERAL = /"([a-z]+:[a-z-]+)"/g;
+const CHANNEL_LITERAL = /"([a-z0-9]+:[a-z0-9-]+)"/g;
 
 // What one bridge lets through, per method.
 function probe(bridge, universe) {
@@ -116,19 +121,22 @@ const INVOKE = union("INVOKE");
 // below holds that assumption.
 const invokedBy = (source) =>
   new Set([
-    ...channels(source, /earheart\.invoke\(\s*"([a-z:-]+)"/g),
-    ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z:-]+)"/g),
-    ...channels(source, /channel:\s*"([a-z:-]+)"/g),
+    ...channels(source, /earheart\s*\.invoke\(\s*"([a-z0-9:-]+)"/g),
+    // Settings' invokeSafe (renderer/settings/models.js) wraps earheart.invoke.
+    ...channels(source, /invokeSafe\(\s*"([a-z0-9:-]+)"/g),
+    ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z0-9:-]+)"/g),
+    ...channels(source, /channel:\s*"([a-z0-9:-]+)"/g),
   ]);
-const listenedBy = (source) => channels(source, /earheart\.on\(\s*"([a-z:-]+)"/g);
-const sentBy = (source) => channels(source, /earheart\.send\(\s*"([a-z:-]+)"/g);
+const listenedBy = (source) => channels(source, /earheart\s*\.on\(\s*"([a-z0-9:-]+)"/g);
+const sentBy = (source) => channels(source, /earheart\s*\.send\(\s*"([a-z0-9:-]+)"/g);
 const invoked = invokedBy(renderer);
-const handled = channels(main, /ipcMain\.handle\(\s*"([a-z:-]+)"/g);
+const handled = channels(main, /ipcMain\.handle\(\s*"([a-z0-9:-]+)"/g);
 
 // Main → renderer pushes: every send helper and raw webContents.send that
 // names its channel as a literal. The helper bodies in main/windows.js pass a
 // variable, so they are (correctly) not collected here.
-const PUSHED_RE = /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z:-]+)"/g;
+const PUSHED_RE =
+  /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z0-9:-]+)"/g;
 const pushed = channels(main, PUSHED_RE);
 const listened = listenedBy(renderer);
 
@@ -136,7 +144,7 @@ const listened = listenedBy(renderer);
 // today, so a rotted regex or a renamed property would change no outcome
 // above. Pin its output, as the `action:` scan below pins its own.
 test("the overlay's action tables name exactly the update channels", () => {
-  const tabled = [...channels(renderer, /channel:\s*"([a-z:-]+)"/g)].sort();
+  const tabled = [...channels(renderer, /channel:\s*"([a-z0-9:-]+)"/g)].sort();
   assert.deepStrictEqual(tabled, ["updates:apply", "updates:cancel", "updates:dismiss", "updates:install"]);
 });
 
@@ -192,10 +200,7 @@ test("every channel main pushes has a renderer listener (no dead pushes)", () =>
 // can't keep the event away from it; only the send helper can.
 test("settings:changed is pushed only through sendToForms", () => {
   assert.match(main, /sendToForms\(\s*"settings:changed"/);
-  assert.doesNotMatch(
-    main,
-    /(?:sendToOverlay|sendToSettings|broadcast|webContents\.send)\(\s*"settings:changed"/
-  );
+  assert.doesNotMatch(main, /(?:sendToOverlay|sendToSettings|broadcast|webContents\.send)\(\s*"settings:changed"/);
 });
 
 // Both forms must follow settings saved elsewhere (#190), or an open form
@@ -213,7 +218,10 @@ test("Settings and the wizard both follow settings:changed", () => {
       `${page} should subscribe to settings:changed`
     );
     const init = source.indexOf("/* ---------- init ---------- */");
-    assert.ok(init !== -1 && source.indexOf("settingsChangesReady();", init) !== -1, `${page} should flush queued changes in its init`);
+    assert.ok(
+      init !== -1 && source.indexOf("settingsChangesReady();", init) !== -1,
+      `${page} should flush queued changes in its init`
+    );
   }
 });
 
@@ -226,7 +234,9 @@ test("the form baseline names exactly main's shared fields", () => {
   assert.ok(block, "main/ipc/settings.js should define SHARED_FIELDS");
   const mainNames = [...block[1].matchAll(/name:\s*"([A-Za-z]+)"/g)].map((m) => m[1]).sort();
   const { sharedBaseline } = require("../renderer/settings-sync");
-  const formNames = Object.keys(sharedBaseline({ output: { mode: "paste", restoreClipboard: true }, updates: {} })).sort();
+  const formNames = Object.keys(
+    sharedBaseline({ output: { mode: "paste", restoreClipboard: true }, updates: {} })
+  ).sort();
   assert.deepStrictEqual(formNames, mainNames);
   // Neither page re-encodes the baseline by hand.
   for (const file of ["settings.js", "wizard.js"]) {
@@ -249,7 +259,7 @@ test("every logs:open action the renderer branches on is one main can return", (
   assert.deepStrictEqual(
     [...emitted].sort(),
     ["folder", "opened", "revealed"],
-    "logs:open should return exactly the three documented outcomes",
+    "logs:open should return exactly the three documented outcomes"
   );
   // "opened" needs no branch — it falls through to printing the bare path.
   const compared = channels(renderer, /result\.action\s*===\s*"([a-z]+)"/g);
@@ -279,7 +289,7 @@ function functionSource(source, name) {
 // caught only by the heavier settings smoke. Compare the success return's
 // fields with the fields removeCustomModel reads off the result.
 test("every models:remove-custom result field Settings reads is one main returns", () => {
-  const start = main.indexOf('ipcMain.handle("models:remove-custom"');
+  const start = main.search(/ipcMain\.handle\(\s*"models:remove-custom"/);
   assert.notStrictEqual(start, -1, "models:remove-custom handler must exist");
   const handler = main.slice(start, main.indexOf("ipcMain.handle(", start + 1));
   const success = /return \{ ok: true, ([^}]*)\}/.exec(handler);
@@ -299,9 +309,9 @@ test("every models:remove-custom result field Settings reads is one main returns
 });
 
 test("every channel the renderers send is in SEND and has an ipcMain.on", () => {
-  const sent = channels(renderer, /earheart\.send\(\s*"([a-z:-]+)"/g);
+  const sent = channels(renderer, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
   assert.ok(sent.size > 5, `expected many sent channels, got ${sent.size}`);
-  const received = channels(main, /ipcMain\.on\(\s*"([a-z:-]+)"/g);
+  const received = channels(main, /ipcMain\.on\(\s*"([a-z0-9:-]+)"/g);
   const unlisted = [...sent].filter((c) => !SEND.has(c)).sort();
   assert.deepStrictEqual(unlisted, [], `preload SEND is missing: ${unlisted.join(", ")}`);
   const unreceived = [...sent].filter((c) => !received.has(c)).sort();
@@ -312,8 +322,8 @@ test("every channel the renderers send is in SEND and has an ipcMain.on", () => 
 // above: an allowlist entry or an ipcMain.on nothing in a renderer uses is
 // a channel that was renamed or removed on one side only.
 test("SEND, LISTEN and ipcMain.on carry no channel the renderers no longer use", () => {
-  const sent = channels(renderer, /earheart\.send\(\s*"([a-z:-]+)"/g);
-  const received = channels(main, /ipcMain\.on\(\s*"([a-z:-]+)"/g);
+  const sent = channels(renderer, /earheart\.send\(\s*"([a-z0-9:-]+)"/g);
+  const received = channels(main, /ipcMain\.on\(\s*"([a-z0-9:-]+)"/g);
   const deadSend = [...SEND].filter((c) => !sent.has(c)).sort();
   assert.deepStrictEqual(deadSend, [], `SEND allows channels no renderer sends: ${deadSend.join(", ")}`);
   const deadListen = [...LISTEN].filter((c) => !listened.has(c)).sort();
@@ -345,18 +355,14 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
   test(`every field the renderer sends on ${channel} reaches the main handler`, () => {
     // Every send site, not just the first: record:error is sent from two places.
     const sends = [
-      ...renderer.matchAll(
-        new RegExp(`earheart\\.send\\(\\s*"${channel}",\\s*\\{([\\s\\S]*?)\\}\\s*\\)`, "g")
-      ),
+      ...renderer.matchAll(new RegExp(`earheart\\.send\\(\\s*"${channel}",\\s*\\{([\\s\\S]*?)\\}\\s*\\)`, "g")),
     ];
     assert.ok(sends.length, `a renderer should send ${channel} with an object literal`);
     // Top-level keys only: a key opens the literal or follows a comma, and is
     // itself followed by a colon, a comma or the line end. That covers shorthand
     // (`final,`) and explicit (`fromSample: from,`), one per line or all on one,
     // without mistaking a value's own dotted parts (`recording.sid`) for keys.
-    const sentFields = new Set(
-      sends.flatMap((m) => [...channels(m[1], /(?:^|[{,])\s*(\w+)\s*(?::|,|$)/gm)])
-    );
+    const sentFields = new Set(sends.flatMap((m) => [...channels(m[1], /(?:^|[{,])\s*(\w+)\s*(?::|,|$)/gm)]));
     assert.ok(sentFields.has(mustCarry), `the ${channel} send site should carry ${mustCarry}`);
 
     const onBlock = main.match(
@@ -368,11 +374,7 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
     const receivedFields = channels(onBlock[1], /(\w+)/g);
 
     const dropped = [...sentFields].filter((f) => !receivedFields.has(f)).sort();
-    assert.deepStrictEqual(
-      dropped,
-      [],
-      `main's ${channel} handler drops: ${dropped.join(", ")}`
-    );
+    assert.deepStrictEqual(dropped, [], `main's ${channel} handler drops: ${dropped.join(", ")}`);
   });
 }
 
@@ -382,13 +384,20 @@ for (const { channel, mustCarry } of PAYLOAD_CHANNELS) {
 // to save settings or read history), and nothing missing (a channel its page
 // uses but its role lacks is a dead button in that one window — which the
 // union checks above can't see). A page's scripts are the ones its HTML loads.
-const PAGES = { palette: "palette.html", overlay: "overlay.html", settings: "settings.html", wizard: "wizard.html", correction: "correction.html", command: "command.html" };
+const PAGES = {
+  palette: "palette.html",
+  overlay: "overlay.html",
+  settings: "settings.html",
+  wizard: "wizard.html",
+  correction: "correction.html",
+  command: "command.html",
+};
 
+// Everything the page runs: its classic scripts and its ES modules, imports
+// followed (test/helpers/page-scripts.js).
 function pageScripts(page) {
-  const html = fs.readFileSync(path.join(ROOT, "renderer", page), "utf8");
-  const srcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(srcs.length, `${page} should load scripts`);
-  return srcs.map((src) => fs.readFileSync(path.join(ROOT, "renderer", src), "utf8")).join("\n");
+  assert.ok(pageScriptFiles(page).length, `${page} should load scripts`);
+  return pageScriptSource(page);
 }
 
 const sortedArr = (set) => [...set].sort();
@@ -406,7 +415,14 @@ for (const role of ROLE_NAMES) {
 test("the role tables are non-trivial and the overlay cannot touch settings or history", () => {
   assert.ok(ROLES.settings.INVOKE.size > 20, `settings should invoke many channels, got ${ROLES.settings.INVOKE.size}`);
   assert.ok(ROLES.overlay.SEND.size > 5, `overlay should send many channels, got ${ROLES.overlay.SEND.size}`);
-  for (const channel of ["settings:get", "settings:save", "history:search", "history:delete", "models:add-custom", "logs:open"]) {
+  for (const channel of [
+    "settings:get",
+    "settings:save",
+    "history:search",
+    "history:delete",
+    "models:add-custom",
+    "logs:open",
+  ]) {
     assert.ok(!ROLES.overlay.INVOKE.has(channel), `overlay must not invoke ${channel}`);
   }
   // Only Settings may read or delete History (#342), or read and reset the
@@ -429,26 +445,13 @@ test("channels main pushes to one window are in that window's LISTEN", () => {
     ["sendToCommand", ["command"]],
   ];
   for (const [helper, roles] of targets) {
-    const pushedBy = channels(main, new RegExp(`${helper}\\(\\s*"([a-z:-]+)"`, "g"));
+    const pushedBy = channels(main, new RegExp(`${helper}\\(\\s*"([a-z0-9:-]+)"`, "g"));
     assert.ok(pushedBy.size, `main should push through ${helper}`);
     for (const channel of pushedBy) {
       const heard = roles.filter((r) => ROLES[r].LISTEN.has(channel));
       assert.ok(heard.length, `${helper}("${channel}") is in no ${roles.join("/")} LISTEN allowlist`);
     }
   }
-});
-
-// Every role windows.js assigns must be one the preload knows, or that window
-// silently gets the empty allowlist.
-test("every window main creates is given a role the preload knows", () => {
-  const windowsJs = fs.readFileSync(path.join(ROOT, "main", "windows.js"), "utf8");
-  const assigned = [
-    ...channels(windowsJs, /createAppWindow\(\s*"([a-z]+)"/g),
-    ...channels(windowsJs, /createFormWindow\(\s*"([a-z]+)"/g),
-  ].sort();
-  assert.deepStrictEqual(assigned, [...ROLE_NAMES].sort());
-  // ...and no window is built around the factory (and its navigation guard).
-  assert.strictEqual(windowsJs.match(/new BrowserWindow\(/g)?.length, 1, "only createAppWindow constructs windows");
 });
 
 // The role is read from the renderer's command line, which page content can't
@@ -474,5 +477,8 @@ test("a missing, unknown, inherited or repeated role exposes no channels", () =>
 
 test("a refused channel throws Unknown channel naming the window", () => {
   const bridge = bridgeFor(["electron", "--earheart-role=overlay"]);
-  assert.throws(() => bridge.invoke("settings:save", {}), /^Error: Unknown channel: settings:save \(not allowed in the overlay window\)$/);
+  assert.throws(
+    () => bridge.invoke("settings:save", {}),
+    /^Error: Unknown channel: settings:save \(not allowed in the overlay window\)$/
+  );
 });

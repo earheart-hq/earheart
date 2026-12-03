@@ -37,11 +37,15 @@
 //   getSettings() -> settings object
 //   isCurrent(sid) -> true iff sid is the active, still-recording session
 
-const { wavSampleFrames } = require("./util/wav");
-const { joinText } = require("./util/join-text");
+const { wavBytes, wavSampleFrames } = require("./util/wav");
+const { joinText, vocabularyTerms } = require("./util/join-text");
 
 // Words compared for content only: two decodes of the same audio agree on the
 // words but not always on their capitalization or punctuation.
+/**
+ * @param {string} w
+ * @returns {string}
+ */
 function normWord(w) {
   return w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -61,6 +65,11 @@ function normWord(w) {
 // a prefix of the other. Any disagreement over the shared words means the
 // alignment is guesswork, and a wrong guess would duplicate words on screen —
 // so that falls back to "", the same one-tick blink as before.
+/**
+ * @param {string} live
+ * @param {string} committed
+ * @returns {string}
+ */
 function residualTail(live, committed) {
   if (!live) return "";
   const liveWords = live.split(/\s+/);
@@ -72,13 +81,46 @@ function residualTail(live, committed) {
   return liveWords.slice(committedWords.length).join(" ");
 }
 
-function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettings, isCurrent, onError, onCleanupError, canCleanup = () => true }) {
+/**
+ * One send of a live-preview chunk from the overlay (see handleAudio). The
+ * IPC guard requires `seq`, `final` and `wav` (main/ipc-payloads.js).
+ * `fromSample` and `hasSpeech` are still checked where they are read: a
+ * chunk without them must not count as contiguous, speech-free coverage.
+ * @typedef {{ seq: number, final: boolean, fromSample?: number, hasSpeech?: boolean, wav: IpcAudio }} PartialAudio
+ */
+
+/** @typedef {{from: number, to: number, text: string}} CommittedChunk a committed chunk's text and the samples it covers */
+/** @typedef {Error & {partialText?: string}} PartialDecodeError what transcribeLive throws for a chunk decoded only in part */
+
+/**
+ * @param {{
+ *   runTranscribe: (wav: Buffer, stt: IpcSettingsValue, signal: AbortSignal) => Promise<string>,
+ *   runCleanup: (raw: string, cleanup: IpcSettingsValue, signal: AbortSignal) => Promise<string>,
+ *   sendToOverlay: import("./windows").EventSender,
+ *   getSettings: () => IpcSettings,
+ *   isCurrent: (sid: number) => boolean,
+ *   onError?: (err: unknown) => void,
+ *   onCleanupError?: (err: unknown) => void,
+ *   canCleanup?: (cleanup: object) => boolean,
+ * }} deps
+ */
+function createLivePreview({
+  runTranscribe,
+  runCleanup,
+  sendToOverlay,
+  getSettings,
+  isCurrent,
+  onError,
+  onCleanupError,
+  canCleanup = /** @type {(cleanup: object) => boolean} */ (() => true),
+}) {
   const reportError = onError || (() => {});
   // Count rather than a flag: a committed-chunk decode may legitimately overlap
   // an in-progress one (finals skip drop-if-busy — see handleAudio), and two
   // finishing out of order must not free the busy state early.
   let sttInFlight = 0;
   let cleanupBusy = false;
+  /** @type {AbortController | null} */
   let abortController = null; // aborts in-flight partial work when recording ends
   // The last partial-error message we surfaced. A persistent failure (e.g. the
   // model isn't downloaded) recurs every tick; dedupe so it's logged once, and
@@ -100,6 +142,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // Every committed chunk that produced text, with the samples it covers —
   // kept even once `broken`: those are still words the user said, and the
   // final pass fills any range it fails to decode from them.
+  /** @type {CommittedChunk[]} */
   let committedChunks = [];
   // Cleanup change marker — the trimmed committedRaw snapshot the last cleanup
   // pass consumed. The cleaned text isn't stored (it's sent straight to the
@@ -108,6 +151,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   let lastCleanedRaw = "";
   let cleanupFailures = 0;
   let lastCleanupErrorLogged = "";
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let pauseTimer = null; // fires a cleanup pass once a chunk has committed + settled
 
   function reset() {
@@ -153,12 +197,17 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
 
   // A partial is stale the moment its session ends, recording stops, or its work
   // is aborted — any of which means the result must be dropped, not shown.
+  /**
+   * @param {number} sid
+   * @param {AbortSignal} signal
+   */
   function stale(sid, signal) {
     return !isCurrent(sid) || signal.aborted;
   }
 
   function pushRaw() {
-    sendToOverlay("pipeline:partial", { kind: "raw", text: joinText(committedRaw, liveRaw) });
+    const terms = vocabularyTerms(getSettings().cleanup);
+    sendToOverlay("pipeline:partial", { kind: "raw", text: joinText(committedRaw, liveRaw, { terms }) });
   }
 
   // The committed transcript a cleanup pass would clean. Trimmed so it compares
@@ -172,7 +221,11 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // the last send of that chunk (commit it). A growing in-progress chunk arrives
   // as repeated non-final sends with the same seq. `fromSample` is the absolute
   // sample offset the chunk starts at — final assembly's contiguity check.
-  async function handleAudio(sid, { seq, final, fromSample, hasSpeech, wav: wavArrayBuffer } = {}) {
+  /**
+   * @param {number} sid
+   * @param {PartialAudio} chunk
+   */
+  async function handleAudio(sid, { seq, final, fromSample, hasSpeech, wav: wavArrayBuffer }) {
     if (!isCurrent(sid)) return;
     const cfg = getSettings();
     if (cfg.stt.engine !== "builtin") return;
@@ -191,7 +244,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     sttInFlight++;
     let wav;
     try {
-      wav = Buffer.from(wavArrayBuffer);
+      wav = wavBytes(wavArrayBuffer);
       const raw = await runTranscribe(wav, cfg.stt, signal);
       if (stale(sid, signal)) return;
       lastErrorLogged = ""; // a decode succeeded; let the next failure surface
@@ -202,7 +255,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
         // keeping any painted words the chunk's boundary stopped short of, so
         // the preview only ever grows.
         lastSeq = seq;
-        committedRaw = joinText(committedRaw, text);
+        committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
         liveRaw = residualTail(liveRaw, text);
         // Contiguous coverage only: the chunk must start exactly where decoded
         // coverage ends. Anything else (an earlier final dropped or failed, an
@@ -220,8 +273,12 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
         // field on the way, or a renderer too old to send it, arrives as
         // undefined and must not be read as a promise that nobody spoke.
         const lostWords = !text && hasSpeech !== false;
-        if (text && Number.isInteger(fromSample) && fromSample >= 0 && frames > 0) {
-          committedChunks.push({ from: fromSample, to: fromSample + frames, text });
+        if (text && Number.isInteger(fromSample) && /** @type {number} */ (fromSample) >= 0 && frames > 0) {
+          committedChunks.push({
+            from: /** @type {number} */ (fromSample),
+            to: /** @type {number} */ (fromSample) + frames,
+            text,
+          });
         }
         if (!broken && !lostWords && fromSample === decodedSamples && frames > 0) {
           decodedSamples = fromSample + frames;
@@ -232,7 +289,24 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
           pushRaw();
           scheduleCleanup(sid, cfg, signal);
         }
-      } else if (!final) {
+      } else if (final) {
+        // A final chunk at or behind the last committed one: a duplicate, or
+        // one whose decode finished after a later chunk's. A repeat of a range
+        // already kept changes nothing. Anything else can't extend the
+        // contiguous coverage, so the snapshot breaks, and its words are kept
+        // as exact-range salvage for the final pass.
+        const frames = wavSampleFrames(wav);
+        const valid = Number.isInteger(fromSample) && /** @type {number} */ (fromSample) >= 0 && frames > 0;
+        if (!valid || !committedChunks.some((c) => c.from === fromSample && c.to === fromSample + frames)) {
+          broken = true;
+          if (text && valid)
+            committedChunks.push({
+              from: /** @type {number} */ (fromSample),
+              to: /** @type {number} */ (fromSample) + frames,
+              text,
+            });
+        }
+      } else {
         // In-progress chunk: replace the live tail. A stale in-progress result
         // for an already-committed seq must not resurrect its text.
         if (seq <= lastSeq) return;
@@ -253,15 +327,26 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
       // reset, so nothing is lost by staying quiet here.
       if (final && !stale(sid, signal)) {
         broken = true;
-        const text = (err?.partialText || "").trim();
+        // biome-ignore format: the formatter would move the cast off `err`, out of the parentheses
+        const text = (/** @type {PartialDecodeError | null | undefined} */ (err)?.partialText || "").trim();
         const frames = wav && wavSampleFrames(wav);
         // A partial final decode recovered some words, but not enough to trust
         // as contiguous coverage. Keep those words only as exact-range salvage
         // for a later full decode, once per final sequence.
-        if (text && seq > lastSeq && Number.isInteger(fromSample) && fromSample >= 0 && frames > 0) {
+        if (
+          text &&
+          seq > lastSeq &&
+          Number.isInteger(fromSample) &&
+          /** @type {number} */ (fromSample) >= 0 &&
+          /** @type {number} */ (frames) > 0
+        ) {
           lastSeq = seq;
-          committedRaw = joinText(committedRaw, text);
-          committedChunks.push({ from: fromSample, to: fromSample + frames, text });
+          committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
+          committedChunks.push({
+            from: /** @type {number} */ (fromSample),
+            to: /** @type {number} */ (fromSample) + /** @type {number} */ (frames),
+            text,
+          });
           liveRaw = residualTail(liveRaw, text);
           if (display) pushRaw();
         }
@@ -269,7 +354,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
       // Report (deduped) instead of eating it silently: a persistently blank
       // preview is almost always a surfaced-here error (model loading, not
       // downloaded, or a decode failure).
-      const msg = err?.message || String(err);
+      const msg = /** @type {Error | null | undefined} */ (err)?.message || String(err);
       if (msg !== lastErrorLogged) {
         lastErrorLogged = msg;
         reportError(err);
@@ -289,6 +374,11 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
   // re-clean the WHOLE committed transcript and replace the cleaned line with the
   // result. Cleaning the whole thing (rather than appending per-chunk) is what
   // makes the live cleaned line read like the authoritative final clean.
+  /**
+   * @param {number} sid
+   * @param {IpcSettings} cfg
+   * @param {AbortSignal} signal
+   */
   function scheduleCleanup(sid, cfg, signal) {
     // Only clean live when cleanup is on and runs in-process: a remote cleanup
     // endpoint shouldn't be hit repeatedly mid-dictation. The final pass on stop
@@ -298,12 +388,20 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     const pauseMs = cfg.stt.livePreview?.cleanupPauseMs || 1000;
     // New commits must not bypass backoff while the engine is failing.
     const retryMs = cleanupFailures ? Math.min(30000, 1000 * 2 ** Math.min(cleanupFailures - 1, 5)) : 0;
-    pauseTimer = setTimeout(() => {
-      pauseTimer = null;
-      runCleanupPass(sid, cfg, signal);
-    }, Math.max(pauseMs, retryMs));
+    pauseTimer = setTimeout(
+      () => {
+        pauseTimer = null;
+        runCleanupPass(sid, cfg, signal);
+      },
+      Math.max(pauseMs, retryMs)
+    );
   }
 
+  /**
+   * @param {number} sid
+   * @param {IpcSettings} cfg
+   * @param {AbortSignal} signal
+   */
   async function runCleanupPass(sid, cfg, signal) {
     if (stale(sid, signal) || !canCleanup(cfg.cleanup)) return;
     if (cleanupBusy) return; // drop-if-busy
@@ -331,7 +429,7 @@ function createLivePreview({ runTranscribe, runCleanup, sendToOverlay, getSettin
     } catch (err) {
       if (stale(sid, signal)) return; // expected cancellation, not an engine fault
       cleanupFailures++;
-      const msg = err?.message || String(err);
+      const msg = /** @type {Error | null | undefined} */ (err)?.message || String(err);
       if (msg !== lastCleanupErrorLogged) {
         lastCleanupErrorLogged = msg;
         if (onCleanupError) onCleanupError(err);

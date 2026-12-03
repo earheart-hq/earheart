@@ -1,0 +1,7 @@
+# Bulk formatting commits that `git blame` should look past. GitHub reads this
+# file automatically; locally run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: apply biome formatting (the one-time reformat when the Biome
+# formatter was enabled, see biome.jsonc)
+b4e462d2de79a82157cb798883df195e64103363

@@ -77,6 +77,21 @@ const lastClean = (h) => cleans(h).at(-1);
 // this 5x margin — keep cleanupPauseMs well under tick if either is ever changed.
 const tick = () => new Promise((r) => setTimeout(r, 25));
 
+// The IPC guard lets any ArrayBuffer view through, not only an ArrayBuffer:
+// a typed array or DataView partway into its buffer is decoded from its own
+// bytes (Buffer.from copies a typed array's element values, refuses a DataView).
+test("a chunk sent as a view partway into its buffer is decoded from the view's own bytes", async () => {
+  const bytes = [82, 73, 70, 70, 250, 251, 252, 253];
+  const backing = new ArrayBuffer(16);
+  new Uint8Array(backing).set(bytes, 4);
+  for (const view of [new Int16Array(backing, 4, 4), new DataView(backing, 4, 8)]) {
+    const h = harness();
+    await h.lp.handleAudio(1, { seq: 0, final: true, fromSample: 0, hasSpeech: true, wav: view });
+    assert.strictEqual(h.transcribeCalls.length, 1, view.constructor.name);
+    assert.deepStrictEqual([...h.transcribeCalls[0][0]], bytes, view.constructor.name);
+  }
+});
+
 test("an in-progress chunk shows as the live raw tail", async () => {
   const h = harness();
   h.setTranscribe(async () => "the quick");
@@ -445,7 +460,7 @@ test("cancel aborts in-flight work and resets accumulators", async () => {
   // Recorded at settle time (after cancel()), asserted in the test body: an
   // assert inside the fake would be swallowed by handleAudio's own catch.
   let abortedAtSettle;
-  h.setTranscribe((wavArg, cfg, signal) =>
+  h.setTranscribe((_wavArg, _cfg, signal) =>
     d.promise.then((v) => {
       abortedAtSettle = signal.aborted;
       return v;
@@ -486,7 +501,10 @@ test("cleanup re-arms when more committed while a cleanup pass ran", async () =>
   await tick(); // re-arm fires for the newly committed chunk 1
 
   assert.strictEqual(cleanupN, 2, "a second cleanup pass ran for the later chunk");
-  assert.ok(cleans(h).some((t) => t.includes("chunk one")), "the later chunk was cleaned");
+  assert.ok(
+    cleans(h).some((t) => t.includes("chunk one")),
+    "the later chunk was cleaned"
+  );
   // Each pass cleans the exact committed snapshot at its scheduling time — the
   // first the chunk-0 text, the second the full transcript — not a delta or a
   // stale value.
@@ -578,6 +596,27 @@ test("snapshotFinal keeps each committed chunk's sample range, even across a gap
   ]);
   h.lp.cancel();
   assert.deepStrictEqual(h.lp.snapshotFinal().chunks, [], "reset with the rest of the session");
+});
+
+test("a final chunk that arrives late keeps its words as salvage and breaks the snapshot", async () => {
+  // Out of order: chunk 1's decode lands before chunk 0's. Chunk 0 used to be
+  // dropped without a trace — its words were in neither the committed text
+  // nor the salvage the final pass falls back on (#427 audit 04 L8).
+  const h = harness();
+  h.setTranscribe(async () => "chunk one");
+  await h.lp.handleAudio(1, finalChunk(1, 16000, 16000));
+  h.setTranscribe(async () => "chunk zero");
+  await h.lp.handleAudio(1, finalChunk(0, 0, 16000));
+  const snap = h.lp.snapshotFinal();
+  assert.strictEqual(snap.broken, true);
+  assert.deepStrictEqual(snap.chunks, [
+    { from: 16000, to: 32000, text: "chunk one" },
+    { from: 0, to: 16000, text: "chunk zero" },
+  ]);
+  // A repeat of a chunk already kept adds nothing.
+  h.setTranscribe(async () => "chunk one");
+  await h.lp.handleAudio(1, finalChunk(1, 16000, 16000));
+  assert.strictEqual(h.lp.snapshotFinal().chunks.length, 2);
 });
 
 test("a failed final-chunk decode breaks the snapshot", async () => {
@@ -784,8 +823,12 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup(async () => { throw new Error("model load failed"); });
-  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  h.setCleanup(async () => {
+    throw new Error("model load failed");
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();
@@ -807,7 +850,9 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   t.mock.timers.tick(1);
   await flush();
   assert.strictEqual(h.cleanupCalls.length, 3);
-  h.setCleanup(async () => { throw new Error("model load failed"); });
+  h.setCleanup(async () => {
+    throw new Error("model load failed");
+  });
   await h.lp.handleAudio(1, chunk(2, true));
   t.mock.timers.tick(5);
   await flush();
@@ -817,9 +862,12 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
 test("a cancelled cleanup rejection is quiet and does not re-arm retries", async (t) => {
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup((raw, cfg, signal) => new Promise((resolve, reject) => {
-    signal.addEventListener("abort", () => reject(new Error("cleanup cancelled")), { once: true });
-  }));
+  h.setCleanup(
+    (_raw, _cfg, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("cleanup cancelled")), { once: true });
+      })
+  );
   await h.lp.handleAudio(1, chunk(0, true));
   await tick();
   h.lp.cancel();
@@ -832,8 +880,12 @@ test("persistent cleanup failures cap retries at 30 seconds and cancel clears th
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
   t.after(() => h.lp.cancel());
-  h.setCleanup(async () => { throw new Error("model failed"); });
-  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  h.setCleanup(async () => {
+    throw new Error("model failed");
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();

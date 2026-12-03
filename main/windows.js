@@ -2,11 +2,13 @@
 // also owns the microphone), Settings, the first-run wizard, correction editor
 // and the voice command card.
 
-const { BrowserWindow, ipcMain, screen, dialog, nativeTheme } = require("electron");
+const electron = require("electron");
+const { BrowserWindow, screen, dialog, nativeTheme } = electron;
 const path = require("node:path");
 const settings = require("./settings");
 const logger = require("./util/logger");
 const { guardNavigation } = require("./window-guard");
+const { guardIpc, registerWindow } = require("./ipc-guard");
 const { t } = require("./i18n");
 
 const PRELOAD = path.join(__dirname, "..", "preload.js");
@@ -23,6 +25,13 @@ const OVERLAY_WIDTH = 500;
 // dragged positions (bottom-anchored against it, see overlayCustomPosition)
 // don't jump on upgrade.
 const OVERLAY_HEIGHT = 95;
+// A renderer that dies on load (a GPU or driver bug) would otherwise be
+// reloaded forever, burning CPU. The first death reloads at once; each further
+// one within the window waits twice as long as the last; past the limit the
+// overlay stops reloading until the user asks for it again.
+const OVERLAY_CRASH_WINDOW_MS = 60_000;
+const OVERLAY_MAX_RELOADS = 4; // the 5th death within the window gives up
+const OVERLAY_RELOAD_BASE_MS = 500; // 2nd death: 1 s, 3rd: 2 s, 4th: 4 s
 // Matches the card's fade-out transition in overlay.css.
 const OVERLAY_FADE_MS = 200;
 // Match --ink in each palette of renderer/tokens.css (which every framed
@@ -36,26 +45,82 @@ function inkColor() {
   return nativeTheme.shouldUseDarkColors ? INK_COLORS.dark : INK_COLORS.light;
 }
 
+/** @type {Electron.BrowserWindow | null} */
 let overlayWindow = null;
+/** @type {Electron.BrowserWindow | null} */
 let settingsWindow = null;
+/** @type {Electron.BrowserWindow | null} */
 let wizardWindow = null;
+/** @type {Electron.BrowserWindow | null} */
 let correctionWindow = null;
+/** @type {Electron.BrowserWindow | null} */
 let paletteWindow = null;
 let correctionText = "";
 let correctionDirty = false;
+// Settings has a change still to apply (the page reports it, settings:dirty),
+// and what to run once a held close has let the page send it and closed the
+// window (a quit or an install waiting on it). See requestSettingsClose().
+let settingsDirty = false;
+/** @type {(() => void) | null} */
+let afterSettingsClose = null;
+// A held close the page hasn't finished yet: the timer that gives up on it
+// (SETTINGS_ANSWER_MS).
+/** @type {NodeJS.Timeout | null} */
+let settingsAnswerTimer = null;
+/** @type {Electron.BrowserWindow | null} */
 let commandWindow = null; // the voice command card (#344)
+/** @type {{x: number, y: number} | null} */
 let overlayCustomPosition = null; // set when the user drags the card
+/** @type {{winX: number, winY: number, pointerX: number, pointerY: number} | null} */
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
+/** @type {NodeJS.Timeout | null} */
 let overlayHideTimer = null;
 let overlayPinned = false; // update prompt holds the card on screen
 let overlayRendererReloading = false;
+// The overlay's crash-loop guard (audit L4): when its renderer died recently,
+// a reload waiting out its backoff, and whether it gave up. The hooks live
+// here, not per createOverlay() call: the pipeline recreates the overlay with
+// no arguments.
+/** @type {number[]} */
+let overlayCrashes = []; // timestamps of recent renderer deaths
+/** @type {NodeJS.Timeout | null} */
+let overlayReloadTimer = null;
+/** @type {(() => void) | null} */
+let overlayReloadNow = null; // runs the waiting reload at once
+let overlayGaveUp = false;
+/** @type {(() => void) | null} */
+let onRendererGoneHook = null;
+/** @type {(() => void) | null} */
+let onCrashLoopHook = null;
+// An error status held while the overlay's renderer reloads (sendToOverlay).
+/** @type {{channel: IpcEventChannel, payload: unknown} | null} */
 let pendingOverlayStatus = null;
 // The wake event (#353) whose all-Spaces re-join could not run when it fired,
 // because a dictation was in progress or the card was on screen. The next show
 // performs it while the window is still hidden. See rejoinOverlayAfterWake().
+/** @type {string | null} */
 let overlayWakeRejoin = null;
 
+/**
+ * @param {Electron.BrowserWindow | null | undefined} win
+ * @returns {win is Electron.BrowserWindow}
+ */
 const alive = (win) => Boolean(win && !win.isDestroyed());
+
+// Load a page without leaving a floating promise: a window closed or
+// re-navigated mid-load rejects with ERR_ABORTED, which would otherwise end
+// up as an unhandled rejection in the log, hiding a real load failure.
+/**
+ * @param {Electron.BrowserWindow} win
+ * @param {string} role
+ * @param {string} file
+ * @param {Electron.LoadFileOptions} [options]
+ */
+function loadPage(win, role, file, options) {
+  Promise.resolve(win.loadFile(path.join(RENDERER, file), options)).catch((err) =>
+    logger.warn(`${role} window: page load failed: ${err?.message || err}`)
+  );
+}
 
 // Every app window goes through here: the same preload with this window's role
 // (preload.js gives each role only the IPC channels its page uses; the role
@@ -74,11 +139,26 @@ function nonActivating() {
   return process.platform === "darwin" ? { type: "panel" } : {};
 }
 
+/**
+ * @param {string} role
+ * @param {Electron.BrowserWindowConstructorOptions} options
+ * @returns {Electron.BrowserWindow}
+ */
 function createAppWindow(role, { webPreferences, ...options }) {
   const win = new BrowserWindow({
     ...options,
     webPreferences: {
       ...webPreferences,
+      // No window uses Chromium's spellchecker (every text field opts out:
+      // they hold dictated words, names and code, not prose to correct), and
+      // on Windows and Linux merely enabling it downloads Hunspell
+      // dictionaries from Google's servers. After the spread, so no caller can
+      // turn it back on. The session-wide switch, which is what actually stops
+      // the download, is window-guard.js disableSpellchecker.
+      spellcheck: false,
+      // DevTools would hand this window's bridge (settings:get and the rest)
+      // to whoever is at the keyboard; a release has no use for them.
+      devTools: !electron.app?.isPackaged,
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,
@@ -89,11 +169,15 @@ function createAppWindow(role, { webPreferences, ...options }) {
   guardNavigation(win.webContents, {
     onBlocked: (what, url) => logger.warn(`${role} window: blocked ${what}${url ? ` to ${url}` : ""}`),
   });
+  // Main's half of the role: IPC handlers answer this window only on its
+  // role's channels (main/ipc-guard.js).
+  registerWindow(win.webContents, role);
   return win;
 }
 
 // Settings and the wizard keep one instance each: a second open brings the
 // existing window forward instead.
+/** @param {Electron.BrowserWindow} win */
 function bringForward(win) {
   win.show();
   win.focus();
@@ -101,6 +185,10 @@ function bringForward(win) {
 }
 
 // Settings and the wizard: framed, and ink-painted until their stylesheet lands.
+/**
+ * @param {string} role
+ * @param {Electron.BrowserWindowConstructorOptions} options
+ */
 function createFormWindow(role, options) {
   return createAppWindow(role, {
     ...options,
@@ -114,6 +202,11 @@ function createFormWindow(role, options) {
 // for the bottom bound: a transcript-grown overlay is taller than OVERLAY_HEIGHT,
 // so pass its actual height (defaulting to the base card height) or the window's
 // bottom edge can be dragged off the work area.
+/**
+ * @param {number} x
+ * @param {number} y
+ * @param {number} [height]
+ */
 function clampToWorkArea(x, y, height = OVERLAY_HEIGHT) {
   const { workArea } = screen.getDisplayNearestPoint({ x, y });
   return {
@@ -132,13 +225,15 @@ function clampToWorkArea(x, y, height = OVERLAY_HEIGHT) {
 function restoreOverlayPosition() {
   const { x, y } = settings.get().overlay ?? {};
   if (typeof x !== "number" || typeof y !== "number") return;
-  const fits = screen.getAllDisplays().some(
-    ({ workArea }) =>
-      x >= workArea.x &&
-      y >= workArea.y &&
-      x + OVERLAY_WIDTH <= workArea.x + workArea.width &&
-      y + OVERLAY_HEIGHT <= workArea.y + workArea.height
-  );
+  const fits = screen
+    .getAllDisplays()
+    .some(
+      ({ workArea }) =>
+        x >= workArea.x &&
+        y >= workArea.y &&
+        x + OVERLAY_WIDTH <= workArea.x + workArea.width &&
+        y + OVERLAY_HEIGHT <= workArea.y + workArea.height
+    );
   if (fits) overlayCustomPosition = { x, y };
 }
 
@@ -161,17 +256,21 @@ let initialized = false;
 function init() {
   if (initialized) return;
   initialized = true;
+  const ipcMain = guardIpc(electron.ipcMain);
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
-  ipcMain.on("overlay:drag-start", (event, { x, y } = {}) => {
-    const win = getOverlay();
-    if (!win || typeof x !== "number" || typeof y !== "number") return;
-    const [winX, winY] = win.getPosition();
-    overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
-  });
+  ipcMain.on(
+    "overlay:drag-start",
+    (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
+      const win = getOverlay();
+      if (!win || typeof x !== "number" || typeof y !== "number") return;
+      const [winX, winY] = win.getPosition();
+      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
+    }
+  );
 
-  ipcMain.on("overlay:drag", (event, { x, y } = {}) => {
+  ipcMain.on("overlay:drag", (_event, { x, y } = /** @type {IpcSendContract["overlay:drag"]["payload"]} */ ({})) => {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
@@ -194,7 +293,12 @@ function init() {
   ipcMain.on("overlay:drag-end", () => {
     overlayDragOrigin = null;
     if (!overlayCustomPosition) return;
-    settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    try {
+      settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+    } catch (err) {
+      // The card stays where it was dragged for this session.
+      logger.warn(`could not save the overlay position: ${/** @type {Error} */ (err).message}`);
+    }
   });
 
   // The live transcript grows the overlay's content upward (the card stays pinned
@@ -203,28 +307,60 @@ function init() {
   // re-clamp so a tall transcript near the top of the screen isn't pushed off.
   // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
   // resting (base-height) spot, which the grow-upward must not overwrite.
-  ipcMain.on("overlay:resize", (event, { height } = {}) => {
-    const win = getOverlay();
-    if (!win || typeof height !== "number") return;
-    const [w, h] = win.getSize();
-    const [winX, winY] = win.getPosition();
-    const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
-    // Grow freely, but never taller than the work area leaves room for (with a
-    // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
-    const cap = Math.max(OVERLAY_HEIGHT, workArea.height - 48);
-    const target = Math.max(OVERLAY_HEIGHT, Math.min(Math.round(height), cap));
-    if (target === h) return;
-    // Keep the bottom edge fixed: the top moves up as the window grows. If that
-    // pushes the top above the work area (a tall transcript near the top of the
-    // screen), floor it at the work-area top so the transcript isn't clipped.
-    const bottom = winY + h;
-    const nextY = Math.max(workArea.y, bottom - target);
-    win.setBounds({ x: winX, y: nextY, width: w, height: target });
-  });
+  ipcMain.on(
+    "overlay:resize",
+    (_event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
+      const win = getOverlay();
+      if (!win || typeof height !== "number") return;
+      const [w, h] = win.getSize();
+      const [winX, winY] = win.getPosition();
+      const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
+      // Grow freely, but never taller than the work area leaves room for (with a
+      // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
+      const cap = Math.max(OVERLAY_HEIGHT, workArea.height - 48);
+      const target = Math.max(OVERLAY_HEIGHT, Math.min(Math.round(height), cap));
+      if (target === h) return;
+      // Keep the bottom edge fixed: the top moves up as the window grows. If that
+      // pushes the top above the work area (a tall transcript near the top of the
+      // screen), floor it at the work-area top so the transcript isn't clipped.
+      const bottom = winY + h;
+      const nextY = Math.max(workArea.y, bottom - target);
+      win.setBounds({ x: winX, y: nextY, width: w, height: target });
+    }
+  );
 }
 
-function createOverlay({ onOverlayRendererGone } = {}) {
-  if (alive(overlayWindow)) return overlayWindow;
+function clearOverlayReload() {
+  if (overlayReloadTimer) clearTimeout(overlayReloadTimer);
+  overlayReloadTimer = null;
+  overlayReloadNow = null;
+}
+
+/**
+ * @param {{onOverlayRendererGone?: () => void, onOverlayCrashLoop?: () => void}} [opts]
+ *   `onOverlayRendererGone`: the overlay's renderer died, before it reloads.
+ *   `onOverlayCrashLoop`: it kept dying, and the overlay stopped reloading it.
+ *   Both are kept for every later overlay.
+ */
+function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
+  if (onOverlayRendererGone) onRendererGoneHook = onOverlayRendererGone;
+  if (onOverlayCrashLoop) onCrashLoopHook = onOverlayCrashLoop;
+  if (alive(overlayWindow)) {
+    // Someone wants the overlay now (a dictation, a retry): a reload waiting
+    // out its backoff runs at once, and an overlay that gave up gets a fresh
+    // window, with a fresh renderer and a fresh crash budget.
+    if (overlayReloadNow) {
+      overlayReloadNow();
+      return overlayWindow;
+    }
+    if (!overlayGaveUp) return overlayWindow;
+    logger.warn("overlay: replacing the window whose renderer kept crashing");
+    const dead = overlayWindow;
+    overlayWindow = null;
+    dead.destroy();
+  }
+  overlayGaveUp = false;
+  overlayCrashes = [];
   restoreOverlayPosition();
   const { x, y } = overlayPosition();
   overlayWindow = createAppWindow("overlay", {
@@ -270,27 +406,85 @@ function createOverlay({ onOverlayRendererGone } = {}) {
   // re-asserts the bit on every show and depends on this call having stayed on that
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  overlayWindow.loadFile(path.join(RENDERER, "overlay.html"));
-  overlayWindow.webContents.on("render-process-gone", () => {
+  loadPage(overlayWindow, "overlay", "overlay.html");
+  const win = overlayWindow;
+  // The listeners of this window's reload in progress. A renderer that dies
+  // mid-reload reports neither the reload's finish nor its failure, so the
+  // next death lets go of them before they fire on some later load.
+  let dropReloadListeners = () => {};
+  win.webContents.on("render-process-gone", () => {
+    if (win !== overlayWindow) return; // a replaced window's last gasp
+    dropReloadListeners();
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
     // can report the loss through sendToOverlay(), but the old renderer is
     // already dead, so hold that status until the replacement has loaded.
     overlayRendererReloading = true;
     pendingOverlayStatus = null;
-    const win = overlayWindow;
-    onOverlayRendererGone?.();
+    clearOverlayReload();
+    const now = Date.now();
+    overlayCrashes = overlayCrashes.filter((at) => now - at < OVERLAY_CRASH_WINDOW_MS);
+    overlayCrashes.push(now);
+    onRendererGoneHook?.();
     if (!alive(win)) return;
-    win.webContents.once("did-finish-load", () => {
+    const crashes = overlayCrashes.length;
+    if (crashes > OVERLAY_MAX_RELOADS) {
+      // Give up. Nothing will load, so no error card is held for it.
+      overlayGaveUp = true;
+      overlayRendererReloading = false;
+      pendingOverlayStatus = null;
+      logger.error(
+        `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`
+      );
+      try {
+        onCrashLoopHook?.();
+      } catch (err) {
+        logger.warn("overlay crash-loop hook failed:", err);
+      }
+      return;
+    }
+    // Exactly one of these settles the reload; each lets go of the other. A
+    // reload that fails must clear the flag too, or every later error card
+    // would be held for a load that never comes.
+    const loaded = () => {
+      win.webContents.removeListener("did-fail-load", failed);
       overlayRendererReloading = false;
       if (!pendingOverlayStatus) return;
       const { channel, payload } = pendingOverlayStatus;
       pendingOverlayStatus = null;
       if (alive(win)) win.webContents.send(channel, payload);
-    });
-    win.webContents.reload();
+    };
+    const failed = () => {
+      win.webContents.removeListener("did-finish-load", loaded);
+      overlayRendererReloading = false;
+      pendingOverlayStatus = null;
+    };
+    const reload = () => {
+      clearOverlayReload();
+      if (!alive(win) || win !== overlayWindow) return;
+      win.webContents.once("did-finish-load", loaded);
+      win.webContents.once("did-fail-load", failed);
+      dropReloadListeners = () => {
+        win.webContents.removeListener("did-finish-load", loaded);
+        win.webContents.removeListener("did-fail-load", failed);
+      };
+      win.webContents.reload();
+    };
+    if (crashes === 1) {
+      reload();
+      return;
+    }
+    const delay = OVERLAY_RELOAD_BASE_MS * 2 ** (crashes - 1);
+    logger.warn(
+      `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; reloading in ${delay} ms`
+    );
+    overlayReloadNow = reload;
+    overlayReloadTimer = setTimeout(reload, delay);
+    overlayReloadTimer.unref?.();
   });
   overlayWindow.on("closed", () => {
+    if (win !== overlayWindow) return; // replaced: the state is the new window's
+    clearOverlayReload();
     overlayRendererReloading = false;
     pendingOverlayStatus = null;
     overlayWakeRejoin = null;
@@ -307,6 +501,7 @@ function getOverlay() {
 // Windows (electron#5891): quit tries to close every window and the overlay
 // refuses. destroy() bypasses the closable check; call this from before-quit.
 function destroyOverlay() {
+  clearOverlayReload();
   if (overlayHideTimer) {
     clearTimeout(overlayHideTimer);
     overlayHideTimer = null;
@@ -323,6 +518,7 @@ function destroyOverlay() {
 // paints underneath it. Clicks meant for Stop/Cancel then land on that other
 // window, which is why the buttons feel dead while the card is plainly visible.
 // Windows-only: macOS and Linux honour the level set at creation.
+/** @param {Electron.BrowserWindow} win */
 function raiseWithinTopmostBand(win) {
   if (process.platform !== "win32") return;
   if (!win.isAlwaysOnTop()) {
@@ -363,6 +559,7 @@ const ALL_SPACES = { visibleOnFullScreen: true, skipTransformProcessType: true }
 // only the default path in createOverlay() should run it.
 // Hidden windows only: on a visible card the off half could strand it on one
 // Space, which is the jump this exists to prevent.
+/** @param {Electron.BrowserWindow} win */
 function toggleAllSpaces(win) {
   win.setVisibleOnAllWorkspaces(false, ALL_SPACES);
   win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
@@ -374,6 +571,7 @@ function toggleAllSpaces(win) {
 // does, and none of it can be measured from here; the wake path is the one the
 // report ties the bug to. If the real-Mac run shows the card still landing on
 // the wrong Space after a wake re-join, toggling every show is the next step.
+/** @param {Electron.BrowserWindow} win */
 function rejoinActiveSpace(win) {
   if (process.platform !== "darwin") return;
   const wasJoined = win.isVisibleOnAllWorkspaces();
@@ -399,6 +597,10 @@ function rejoinActiveSpace(win) {
   }
 }
 
+/**
+ * @param {string} reason
+ * @param {string} why
+ */
 function deferWakeRejoin(reason, why) {
   overlayWakeRejoin = reason;
   logger.info(`wake (${reason}): ${why}; overlay all-Spaces re-join deferred to the next show`);
@@ -416,6 +618,10 @@ function deferWakeRejoin(reason, why) {
 // Recreating the window after wake is the issue's fallback if a toggle does not
 // stick. It is not done: it reloads that renderer, and whether it is needed can
 // only be learned on a Mac. Returns true when the toggle ran now.
+/**
+ * @param {string} reason the wake event (resume, unlock-screen)
+ * @param {{deferOnly?: boolean}} [opts]
+ */
 function rejoinOverlayAfterWake(reason, { deferOnly = false } = {}) {
   if (process.platform !== "darwin") return false;
   // Before any BrowserWindow access, even a read-only query: during a dictation
@@ -469,6 +675,7 @@ function showOverlay() {
 // While pinned (an update prompt is showing on the card) hide requests are
 // dropped: the pipeline's post-dictation auto-hide must not take the prompt
 // down with it. Whoever unpins is responsible for hiding when appropriate.
+/** @param {unknown} pinned */
 function setOverlayPinned(pinned) {
   overlayPinned = Boolean(pinned);
 }
@@ -478,27 +685,36 @@ function setOverlayPinned(pinned) {
 // instead of attaching to a disappearing card.
 function isOverlayVisible() {
   const win = getOverlay();
-  return Boolean(win && win.isVisible() && !overlayHideTimer);
+  return Boolean(win?.isVisible() && !overlayHideTimer);
 }
 
 function hideOverlay() {
   if (overlayPinned) return;
   const win = getOverlay();
-  if (!win || !win.isVisible() || overlayHideTimer) return;
+  if (!win?.isVisible() || overlayHideTimer) return;
   // Let the card fade out before the window actually disappears.
   win.webContents.send("overlay:hide");
   overlayHideTimer = setTimeout(() => {
     overlayHideTimer = null;
     const w = getOverlay();
-    if (w && w.isVisible()) w.hide();
+    if (w?.isVisible()) w.hide();
   }, OVERLAY_FADE_MS);
 }
 
+/**
+ * A main → page push, typed from the IPC contract (types/ipc-contract.d.ts),
+ * the one the pages' `earheart.on` is typed from: the channel's payload, or
+ * none for a channel that carries none.
+ *
+ * @typedef {<C extends IpcEventChannel>(channel: C, ...payload: IpcArgsOf<IpcEventContract[C]>) => void} EventSender
+ */
+
+/** @type {EventSender} */
 function sendToOverlay(channel, payload) {
   if (
     overlayRendererReloading &&
     channel === "pipeline:status" &&
-    payload?.status === "error"
+    /** @type {IpcPipelineStatus} */ (payload)?.status === "error"
   ) {
     pendingOverlayStatus = { channel, payload };
     return;
@@ -510,35 +726,70 @@ function sendToOverlay(channel, payload) {
 // A hidden palette reserves its lifecycle before loading. Only its controller
 // may show it after checking the pipeline again.
 function createPaletteWindow() {
-  paletteWindow = createFormWindow("palette", { width: 620, height: 600, minWidth: 420,
-    minHeight: 360, title: t("window.palette.title"), show: false });
+  paletteWindow = createFormWindow("palette", {
+    width: 620,
+    height: 600,
+    minWidth: 420,
+    minHeight: 360,
+    title: t("window.palette.title"),
+    show: false,
+  });
   const win = paletteWindow;
-  win.on("closed", () => { if (paletteWindow === win) paletteWindow = null; });
+  win.on("closed", () => {
+    if (paletteWindow === win) paletteWindow = null;
+  });
   return win;
 }
-function loadPalette(win) { return win.loadFile(path.join(RENDERER, "palette.html")); }
-function paletteCaller(sender) { return alive(settingsWindow) && settingsWindow.webContents === sender; }
+/** @param {Electron.BrowserWindow} win */
+function loadPalette(win) {
+  return win.loadFile(path.join(RENDERER, "palette.html"));
+}
+/** @param {Electron.WebContents} sender */
+function paletteCaller(sender) {
+  return alive(settingsWindow) && settingsWindow.webContents === sender;
+}
 function capturePaletteCaller() {
   const win = BrowserWindow.getFocusedWindow();
   return [settingsWindow, wizardWindow, correctionWindow].includes(win) ? win : null;
 }
+/** @param {Electron.BrowserWindow | null | undefined} win */
 function restorePaletteCaller(win) {
   // Chromium retains the focused control in the existing document. For an
   // external caller, leave foreground restoration to the window manager.
   if (alive(win)) bringForward(win);
 }
 
+/**
+ * @param {{fromWizard?: boolean, section?: string, model?: boolean, query?: string, entryId?: string}} [opts]
+ *   where to land: a Settings section, and for history a search and an entry
+ */
 function openSettings({ fromWizard = false, section, model = false, query: historyQuery, entryId } = {}) {
-  const destination = ["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(section) ? section : undefined;
-  const historyDestination = destination === "history" && typeof historyQuery === "string"
-    ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) } : {};
+  const destination = [
+    "general",
+    "live",
+    "sound",
+    "stt",
+    "cleanup",
+    "words",
+    "snippets",
+    "history",
+    "usage",
+    "advanced",
+  ].includes(/** @type {string} */ (section))
+    ? section
+    : undefined;
+  const historyDestination =
+    destination === "history" && typeof historyQuery === "string"
+      ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) }
+      : {};
   const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
   const query = {
     ...historyDestination,
     ...(fromWizard ? { wizard: "1" } : {}),
     ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
   };
-  const load = (win) => win.loadFile(path.join(RENDERER, "settings.html"), Object.keys(query).length ? { query } : undefined);
+  /** @param {Electron.BrowserWindow} win */
+  const load = (win) => loadPage(win, "settings", "settings.html", Object.keys(query).length ? { query } : undefined);
   if (alive(settingsWindow)) {
     if (fromWizard || destination) {
       const target = settingsWindow;
@@ -566,13 +817,108 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     title: t("window.settings.title"),
   });
   load(settingsWindow);
-  settingsWindow.on("closed", () => {
+  settingsDirty = false;
+  afterSettingsClose = null;
+  const win = settingsWindow;
+  win.on("close", (event) => {
+    if (!requestSettingsClose()) event.preventDefault();
+  });
+  // A page that reloads or dies has no change pending any more.
+  // Upcast to the EventEmitter it is: WebContents' typed overloads can't take
+  // a loop variable that is one of two event names.
+  for (const gone of ["did-navigate", "render-process-gone"]) {
+    /** @type {NodeJS.EventEmitter} */ (win.webContents).on(gone, () => {
+      if (settingsWindow !== win) return;
+      settingsDirty = false;
+      // A quit waiting on a page that died can't get its answer: go on.
+      if (gone === "render-process-gone" && afterSettingsClose) giveUpOnSettings("its page crashed");
+    });
+  }
+  // A hung page can't send what it has pending either.
+  win.on("unresponsive", () => {
+    if (settingsWindow === win && afterSettingsClose) giveUpOnSettings("its page stopped responding");
+  });
+  win.on("closed", () => {
+    if (settingsWindow !== win) return;
+    clearSettingsAnswerTimer();
     settingsWindow = null;
+    settingsDirty = false;
+    const onClosed = afterSettingsClose;
+    afterSettingsClose = null;
+    onClosed?.();
   });
   return settingsWindow;
 }
 
+// The Settings page reports whether a change of its is still to apply. While
+// a close is held, the page reporting nothing pending is its answer: what it
+// had is saved, so the window closes and the waiting quit or install goes on.
+/**
+ * @param {Electron.WebContents} sender
+ * @param {unknown} dirty the page's report, unvalidated
+ */
+function setSettingsDirty(sender, dirty) {
+  if (!isSettingsSender(sender)) return;
+  settingsDirty = dirty === true;
+  if (!settingsDirty && afterSettingsClose && alive(settingsWindow)) {
+    clearSettingsAnswerTimer();
+    settingsWindow.close();
+  }
+}
+
+// How long a held quit or update install waits for the Settings page to send
+// what it has pending. A live page does at once (a save takes a moment); one
+// that doesn't is hung (or its renderer is wedged), and a quit must not wait
+// on it forever.
+const SETTINGS_ANSWER_MS = 10000;
+
+function clearSettingsAnswerTimer() {
+  if (settingsAnswerTimer) clearTimeout(settingsAnswerTimer);
+  settingsAnswerTimer = null;
+}
+
+// Close Settings without its page and let the waiting quit go on. The change
+// it had pending is lost; that is logged. destroy() skips the "close" handler;
+// "closed" runs the waiting `onClosed`.
+/** @param {string} why */
+function giveUpOnSettings(why) {
+  clearSettingsAnswerTimer();
+  if (!alive(settingsWindow)) return;
+  logger.warn(`Settings didn't send its pending change (${why}); closing it, the change is lost`);
+  settingsDirty = false;
+  settingsWindow.destroy();
+}
+
+// True when Settings may close now. A plain close (the window's X) always
+// may: the page sends a change still waiting as it unloads (beforeunload in
+// renderer/settings.js). A quit or an update install (`onClosed`) can't rely
+// on that message landing before the app goes, so while the page has a change
+// pending it is asked to send it first (settings:close-request) and this
+// returns false; once the page reports nothing pending the window closes and
+// `onClosed` runs.
+//
+// A quit or install doesn't wait on a page that can't answer: a crashed one
+// holds nothing, and one that dies, stops responding, or hasn't finished
+// within SETTINGS_ANSWER_MS is closed without it (giveUpOnSettings).
+/** @param {{onClosed?: () => void}} [opts] */
+function requestSettingsClose({ onClosed } = {}) {
+  if (!alive(settingsWindow) || !settingsDirty || typeof onClosed !== "function") return true;
+  if (settingsWindow.webContents.isCrashed?.()) {
+    settingsDirty = false;
+    return true;
+  }
+  afterSettingsClose = onClosed;
+  clearSettingsAnswerTimer();
+  settingsAnswerTimer = setTimeout(() => {
+    settingsAnswerTimer = null;
+    if (afterSettingsClose) giveUpOnSettings("no answer in time");
+  }, SETTINGS_ANSWER_MS);
+  settingsWindow.webContents.send("settings:close-request");
+  return false;
+}
+
 // Reopening keeps the current draft, even if a new dictation has arrived.
+/** @param {{text?: unknown} | null} [entry] the History entry to correct */
 function openCorrection(entry = null) {
   if (alive(correctionWindow)) {
     if (entry?.text && entry.text !== correctionText) {
@@ -583,10 +929,13 @@ function openCorrection(entry = null) {
   correctionText = typeof entry?.text === "string" ? entry.text : "";
   correctionDirty = false;
   correctionWindow = createFormWindow("correction", {
-    width: 720, height: 780, minWidth: 520, minHeight: 600,
+    width: 720,
+    height: 780,
+    minWidth: 520,
+    minHeight: 600,
     title: t("window.correction.title"),
   });
-  correctionWindow.loadFile(path.join(RENDERER, "correction.html"));
+  loadPage(correctionWindow, "correction", "correction.html");
   correctionWindow.on("close", (event) => {
     if (!confirmCorrectionClose()) event.preventDefault();
   });
@@ -598,6 +947,10 @@ function openCorrection(entry = null) {
   return correctionWindow;
 }
 
+/**
+ * @param {Electron.WebContents} sender
+ * @param {unknown} dirty the page's report, unvalidated
+ */
 function setCorrectionDirty(sender, dirty) {
   if (alive(correctionWindow) && sender === correctionWindow.webContents) correctionDirty = dirty === true;
 }
@@ -618,13 +971,27 @@ function confirmCorrectionClose() {
     correctionDirty = false;
     return true;
   } catch (err) {
-    logger.warn(`could not confirm closing the correction: ${err.message}`);
+    logger.warn(`could not confirm closing the correction: ${/** @type {Error} */ (err).message}`);
     return false;
   }
 }
 
-function getCorrectionText() { return correctionText; }
-function closeCorrection() { if (alive(correctionWindow)) correctionWindow.close(); }
+function getCorrectionText() {
+  return correctionText;
+}
+function closeCorrection() {
+  if (alive(correctionWindow)) correctionWindow.close();
+}
+// Close the correction editor without asking, its draft dropped: only for a
+// quit that must not be cancelled (an update installer already running, which
+// on Windows closes the app anyway). The draft was asked about right before
+// the hand-off (updates.js confirmHandoff), so only edits since are lost.
+function discardCorrection() {
+  if (!alive(correctionWindow)) return;
+  if (correctionDirty) logger.warn("closing the correction editor for an update install; unsaved edits are lost");
+  correctionDirty = false;
+  correctionWindow.close();
+}
 
 // The voice command card (#344): input, spoken instruction, result and the
 // Apply / Copy / Cancel controls. Like the overlay it never takes keyboard
@@ -635,6 +1002,7 @@ function closeCorrection() { if (alive(correctionWindow)) correctionWindow.close
 const COMMAND_WIDTH = 540;
 const COMMAND_HEIGHT = 520;
 
+/** @param {{onClosed?: () => void}} [opts] called once the card's window has closed */
 function openCommand({ onClosed } = {}) {
   if (alive(commandWindow)) {
     if (!commandWindow.isVisible()) commandWindow.showInactive();
@@ -662,7 +1030,7 @@ function openCommand({ onClosed } = {}) {
     webPreferences: { backgroundThrottling: false },
   });
   commandWindow.setAlwaysOnTop(true, "screen-saver");
-  commandWindow.loadFile(path.join(RENDERER, "command.html"));
+  loadPage(commandWindow, "command", "command.html");
   commandWindow.once("ready-to-show", () => {
     if (alive(commandWindow)) commandWindow.showInactive();
   });
@@ -675,19 +1043,24 @@ function openCommand({ onClosed } = {}) {
 }
 
 // Sender identity for IPC handlers: the web contents of that role's window.
-function isSettingsSender(sender) { return alive(settingsWindow) && sender === settingsWindow.webContents; }
+/** @param {Electron.WebContents} sender */
+function isSettingsSender(sender) {
+  return alive(settingsWindow) && sender === settingsWindow.webContents;
+}
 
 function closeCommand() {
   if (alive(commandWindow)) commandWindow.destroy();
   commandWindow = null;
 }
 
+/** @type {EventSender} */
 function sendToCommand(channel, payload) {
   if (alive(commandWindow)) commandWindow.webContents.send(channel, payload);
 }
 
 // True when `sender` (an IPC event's webContents) is the command card's own
 // page: the role check every command:* handler makes (main/commands/ipc.js).
+/** @param {Electron.WebContents} sender */
 function isCommandSender(sender) {
   return alive(commandWindow) && sender === commandWindow.webContents;
 }
@@ -701,7 +1074,7 @@ function openWizard() {
     minHeight: 560,
     title: t("window.wizard.title"),
   });
-  wizardWindow.loadFile(path.join(RENDERER, "wizard.html"));
+  loadPage(wizardWindow, "wizard", "wizard.html");
   wizardWindow.on("closed", () => {
     wizardWindow = null;
   });
@@ -716,18 +1089,14 @@ function closeSettings() {
   if (alive(settingsWindow)) settingsWindow.close();
 }
 
-// True when `contents` is the Settings window's own page: the agent:* handlers
-// (#345) accept requests from nowhere else.
-function isSettingsContents(contents) {
-  return alive(settingsWindow) && settingsWindow.webContents === contents;
-}
-
+/** @type {EventSender} */
 function sendToSettings(channel, payload) {
   if (alive(settingsWindow)) settingsWindow.webContents.send(channel, payload);
 }
 
 // Send to the Settings and wizard windows only — for payloads that carry the
 // full settings (API keys included), which the overlay has no use for.
+/** @type {EventSender} */
 function sendToForms(channel, payload) {
   for (const win of [settingsWindow, wizardWindow]) {
     if (alive(win)) win.webContents.send(channel, payload);
@@ -736,6 +1105,7 @@ function sendToForms(channel, payload) {
 
 // Send to every live window. Used for events both the wizard and Settings care
 // about (e.g. model download progress) so whichever is open stays in sync.
+/** @type {EventSender} */
 function broadcast(channel, payload) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (alive(win)) win.webContents.send(channel, payload);
@@ -745,6 +1115,7 @@ function broadcast(channel, payload) {
 // Re-title the open framed windows after a UI-language change (#349). The
 // pages translate themselves; only the native title bar is main's.
 function retitle() {
+  /** @type {[Electron.BrowserWindow | null, string][]} */
   const titles = [
     [settingsWindow, "window.settings.title"],
     [wizardWindow, "window.wizard.title"],
@@ -767,7 +1138,6 @@ function refreshInk() {
 }
 
 module.exports = {
-  isSettingsContents,
   init,
   INK_COLORS,
   inkColor,
@@ -791,7 +1161,11 @@ module.exports = {
   getCorrectionText,
   setCorrectionDirty,
   confirmCorrectionClose,
+  setSettingsDirty,
+  requestSettingsClose,
+  SETTINGS_ANSWER_MS,
   closeCorrection,
+  discardCorrection,
   isSettingsSender,
   openCommand,
   closeCommand,

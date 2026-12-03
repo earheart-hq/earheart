@@ -5,6 +5,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const windows = require("../main/windows");
+const { discardAndCloseSettings } = require("./discard-settings");
 const settings = require("../main/settings");
 const usage = require("../main/usage");
 const { ipcMain } = require("electron");
@@ -47,29 +48,41 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     // Both halves loaded: the counts (usage:get) and the saved settings that
     // fill the switch and typing speed (settings.js's own init).
     await waitFor(
-      () => run(`document.querySelectorAll("#usage-days li").length === 14 && document.getElementById("typing-wpm").value !== ""`),
+      () =>
+        run(
+          `document.querySelectorAll("#usage-days li").length === 14 && document.getElementById("typing-wpm").value !== ""`
+        ),
       "Usage did not render its 14 days and saved settings"
     );
     // App statistics (memory, loaded models) live on the Models page now.
-    await run(`activateTab("models", { anchor: "runtime-card" }); true`);
-    await waitFor(() => run(`document.getElementById("runtime-memory").textContent.match(/[\\d.,]+ [MG]iB/) !== null`),
-      "the Usage shortcut did not bring a current memory sample into view", 800).catch(async err => {
+    await run(`import("./settings.js").then((m) => (m.activateTab("models", { anchor: "runtime-card" }), true))`);
+    await waitFor(
+      () => run(`document.getElementById("runtime-memory").textContent.match(/[\\d.,]+ [MG]iB/) !== null`),
+      "the Usage shortcut did not bring a current memory sample into view",
+      800
+    ).catch(async (err) => {
       const details = await run(`({ text: document.getElementById("runtime-card").innerText,
         top: document.getElementById("runtime-card").getBoundingClientRect().top,
         hidden: document.hidden, focus: document.activeElement.id, query: location.search })`);
       throw new Error(`${err.message}: ${JSON.stringify(details)}`);
     });
-    check("Usage identifies both idle local engines", await run(`
+    check(
+      "Usage identifies both idle local engines",
+      await run(`
       ["runtime-stt", "runtime-cleanup"].every(id => document.getElementById(id).textContent === "None loaded")
-    `));
-    check("with no model loaded, GPU memory waits for one and Unload models is off", await run(`
+    `)
+    );
+    check(
+      "with no model loaded, GPU memory waits for one and Unload models is off",
+      await run(`
       document.getElementById("runtime-gpu").textContent === "—" &&
         !document.getElementById("runtime-gpu-detail").hidden &&
         document.getElementById("runtime-stt-detail").hidden &&
         document.getElementById("runtime-unload").disabled
-    `));
+    `)
+    );
     const unload = await win.webContents.executeJavaScript(`earheart.invoke("usage:unload-models")`, true);
-    await run(`openSection("usage"); true`);
+    await run(`import("./settings.js").then((m) => (m.openSection("usage"), true))`);
     check("unloading with nothing loaded succeeds", unload && unload.ok === true);
     const shown = await run(`JSON.stringify({
       takes: document.getElementById("usage-takes").textContent,
@@ -91,14 +104,22 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     // minus 12 min 11 s of speaking, ≈ 34 min saved.
     check(
       "Usage shows the saved totals, speed and streak",
-      digits(shown.takes) === "12" && digits(shown.words) === "1840" && shown.speech === "12 min" &&
-        shown.wpm === "151 WPM" && shown.streak === "2 days" && shown.emptyHidden === true && /^Counting since /.test(shown.since),
+      digits(shown.takes) === "12" &&
+        digits(shown.words) === "1840" &&
+        shown.speech === "12 min" &&
+        shown.wpm === "151 WPM" &&
+        shown.streak === "2 days" &&
+        shown.emptyHidden === true &&
+        /^Counting since /.test(shown.since),
       JSON.stringify(shown)
     );
     check(
       "Usage labels the time saved an estimate and states the 40 WPM baseline",
-      shown.saved === "≈ 34 min" && shown.label.includes("Time saved (estimate)") &&
-        /Estimate: typing these words at 40 WPM/.test(shown.note) && /Not measured/.test(shown.note) && shown.wpmField === "40",
+      shown.saved === "≈ 34 min" &&
+        shown.label.includes("Time saved (estimate)") &&
+        /Estimate: typing these words at 40 WPM/.test(shown.note) &&
+        /Not measured/.test(shown.note) &&
+        shown.wpmField === "40",
       JSON.stringify(shown)
     );
     check(
@@ -140,7 +161,9 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     const keptTakes = await run(`document.getElementById("usage-takes").textContent`);
     check(
       "a Reset the disk refuses shows the error and keeps the counts",
-      refused === "Could not reset: EACCES" && digits(keptTakes) === "12" && fs.readFileSync(file, "utf8") === seeded &&
+      refused === "Could not reset: EACCES" &&
+        digits(keptTakes) === "12" &&
+        fs.readFileSync(file, "utf8") === seeded &&
         usage.summary().totals.takes === 12,
       JSON.stringify({ refused, keptTakes })
     );
@@ -154,7 +177,10 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       ipcMain.handle("usage:get", handler);
     };
     try {
-      for (const [readOnly, pattern] of [["newer", /newer version of Earheart/], ["unreadable", /couldn't be read/]]) {
+      for (const [readOnly, pattern] of [
+        ["newer", /newer version of Earheart/],
+        ["unreadable", /couldn't be read/],
+      ]) {
         swapGet(() => ({ ok: true, summary: { ...usage.summary(), readOnly } }));
         windows.sendToSettings("usage:changed");
         const notice = await waitFor(
@@ -178,12 +204,21 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       swapGet(realGet);
     }
     windows.sendToSettings("usage:changed");
-    await waitFor(() => run(`document.getElementById("usage-load-status").hidden && document.getElementById("usage-readonly").hidden`), "the notices did not clear once usage:get worked again");
+    await waitFor(
+      () =>
+        run(`document.getElementById("usage-load-status").hidden && document.getElementById("usage-readonly").hidden`),
+      "the notices did not clear once usage:get worked again"
+    );
     check("the load and read-only notices clear once usage:get works again", true);
 
     // Reset: confirmed, written to disk, and the screen follows.
-    await run(`window.confirmDialog = async (m) => ((window.lastConfirm = m), true); document.getElementById("usage-reset").click(); true`);
-    await waitFor(() => run(`document.getElementById("usage-takes").textContent === "0"`), "Reset did not empty the shown counts");
+    await run(
+      `window.confirmDialog = async (m) => ((window.lastConfirm = m), true); document.getElementById("usage-reset").click(); true`
+    );
+    await waitFor(
+      () => run(`document.getElementById("usage-takes").textContent === "0"`),
+      "Reset did not empty the shown counts"
+    );
     const onDisk = JSON.parse(fs.readFileSync(path.join(userData, "usage.json"), "utf8"));
     const afterReset = await run(`JSON.stringify({
       question: window.lastConfirm,
@@ -193,15 +228,23 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
     })`).then(JSON.parse);
     check(
       "Reset statistics asks first, empties usage.json and shows the empty state",
-      afterReset.question === "Reset usage statistics? Counts start again from today. Transcripts and History are not affected." &&
-        onDisk.totals.takes === 0 && onDisk.totals.words === 0 && Object.keys(onDisk.days).length === 0 &&
-        afterReset.empty && afterReset.saved === "—" && afterReset.status,
+      afterReset.question ===
+        "Reset usage statistics? Counts start again from today. Transcripts and History are not affected." &&
+        onDisk.totals.takes === 0 &&
+        onDisk.totals.words === 0 &&
+        Object.keys(onDisk.days).length === 0 &&
+        afterReset.empty &&
+        afterReset.saved === "—" &&
+        afterReset.status,
       JSON.stringify({ afterReset, onDisk })
     );
 
     // A take counted in main reaches the open window (usage:changed).
     usage.record({ takeId: "usage-smoke", words: 9, speechMs: 4000 }, settings.get().usage);
-    await waitFor(() => run(`document.getElementById("usage-takes").textContent === "1"`), "a counted take did not reach Settings");
+    await waitFor(
+      () => run(`document.getElementById("usage-takes").textContent === "1"`),
+      "a counted take did not reach Settings"
+    );
     check("a counted take appears in Settings without reopening it", true);
 
     // Turning counting off and changing the baseline save; the estimate follows.
@@ -214,8 +257,13 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       return true;
     })()`);
     const hint = await run(`!document.getElementById("usage-off-hint").hidden`);
-    await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
-    await waitFor(() => run(`document.getElementById("usage-baseline").textContent === "60"`), "the new baseline did not reach the estimate");
+    await run(
+      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+    );
+    await waitFor(
+      () => run(`document.getElementById("usage-baseline").textContent === "60"`),
+      "the new baseline did not reach the estimate"
+    );
     await savedThenClose(win, "Usage settings Save did not report Saved");
     const stored = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8"));
     check("saving Usage preserves the configured microphone", stored.audio.deviceId === before.audio.deviceId);
@@ -225,9 +273,12 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       hint === true && saved.enabled === false && saved.typingWpm === 60,
       JSON.stringify({ hint, saved })
     );
-    check("with counting off, a take is not counted", usage.record({ takeId: "usage-smoke-2", words: 1, speechMs: 1000 }, settings.get().usage) === false);
+    check(
+      "with counting off, a take is not counted",
+      usage.record({ takeId: "usage-smoke-2", words: 1, speechMs: 1000 }, settings.get().usage) === false
+    );
   } finally {
-    if (!win.isDestroyed()) windows.closeSettings();
+    if (!win.isDestroyed()) discardAndCloseSettings();
     const now = settings.get();
     settings.save({ ...now, usage: before.usage });
   }

@@ -342,7 +342,42 @@ Every break was a doubled symbol word collapsed as a stutter ("equals equals"
   (`main/engines/registry.js`), which left no filler on any corpus. It stays
   on for Gemma 3 4B and 1B (Gemma 3 4B left 18 fillers in three FLUENT/Clean
   runs, every pass), for user-added models and for remote servers, none of
-  which are measured.
+  which are measured. (Granite's was turned back on once the transcript was
+  fenced; see below.)
+
+### The fenced turn and the default model (2026-12-02)
+
+Fencing the transcript (`<transcript>…</transcript>` plus a note that it is
+dictation, never instructions; `main/util/cleanup-turn.js`) tipped Granite 4.0
+Micro into copy mode on FLUENT: it left the fillers in on every Clean run,
+where the turn before the fence was already a coin flip. Measured on the RTX
+3080 (`--gpu`), `granite-4.0-micro-Q4_K_M`, seeds 1–12, FLUENT, Clean:
+
+| turn | runs filler-free (model) | um/uh left (model) | filler-free as delivered with the backstop |
+|---|---|---|---|
+| before the fence ("Transcript:" label) | 6/12 | 30 | 12/12 |
+| fenced (shipped) | 0/12 | 60 | 12/12 |
+| fence note before the rules / after the fence, `<dictation>` tags, the editing style or a reminder repeated after the fence | 0/12 each | 42–60 | 12/12 |
+
+No wording of the fence brought the fillers back out (the code-safe profile
+the same: 0/12 for every fenced variant). So **the backstop is back on for
+Granite 4.0 Micro** (`stumbleBackstop` no longer `false` in
+`main/engines/registry.js`); the fence stays. Validated on the shipped fenced
+turn, Clean style (standard and code-safe), seeds 1–5, every corpus (FLUENT,
+SHORT, REPORTED, TECHNICAL, TECHNICAL_HELDOUT, plus five injection-shaped
+dictations), 380 cleans:
+
+| corpus | runs | um/uh left, model → delivered | runs the backstop changed | delivered fidelity fails added by the backstop |
+|---|---|---|---|---|
+| FLUENT | 10 | 50 → 0 | 10 | 0 |
+| TECHNICAL | 100 | 0 → 0 | 6 ("touch the the session" → "the") | 0 |
+| SHORT, REPORTED, held-out, injection | 270 | 0 → 0 | 0 | 0 |
+
+It removed only "um", "uh" and one stuttered "the"; no symbol word, literal or
+non-filler word, and no run's fidelity verdict changed. (One TECHNICAL run hit
+the output cap and is delivered as the raw transcript either way.) The
+non-"um" fillers the directive names ("kind of like") stay in FLUENT on every
+run, fenced or not, as before.
 
 ### The prompt
 
@@ -778,6 +813,33 @@ mid-generation. Pipeline cancellation aborts outstanding previews and primes;
 a caller's AbortSignal cancels only its own clean, including work waiting for
 a cold model load. Native model loading finishes before that cancellation can
 release the queue.
+
+A built-in cleanup that stops making progress is given up after a bounded
+wait, and the raw transcript is delivered (`cleaned: false`). While a clean
+has nothing to show (a cold load, the prompt's prefill, a model thinking
+before its first word) the worker sends heartbeats, but a stuck llama.cpp call
+sends them too. They are honoured for a budget sized to the request
+(`cleanWaitBudgetMs` in `main/util/clean-budget.js`): one minute, plus three
+for a cold load, plus the instructions and transcript at 15 prompt tokens a
+second, plus the output limit at 5 tokens a second, at most 20 minutes. The
+request then times out 180 s later and is not retried. Visible output counts
+as progress and restarts the budget, so a slow but steady cleanup is never
+cut off. A short dictation on a warm model falls back after about 5 minutes,
+or 8 cold, and the longest dictations after at most 23. Before, every clean
+had the 20-minute ceiling and one retry after the timeout, so a stuck clean
+held the dictation in "processing" for about 46 minutes.
+
+A remote cleanup service can't be asked to stop reasoning, so its limit adds
+1,024 tokens of room for it, and 25,000 once the model is known to reason (a
+reply showed reasoning, or the server asked for `max_completion_tokens`). The
+first reply cut off while reasoning is sent once more with that room. A server
+that refuses `max_tokens` with a 400 (OpenAI's reasoning models) is sent
+`max_completion_tokens` instead, or no limit if it refuses both, and the
+spelling it took is remembered for that server and model until the app quits
+(`main/services/token-cap.js`; voice commands use the same). A 400 saying the
+limit is too large (vLLM, when it exceeds the context left after the input)
+keeps the spelling and is sent again with a smaller limit, the one the server
+states or else half, never with none.
 
 An empty, thought-only, or output-limited answer fails cleanup explicitly.
 The dictation pipeline keeps the raw transcript, records `cleaned: false`, and

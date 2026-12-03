@@ -15,6 +15,9 @@ const RELEASES_PAGE = `https://github.com/${REPO_SLUG}/releases/latest`;
 /**
  * Platform feed. macOS ships Apple Silicon only (Intel builds stopped after
  * v0.33.9), so any other Mac architecture throws and check() reports it.
+ * @param {string} platform - process.platform
+ * @param {string} [arch] - process.arch
+ * @returns {string}
  */
 function feedFileFor(platform, arch = process.arch) {
   if (platform === "darwin") {
@@ -31,11 +34,18 @@ function feedFileFor(platform, arch = process.arch) {
  * setup, mac zip, AppImage); `size` comes from the matching `files` entry so
  * download progress has a denominator. Throws when required keys are missing
  * so a mangled feed fails loudly instead of installing garbage.
+ *
+ * @param {string} text
+ * @param {{ platform?: string, arch?: string }} [target]
+ * @returns {{ version: string, path: string, sha512: string, size: number }}
  */
 function parseLatestYml(text, { platform, arch } = {}) {
   const lines = String(text).split(/\r?\n/);
+  /** @type {Record<string, string>} */
   const top = {};
+  /** @type {Array<Record<string, string>>} */
   const files = [];
+  /** @type {Record<string, string> | null} */
   let current = null;
   for (const line of lines) {
     const item = line.match(/^\s+-\s+url:\s*(.+?)\s*$/);
@@ -65,11 +75,15 @@ function parseLatestYml(text, { platform, arch } = {}) {
     throw new Error(`Update artifact is incompatible with macOS ${arch}: ${path}`);
   }
   const entry = files.find((f) => f.url === path);
-  const parsedSize = entry && entry.size ? Number(entry.size) : 0;
+  const parsedSize = entry?.size ? Number(entry.size) : 0;
   const size = Number.isFinite(parsedSize) && parsedSize >= 0 ? parsedSize : 0;
   return { version, path, sha512, size };
 }
 
+/**
+ * @param {string} value
+ * @returns {string}
+ */
 function unquote(value) {
   const m = value.match(/^'(.*)'$/) || value.match(/^"(.*)"$/);
   return m ? m[1] : value;
@@ -79,8 +93,12 @@ function unquote(value) {
  * Compare two versions: -1, 0 or 1. Strips a leading "v", compares numeric
  * dot-segments (missing segments count as 0), and sorts any prerelease
  * suffix ("0.13.0-beta.1") below the bare release.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
  */
 function compareVersions(a, b) {
+  /** @param {string} v */
   const split = (v) => {
     const withoutBuild = String(v).trim().replace(/^v/i, "").split("+")[0];
     const [core, ...pre] = withoutBuild.split("-");
@@ -120,11 +138,67 @@ function compareVersions(a, b) {
  * published between check and download 404s cleanly instead of silently
  * mixing versions. With `overridden` (EARHEART_UPDATE_FEED test feeds) the
  * asset is served next to the yml, so resolve relative to the feed base.
+ *
+ * The path and version come from the feed, so they may only name something
+ * under that base (#427 audit 05 N1): "." and ".." segments survive
+ * encodeURIComponent and the URL parser would resolve them, and an empty
+ * segment means an absolute or scheme-relative path. Anything that doesn't
+ * resolve inside the base throws.
+ * @param {string} feedBase
+ * @param {string} version
+ * @param {string} filePath
+ * @param {{ overridden?: boolean }} [opts]
+ * @returns {string}
  */
 function assetUrl(feedBase, version, filePath, { overridden = false } = {}) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
-  if (overridden) return `${feedBase.replace(/\/$/, "")}/${encoded}`;
-  return `https://github.com/${REPO_SLUG}/releases/download/v${version}/${encoded}`;
+  const segments = String(filePath).split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..") || !String(version)) {
+    throw new Error(`Update feed names an asset outside the release download: ${filePath}`);
+  }
+  const encoded = segments.map(encodeURIComponent).join("/");
+  const base = overridden
+    ? `${feedBase.replace(/\/$/, "")}/`
+    : `https://github.com/${REPO_SLUG}/releases/download/v${encodeURIComponent(version)}/`;
+  const url = new URL(encoded, base).href;
+  if (!url.startsWith(new URL(base).href)) {
+    throw new Error(`Update feed names an asset outside the release download: ${filePath}`);
+  }
+  return url;
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Where to read the update feed from. EARHEART_UPDATE_FEED points a dev
+ * (unpackaged) build at a local test feed: https, http on loopback, or file.
+ * A packaged build always reads the release feed — an environment variable
+ * must not be able to redirect what an installed app downloads and runs.
+ * `ignored` explains a set-but-unused override, for the log.
+ * @param {{ env: NodeJS.ProcessEnv, isPackaged: boolean }} facts
+ * @returns {{ base: string, overridden: boolean, ignored: string | null }}
+ */
+function resolveFeedBase({ env, isPackaged }) {
+  const value = env.EARHEART_UPDATE_FEED;
+  /** @param {string | null} ignored */
+  const fallback = (ignored) => ({ base: DEFAULT_FEED_BASE, overridden: false, ignored });
+  if (!value) return fallback(null);
+  if (isPackaged) return fallback("EARHEART_UPDATE_FEED is ignored in packaged builds");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return fallback(`EARHEART_UPDATE_FEED is not a URL (${value}); using the release feed`);
+  }
+  const ok =
+    url.protocol === "https:" ||
+    url.protocol === "file:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
+  if (!ok) {
+    return fallback(
+      `EARHEART_UPDATE_FEED must be https://, http://localhost or file:// (got ${value}); using the release feed`
+    );
+  }
+  return { base: value, overridden: true, ignored: null };
 }
 
 /**
@@ -138,6 +212,8 @@ function assetUrl(feedBase, version, filePath, { overridden = false } = {}) {
  *   "appimage"         replace the AppImage file in place
  *   "linux-pkg"        deb install — upgrading needs sudo, open releases page
  *   "dev"              unpackaged — dry-run only
+ * @param {{ platform: string, isPackaged: boolean, execPath: string, env: NodeJS.ProcessEnv }} facts
+ * @returns {string}
  */
 function detectInstallKind({ platform, isPackaged, execPath, env }) {
   if (!isPackaged) return "dev";
@@ -151,8 +227,29 @@ function detectInstallKind({ platform, isPackaged, execPath, env }) {
   return env.APPIMAGE ? "appimage" : "linux-pkg";
 }
 
+// The oldest macOS the builds on the feed run on. electron-builder writes it
+// into Info.plist (mac.minimumSystemVersion) but not into latest-mac.yml, so
+// the updater can't learn it from the feed: bump it with electron-builder.yml
+// whenever an Electron major raises the floor. update-feed.test.js pins the
+// two together.
+const MIN_MACOS = "13.0";
+
+/**
+ * Whether this Mac is too old for the builds on the feed — offering one would
+ * download an update that macOS then refuses to open. `systemVersion` is
+ * process.getSystemVersion() ("12.7.4"); without one there's nothing to go on.
+ * @param {{ platform: string, systemVersion?: string, minimum?: string }} facts
+ * @returns {boolean}
+ */
+function macosTooOld({ platform, systemVersion, minimum = MIN_MACOS }) {
+  if (platform !== "darwin" || !systemVersion) return false;
+  return compareVersions(systemVersion, minimum) < 0;
+}
+
 module.exports = {
   REPO_SLUG,
+  MIN_MACOS,
+  macosTooOld,
   DEFAULT_FEED_BASE,
   RELEASES_PAGE,
   feedFileFor,
@@ -160,4 +257,5 @@ module.exports = {
   compareVersions,
   assetUrl,
   detectInstallKind,
+  resolveFeedBase,
 };

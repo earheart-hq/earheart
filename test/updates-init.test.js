@@ -11,6 +11,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
+const { SCHEMA_VERSION } = require("../main/settings-schema");
 
 const updatesPath = require.resolve("../main/updates");
 const settingsPath = require.resolve("../main/settings");
@@ -57,7 +58,7 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
     [resolveFrom("./services/update-feed")]: feedWith(latest),
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => "idle" },
     [resolveFrom("./services/update-fetch")]: { fetchUpdateText: async () => "" },
-    [resolveFrom("./util/mac-signature")]: { ensureMacSignature() {} },
+    [resolveFrom("./util/mac-signature")]: { async verifyMacSignature() {} },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
       DEFAULT_CLEANUP_MODEL: "cleanup-default",
@@ -85,12 +86,16 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
   return { updates, settings, warnings, readFile };
 }
 
+// Current-format files, so loading them writes nothing (an older format is
+// written back once at the new schema version).
 const existingProfile = {
+  schemaVersion: SCHEMA_VERSION,
   overlay: { x: 10, y: 20 },
   updates: { lastSeenVersion: "0.34.0", skippedVersion: "0.33.0" },
 };
 
 const fullProfile = {
+  schemaVersion: SCHEMA_VERSION,
   hotkey: "CommandOrControl+Alt+X",
   overlay: { x: 10, y: 20 },
   updates: { remind: true, skippedVersion: "", lastSeenVersion: "0.35.1" },

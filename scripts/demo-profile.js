@@ -113,13 +113,14 @@ function isolateProfile(app, { prefix } = {}) {
   app.setPath("logs", profile.logs);
   removeAfterExit(profile.dir, {
     // No cleaner (the spawn was refused): remove what we can as the app quits.
-    onError: () => app.once("will-quit", () => {
-      try {
-        profile.remove();
-      } catch {
-        // Best effort; the profile is in the temp dir.
-      }
-    }),
+    onError: () =>
+      app.once("will-quit", () => {
+        try {
+          profile.remove();
+        } catch {
+          // Best effort; the profile is in the temp dir.
+        }
+      }),
   });
   return profile;
 }

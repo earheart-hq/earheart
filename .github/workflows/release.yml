@@ -11,8 +11,9 @@ on:
 # uploads CI artifacts but creates/publishes nothing (create-release is skipped,
 # and the build job's upload steps run only on a tag).
 
+# Read-only by default; each job grants itself only what it needs below.
 permissions:
-  contents: write
+  contents: read
 
 # A dispatch client can lose its response after GitHub accepted the request.
 # Serialize each ref as a server-side backstop against duplicate tag builds.
@@ -32,6 +33,9 @@ jobs:
   create-release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # Creates the draft release and uploads release-notes.json.
+    permissions:
+      contents: write
     steps:
       # Checked out for CHANGELOG.md — the release-notes asset below is built
       # from the tagged tree. `gh` itself works over the API with GH_TOKEN, so
@@ -90,6 +94,9 @@ jobs:
         # native addons; Intel Macs are not built (the last was v0.33.9).
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # Uploads the verified installers into the draft release.
+    permissions:
+      contents: write
     steps:
       # No token left in .git/config while `npm ci` runs install scripts: this
       # job never uses git credentials (uploads go through GH_TOKEN).
@@ -99,6 +106,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+          # Release builds never restore a cache another (PR) run could have
+          # written. package.json names no packageManager today, so this only
+          # keeps a future one from turning caching on implicitly.
+          package-manager-cache: false
       - run: npm ci
       # Every platform builds locally, boots the PACKAGED app and loads its
       # native engines, and only then uploads (#174): an asarUnpack or missing
@@ -116,12 +127,17 @@ jobs:
           # EARHEART_ENGINE_ROOT would add nothing: run from the checkout, it
           # resolves modules from the repo's node_modules, not the package's.)
           xvfb-run -a dist/linux-unpacked/earheart --smoke-test --engine-check --no-sandbox
+          # The fuses as flipped in the binary, read back with
+          # `electron-fuses read` and held to electron-builder.yml.
+          node scripts/check-fuses.js --app dist/linux-unpacked/earheart
       - name: Verify packaged Windows app and engines
         if: runner.os == 'Windows'
         timeout-minutes: 5
         shell: bash
         run: |
+          set -euo pipefail
           dist/win-unpacked/Earheart.exe --smoke-test --engine-check
+          node scripts/check-fuses.js --app dist/win-unpacked/Earheart.exe
       # electron-builder's own publisher uploads Windows artifacts under dashed
       # names ("Earheart-Setup-1.2.3.exe"), the names latest.yml points at; a
       # local file can carry spaces. Match them, then refuse to upload a feed
@@ -272,18 +288,22 @@ jobs:
             echo "$dmg_verdict"
             grep -q ": accepted$" <<< "$dmg_verdict"
             grep -q "^source=Notarized Developer ID$" <<< "$dmg_verdict"
-            # The in-app updater installs from the zip and re-signs ad-hoc
-            # anything that doesn't verify, which would void users' grants.
+            # The in-app updater installs from the zip and refuses anything
+            # that fails this exact check (main/util/mac-signature.js), so a
+            # release that doesn't pass it would strand every user's updates.
             staging="$RUNNER_TEMP/zip-check"
             rm -rf "$staging" && mkdir -p "$staging"
             ditto -xk "$zip" "$staging"
-            codesign --verify --deep --strict "$staging/Earheart.app"
+            requirement=$(node -p 'require("./main/util/mac-signature").DESIGNATED_REQUIREMENT')
+            codesign --verify --deep --strict -R="$requirement" "$staging/Earheart.app"
           fi
           # --engine-check loads the native addons inside the packaged app, so
           # the signed bundle's library validation is what gets tested. (The
           # engine-smoke run after it resolves modules from the checkout's
           # node_modules; it checks the worker plumbing, not the package.)
           "$bundle/Contents/MacOS/Earheart" --smoke-test --engine-check --no-sandbox
+          # The fuses in the signed binary (RunAsNode off here only).
+          node scripts/check-fuses.js --app "$bundle"
           EARHEART_ENGINE_ROOT="$PWD/$bundle/Contents/Resources/app.asar" \
             npx electron scripts/engine-smoke.js --no-sandbox
       - name: Remove the signing keychain and notarization key
@@ -329,7 +349,51 @@ jobs:
     # success-of-both gate then publishes only when every platform uploaded.
     if: ${{ always() && needs.create-release.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    # contents: write uploads SHA256SUMS and flips the draft live. id-token and
+    # attestations let this job, and only this job, sign build provenance: it
+    # runs no npm install scripts and holds no signing secrets, so nothing
+    # else here can mint an OIDC token.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
+      # Hash exactly what users will download: every asset the platform jobs
+      # (and create-release) put on the draft. A re-run drops the previous
+      # SHA256SUMS and replaces it (--clobber), so it stays idempotent.
+      # Verify a download with `sha256sum -c --ignore-missing SHA256SUMS`.
+      - name: Checksum every release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          set -euo pipefail
+          rm -rf "$ASSETS_DIR" && mkdir -p "$ASSETS_DIR" && cd "$ASSETS_DIR"
+          gh release download "$GITHUB_REF_NAME" --dir .
+          rm -f SHA256SUMS
+          shopt -s nullglob
+          files=(*)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::release $GITHUB_REF_NAME has no assets to checksum"
+            exit 1
+          fi
+          # C locale: a byte-ordered, reproducible file listing.
+          LC_ALL=C sha256sum -- "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
+      # Signed SLSA build provenance for every asset listed in SHA256SUMS,
+      # stored in the repo's attestations. Verify a download with
+      # `gh attestation verify <file> --repo <owner>/<repo>`.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
+      - name: Upload SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
+        run: gh release upload "$GITHUB_REF_NAME" "$ASSETS_DIR/SHA256SUMS" --clobber
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

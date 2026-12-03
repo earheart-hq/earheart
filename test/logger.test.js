@@ -11,15 +11,11 @@ function loadLogger(logsDir) {
   const loggerPath = require.resolve("../main/util/logger");
   const electronPath = require.resolve("electron");
   const savedLogger = require.cache[loggerPath];
-  const logger = withStubs(
-    { [electronPath]: { app: { getPath: () => logsDir } } },
-    [loggerPath],
-    () => {
-      const fresh = require(loggerPath);
-      fresh.init();
-      return fresh;
-    }
-  );
+  const logger = withStubs({ [electronPath]: { app: { getPath: () => logsDir } } }, [loggerPath], () => {
+    const fresh = require(loggerPath);
+    fresh.init();
+    return fresh;
+  });
   // Put back the logger this file required at the top, not just an empty slot.
   if (savedLogger) require.cache[loggerPath] = savedLogger;
   return logger;
@@ -92,4 +88,42 @@ test("a self-referencing cause chain is cut off, not followed forever", (t) => {
 
   const text = fs.readFileSync(path.join(dir, "earheart.log"), "utf8");
   assert.ok((text.match(/Caused by/g) || []).length <= 3, text);
+});
+
+// The log records paths, model and repo names, hotkeys and service error
+// text: owner-only, like settings, history and recordings.
+const POSIX = { skip: process.platform === "win32" && "POSIX permissions" };
+const modeOf = (p) => fs.statSync(p).mode & 0o777;
+
+test("a new logs directory and log file are owner-only", POSIX, (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-logger-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "logs");
+  const logger = loadLogger(dir);
+  logger.info("hello");
+  assert.strictEqual(modeOf(dir), 0o700);
+  assert.strictEqual(modeOf(path.join(dir, "earheart.log")), 0o600);
+});
+
+test("an existing logs directory and log file are tightened to owner-only", POSIX, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-logger-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "earheart.log");
+  fs.chmodSync(dir, 0o755);
+  fs.writeFileSync(file, "from an earlier release\n");
+  fs.chmodSync(file, 0o644);
+  const logger = loadLogger(dir);
+  logger.info("hello");
+  assert.strictEqual(modeOf(dir), 0o700);
+  assert.strictEqual(modeOf(file), 0o600);
+});
+
+test("a file started after rotation is owner-only too", POSIX, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-logger-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const logger = loadLogger(dir);
+  const file = path.join(dir, "earheart.log");
+  fs.writeFileSync(file, "x".repeat(5 * 1024 * 1024 + 1));
+  logger.info("after rotation");
+  assert.strictEqual(modeOf(file), 0o600);
 });

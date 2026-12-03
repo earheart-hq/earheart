@@ -37,11 +37,15 @@ test("a forced boundary lands in the gap between words, not on the last sample",
 
 test("the latest of several equally quiet gaps wins", () => {
   // Cutting as late as possible keeps the audio handed to the next chunk small.
-  const offset = quietestOffset(region(3, [[0.5, 1.0], [2.2, 2.7]]), WINDOW, HOP);
-  assert.ok(
-    atSec(offset) > 2.2 && atSec(offset) <= 2.7,
-    `expected the later gap, got ${atSec(offset)}s`
+  const offset = quietestOffset(
+    region(3, [
+      [0.5, 1.0],
+      [2.2, 2.7],
+    ]),
+    WINDOW,
+    HOP
   );
+  assert.ok(atSec(offset) > 2.2 && atSec(offset) <= 2.7, `expected the later gap, got ${atSec(offset)}s`);
 });
 
 test("unbroken speech cuts where the caller already was", () => {
@@ -57,10 +61,7 @@ test("a quieter passage wins even when nothing in range is silent", () => {
     samples[i] = samples[i] > 0 ? 0.05 : -0.05;
   }
   const offset = quietestOffset(samples, WINDOW, HOP);
-  assert.ok(
-    atSec(offset) > 1.0 && atSec(offset) <= 1.4,
-    `expected the calmest stretch, got ${atSec(offset)}s`
-  );
+  assert.ok(atSec(offset) > 1.0 && atSec(offset) <= 1.4, `expected the calmest stretch, got ${atSec(offset)}s`);
 });
 
 test("a region too short to hold a window is left alone", () => {
@@ -94,10 +95,7 @@ test("block-sum fast path matches a direct scan across aligned and unaligned buf
   // Deterministic non-uniform signal with a few quieter valleys and an unaligned tail.
   const samples = new Float32Array(SAMPLE_RATE * 2 + 373);
   for (let i = 0; i < samples.length; i++) {
-    const env =
-      i >= 7100 && i < 12300 ? 0.04 :
-      i >= 21000 && i < 24500 ? 0.08 :
-      0.3;
+    const env = i >= 7100 && i < 12300 ? 0.04 : i >= 21000 && i < 24500 ? 0.08 : 0.3;
     samples[i] = env * Math.sin(i * 0.13);
   }
   // Fast path (gcd=800, winBlocks=6; gcd=400, winBlocks=12) and fallback path (coprime gcd=1; small block gcd=8).

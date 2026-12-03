@@ -9,10 +9,23 @@
 // selection, the instruction, the result) travels only on command:state and
 // the command:get reply, to the one window that shows it.
 
+const { guardIpc } = require("../ipc-guard");
+
+/** @type {IpcFailure} */
 const REJECTED = { ok: false, error: "Not available from this window" };
+/** @type {IpcFailure} */
 const INVALID = { ok: false, error: "Invalid request" };
 
-function registerCommandIpc({ ipcMain, session, isCommandSender, closeWindow }) {
+/**
+ * @param {{ipcMain: Electron.IpcMain, session: ReturnType<typeof import("./session").createCommandSession>,
+ *   isCommandSender: (sender: Electron.WebContents) => boolean, closeWindow: () => void}} deps
+ */
+function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, closeWindow }) {
+  const ipcMain = guardIpc(rawIpcMain);
+  /**
+   * @param {(id: number) => IpcCommandResult | Promise<IpcCommandResult>} fn
+   * @returns {(event: Electron.IpcMainInvokeEvent, payload: IpcCommandRequest) => Promise<IpcCommandResult>}
+   */
   const guarded = (fn) => async (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
     const id = payload?.id;
@@ -27,24 +40,45 @@ function registerCommandIpc({ ipcMain, session, isCommandSender, closeWindow }) 
   // The card asks for the current command when it loads (a push sent before
   // its page was ready is lost), so get has no id to name yet.
   ipcMain.handle("command:get", (event) =>
-    isCommandSender(event?.sender) ? { ok: true, view: session.peek() } : REJECTED);
-  ipcMain.handle("command:stop", guarded((id) => session.stop(id)));
-  ipcMain.handle("command:cancel", guarded((id) => {
-    const result = session.cancel(id);
-    closeWindow();
-    return result;
-  }));
+    isCommandSender(event?.sender) ? { ok: true, view: session.peek() } : REJECTED
+  );
+  ipcMain.handle(
+    "command:stop",
+    guarded((id) => session.stop(id))
+  );
+  ipcMain.handle(
+    "command:cancel",
+    guarded((id) => {
+      const result = session.cancel(id);
+      closeWindow();
+      return result;
+    })
+  );
   // Closing always closes, whichever command the card thinks it shows.
   ipcMain.handle("command:close", (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
-    if (Number.isSafeInteger(payload?.id)) session.cancel(payload.id);
+    // A safe integer id means the payload is there.
+    if (Number.isSafeInteger(payload?.id)) session.cancel(/** @type {{id: number}} */ (payload).id);
+
     closeWindow();
     return { ok: true };
   });
-  ipcMain.handle("command:retry", guarded((id) => session.retry(id)));
-  ipcMain.handle("command:restart", guarded((id) => session.restart(id)));
-  ipcMain.handle("command:apply", guarded((id) => session.apply(id)));
-  ipcMain.handle("command:copy", guarded((id) => session.copy(id)));
+  ipcMain.handle(
+    "command:retry",
+    guarded((id) => session.retry(id))
+  );
+  ipcMain.handle(
+    "command:restart",
+    guarded((id) => session.restart(id))
+  );
+  ipcMain.handle(
+    "command:apply",
+    guarded((id) => session.apply(id))
+  );
+  ipcMain.handle(
+    "command:copy",
+    guarded((id) => session.copy(id))
+  );
 }
 
 module.exports = { registerCommandIpc, REJECTED, INVALID };

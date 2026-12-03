@@ -11,7 +11,8 @@
 // Protocol: the parent posts { id, type, ...args }; we reply with
 // { id, ok: true, result } or { id, ok: false, error }. Long-running handlers
 // may post interim { id, progress } messages before the reply; the host routes
-// them to the caller's onProgress without settling the request.
+// them to the caller's onProgress without settling the request. Every pending
+// request also gets a periodic { id, heartbeat: true } (see startHeartbeat).
 //
 // Cleanup load, disposal, prefill and generation share one lifecycle queue.
 // Each clean/prime carries its own model descriptor so overlapping callers
@@ -25,18 +26,42 @@ const {
   cleanContextNeed,
   cleanContextSize,
   cleanMaxTokens,
-  cleanBudgetMessage,
-  CLEAN_RUNAWAY_MESSAGE,
+  cleanBudgetError,
+  cleanupError,
   CLEAN_CONTEXT_MAX,
 } = require("../util/clean-budget");
+const { transformContextNeed, transformError } = require("../util/transform-turn");
 const {
-  transformContextNeed,
-  TRANSFORM_TRUNCATED_MESSAGE,
-  TRANSFORM_EMPTY_MESSAGE,
-} = require("../util/transform-turn");
-const { cleanupUserTurn, cleanupTurnPrefix, cleanupSamplingOptions, cleanupChatWrapper } = require("../util/cleanup-turn");
+  cleanupUserTurn,
+  cleanupTurnPrefix,
+  cleanupSamplingOptions,
+  cleanupChatWrapper,
+} = require("../util/cleanup-turn");
 
 const port = process.parentPort;
+
+/** @import { Llama, LlamaModel, LlamaContext, LlamaChatSession } from "node-llama-cpp" */
+/** @typedef {typeof import("node-llama-cpp")} LlamaModule */
+// sherpa-onnx-node's API as declared in types/sherpa-onnx-node.d.ts.
+/** @typedef {import("sherpa-onnx-node").OfflineStream} SherpaStream */
+/** @typedef {import("sherpa-onnx-node").OfflineRecognizer} SherpaRecognizer */
+/** @typedef {typeof import("sherpa-onnx-node")} SherpaModule */
+// A model's `sherpa` map (registry.js): its files, relative to its directory.
+/** @typedef {{ encoder: string, decoder: string, joiner?: string, tokens: string, modelType?: string }} SherpaConfig */
+/** @typedef {{ numThreads: number, provider: string }} SttRuntime */
+// The cleanup model descriptor main sends with every request (cleanupModel in ./index.js).
+/**
+ * @typedef {{
+ *   modelId?: string,
+ *   modelPath: string,
+ *   contextSize?: number,
+ *   transcriptTokens?: number,
+ *   cpuOnly?: boolean,
+ * }} CleanupModel
+ */
+/** @typedef {{ temperature?: number, topP?: number, topK?: number, minP?: number } | null} CleanupSampling */
+/** @typedef {string | number} OperationId */
+/** @typedef {(progress: number) => void} ProgressEmitter */
 
 // The worker has no file logger (that needs Electron's app object), and its
 // stderr is only inherited to a console a packaged app doesn't have. So an
@@ -44,6 +69,10 @@ const port = process.parentPort;
 // trace. Send it to the parent, which writes it to the log, then exit as Node
 // would have: after this the worker's state is unknown.
 const FATAL_EXIT_DELAY_MS = 200; // let the message flush before exiting
+/**
+ * @param {string} kind
+ * @param {unknown} err
+ */
 function reportFatal(kind, err) {
   const e = err instanceof Error ? err : new Error(String(err));
   try {
@@ -61,15 +90,25 @@ if (typeof process.on === "function") {
 
 // Parakeet's mel-feature dimension, fixed by the model.
 const FEATURE_DIM = 80;
+/** @type {SherpaRecognizer | null} */
 let recognizer = null; // sherpa-onnx OfflineRecognizer
+/** @type {string | null} */
 let sttModelId = null;
+/** @type {SttRuntime | null} */
 let sttRuntime = null; // { numThreads, provider } the recognizer was built with
 
+/** @type {Llama | null} */
 let llama = null; // node-llama-cpp instance
+/** @type {boolean | null | undefined} */
 let llamaGpuMode; // undefined until first load; null = auto, false = CPU
+let gpuFailed = false; // a model failed on the GPU and loaded on the CPU (see loadCleanup)
+/** @type {LlamaModel | null} */
 let llamaModel = null;
+/** @type {LlamaContext | null} */
 let llamaContext = null;
+/** @type {LlamaChatSession | null} */
 let llamaSession = null;
+/** @type {string | null} */
 let cleanupModelPath = null;
 // The context size main asked for (the floor), 0 = none loaded. The context
 // itself (llamaContext.contextSize) can be larger once fitCleanupContext has
@@ -79,10 +118,37 @@ let cleanupContextSize = 0;
 // asked for it again on every dictation; 0 = none failed.
 let cleanupGrowFailedAt = 0;
 
+// A failure crosses the process boundary as its message plus, when they are
+// strings, its `code` and `name`, and any `params` — host.js rebuilds the
+// Error from them (keeping only finite numbers of `params`), so callers
+// classify on those rather than on the English text.
+/**
+ * @param {number} id
+ * @param {Promise<unknown>} promise
+ */
 function reply(id, promise) {
   Promise.resolve(promise)
     .then((result) => port.postMessage({ id, ok: true, result }))
-    .catch((err) => port.postMessage({ id, ok: false, error: String(err && err.message || err) }));
+    .catch((err) => {
+      /** @type {{ id: number, ok: false, error: string, code?: string, name?: string, params?: Record<string, number> }} */
+      const msg = { id, ok: false, error: String(err?.message || err) };
+      if (typeof err?.code === "string") msg.code = err.code;
+      if (typeof err?.name === "string" && err.name !== "Error") msg.name = err.name;
+      // The numbers a coded error explains itself with (cleanBudgetError).
+      // Finite numbers only: anything else may not even be cloneable, and a
+      // reply that fails to post would leave the request hanging.
+      if (err?.params && typeof err.params === "object") {
+        const params = Object.entries(err.params).filter(([, v]) => typeof v === "number" && Number.isFinite(v));
+        if (params.length) msg.params = Object.fromEntries(params);
+      }
+      port.postMessage(msg);
+    });
+}
+
+// A cleanup op stopped by cancel-clean. Named like a DOM abort so callers'
+// AbortError checks see it; the message is kept as callers have always seen it.
+function cancelledError() {
+  return Object.assign(new Error("cleanup cancelled"), { name: "AbortError", code: "CLEANUP_CANCELLED" });
 }
 
 // Interim { id, progress } sender for a request, throttled at the source so a
@@ -93,6 +159,28 @@ const PROGRESS_INTERVAL_MS = 100;
 // Streamed cleanup progress never claims completion — only the reply does.
 const CLEAN_PROGRESS_CAP = 0.99;
 
+// While a request is pending the worker says it is alive every
+// HEARTBEAT_INTERVAL_MS with { id, heartbeat: true }, which re-arms the host's
+// silence deadline without moving the caller's progress (host.js). A cleanup
+// queued behind another, a cold model load and a long prompt evaluation have
+// no progress to report, and on a big model on the CPU they outlast that
+// deadline: the worker was retired mid-load, retried, and the dictation fell
+// back to the raw text minutes later. A synchronous native call (an STT
+// decode) blocks this timer too, so a wedged decode still times out.
+const HEARTBEAT_INTERVAL_MS = 10000;
+
+/** @param {number} id */
+function startHeartbeat(id) {
+  const timer = setInterval(() => port.postMessage({ id, heartbeat: true }), HEARTBEAT_INTERVAL_MS);
+  // The parent port keeps the process alive; this timer never should.
+  if (timer && typeof timer.unref === "function") timer.unref();
+  return () => clearInterval(timer);
+}
+
+/**
+ * @param {number} id
+ * @returns {ProgressEmitter}
+ */
 function makeProgressEmitter(id) {
   let lastSentAt = 0;
   return (progress) => {
@@ -113,6 +201,7 @@ const TRANSDUCER_TYPES = new Set(["transducer", "nemo_transducer"]);
 // encoder-decoder models (NeMo Canary …) look the same and would load into
 // the Whisper config wrongly — so it, a contradiction, or an unknown type is
 // refused before the current recognizer is dropped.
+/** @param {SherpaConfig} sherpa */
 function sttFamily(sherpa) {
   const type = sherpa.modelType;
   if (sherpa.joiner && (!type || TRANSDUCER_TYPES.has(type))) {
@@ -125,14 +214,16 @@ function sttFamily(sherpa) {
   );
 }
 
+/** @param {{ dir: string, sherpa: SherpaConfig, modelId: string }} args */
 async function loadStt({ dir, sherpa, modelId }) {
   if (recognizer && sttModelId === modelId) return { ready: true, ...sttRuntime };
   const { family: kind, modelType } = sttFamily(sherpa);
+  /** @type {SherpaModule} */
   let sherpaOnnx;
   try {
     sherpaOnnx = require("sherpa-onnx-node");
   } catch (err) {
-    throw new Error(`sherpa-onnx-node not available: ${err.message}`);
+    throw new Error(`sherpa-onnx-node not available: ${/** @type {Error} */ (err).message}`);
   }
   // Drop the previous recognizer before swapping models (the cleanup engine
   // does the same via disposeCleanup).
@@ -142,7 +233,7 @@ async function loadStt({ dir, sherpa, modelId }) {
   // sherpa reads whichever sub-config is set, so pass exactly one.
   const family =
     kind === "transducer"
-      ? { transducer: { encoder, decoder, joiner: path.join(dir, sherpa.joiner) } }
+      ? { transducer: { encoder, decoder, joiner: path.join(dir, /** @type {string} */ (sherpa.joiner)) } }
       : { whisper: { encoder, decoder } };
   const runtime = {
     // Cap 8, not 4: decode is memory-bound and stops scaling there (~20%
@@ -171,8 +262,18 @@ async function loadStt({ dir, sherpa, modelId }) {
 
 // Builtin recognition ignores the per-request HTTP language option. Language
 // behavior comes from the selected model configuration.
-async function transcribe({ wav }) {
+//
+// `modelId` names the model the caller loaded for this request. Another
+// caller's load-stt can land in between (a Settings test during a dictation),
+// so a request for a model that is no longer resident is refused with
+// STT_MODEL_MISMATCH rather than decoded on the wrong one. A request without
+// one (scripts) takes whatever is resident.
+/** @param {{ wav: Buffer | ArrayBuffer, modelId?: string, language?: string }} args */
+async function transcribe({ wav, modelId }) {
   if (!recognizer) throw new Error("STT model not loaded");
+  if (modelId && modelId !== sttModelId) {
+    throw Object.assign(new Error("Another speech model was loaded in the meantime"), { code: "STT_MODEL_MISMATCH" });
+  }
   const buf = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   const { samples, sampleRate } = wavToFloat32(buf);
   const stream = recognizer.createStream();
@@ -185,22 +286,24 @@ async function transcribe({ wav }) {
   recognizer.decode(stream);
   const decodeMs = Date.now() - startedAt;
   const result = recognizer.getResult(stream);
-  return { text: (result && result.text ? result.text : "").trim(), decodeMs };
+  return { text: (result?.text ? result.text : "").trim(), decodeMs };
 }
 
 /* ---------------- cleanup (node-llama-cpp / GGUF) ---------------- */
 
 // Replace the cleanup context with one of `contextSize` tokens, keeping the
 // model. The session is bound to the old context's sequence, so it goes too.
+/** @param {number} contextSize */
 async function rebuildCleanupContext(contextSize) {
-  if (llamaSession && llamaSession.dispose) llamaSession.dispose();
+  if (llamaSession?.dispose) llamaSession.dispose();
   llamaSession = null;
   const old = llamaContext;
   llamaContext = null;
-  if (old && old.dispose) await old.dispose();
-  llamaContext = await llamaModel.createContext({ contextSize });
+  if (old?.dispose) await old.dispose();
+  llamaContext = await /** @type {LlamaModel} */ (llamaModel).createContext({ contextSize });
 }
 
+/** @type {Promise<LlamaModule> | null} */
 let llamaModPromise = null;
 function getLlamaModule() {
   if (!llamaModPromise) {
@@ -212,6 +315,7 @@ function getLlamaModule() {
   return llamaModPromise;
 }
 
+/** @param {CleanupModel} model */
 async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
   const wanted = contextSize || CLEAN_CONTEXT_MIN;
   if (llamaModel && llamaContext && cleanupModelPath === modelPath) {
@@ -225,7 +329,7 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
       cleanupGrowFailedAt = 0;
       return { ready: true };
     } catch (err) {
-      console.error(`[engine-worker] cleanup context resize failed (${err.message}); reloading`);
+      console.error(`[engine-worker] cleanup context resize failed (${/** @type {Error} */ (err).message}); reloading`);
       // The context is gone; never leave a model that looks loaded without one.
       await disposeCleanup();
     }
@@ -243,12 +347,20 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
   // set on an emulated Windows-on-ARM / Rosetta host (see index.js), where the
   // GPU probe faults hard enough to kill this process — an uncatchable crash
   // the retry below can't rescue. EARHEART_LLAMA_GPU=off forces the same path.
+  //
+  // A GPU that failed where the CPU then succeeded is remembered for this
+  // worker's lifetime (gpuFailed): every model switch or reload would
+  // otherwise repeat the slow failing GPU load. A worker restart (idle
+  // eviction, a crash) probes again. A model that fails on the CPU too proved
+  // nothing about the GPU, so it doesn't count.
   const forceCpu = cpuOnly === true || process.env.EARHEART_LLAMA_GPU === "off";
-  const attempts = forceCpu ? [false] : [null, false];
+  const attempts = forceCpu || gpuFailed ? [false] : [null, false];
   let lastErr = null;
+  let failedOnGpu = false;
   for (const gpu of attempts) {
     try {
       if (!llama || llamaGpuMode !== gpu) {
+        await disposeLlama(); // the other backend's runtime, if any
         llama = await mod.getLlama(gpu === false ? { gpu: false } : {});
         llamaGpuMode = gpu;
       }
@@ -258,19 +370,37 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
       cleanupModelPath = modelPath;
       if (modelId) port.postMessage({ loadedModel: modelId });
       cleanupContextSize = wanted;
+      if (gpu === false && failedOnGpu) gpuFailed = true;
       return { ready: true };
     } catch (err) {
       lastErr = err;
       await disposeCleanup();
       if (gpu !== false) {
         console.error(
-          `[engine-worker] cleanup load on GPU failed (${err.message}); retrying on CPU`
+          `[engine-worker] cleanup load on GPU failed (${/** @type {Error} */ (err).message}); retrying on CPU`
         );
-        llama = null; // force a fresh CPU-only getLlama on the retry
+        failedOnGpu = true;
+        // Release the failed backend (driver and VRAM state) before the CPU
+        // retry builds its own.
+        await disposeLlama();
       }
     }
   }
   throw lastErr;
+}
+
+// Drop the llama.cpp runtime itself (its backend, and the GPU driver state a
+// GPU one holds). Only ever after disposeCleanup(): no model may outlive it.
+async function disposeLlama() {
+  const old = llama;
+  llama = null;
+  llamaGpuMode = undefined;
+  if (!old || typeof old.dispose !== "function") return;
+  try {
+    await old.dispose();
+  } catch {
+    // Best effort; the replacement is built either way.
+  }
 }
 
 // The cleanup session is single-instance mutable state (resetChatHistory +
@@ -280,15 +410,24 @@ async function loadCleanup({ modelId, modelPath, contextSize, cpuOnly }) {
 // AbortController registered while queued/running — "cancel-clean" aborts them
 // all, which both stops an in-flight generation (freeing the worker for the
 // final clean) and skips queued ops before they start.
+/** @type {Promise<unknown>} */
 let cleanupQueue = Promise.resolve();
+/** @type {Map<AbortController, OperationId | undefined>} */
 const cleanupAborts = new Map();
 
+/**
+ * @template T
+ * @param {(signal: AbortSignal) => Promise<T>} fn
+ * @param {OperationId} [operationId]
+ * @param {boolean} [cancellable]
+ * @returns {Promise<T>}
+ */
 function queuedCleanupOp(fn, operationId, cancellable = true) {
   const ac = new AbortController();
   if (cancellable) cleanupAborts.set(ac, operationId);
   const run = cleanupQueue.then(async () => {
     try {
-      if (ac.signal.aborted) throw new Error("cleanup cancelled");
+      if (ac.signal.aborted) throw cancelledError();
       return await fn(ac.signal);
     } finally {
       cleanupAborts.delete(ac);
@@ -298,6 +437,7 @@ function queuedCleanupOp(fn, operationId, cancellable = true) {
   return run;
 }
 
+/** @param {{ operationId?: string | number }} [opts] */
 async function cancelClean({ operationId } = {}) {
   let cancelled = 0;
   for (const [ac, id] of cleanupAborts) {
@@ -315,11 +455,13 @@ async function cancelClean({ operationId } = {}) {
 // answer/expand the dictation instead of cleaning it. Inlining the rules and
 // the transcript into a single user turn keeps it in "transform this text"
 // mode and returns just the cleaned text. (See scripts/try-cleanup-prompts.)
+/** @param {LlamaModule} mod */
 function freshSession(mod) {
   if (!llamaSession) {
     llamaSession = new mod.LlamaChatSession({
-      contextSequence: llamaContext.getSequence(),
-      chatWrapper: cleanupChatWrapper(mod, llamaModel),
+      contextSequence: /** @type {LlamaContext} */ (llamaContext).getSequence(),
+      // loadCleanup has set the model before any session is made.
+      chatWrapper: cleanupChatWrapper(mod, /** @type {LlamaModel} */ (llamaModel)),
     });
   } else {
     llamaSession.resetChatHistory();
@@ -329,9 +471,10 @@ function freshSession(mod) {
 
 // Tokens in the instructions alone (rules, style directive, dictionary), as the
 // turn's prefix carries them; null when the tokenizer won't count.
+/** @param {string | undefined} systemPrompt */
 function instructionTokens(systemPrompt) {
   try {
-    return llamaModel.tokenize(cleanupTurnPrefix(systemPrompt || "", "")).length;
+    return /** @type {LlamaModel} */ (llamaModel).tokenize(cleanupTurnPrefix(systemPrompt || "", "")).length;
   } catch {
     return null;
   }
@@ -350,12 +493,17 @@ function instructionTokens(systemPrompt) {
 // turn goes on: assertCleanBudget then judges the turn actually being run, so
 // a short dictation that fits main's size still cleans, as it did before.
 // Only losing the context altogether throws.
+/**
+ * @param {CleanupModel} model
+ * @param {string | undefined} systemPrompt
+ * @param {number | undefined} outputRatio
+ */
 async function fitCleanupContext(model, systemPrompt, outputRatio) {
   if (!llamaModel || !llamaContext || !Number.isFinite(model?.transcriptTokens)) return;
   const instructions = instructionTokens(systemPrompt);
   if (instructions === null) return;
   const floor = cleanupContextSize;
-  let wanted = cleanContextSize(instructions, model.transcriptTokens, outputRatio);
+  let wanted = cleanContextSize(instructions, /** @type {number} */ (model.transcriptTokens), outputRatio);
   // Not past what the model was trained on (unless main's floor already is):
   // a custom GGUF with a short training context degrades when stretched. The
   // cap is rounded down to a power of two, so every size stays on the doubling
@@ -371,12 +519,14 @@ async function fitCleanupContext(model, systemPrompt, outputRatio) {
     await rebuildCleanupContext(wanted);
   } catch (err) {
     if (wanted > floor) cleanupGrowFailedAt = wanted;
-    console.error(`[engine-worker] cleanup context of ${wanted} tokens failed (${err.message}); keeping ${floor}`);
+    console.error(
+      `[engine-worker] cleanup context of ${wanted} tokens failed (${/** @type {Error} */ (err).message}); keeping ${floor}`
+    );
     try {
       await rebuildCleanupContext(floor);
     } catch (floorErr) {
       await disposeCleanup();
-      throw new Error(`Could not rebuild the cleanup context (${floorErr.message})`);
+      throw new Error(`Could not rebuild the cleanup context (${/** @type {Error} */ (floorErr).message})`);
     }
   }
 }
@@ -391,6 +541,12 @@ async function fitCleanupContext(model, systemPrompt, outputRatio) {
 // Both soft cases return rather than throw: nothing loaded is the caller's
 // existing error to raise, and a tokenizer that won't count is no reason to
 // refuse a turn that may well fit.
+/**
+ * @param {string} userTurn
+ * @param {string} transcript
+ * @param {string | undefined} systemPrompt
+ * @param {number | undefined} outputRatio
+ */
 function assertCleanBudget(userTurn, transcript, systemPrompt, outputRatio) {
   if (!llamaModel || !llamaContext) return;
   let needed;
@@ -405,32 +561,48 @@ function assertCleanBudget(userTurn, transcript, systemPrompt, outputRatio) {
   }
   const available = llamaContext.contextSize;
   if (needed > available) {
-    throw new Error(cleanBudgetMessage(needed, available, instructionTokens(systemPrompt) || 0));
+    throw cleanBudgetError(needed, available, instructionTokens(systemPrompt) || 0);
   }
 }
 
 // Transcript length in tokens, for the generation cap. Falls back to a
 // deliberately generous character estimate when the tokenizer isn't there: the
 // cap is a guard against a runaway, and a loose guard beats none.
+/** @param {string} transcript */
 function transcriptTokens(transcript) {
   try {
-    return llamaModel.tokenize(transcript).length;
+    return /** @type {LlamaModel} */ (llamaModel).tokenize(transcript).length;
   } catch {
     return Math.ceil(transcript.length / 3);
   }
 }
 
+/**
+ * @param {{
+ *   model: CleanupModel,
+ *   operationId?: OperationId,
+ *   transcript: string,
+ *   systemPrompt?: string,
+ *   sampling?: CleanupSampling,
+ *   outputRatio?: number,
+ * }} args
+ * @param {ProgressEmitter} [emitProgress]
+ */
 async function clean({ model, operationId, transcript, systemPrompt, sampling, outputRatio }, emitProgress) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    // A load can't be interrupted, but sizing the context for a turn that was
+    // cancelled meanwhile would be wasted work.
+    if (signal.aborted) throw cancelledError();
     await fitCleanupContext(model, systemPrompt, outputRatio);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     // Re-prompting with the same leading text re-uses the context's evaluated
     // state (llama.cpp skips the shared token prefix), which is what makes the
     // prefill-ahead of "prime-cleanup" pay off here.
-    const userTurn = cleanupUserTurn(systemPrompt, transcript);
+    // main always sends the resolved prompt (resolveCleanup in engines/index.js).
+    const userTurn = cleanupUserTurn(/** @type {string} */ (systemPrompt), transcript);
     assertCleanBudget(userTurn, transcript, systemPrompt, outputRatio);
     // Cleaned output tracks the input's length closely (punctuation in, fillers
     // out), so generated-chars / transcript-chars is an honest progress ratio.
@@ -449,7 +621,7 @@ async function clean({ model, operationId, transcript, systemPrompt, sampling, o
     // looped or written past the allowed output. Those make the text on
     // screen wrong, and half a cleanup is not worth the user's words — throw,
     // and the caller delivers the raw transcript instead.
-    if (stopReason === "maxTokens") throw new Error(CLEAN_RUNAWAY_MESSAGE);
+    if (stopReason === "maxTokens") throw cleanupError("CLEANUP_RUNAWAY");
     return (responseText || "").trim();
   }, operationId);
 }
@@ -461,6 +633,10 @@ async function clean({ model, operationId, transcript, systemPrompt, sampling, o
 // a partial result: half a rewrite is not something to paste over a selection.
 // The grown context stays until the next clean, whose loadCleanup/
 // fitCleanupContext brings it back to the size dictation wants.
+/**
+ * @param {number} turnTokens
+ * @param {number} maxTokens
+ */
 async function fitTransformContext(turnTokens, maxTokens) {
   if (!llamaModel || !llamaContext) return;
   const need = transformContextNeed(turnTokens, maxTokens);
@@ -468,9 +644,10 @@ async function fitTransformContext(turnTokens, maxTokens) {
   if (need <= available) return;
   let wanted = Math.max(CLEAN_CONTEXT_MIN, 2 ** Math.ceil(Math.log2(need)));
   const trained = llamaModel.trainContextSize;
-  const ceiling = Number.isFinite(trained) && trained > 0
-    ? Math.min(CLEAN_CONTEXT_MAX, 2 ** Math.floor(Math.log2(trained)))
-    : CLEAN_CONTEXT_MAX;
+  const ceiling =
+    Number.isFinite(trained) && trained > 0
+      ? Math.min(CLEAN_CONTEXT_MAX, 2 ** Math.floor(Math.log2(trained)))
+      : CLEAN_CONTEXT_MAX;
   wanted = Math.min(wanted, Math.max(ceiling, available));
   if (need > wanted) {
     throw new Error(
@@ -481,28 +658,40 @@ async function fitTransformContext(turnTokens, maxTokens) {
   try {
     await rebuildCleanupContext(wanted);
   } catch (err) {
-    console.error(`[engine-worker] command context of ${wanted} tokens failed (${err.message}); keeping ${floor}`);
+    console.error(
+      `[engine-worker] command context of ${wanted} tokens failed (${/** @type {Error} */ (err).message}); keeping ${floor}`
+    );
     try {
       await rebuildCleanupContext(floor);
     } catch (floorErr) {
       await disposeCleanup();
-      throw new Error(`Could not rebuild the model context (${floorErr.message})`);
+      throw new Error(`Could not rebuild the model context (${/** @type {Error} */ (floorErr).message})`);
     }
     throw new Error("Not enough memory for the local model to handle this much text");
   }
 }
 
+/**
+ * @param {{
+ *   model: CleanupModel,
+ *   operationId?: OperationId,
+ *   turn: string,
+ *   maxTokens: number,
+ *   sampling?: CleanupSampling,
+ * }} args
+ */
 async function transform({ model, operationId, turn, maxTokens, sampling }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     let turnTokens;
     try {
-      turnTokens = llamaModel.tokenize(turn).length;
+      turnTokens = /** @type {LlamaModel} */ (llamaModel).tokenize(turn).length;
     } catch {
       turnTokens = Math.ceil(turn.length / 2);
     }
     await fitTransformContext(turnTokens, maxTokens);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     const { responseText, stopReason } = await session.promptWithMeta(turn, {
@@ -510,9 +699,9 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
       signal,
       maxTokens,
     });
-    if (stopReason === "maxTokens") throw new Error(TRANSFORM_TRUNCATED_MESSAGE);
+    if (stopReason === "maxTokens") throw transformError("TRANSFORM_TRUNCATED");
     const text = responseText || "";
-    if (!text.trim()) throw new Error(TRANSFORM_EMPTY_MESSAGE);
+    if (!text.trim()) throw transformError("TRANSFORM_EMPTY");
     return text;
   }, operationId);
 }
@@ -521,12 +710,14 @@ async function transform({ model, operationId, turn, maxTokens, sampling }) {
 // already-committed transcript when available) into the context without
 // generating anything, so the next clean() starts generating almost
 // immediately. Cancellable and best-effort like the live-preview cleans.
+/** @param {{ model: CleanupModel, text?: string, systemPrompt?: string, outputRatio?: number }} args */
 async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
   return queuedCleanupOp(async (signal) => {
     await loadCleanup(model);
+    if (signal.aborted) throw cancelledError();
     // Sized as clean() will size it, so the primed state survives to the turn.
     if (systemPrompt !== undefined) await fitCleanupContext(model, systemPrompt, outputRatio);
-    if (signal.aborted) throw new Error("cleanup cancelled");
+    if (signal.aborted) throw cancelledError();
     const mod = await getLlamaModule();
     const session = freshSession(mod);
     await session.preloadPrompt(text || "", { signal });
@@ -536,9 +727,9 @@ async function primeCleanup({ model, text, systemPrompt, outputRatio }) {
 
 async function disposeCleanup() {
   try {
-    if (llamaSession && llamaSession.dispose) llamaSession.dispose();
-    if (llamaContext && llamaContext.dispose) await llamaContext.dispose();
-    if (llamaModel && llamaModel.dispose) await llamaModel.dispose();
+    if (llamaSession?.dispose) llamaSession.dispose();
+    if (llamaContext?.dispose) await llamaContext.dispose();
+    if (llamaModel?.dispose) await llamaModel.dispose();
   } catch {
     // Best effort; we're tearing down anyway.
   }
@@ -572,13 +763,14 @@ async function disposeStt() {
 // Returns which engines loaded rather than throwing, so the smoke caller can
 // assert on both regardless of which one breaks.
 async function loadcheck() {
+  /** @type {{ stt?: boolean, sttError?: string, cleanup?: boolean, cleanupError?: string }} */
   const engines = {};
   try {
     require("sherpa-onnx-node");
     engines.stt = true;
   } catch (err) {
     engines.stt = false;
-    engines.sttError = String((err && err.message) || err);
+    engines.sttError = String(/** @type {Error | undefined} */ (err)?.message || err);
   }
   try {
     const { getLlama } = await import("node-llama-cpp");
@@ -592,7 +784,7 @@ async function loadcheck() {
     engines.cleanup = true;
   } catch (err) {
     engines.cleanup = false;
-    engines.cleanupError = String((err && err.message) || err);
+    engines.cleanupError = String(/** @type {Error | undefined} */ (err)?.message || err);
   }
   return engines;
 }
@@ -636,7 +828,7 @@ const HANDLERS = {
   loadcheck,
   "load-stt": loadStt,
   transcribe,
-  "load-cleanup": (args) => queuedCleanupOp(() => loadCleanup(args), undefined, false),
+  "load-cleanup": (/** @type {CleanupModel} */ args) => queuedCleanupOp(() => loadCleanup(args), undefined, false),
   clean,
   transform,
   "prime-cleanup": primeCleanup,
@@ -645,10 +837,12 @@ const HANDLERS = {
 
 port.on("message", (event) => {
   const { id, type, ...args } = event.data || {};
-  const handler = HANDLERS[type];
+  const handler = HANDLERS[/** @type {keyof typeof HANDLERS} */ (type)];
   if (!handler) {
     port.postMessage({ id, ok: false, error: `Unknown request: ${type}` });
     return;
   }
-  reply(id, handler(args, makeProgressEmitter(id)));
+  const result = handler(args, makeProgressEmitter(id));
+  const stopHeartbeat = startHeartbeat(id);
+  reply(id, Promise.resolve(result).finally(stopHeartbeat));
 });

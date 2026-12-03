@@ -19,16 +19,10 @@ test("waitForLoad resolves when did-finish-load fires", async () => {
 test("waitForLoad rejects with a named error when the load never finishes", async () => {
   const wc = fakeWebContents();
   const started = Date.now();
-  await assert.rejects(
-    waitForLoad(wc, 20),
-    (err) => {
-      assert.strictEqual(
-        err.message,
-        "waitForLoad: page did not finish loading within 20 ms"
-      );
-      return true;
-    }
-  );
+  await assert.rejects(waitForLoad(wc, 20), (err) => {
+    assert.strictEqual(err.message, "waitForLoad: page did not finish loading within 20 ms");
+    return true;
+  });
   assert.ok(Date.now() - started < 1000, "fails at the deadline, not later");
 });
 
@@ -47,10 +41,7 @@ test("waitForLoad rejects at once when the main frame fails to load", async () =
   // Electron: did-fail-load(event, errorCode, errorDescription, validatedURL, isMainFrame)
   wc.emit("did-fail-load", {}, -6, "ERR_FILE_NOT_FOUND", "file:///missing.html", true);
   await assert.rejects(wait, (err) => {
-    assert.strictEqual(
-      err.message,
-      "waitForLoad: page failed to load: ERR_FILE_NOT_FOUND (-6) file:///missing.html"
-    );
+    assert.strictEqual(err.message, "waitForLoad: page failed to load: ERR_FILE_NOT_FOUND (-6) file:///missing.html");
     return true;
   });
   assert.ok(Date.now() - started < 1000, "fails on the event, not at the deadline");
@@ -72,7 +63,10 @@ test("waitForLoad defaults to a 15 s deadline", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const wc = fakeWebContents();
   const wait = waitForLoad(wc);
-  const settled = wait.then(() => "resolved", () => "rejected");
+  const settled = wait.then(
+    () => "resolved",
+    () => "rejected"
+  );
   t.mock.timers.tick(14999);
   assert.strictEqual(
     await Promise.race([settled, Promise.resolve("pending")]),
@@ -84,8 +78,7 @@ test("waitForLoad defaults to a 15 s deadline", async (t) => {
 });
 
 test("waitForLoad cancels its deadline timer once the page loads", async () => {
-  const activeTimeouts = () =>
-    process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+  const activeTimeouts = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
   const wc = fakeWebContents();
   const before = activeTimeouts();
   const wait = waitForLoad(wc, 60_000);

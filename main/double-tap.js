@@ -38,10 +38,15 @@ function createDoubleTap({
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 }) {
+  /** @type {number | null} */
   let firstAt = null; // time of an unpaired first tap
+  /** @type {number | null} */
   let lastAt = null; // time of the previous press of any kind
+  /** @type {number | null} */
   let latchedAt = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let settle = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let quiet = null;
   let disposed = false;
 

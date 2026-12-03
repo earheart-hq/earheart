@@ -21,7 +21,7 @@ function load() {
 
 function fakeExec(frontmost, urls = {}) {
   const calls = [];
-  const exec = async (cmd, args) => {
+  const exec = async (_cmd, args) => {
     const script = args[1];
     calls.push(script);
     if (script.includes("System Events")) return `${frontmost}\n`;
@@ -36,7 +36,13 @@ function fakeExec(frontmost, urls = {}) {
 test("not macOS: unsupported, and nothing is executed", async () => {
   const { createContextDetector } = load();
   let ran = false;
-  const d = createContextDetector({ platform: "linux", exec: async () => { ran = true; return ""; } });
+  const d = createContextDetector({
+    platform: "linux",
+    exec: async () => {
+      ran = true;
+      return "";
+    },
+  });
   assert.strictEqual(d.supported, false);
   assert.deepStrictEqual(await d.detect(), { supported: false, app: null, host: null });
   assert.strictEqual(ran, false);
@@ -48,7 +54,11 @@ test("a frontmost browser yields its bundle id and only the host", async () => {
     "com.google.Chrome": "https://user:pw@www.GitHub.com/org/private-repo/issues/1?token=secret#x",
   });
   const out = await createContextDetector({ platform: "darwin", exec }).detect();
-  assert.deepStrictEqual(out, { supported: true, app: { id: "com.google.Chrome", name: "Google Chrome" }, host: "github.com" });
+  assert.deepStrictEqual(out, {
+    supported: true,
+    app: { id: "com.google.Chrome", name: "Google Chrome" },
+    host: "github.com",
+  });
   assert.ok(!JSON.stringify(out).includes("secret"));
   assert.ok(calls[1].includes("active tab"));
   assert.ok(logs.every((l) => !/secret|private-repo/.test(l)));
@@ -90,10 +100,61 @@ test("a page that is not a website (about:blank, file:) gives no host", async ()
 
 test("a failing or hanging osascript is unavailable and bounded, never a rejection", async () => {
   const { createContextDetector } = load();
-  const failing = createContextDetector({ platform: "darwin", exec: async () => { throw new Error("boom"); } });
+  const failing = createContextDetector({
+    platform: "darwin",
+    exec: async () => {
+      throw new Error("boom");
+    },
+  });
   assert.deepStrictEqual(await failing.detect(), { supported: false, app: null, host: null });
   const hung = createContextDetector({ platform: "darwin", timeoutMs: 20, exec: () => new Promise(() => {}) });
   const started = Date.now();
   assert.deepStrictEqual(await hung.detect(), { supported: false, app: null, host: null });
   assert.ok(Date.now() - started < 1000);
+});
+
+// #427 N5: the first query to a browser waits on macOS's Automation dialog.
+// Killing it at the dictation's deadline would take the dialog down and raise
+// it again on every dictation until the user is quick enough. The dictation
+// stops waiting; the query lives on, and is not started a second time.
+test("a browser query waiting on the Automation dialog is not killed or repeated", async () => {
+  const { createContextDetector, QUERY_TIMEOUT_MS } = load();
+  const runs = [];
+  let answer;
+  const exec = async (cmd, args, opts) => {
+    runs.push({ cmd, script: args[1], timeout: opts.timeout });
+    if (args[1].includes("System Events")) return "com.google.Chrome, Google Chrome\n";
+    return new Promise((resolve) => {
+      answer = resolve;
+    }); // the dialog is up
+  };
+  const d = createContextDetector({ platform: "darwin", exec, answerMs: 20 });
+
+  const first = await d.detect();
+  assert.deepStrictEqual(
+    first,
+    { supported: true, app: { id: "com.google.Chrome", name: "Google Chrome" }, host: null },
+    "the app is still known"
+  );
+  assert.strictEqual(runs.length, 2);
+  assert.strictEqual(runs[1].timeout, QUERY_TIMEOUT_MS, "long enough to answer the dialog");
+  assert.ok(QUERY_TIMEOUT_MS >= 30000);
+  assert.ok(
+    runs.every((r) => r.cmd === "/usr/bin/osascript"),
+    "by absolute path"
+  );
+
+  // The next dictation, dialog still up: no second browser query.
+  const second = await d.detect();
+  assert.strictEqual(second.host, null);
+  assert.strictEqual(runs.filter((r) => r.script.includes("application id")).length, 1);
+
+  // The user answers; the query ends, and the next dictation asks again.
+  answer("https://example.com/\n");
+  await new Promise((resolve) => setImmediate(resolve));
+  const before = runs.length;
+  const third = d.detect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(runs.length, before + 2, "a fresh browser query once the first has ended");
+  await third;
 });

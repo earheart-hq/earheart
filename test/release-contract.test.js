@@ -55,12 +55,12 @@ test("exported release helpers document their contracts", () => {
   assert.match(autoReleaseScript, /\/\*\*[^]*throws[^]*\*\/\nfunction pendingReleases/);
   assert.match(
     autoReleaseScript,
-    /\/\*\*[^]*GitHub Actions workflow command[^]*\*\/\nfunction escapeWorkflowCommandData/,
+    /\/\*\*[^]*GitHub Actions workflow command[^]*\*\/\nfunction escapeWorkflowCommandData/
   );
 });
 
 test("release selection parses changelog markers through one shared traversal", () => {
-  assert.equal(autoReleaseScript.match(/releaseNotes\.parseChangelog/g)?.length, 1);
+  assert.equal(autoReleaseScript.match(/releaseNotes\s*\.parseChangelog/g)?.length, 1);
 });
 
 test("contract sources normalize Windows checkout newlines", () => {
@@ -72,10 +72,7 @@ test("merged PRs and manual main runs share the release concurrency group", () =
   assert.match(workflow, /^on:\n  workflow_dispatch:\n  pull_request:\n    types: \[closed\]\n    branches: \[main\]/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
   assert.doesNotMatch(workflow, /^concurrency:/m);
-  assert.match(
-    workflow,
-    /concurrency:\n      group: auto-release\n      cancel-in-progress: false/,
-  );
+  assert.match(workflow, /concurrency:\n      group: auto-release\n      cancel-in-progress: false/);
   const expression = workflow.match(/    if: >-\n([\s\S]*?)\n    concurrency:/)[1];
   // Exercise the actual GitHub expression (this subset is valid JavaScript).
   const allowed = new Function("github", `return (${expression});`);
@@ -105,10 +102,8 @@ test("catch-up reads every merged PR with the explicit token permission", () => 
 test("catch-up API reads retry transient failures and then fail visibly", () => {
   assert.equal(workflow.match(/if gh api --paginate/g)?.length, 2);
   assert.equal(
-    workflow.match(
-      /for \(\(api_attempt = 1; api_attempt <= max_attempts; api_attempt\+\+\)\); do/g,
-    )?.length,
-    2,
+    workflow.match(/for \(\(api_attempt = 1; api_attempt <= max_attempts; api_attempt\+\+\)\); do/g)?.length,
+    2
   );
   assert.match(workflow, /::warning title=Pull list retry::/);
   assert.match(workflow, /Could not load merged PRs after \$max_attempts attempts/);
@@ -128,33 +123,27 @@ test("every release attempt refreshes main and pushes its exact tag atomically",
   assert.match(workflow, /for \(\(attempt = 1; attempt <= max_attempts; attempt\+\+\)\); do/);
   assert.match(
     workflow,
-    /if ! git fetch origin main; then\n\s+echo "::warning title=Release fetch retry::PR #\$number fetch attempt \$attempt failed"\n\s+continue\n\s+fi/,
+    /if ! git fetch origin main; then\n\s+echo "::warning title=Release fetch retry::PR #\$number fetch attempt \$attempt failed"\n\s+continue\n\s+fi/
   );
   const fetchAt = workflow.indexOf("git fetch origin main");
   const resetAt = workflow.indexOf("git reset --hard origin/main");
   const bumpAt = workflow.indexOf('npm version "$bump" --no-git-tag-version');
   assert.ok(fetchAt >= 0 && fetchAt < resetAt && resetAt < bumpAt);
   assert.match(workflow, /tag="v\$version"/);
-  assert.match(
-    workflow,
-    /git push --atomic origin HEAD:main "refs\/tags\/\$tag:refs\/tags\/\$tag"/,
-  );
+  assert.match(workflow, /git push --atomic origin HEAD:main "refs\/tags\/\$tag:refs\/tags\/\$tag"/);
   assert.doesNotMatch(workflow, new RegExp("git push origin " + "main"));
   assert.match(workflow, /git tag -d "\$tag"/);
 });
 
 test("release retries recognize only exact trailing PR markers", () => {
-  assert.match(
-    workflow,
-    /grep -qE "\\\\\(#\$number\\\\\)\[\[:space:\]\]\*\$" CHANGELOG\.md/,
-  );
+  assert.match(workflow, /grep -qE "\\\\\(#\$number\\\\\)\[\[:space:\]\]\*\$" CHANGELOG\.md/);
   assert.doesNotMatch(workflow, /grep -qF "\(#\$number\)" CHANGELOG\.md/);
 });
 
 test("each pushed tag gets a bounded release-build dispatch", () => {
   assert.match(
     workflow,
-    /for \(\(dispatch_attempt = 1; dispatch_attempt <= max_attempts; dispatch_attempt\+\+\)\); do/,
+    /for \(\(dispatch_attempt = 1; dispatch_attempt <= max_attempts; dispatch_attempt\+\+\)\); do/
   );
   assert.match(workflow, /gh workflow run release\.yml --ref "\$tag"/);
   assert.match(workflow, /after \$max_attempts attempts/);
@@ -178,12 +167,21 @@ test("durable pushed tags recover before candidate selection without duplicate a
   assert.match(workflow, /\.status == "queued"[\s\S]*\.status == "in_progress"/);
   assert.match(workflow, /dispatch_release "\$tag"/);
   assert.match(workflow, /gh workflow run release\.yml --ref "\$tag"/);
-  assert.match(workflow, /if active_release_run "\$tag" "\$tag_commit"; then[\s\S]*appeared after dispatch failure; not retrying/);
-  assert.match(workflow, /for \(\(visibility_attempt = 1; visibility_attempt <= max_attempts; visibility_attempt\+\+\)\); do/);
+  assert.match(
+    workflow,
+    /if active_release_run "\$tag" "\$tag_commit"; then[\s\S]*appeared after dispatch failure; not retrying/
+  );
+  assert.match(
+    workflow,
+    /for \(\(visibility_attempt = 1; visibility_attempt <= max_attempts; visibility_attempt\+\+\)\); do/
+  );
   assert.match(releaseWorkflow, /concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false/);
   assert.match(workflow, /if release_exists "\$tag"; then[\s\S]*else\n\s+release_status=\$\?/);
   assert.match(workflow, /if active_release_run "\$tag" "\$tag_commit"; then[\s\S]*else\n\s+release_status=\$\?/);
-  assert.doesNotMatch(workflow.slice(recoveryAt, selectAt), /npm version|scripts\/changelog\.js|git commit|git tag -a|git push/);
+  assert.doesNotMatch(
+    workflow.slice(recoveryAt, selectAt),
+    /npm version|scripts\/changelog\.js|git commit|git tag -a|git push/
+  );
 });
 
 test("manual release dispatches remote main without local version or git mutations", () => {
@@ -203,11 +201,14 @@ test("contributor guide explains serialized catch-up releases", () => {
 });
 
 test("macOS builds and releases are Apple Silicon only", () => {
-  for (const [name, text] of [["ci.yml", ciWorkflow], ["release.yml", releaseWorkflow]]) {
+  for (const [name, text] of [
+    ["ci.yml", ciWorkflow],
+    ["release.yml", releaseWorkflow],
+  ]) {
     assert.match(
       text,
       /^\s+os: \[ubuntu-latest, macos-latest, windows-latest\]$/m,
-      `${name} should run one Linux, one Apple Silicon and one Windows job`,
+      `${name} should run one Linux, one Apple Silicon and one Windows job`
     );
     assert.doesNotMatch(text, /macos-15-intel/, `${name} should not run on an Intel Mac`);
   }
@@ -239,8 +240,18 @@ test("macOS releases are Developer ID signed, notarized and stapled", () => {
     "com.apple.security.device.audio-input",
   ]);
 
-  for (const secret of ["MAC_CSC_LINK", "MAC_CSC_KEY_PASSWORD", "APPLE_API_KEY_P8_BASE64", "APPLE_API_KEY_ID", "APPLE_API_ISSUER_ID"]) {
-    assert.match(releaseWorkflow, new RegExp(`\\$\\{\\{ secrets\\.${secret} \\}\\}`), `release.yml should read ${secret}`);
+  for (const secret of [
+    "MAC_CSC_LINK",
+    "MAC_CSC_KEY_PASSWORD",
+    "APPLE_API_KEY_P8_BASE64",
+    "APPLE_API_KEY_ID",
+    "APPLE_API_ISSUER_ID",
+  ]) {
+    assert.match(
+      releaseWorkflow,
+      new RegExp(`\\$\\{\\{ secrets\\.${secret} \\}\\}`),
+      `release.yml should read ${secret}`
+    );
   }
   assert.match(releaseWorkflow, /refusing to publish an unsigned or un-notarized macOS build/);
   assert.doesNotMatch(releaseWorkflow, /MAC_SIGNING_CERT_SHA1|EARHEART_MAC_SIGN_|certificate leaf = H/);
@@ -254,4 +265,66 @@ test("macOS releases are Developer ID signed, notarized and stapled", () => {
   assert.match(releaseWorkflow, /spctl -a -vvv -t open --context context:primary-signature "\$dmg"/);
   // The key file is removed even when the build fails.
   assert.match(releaseWorkflow, /if: always\(\) && runner\.os == 'macOS'\n[\s\S]*?rm -f "\$APPLE_API_KEY"/);
+});
+
+// CI hardening (#427): read-only tokens kept out of .git/config, and every
+// release ships a SHA256SUMS plus signed build provenance. Only the job that
+// runs no install scripts and holds no signing secrets may mint OIDC tokens.
+test("CI runs read-only and never persists checkout credentials", () => {
+  assert.match(ciWorkflow, /^permissions:\n  contents: read$/m);
+  for (const [name, text] of [
+    ["ci.yml", ciWorkflow],
+    ["release.yml", releaseWorkflow],
+  ]) {
+    const checkouts = text.match(/uses: actions\/checkout@.*\n.*\n.*/g);
+    assert.ok(checkouts && checkouts.length > 0, `${name} should check out the repo`);
+    for (const step of checkouts) {
+      assert.match(step, /with:\n\s+persist-credentials: false$/, `${name}: ${step}`);
+    }
+  }
+});
+
+test("releases ship SHA256SUMS and build provenance from the publish job only", () => {
+  assert.match(releaseWorkflow, /^permissions:\n  contents: read$/m);
+  const publishAt = releaseWorkflow.indexOf("\n  publish-release:\n");
+  const publish = releaseWorkflow.slice(publishAt);
+  assert.match(publish, /permissions:\n\s+contents: write\n\s+id-token: write\n\s+attestations: write\n/);
+  assert.match(publish, /LC_ALL=C sha256sum -- "\$\{files\[@\]\}" > SHA256SUMS/);
+  assert.match(
+    publish,
+    /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+subject-checksums: .*SHA256SUMS/
+  );
+  assert.match(publish, /gh release upload "\$GITHUB_REF_NAME" "\$ASSETS_DIR\/SHA256SUMS" --clobber/);
+  const flip = publish.indexOf("- name: Publish the release");
+  for (const step of ["Checksum every release asset", "Attest build provenance", "Upload SHA256SUMS"]) {
+    const at = publish.indexOf(`name: ${step}`);
+    assert.ok(at > 0 && at < flip, `${step} should run before the draft goes live`);
+  }
+  assert.doesNotMatch(releaseWorkflow.slice(0, publishAt), /id-token: write|attestations: write/);
+});
+
+// Electron 45 binds global shortcuts on GNOME/KDE Wayland through the
+// GlobalShortcuts portal, which identifies the app by its desktop file name:
+// it must be a reverse-DNS id and name the .desktop file the Linux packages
+// install, or GNOME 50 denies every bind without telling the app.
+test("package.json desktopName is the reverse-DNS appId and names the .desktop file the Linux packages install", () => {
+  const pkg = JSON.parse(readText("package.json"));
+  const builder = readText("electron-builder.yml");
+  const appId = builder.match(/^appId: (\S+)$/m)?.[1];
+  assert.match(appId ?? "", /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){2,}$/i, "reverse-DNS");
+  assert.strictEqual(pkg.desktopName, `${appId}.desktop`);
+  // linux.syncDesktopName names the installed entry after desktopName (by
+  // default electron-builder names it after the executable). The executable
+  // keeps package.json's name: `earheart` on PATH, the entry's Icon and the
+  // deb's `earheart --stats` action.
+  assert.match(builder, /^linux:\n(?: {2}.*\n|\n)*? {2}syncDesktopName: true$/m);
+  assert.doesNotMatch(builder, /^\s*executableName:/m);
+  // The window's app_id / WM_CLASS follows desktopName, and so does the
+  // entry's StartupWMClass unless something overrides it.
+  assert.doesNotMatch(builder, /^\s*StartupWMClass:/m);
+  // The autostart entry (main/autostart.js) uses the same name.
+  assert.match(
+    readText("main", "autostart.js"),
+    new RegExp(`LINUX_DESKTOP_FILE = "${pkg.desktopName.replace(/\./g, "\\.")}"`)
+  );
 });

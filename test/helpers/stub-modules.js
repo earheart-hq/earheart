@@ -36,7 +36,7 @@ function withStubs(stubs, fresh, load) {
   const restore = stubModules(stubs);
   // A path that is both stubbed and "fresh" would have its stub thrown away
   // and the real module loaded (on Windows, real PowerShell). The stub wins.
-  const dropped = fresh.filter((p) => !Object.prototype.hasOwnProperty.call(stubs, p));
+  const dropped = fresh.filter((p) => !Object.hasOwn(stubs, p));
   for (const p of dropped) delete require.cache[p];
   try {
     return load();

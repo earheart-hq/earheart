@@ -13,7 +13,11 @@ const { readPalettes, measure, parseColor, over, ratio, PAIRS } = require("../sc
 const ROOT = path.join(__dirname, "..");
 const RENDERER = path.join(ROOT, "renderer");
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
-const listRenderer = (ext) => fs.readdirSync(RENDERER).filter((f) => f.endsWith(ext)).sort();
+const listRenderer = (ext) =>
+  fs
+    .readdirSync(RENDERER)
+    .filter((f) => f.endsWith(ext))
+    .sort();
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 const palettes = readPalettes();
@@ -32,15 +36,8 @@ test("the light palette really differs where it must", () => {
   }
 });
 
-test("main's native ink equals --ink in each palette", () => {
-  // The framed windows are created painted in this colour, so a mismatch is
-  // a flash of the wrong ink before the stylesheet lands.
-  const windowsJs = read("main", "windows.js");
-  const m = windowsJs.match(/const INK_COLORS = \{\s*dark:\s*"([^"]+)",\s*light:\s*"([^"]+)"\s*\}/);
-  assert.ok(m, "main/windows.js must declare INK_COLORS { dark, light }");
-  assert.strictEqual(m[1].toLowerCase(), palettes.dark.get("--ink").toLowerCase());
-  assert.strictEqual(m[2].toLowerCase(), palettes.light.get("--ink").toLowerCase());
-});
+// That main's native ink equals --ink in each palette is exercised on the
+// real window creation in windows.test.js.
 
 test("the select caret is drawn in its palette's --text-dim", () => {
   for (const [name, tokens] of Object.entries(palettes)) {
@@ -60,7 +57,8 @@ test("the overlay waveform reads --accent and follows a scheme change", () => {
 
 // Colour literals: hex, rgb()/hsl() with numbers, a %23-escaped hex in a data:
 // URI, and the common named colours. rgb(var(--fg-rgb) / a) is a token use.
-const CSS_LITERAL = /#[0-9a-f]{3,8}\b|%23[0-9a-f]{3,8}|\b(?:rgba?|hsla?)\(\s*[\d.]|(?<![-\w])(?:white|black|red|gray|grey|silver)(?![-\w])/i;
+const CSS_LITERAL =
+  /#[0-9a-f]{3,8}\b|%23[0-9a-f]{3,8}|\b(?:rgba?|hsla?)\(\s*[\d.]|(?<![-\w])(?:white|black|red|gray|grey|silver)(?![-\w])/i;
 
 test("no colour literal in any renderer sheet outside tokens.css", () => {
   const sheets = listRenderer(".css").filter((f) => f !== "tokens.css");
@@ -82,7 +80,8 @@ test("no colour literal in renderer scripts or pages", () => {
   const found = [];
   for (const file of listRenderer(".js")) {
     const src = fs.readFileSync(path.join(RENDERER, file), "utf8");
-    for (const m of src.matchAll(/["'`](#[0-9a-f]{3,8}|(?:rgba?|hsla?)\(\s*[\d.][^"'`]*)["'`]/gi)) found.push(`${file}: ${m[1]}`);
+    for (const m of src.matchAll(/["'`](#[0-9a-f]{3,8}|(?:rgba?|hsla?)\(\s*[\d.][^"'`]*)["'`]/gi))
+      found.push(`${file}: ${m[1]}`);
   }
   for (const file of listRenderer(".html")) {
     const src = fs.readFileSync(path.join(RENDERER, file), "utf8");
@@ -147,7 +146,9 @@ test("the composited pairs measured above match what settings.css draws", () => 
     assert.notStrictEqual(at, -1, `settings.css must keep ${selector}`);
     return flat.slice(at, flat.indexOf("}", at));
   };
-  const capturing = rule("#hotkey.capturing, #pause-hotkey.capturing, #discard-hotkey.capturing, #correct-hotkey.capturing, #palette-hotkey.capturing, #commands-hotkey.capturing");
+  const capturing = rule(
+    "#hotkey.capturing, #pause-hotkey.capturing, #discard-hotkey.capturing, #correct-hotkey.capturing, #palette-hotkey.capturing, #commands-hotkey.capturing"
+  );
   assert.match(rule(".card"), /background: var\(--surface\)/);
   assert.match(capturing, /border-color: rgb\(var\(--accent-rgb\) \/ 0\.9\)/);
   assert.match(capturing, /background: rgb\(var\(--accent-rgb\) \/ 0\.07\)/);
@@ -159,7 +160,10 @@ test("the composited pairs measured above match what settings.css draws", () => 
   assert.match(rule("button:hover:not(:disabled)"), /background: rgb\(var\(--fg-rgb\) \/ 0\.14\)/);
   assert.match(rule("button.danger:hover:not(:disabled)"), /background: rgb\(var\(--err-rgb\) \/ 0\.12\)/);
   for (const state of ["private", "external"]) {
-    assert.match(rule(`.state-badge-${state}`), new RegExp(`background: color-mix\\(in oklch, var\\(--state-${state}\\) 12%, transparent\\)`));
+    assert.match(
+      rule(`.state-badge-${state}`),
+      new RegExp(`background: color-mix\\(in oklch, var\\(--state-${state}\\) 12%, transparent\\)`)
+    );
   }
 });
 
@@ -180,7 +184,11 @@ test("the capture edge is painted once, over its own fill, then compared (round-
     const ring = over(channel("--accent-rgb", 0.16), card);
     const edge = over(channel("--accent-rgb", 0.9), fill);
     const rows = measure(tokens).filter((r) => r.use === "capturing hotkey field edge");
-    assert.deepStrictEqual(rows.map((r) => r.on), ["capture fill", "capture ring"], name);
+    assert.deepStrictEqual(
+      rows.map((r) => r.on),
+      ["capture fill", "capture ring"],
+      name
+    );
     assert.strictEqual(rows[0].fgHex, rows[1].fgHex, `${name}: one painted edge colour for both comparisons`);
     assert.ok(Math.abs(rows[0].ratio - ratio(edge, fill)) < 1e-9, `${name}: edge vs fill`);
     assert.ok(Math.abs(rows[1].ratio - ratio(edge, ring)) < 1e-9, `${name}: edge vs ring`);

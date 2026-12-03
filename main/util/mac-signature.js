@@ -1,30 +1,78 @@
-// Keep an installed macOS update launchable without downgrading its signature.
+// Check that a downloaded macOS update is Earheart's own build before it is
+// swapped in.
 //
-// Apple Silicon refuses to exec an arm64 binary that has no valid code
-// signature — the kernel kills it before our JS ever runs, so a bundle that
-// arrives unsigned (or with a signature the extract/move invalidated) launches
-// to nothing: "the update installed but the app won't open." Verify the
-// extracted bundle and, only when the seal is missing or broken, repair it with
-// an ad-hoc signature (`-`). A bundle that already verifies — every release,
-// now that they are Developer ID signed and notarized — is left untouched:
-// re-signing it ad-hoc would change its designated requirement, void the
-// user's Accessibility and Automation grants, and break the notarization
-// seal. Throws when the repair fails, so
-// the caller can abort before swapping in a bundle that can't start.
+// The extracted bundle must satisfy a designated requirement pinning both the
+// bundle id and Earheart's Apple Developer team (XTZB5CXLUQ): an intact seal
+// alone says nothing about who signed it. Every release is Developer ID signed
+// and notarized (release.yml refuses to publish one that isn't, and verifies
+// the extracted update zip against this same requirement), so anything that
+// fails here (unsigned, a broken seal, another signer) is not installed. The
+// caller aborts the update and keeps the running app.
+//
+// Releases were once unsigned, then signed with a self-signed certificate, and
+// the updater re-signed ad-hoc any bundle that failed verification so it could
+// launch on Apple Silicon. That path is gone. The check runs in the app being
+// updated, against the new bundle, so users on those older releases still
+// update through their own (old) updater; every build from here on accepts
+// only a Developer ID signed successor.
 
-const { spawnSync } = require("node:child_process");
+const { execFileAsync } = require("./exec-file");
 
-function ensureMacSignature(bundle, { run = spawnSync, warn = () => {} } = {}) {
-  const verify = run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
-  if (verify.status === 0) return "verified";
-  warn("updated app has no valid signature; re-signing ad-hoc so it can launch");
-  const sign = run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
-  if (sign.status !== 0) {
-    throw new Error(
-      `Could not sign the updated app: ${(sign.stderr || sign.status || "").toString().trim()}`
+// The requirement text codesign tests the top-level bundle against. release.yml
+// checks each release's update zip with this string as it is in that release,
+// but installed apps keep the string they shipped with: changing the appId or
+// the team (or tightening this) strands everyone on older versions unless the
+// new release still satisfies the old requirement too.
+const DESIGNATED_REQUIREMENT =
+  'anchor apple generic and identifier "dev.cleanunicorn.earheart" and ' +
+  'certificate leaf[subject.OU] = "XTZB5CXLUQ"';
+
+// A deep, strict verify hashes every file in a ~200 MB Electron bundle; give it
+// minutes, not execFileAsync's 10 s default, so a slow disk isn't read as a
+// bad signature.
+const VERIFY_TIMEOUT_MS = 3 * 60 * 1000;
+
+/**
+ * Resolve "verified" when `bundle` is sealed and signed by Earheart's
+ * Developer ID; reject otherwise with a coded error (UPDATE_SIGNATURE_REFUSED
+ * or UPDATE_SIGNATURE_TIMEOUT, translated by main/error-text.js) whose
+ * message, codesign's output included, is for the log. Never modifies
+ * the bundle.
+ * @param {string} bundle
+ * @param {{ run?: typeof execFileAsync }} [opts]
+ * @returns {Promise<"verified">}
+ */
+async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
+  try {
+    await run(
+      "/usr/bin/codesign",
+      // "=" marks inline requirement text; without it codesign reads a file.
+      ["--verify", "--deep", "--strict", `-R=${DESIGNATED_REQUIREMENT}`, bundle],
+      { timeout: VERIFY_TIMEOUT_MS }
+    );
+  } catch (err) {
+    // The message (codesign's output included) is for the log; what the user
+    // sees is the coded sentence (main/error-text.js), since codesign names
+    // the staging bundle's path and can run to several lines.
+    if (/** @type {Error & { killed?: boolean }} */ (err).killed) {
+      throw Object.assign(
+        new Error(
+          "Checking the downloaded update's signature timed out, so it was not installed — try updating again.",
+          { cause: err }
+        ),
+        { code: "UPDATE_SIGNATURE_TIMEOUT" }
+      );
+    }
+    throw Object.assign(
+      new Error(
+        "The downloaded update isn't signed by Earheart's developer, so it was not installed — " +
+          `download it from the releases page instead (codesign: ${/** @type {Error} */ (err).message})`,
+        { cause: err }
+      ),
+      { code: "UPDATE_SIGNATURE_REFUSED" }
     );
   }
-  return "re-signed";
+  return "verified";
 }
 
-module.exports = { ensureMacSignature };
+module.exports = { verifyMacSignature, DESIGNATED_REQUIREMENT };

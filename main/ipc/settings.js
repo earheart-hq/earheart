@@ -1,11 +1,25 @@
 // Settings, wizard, hotkeys, permissions and cleanup-prompt-offer IPC handlers.
 
-const isPlainObject = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
+const { guardIpc } = require("../ipc-guard");
+const { serviceOrigin } = require("../services/service-url");
+const { enqueueCommit } = require("./commit-queue");
 
-// A form save (Settings window or wizard) sends `{ settings, baseline }`: the
-// settings it spread from the snapshot it opened with, and the values of the
-// shared fields below as it last saw them from main.
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, any>} a page's object, its fields not checked yet
+ */
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// A form save (Settings window or wizard) sends `{ settings, baseline,
+// clearKeys }`: the settings it spread from the snapshot it opened with, the
+// values of the shared fields below as it last saw them from main, and the
+// sections whose saved API key the user chose to remove (Settings only: the
+// wizard never shows a key, so commitSettings ignores it there).
+/**
+ * @param {unknown} request the page's, unvalidated
+ * @returns {{next: IpcSettings, baseline: IpcSettings, clearKeys: string[]}}
+ */
 function parseCommitRequest(request) {
   if (!isPlainObject(request) || !isPlainObject(request.settings)) {
     throw new Error("invalid settings request");
@@ -13,7 +27,45 @@ function parseCommitRequest(request) {
   return {
     next: request.settings,
     baseline: isPlainObject(request.baseline) ? request.baseline : {},
+    clearKeys: Array.isArray(request.clearKeys)
+      ? SECRET_SECTIONS.filter((section) => request.clearKeys.includes(section))
+      : [],
   };
+}
+
+// The forms never hold a saved API key (settings:get leaves keys out), so an
+// empty or missing key in a save means "keep the saved one". A typed key
+// replaces it; an explicit clear removes it. A saved key belongs to the server
+// it was saved for, so moving a section to another origin without typing a
+// key removes it too, rather than sending it to the new server: `dropped`
+// names those sections (that had a key, readable or not), for Settings to
+// ask for the key again. `unreadable` is the sections whose stored key could
+// not be decrypted (settings.keyStorage).
+/**
+ * @param {IpcSettings} candidate
+ * @param {IpcSettings} previous
+ * @param {string[]} clearKeys
+ * @param {string[]} [unreadable]
+ * @returns {{settings: IpcSettings, dropped: string[]}}
+ */
+function withResolvedKeys(candidate, previous, clearKeys, unreadable = []) {
+  const out = { ...candidate };
+  /** @type {string[]} */
+  const dropped = [];
+  for (const section of SECRET_SECTIONS) {
+    if (!isPlainObject(out[section])) continue;
+    const { apiKeySet: _status, [ENCRYPTED_FIELD]: _blob, ...rest } = out[section];
+    const typed = typeof rest.apiKey === "string" ? rest.apiKey.trim() : "";
+    const saved = previous[section]?.apiKey || "";
+    if (typed) rest.apiKey = typed;
+    else if (clearKeys.includes(section)) rest.apiKey = "";
+    else if (serviceOrigin(rest.baseUrl) !== serviceOrigin(previous[section]?.baseUrl)) {
+      if (saved || unreadable.includes(section)) dropped.push(section);
+      rest.apiKey = "";
+    } else rest.apiKey = saved;
+    out[section] = rest;
+  }
+  return { settings: out, dropped };
 }
 
 // Fields both a form and main write: the output mode (tray radios) and update
@@ -22,7 +74,23 @@ function parseCommitRequest(request) {
 // that change wins, otherwise the form's value (edited or not) is saved. Once
 // the form has applied the settings:changed broadcast its baseline moves on,
 // so the user can change the field again.
+/**
+ * A field both a form and main write: `read` its value from settings, `write`
+ * the live one (merged with what the form last saw, `seen`) into a save.
+ *
+ * @typedef {object} SharedField
+ * @property {string} name
+ * @property {"array" | "string" | "boolean"} type
+ * @property {(cfg: IpcSettings) => unknown} read
+ * @property {(cfg: IpcSettings, live: IpcSettings, seen: unknown) => IpcSettings} write
+ */
+
+/**
+ * @param {Pick<import("../ipc-guard").IpcDeps, "settings" | "mergeVocabulary" | "mergeAliases" | "mergeSnippets">} deps
+ * @returns {SharedField[]}
+ */
 function buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets }) {
+  /** @type {SharedField[]} */
   const SHARED_FIELDS = [
     {
       name: "dictionary",
@@ -111,16 +179,26 @@ const WIZARD_FIELDS = [
   ["cleanup", "builtin", "model"],
   ["cleanup", "style"],
   ["audio", "deviceId"],
+  ["audio", "micMode"],
+  ["audio", "micIncludeBluetooth"],
+  ["audio", "micIncludeVirtual"],
   ["audio", "duckOtherAudio"],
   ["audio", "duckLevelPercent"],
 ];
 
+/**
+ * @param {IpcSettings} next
+ * @param {IpcSettings} live
+ * @returns {IpcSettings}
+ */
 function withWizardOwned(next, live) {
   const out = { ...live };
   for (const path of WIZARD_FIELDS) {
+    /** @type {unknown} */
     let source = next;
     for (const key of path.slice(0, -1)) source = isPlainObject(source) ? source[key] : undefined;
-    const leaf = path.at(-1);
+    // Every path names at least its leaf.
+    const leaf = /** @type {string} */ (path.at(-1));
     if (!isPlainObject(source) || !Object.hasOwn(source, leaf) || source[leaf] === undefined) continue;
     let target = out;
     for (const key of path.slice(0, -1)) {
@@ -134,10 +212,14 @@ function withWizardOwned(next, live) {
 
 // The sections an open form takes from a settings:changed event (see
 // applySettingsChange in renderer/settings.js and renderer/wizard.js). Only
-// these are sent, so API keys never ride the event; the forms already hold
-// them from settings:get.
+// these are sent, so API keys never ride the event; no renderer ever holds a
+// saved key (see withoutSecrets).
 const FORM_SYNC_KEYS = ["output", "updates", "overlay", "customModels"];
 
+/**
+ * @param {IpcSettings} cfg
+ * @returns {IpcFormSync}
+ */
 function formSyncFields(cfg) {
   return {
     ...Object.fromEntries(FORM_SYNC_KEYS.map((key) => [key, cfg[key]])),
@@ -151,6 +233,12 @@ function formSyncFields(cfg) {
 // not saved: disk keeps the working value, the form keeps the attempt.
 const HOTKEY_FIELDS = ["hotkey", "pauseHotkey", "discardHotkey", "correctHotkey", "paletteHotkey"];
 
+/**
+ * @param {IpcSettings} base
+ * @param {IpcSettings} source
+ * @param {string[]} fields
+ * @returns {IpcSettings}
+ */
 function withFields(base, source, fields) {
   const result = { ...base };
   for (const field of fields) {
@@ -159,13 +247,44 @@ function withFields(base, source, fields) {
   return result;
 }
 
+/**
+ * What the settings handlers ask the rest of the app (main/main.js).
+ *
+ * @typedef {object} SettingsHooks
+ * @property {(cfg: IpcSettings) => IpcHotkeyStatus} applyHotkeys register the hotkeys `cfg` names
+ * @property {(on: boolean) => void} [suspendHotkeys] while a hotkey field captures a combination
+ * @property {() => IpcHotkeyStatus | null} [getHotkeyStatus] the last registration
+ * @property {() => IpcCommandCapabilities} [getCommandCapabilities]
+ */
+
+/**
+ * @param {import("../ipc-guard").IpcDeps} deps
+ * @param {SettingsHooks} hooks
+ */
 function registerSettingsIpc(deps, hooks) {
   const {
-    ipcMain, app, settings, windows, i18n, tray, autostart, deliver, engines,
-    logger, isWaylandSession, mergeVocabulary, mergeAliases, mergeSnippets,
-    validateSnippets, CLEANUP_STYLES, FORMATTING_STYLES, wrap,
+    ipcMain: rawIpcMain,
+    app,
+    settings,
+    windows,
+    i18n,
+    tray,
+    autostart,
+    deliver,
+    engines,
+    logger,
+    isWaylandSession,
+    mergeVocabulary,
+    mergeAliases,
+    mergeSnippets,
+    validateSnippets,
+    CLEANUP_STYLES,
+    FORMATTING_STYLES,
+    wrap,
+    describeFailure,
   } = deps;
-  const { applyHotkeys, suspendHotkeys, onSettingsChanged, getHotkeyStatus, getCommandCapabilities } = hooks;
+  const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
+  const ipcMain = guardIpc(rawIpcMain);
 
   const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
 
@@ -173,7 +292,14 @@ function registerSettingsIpc(deps, hooks) {
   // (main/windows.js), custom model definitions (models:add/remove-custom) and
   // the updater's bookkeeping. A form's copy of them can only be stale, so the
   // live value always wins.
+  /**
+   * @param {IpcSettings} next
+   * @param {IpcSettings} live
+   * @param {IpcSettings} baseline the shared fields as the form last saw them
+   * @returns {IpcSettings}
+   */
   function withMainOwned(next, live, baseline) {
+    /** @type {IpcSettings} */
     let out = { ...next, overlay: live.overlay, customModels: live.customModels };
     if (live.updates) {
       out.updates = {
@@ -193,11 +319,12 @@ function registerSettingsIpc(deps, hooks) {
 
   // Push the start-on-boot choice to the OS, swallowing failures (e.g. a
   // read-only autostart dir) so a save never fails over a login-item glitch.
+  /** @param {IpcSettings} cfg */
   function applyAutostart(cfg) {
     try {
       autostart.apply(cfg.startOnBoot);
     } catch (err) {
-      logger.warn(`could not apply start-on-boot: ${err.message}`);
+      logger.warn(`could not apply start-on-boot: ${/** @type {Error} */ (err).message}`);
     }
   }
 
@@ -231,12 +358,15 @@ function registerSettingsIpc(deps, hooks) {
     } catch {
       // Fall back to the stored value if the OS query fails.
     }
+    // Keys stay in main: the form learns only which ones are set.
+    const { settings: shown, keys } = withoutSecrets(cfg);
     return {
-      settings: cfg,
+      settings: shown,
+      keys,
       defaults: settings.DEFAULTS,
       platform: process.platform,
-      // A Wayland session, where apps can't grab global keys: Settings and the
-      // wizard show the desktop-shortcut notes only there.
+      // A Wayland session, where hotkeys depend on the shortcuts portal:
+      // Settings and the wizard show the desktop-shortcut notes only there.
       wayland: process.platform === "linux" && isWaylandSession(),
       version: app.getVersion(),
       // The last hotkey registration (launch or save), so Settings can show a
@@ -267,13 +397,26 @@ function registerSettingsIpc(deps, hooks) {
   // is open, so the form's payload is merged with the live settings first
   // (withMainOwned), then hotkeys are applied before persisting so a rejected
   // shortcut never reaches disk.
+  /**
+   * @param {unknown} request the page's form save
+   * @param {{wizard?: boolean}} [options]
+   */
   const commitSettings = (request, { wizard = false } = {}) => {
-    const { next, baseline } = parseCommitRequest(request);
+    const parsed = parseCommitRequest(request);
+    const { next, baseline } = parsed;
+    // The wizard manages no API key, so it can't remove one (ipc-payloads.js
+    // also refuses a wizard:complete that names any).
+    const clearKeys = wizard ? [] : parsed.clearKeys;
     const previous = settings.get();
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.
     const prepared = wizard ? withWizardOwned(next, previous) : next;
-    const candidate = withMainOwned(prepared, previous, baseline);
+    const { settings: candidate, dropped: droppedKeys } = withResolvedKeys(
+      withMainOwned(prepared, previous, baseline),
+      previous,
+      clearKeys,
+      settings.keyStorage()?.unreadable || []
+    );
     // Snippets (#334) are checked before anything else happens: a rejected
     // list throws here, with no hotkey changed and nothing written. A request
     // without the key (an older form) keeps what is saved.
@@ -292,7 +435,8 @@ function registerSettingsIpc(deps, hooks) {
 
     let saved;
     try {
-      saved = settings.save(persistedCandidate);
+      // A removed or dropped key goes from disk even if it couldn't be read.
+      saved = settings.save(persistedCandidate, { forgetKeys: [...clearKeys, ...droppedKeys] });
     } catch (err) {
       // The disk still contains `previous`, so put the live shortcuts back in
       // the same state before surfacing the write failure to the renderer.
@@ -305,29 +449,36 @@ function registerSettingsIpc(deps, hooks) {
           logger.warn(`could not restore hotkeys after settings save failed: ${failures.join("; ")}`);
         }
       } catch (rollbackError) {
-        logger.warn(`could not restore hotkeys after settings save failed: ${rollbackError.message}`);
+        logger.warn(
+          `could not restore hotkeys after settings save failed: ${/** @type {Error} */ (rollbackError).message}`
+        );
       }
       throw err;
     }
 
     // Disk keeps only working values; the form keeps the attempted values so
     // the user can see each error and correct the field without re-entering it.
-    const responseSettings = withFields(saved, candidate, rejectedFields);
+    const responseSettings = withoutSecrets(withFields(saved, candidate, rejectedFields));
     applyAutostart(saved);
-    const afterSave = onSettingsChanged?.();
     return {
       hotkeyResults,
       response: {
-        settings: responseSettings,
+        settings: responseSettings.settings,
+        keys: responseSettings.keys,
+        keyStorage: settings.keyStorage(),
+        // Sections whose saved key this save removed because their server
+        // changed: Settings says the key must be entered again.
+        droppedKeys,
         hotkey: hotkeyResults.hotkey,
         pauseHotkey: hotkeyResults.pauseHotkey,
         discardHotkey: hotkeyResults.discardHotkey,
         correctHotkey: hotkeyResults.correctHotkey,
         paletteHotkey: hotkeyResults.paletteHotkey,
-        // The voice command hotkey (#344) is bound by main/commands after the
-        // save lands, so its result comes back from onSettingsChanged. A key
-        // that fails to register stays saved, as one that fails at launch does.
-        commandsHotkey: afterSave?.commandsHotkey,
+        // The voice command hotkey (#344) is bound by main's settings.onChanged
+        // reaction (main/main.js), which ran inside save(), so its result is
+        // the current status. A key that fails to register stays saved, as one
+        // that fails at launch does.
+        commandsHotkey: getHotkeyStatus?.()?.commandsHotkey,
       },
     };
   };
@@ -337,8 +488,11 @@ function registerSettingsIpc(deps, hooks) {
   // the keys reach the field instead of starting a dictation. A window whose
   // page goes away mid-capture (closed, crashed, reloaded) never sends the
   // end, so that counts as done too, or the hotkeys would stay released.
+  /** @type {Set<Electron.WebContents>} */
   const capturing = new Set();
+  /** @type {WeakSet<Electron.WebContents>} */
   const watched = new WeakSet();
+  /** @param {Electron.WebContents} contents */
   const endCapture = (contents) => {
     if (capturing.delete(contents)) suspendHotkeys?.(capturing.size > 0);
   };
@@ -346,28 +500,79 @@ function registerSettingsIpc(deps, hooks) {
     const contents = event.sender;
     if (!watched.has(contents)) {
       watched.add(contents);
-      for (const gone of ["destroyed", "render-process-gone", "did-navigate"]) {
-        contents.on(gone, () => endCapture(contents));
-      }
+      // One call per event: WebContents.on is typed per event name.
+      const end = () => endCapture(contents);
+      contents.on("destroyed", end);
+      contents.on("render-process-gone", end);
+      contents.on("did-navigate", end);
     }
     if (active === true) capturing.add(contents);
     else capturing.delete(contents);
     suspendHotkeys?.(capturing.size > 0);
   });
 
-  ipcMain.handle("settings:save", (event, request) => commitSettings(request).response);
+  // Encrypt the keys a commit will save before it runs (safeStorage is
+  // async-only): commitSettings itself stays synchronous from reading the
+  // live settings to the save and any hotkey rollback. Both run inside one
+  // queued commit (enqueueCommit), so a later request never commits ahead of
+  // one still waiting on the keyring. Also retries a saved key that failed to
+  // encrypt earlier.
+  /** @param {unknown} request the page's form save */
+  const sealCommitKeys = async (request) => {
+    const { next, clearKeys } = parseCommitRequest(request);
+    await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
+  };
+
+  // A failed save is answered { ok: false, error }, worded for the form (a
+  // coded refusal or write failure, else the generic text); the raw message,
+  // which can quote the settings path, goes to the log.
+  /** @param {unknown} err */
+  const describeSaveFailure = (err) => describeFailure(err, "settings save failed");
+
+  ipcMain.handle(
+    "settings:save",
+    wrap(
+      (_event, request) =>
+        enqueueCommit(async () => {
+          await sealCommitKeys(request);
+          return commitSettings(request).response;
+        }),
+      describeSaveFailure
+    )
+  );
+
+  // Whether the Settings page has a change still to apply (waiting on its
+  // pause, or a save in flight), so a quit or an update install waits for it
+  // to land first (main/windows.js requestSettingsClose).
+  ipcMain.on("settings:dirty", (event, dirty) => windows.setSettingsDirty(event.sender, dirty));
+
+  // Settings closed (or was flushed for a quit, an update install or the
+  // wizard) with a snippet draft open that couldn't be saved: a required
+  // field empty, or one the snippet rules refuse. Logged as a fact only; the
+  // draft's text never reaches the log.
+  ipcMain.on("settings:draft-dropped", () =>
+    logger.warn("Settings closed with an unfinished snippet draft; it was not saved")
+  );
 
   // The setup wizard saves its choices, then hands over to the settings
   // window so the user can review what was pre-configured. If the chosen
   // hotkey can't be registered, the wizard stays open to let them fix it.
-  ipcMain.handle("wizard:complete", (event, request) => {
-    const { response, hotkeyResults } = commitSettings(request, { wizard: true });
-    if (hotkeyResults.hotkey.ok) {
-      windows.openSettings({ fromWizard: true });
-      windows.closeWizard();
-    }
-    return response;
-  });
+  ipcMain.handle(
+    "wizard:complete",
+    wrap(
+      (_event, request) =>
+        enqueueCommit(async () => {
+          await sealCommitKeys(request);
+          const { response, hotkeyResults } = commitSettings(request, { wizard: true });
+          if (hotkeyResults.hotkey.ok) {
+            windows.openSettings({ fromWizard: true });
+            windows.closeWizard();
+          }
+          return response;
+        }),
+      describeSaveFailure
+    )
+  );
 
   // Settings → System → Help: re-run the setup wizard on demand. The wizard
   // itself doesn't change anything until it is completed.
@@ -383,28 +588,46 @@ function registerSettingsIpc(deps, hooks) {
   ipcMain.handle("permissions:accessibility-fix", () => deliver.fixPastePermissions());
 
   // Skipping still persists the defaults so the wizard only ever runs once.
-  ipcMain.handle("wizard:skip", () => {
-    const saved = settings.save(settings.get());
-    windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
-    windows.closeWizard();
-    return { settings: saved };
-  });
+  // A failed write is answered like a failed save, and the wizard stays open.
+  ipcMain.handle(
+    "wizard:skip",
+    wrap(
+      () =>
+        enqueueCommit(() => {
+          const saved = settings.save(settings.get());
+          windows.openSettings(!engines.getSttReadiness(saved.stt).ok ? { section: "stt", model: true } : undefined);
+          windows.closeWizard();
+          return withoutSecrets(saved);
+        }),
+      describeSaveFailure
+    )
+  );
 
   // The user's answer to the new-default-prompt offer: "use" switches to the
   // new default, "keep" leaves their prompt. Either way this default is
   // decided and not offered again. Saved at once, not with the form, so the
   // answer holds even if they close Settings without saving.
-  ipcMain.handle("cleanup:prompt-offer", wrap(async (event, { decision } = {}) => {
-    if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
-    const cfg = settings.get();
-    const offer = settings.cleanupPromptOffer(cfg);
-    const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
-    if (!offer) return answer(cfg.cleanup);
-    const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
-    if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
-    const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
-    return answer(saved.cleanup);
-  }));
+  ipcMain.handle(
+    "cleanup:prompt-offer",
+    wrap((_event, { decision } = /** @type {{decision?: string}} */ ({})) => {
+      if (decision !== "use" && decision !== "keep") throw new Error(`unknown decision: ${decision}`);
+      return enqueueCommit(() => {
+        const cfg = settings.get();
+        const offer = settings.cleanupPromptOffer(cfg);
+        /**
+         * @param {{systemPrompt: string, promptOfferDecided: string}} c settings.cleanup
+         * @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}}
+         */
+
+        const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
+        if (!offer) return answer(cfg.cleanup);
+        const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };
+        if (decision === "use") cleanupCfg.systemPrompt = settings.DEFAULTS.cleanup.systemPrompt;
+        const saved = settings.save({ ...cfg, cleanup: cleanupCfg });
+        return answer(saved.cleanup);
+      });
+    })
+  );
 }
 
 module.exports = { registerSettingsIpc, isPlainObject };

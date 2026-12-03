@@ -4,7 +4,8 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { withRetry, attemptsFor, MAX_ATTEMPTS, RETRY_DELAYS_MS } = require("../main/util/retry");
+const { withRetry, attemptsFor, MAX_ATTEMPTS, RETRY_DELAYS_MS, MAX_RETRY_AFTER_MS } = require("../main/util/retry");
+const { cleanupError } = require("../main/util/clean-budget");
 
 const coded = (code) => Object.assign(new Error(code), { code });
 const status = (s) => Object.assign(new Error(`service error ${s}`), { status: s });
@@ -29,16 +30,37 @@ async function run(outcomes, opts = {}) {
   return { promise, seen };
 }
 
-test("retry: a worker that died or a service that blinked gets three tries", () => {
-  for (const code of ["ENGINE_EXITED", "SERVICE_UNREACHABLE", "SERVICE_DROPPED", "SERVICE_BAD_REPLY"]) {
+test("retry: a worker that died or a service that never got the request gets three tries", () => {
+  for (const code of ["ENGINE_EXITED", "SERVICE_UNREACHABLE"]) {
     assert.strictEqual(attemptsFor(coded(code)), MAX_ATTEMPTS, code);
   }
-  for (const s of [408, 429, 500, 502, 503, 504]) assert.strictEqual(attemptsFor(status(s)), 3, String(s));
+  for (const s of [429, 503]) assert.strictEqual(attemptsFor(status(s)), 3, String(s));
 });
 
-test("retry: a timeout already cost its deadline, so it gets one retry", () => {
+test("retry: a worker timeout already cost its deadline, so it gets one retry", () => {
   assert.strictEqual(attemptsFor(coded("ENGINE_TIMEOUT")), 2);
-  assert.strictEqual(attemptsFor(coded("SERVICE_TIMEOUT")), 2);
+});
+
+test("retry: a worker that stayed alive and silent for its whole budget is not tried again", () => {
+  // engines/host.js marks it: heartbeats kept the request open to its ceiling.
+  assert.strictEqual(attemptsFor(Object.assign(coded("ENGINE_TIMEOUT"), { outlivedBudget: true })), 1);
+});
+
+test("retry: a paid request the service may already have run is not sent again", () => {
+  // Every remote call withRetry wraps is a POST the provider bills (a
+  // transcription, a cleanup). A timeout, a connection that dropped after the
+  // upload, a garbled reply or a gateway error can all follow a request the
+  // service ran: sending it again could bill one dictation up to three times.
+  for (const code of [
+    "SERVICE_TIMEOUT",
+    "SERVICE_DROPPED",
+    "SERVICE_BAD_REPLY",
+    "SERVICE_CONNECTION_FAILED",
+    "SERVICE_REDIRECT",
+  ]) {
+    assert.strictEqual(attemptsFor(coded(code)), 1, code);
+  }
+  for (const s of [408, 500, 502, 504]) assert.strictEqual(attemptsFor(status(s)), 1, String(s));
 });
 
 test("retry: failures a retry would only repeat are not retried", () => {
@@ -47,6 +69,8 @@ test("retry: failures a retry would only repeat are not retried", () => {
   for (const s of [400, 401, 403, 404, 422]) assert.strictEqual(attemptsFor(status(s)), 1, String(s));
   assert.strictEqual(attemptsFor(new Error("model not installed")), 1);
   assert.strictEqual(attemptsFor(new Error("Cleanup returned no usable text")), 1);
+  assert.strictEqual(attemptsFor(cleanupError("CLEANUP_EMPTY")), 1);
+  assert.strictEqual(attemptsFor(cleanupError("CLEANUP_RUNAWAY")), 1);
   assert.strictEqual(attemptsFor(Object.assign(new Error("aborted"), { name: "AbortError" })), 1);
   assert.strictEqual(attemptsFor(coded("EMPTY_SPEECH")), 1);
   assert.strictEqual(attemptsFor(undefined), 1);
@@ -68,7 +92,10 @@ test("retry: a passing failure is retried until it succeeds, backing off between
   assert.deepStrictEqual(seen.sleeps, RETRY_DELAYS_MS);
   assert.deepStrictEqual(
     seen.retries.map(({ attempt, of }) => [attempt, of]),
-    [[2, 3], [3, 3]],
+    [
+      [2, 3],
+      [3, 3],
+    ],
     "each retry says which try it is, out of how many"
   );
   assert.strictEqual(seen.retries[0].err.code, "ENGINE_EXITED", "and why");
@@ -97,13 +124,16 @@ test("retry: a timeout after a crash ends at the timeout's smaller budget", asyn
 
 test("retry: a timeout's smaller budget holds when a later try fails another way", async () => {
   // Found in review: the budget used to be recomputed from the latest error
-  // alone, so timeout → dropped connection ran a third try ("2 of 2", then
-  // "3 of 3") and could cost another full deadline before the fallback.
-  const dropped = coded("SERVICE_DROPPED");
-  const { promise, seen } = await run([coded("SERVICE_TIMEOUT"), dropped, "never"]);
+  // alone, so timeout → crash ran a third try ("2 of 2", then "3 of 3") and
+  // could cost another full deadline before the fallback.
+  const dropped = coded("ENGINE_EXITED");
+  const { promise, seen } = await run([coded("ENGINE_TIMEOUT"), dropped, "never"]);
   await assert.rejects(promise, (err) => err === dropped, "the fallback gets the last error");
   assert.deepStrictEqual(seen.attempts, [1, 2]);
-  assert.deepStrictEqual(seen.retries.map(({ attempt, of }) => [attempt, of]), [[2, 2]]);
+  assert.deepStrictEqual(
+    seen.retries.map(({ attempt, of }) => [attempt, of]),
+    [[2, 2]]
+  );
 });
 
 test("retry: a cancelled dictation is not retried, before or after the pause", async () => {
@@ -140,4 +170,75 @@ test("retry: the default pause is a real timer", async (t) => {
   t.mock.timers.tick(RETRY_DELAYS_MS[0]);
   assert.strictEqual(await promise, "ok");
   assert.strictEqual(calls, 2);
+});
+
+const limited = (s, retryAfterMs) => Object.assign(status(s), { retryAfterMs });
+
+test("retry: a Retry-After longer than the usual pause is waited out", async () => {
+  const { promise, seen } = await run([limited(429, 3000), limited(503, 5000), "ok"]);
+  assert.strictEqual(await promise, "ok");
+  assert.deepStrictEqual(seen.sleeps, [3000, 5000]);
+});
+
+test("retry: a Retry-After shorter than the usual pause keeps the usual pause", async () => {
+  const { promise, seen } = await run([limited(429, 0), "ok"]);
+  assert.strictEqual(await promise, "ok");
+  assert.deepStrictEqual(seen.sleeps, [RETRY_DELAYS_MS[0]]);
+});
+
+test("retry: a Retry-After past the cap stops retrying instead of hammering early", async () => {
+  // Waiting less than the service asked only earns another 429; waiting
+  // minutes holds the dictation hostage. The fallback runs at once instead.
+  const tooLong = limited(429, MAX_RETRY_AFTER_MS + 1);
+  assert.strictEqual(attemptsFor(tooLong), 1);
+  const { promise, seen } = await run([tooLong, "never"]);
+  await assert.rejects(promise, (err) => err === tooLong);
+  assert.deepStrictEqual(seen.attempts, [1]);
+  assert.deepStrictEqual(seen.sleeps, []);
+  assert.strictEqual(attemptsFor(limited(429, MAX_RETRY_AFTER_MS)), 3, "the cap itself is still waited");
+});
+
+test("retry: a cancel during a Retry-After wait ends it at once, with no further try", async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const started = Date.now();
+  const pending = withRetry(
+    async () => {
+      attempts++;
+      throw limited(429, 8000);
+    },
+    { stale: () => controller.signal.aborted, signal: controller.signal }
+  );
+  setTimeout(() => controller.abort(), 30);
+  await assert.rejects(pending, (err) => err.status === 429);
+  assert.ok(Date.now() - started < 1000, `waited ${Date.now() - started} ms after the cancel`);
+  assert.strictEqual(attempts, 1);
+});
+
+test("retry: an injected pause that ignores the signal is cut short by the cancel too", async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const pending = withRetry(
+    async () => {
+      attempts++;
+      throw limited(503, 5000);
+    },
+    {
+      stale: () => false,
+      signal: controller.signal,
+      sleep: () => new Promise(() => {}), // never wakes on its own
+    }
+  );
+  setTimeout(() => controller.abort(), 10);
+  await assert.rejects(pending, (err) => err.status === 503);
+  assert.strictEqual(attempts, 1, "a cancelled wait sends nothing more, even if stale() lags");
+});
+
+test("retry: an already-cancelled signal skips the pause", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const { promise, seen } = await run([coded("SERVICE_UNREACHABLE"), "ok"], { signal: controller.signal });
+  await assert.rejects(promise, { code: "SERVICE_UNREACHABLE" });
+  assert.deepStrictEqual(seen.sleeps, []);
+  assert.deepStrictEqual(seen.attempts, [1]);
 });

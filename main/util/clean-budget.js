@@ -79,35 +79,123 @@ function cleanMaxTokens(transcriptTokens, outputRatio = 1) {
   return cleanOutputTokens(transcriptTokens, outputRatio) + CLEAN_CONTEXT_SLACK_TOKENS;
 }
 
+// A remote server's tokenizer is unknown, so its cap is sized from an estimate
+// of the transcript that errs high: the larger of the words at TOKENS_PER_WORD
+// and a token per REMOTE_CHARS_PER_TOKEN characters (text without spaces, code).
+// An undersized cap is the costly mistake: the reply stops at it and the
+// client delivers the raw transcript (finish_reason "length" in
+// main/services/cleanup.js).
+const REMOTE_CHARS_PER_TOKEN = 3;
+// Remote models may reason before answering (main/services/cleanup.js strips
+// the <think> block), and those tokens count against the same cap. The built-in
+// engine turns reasoning off (cleanupChatWrapperOptions); a server can't be
+// asked to, so it gets this much on top.
+const REMOTE_REASONING_TOKENS = 1024;
+// A model known to reason (a reply showed reasoning, or its server asked for
+// `max_completion_tokens`, which counts reasoning; main/services/token-cap.js)
+// gets this instead. 1024 is routinely spent on thinking alone, which ended
+// every such cleanup at the cap; OpenAI's guidance for its reasoning models is
+// to leave about 25,000 tokens for reasoning and output. Still a bound: a
+// model that loops stops here, not at the end of its context.
+const REMOTE_REASONING_MODEL_TOKENS = 25000;
+
 /**
- * The message for a turn that doesn't fit. It reaches the user verbatim (the
- * pipeline shows a cleanup-failed notification with the error text), so it says
- * what happened in whole words and carries the numbers that explain it. When
- * the instructions (rules, style, dictionary) outgrow the allowance an ordinary
- * prompt gets, they are the part the user can change, so it names them (#297).
+ * The `max_tokens` a remote cleanup request sends: the built-in engine's cap
+ * (cleanMaxTokens) for an estimate of the transcript's tokens, plus room for
+ * reasoning, more of it for a model known to reason. It bounds what a model
+ * that loops or answers the dictation can generate; the reply itself is still
+ * checked (main/util/cleanup-output.js).
+ * @param {string} transcript
+ * @param {number} [outputRatio] the style's output ratio (cleanOutputTokens)
+ * @param {{reasoning?: boolean}} [opts] whether the model is known to reason
+ * @returns {number}
+ */
+function remoteCleanMaxTokens(transcript, outputRatio = 1, { reasoning = false } = {}) {
+  const text = String(transcript || "");
+  const words = (text.match(/\S+/g) || []).length;
+  const estimate = Math.max(Math.ceil(words * TOKENS_PER_WORD), Math.ceil(text.length / REMOTE_CHARS_PER_TOKEN));
+  const reasoningRoom = reasoning ? REMOTE_REASONING_MODEL_TOKENS : REMOTE_REASONING_TOKENS;
+  return cleanMaxTokens(estimate, outputRatio) + reasoningRoom;
+}
+
+/**
+ * A turn that doesn't fit: its code, the numbers that explain it, and the
+ * English message. One place decides which case it is, so the code, the
+ * numbers and the wording can't drift apart. It reaches the user (the body of
+ * the cleanup-failed notification, keyed by code in error-text.js, in the UI
+ * language), so it says what happened in whole words. When the instructions
+ * (rules, style, dictionary) outgrow the allowance an ordinary prompt gets,
+ * they are the part the user can change, so it names them (#297).
  * @param {number} needed
  * @param {number} available
  * @param {number} [instructionTokens] tokens in the instructions alone
- * @returns {string}
+ * @returns {{ code: "CLEANUP_INSTRUCTIONS_TOO_LONG" | "CLEANUP_TOO_LONG", params: Record<string, number>, message: string }}
  */
-function cleanBudgetMessage(needed, available, instructionTokens = 0) {
+function cleanBudget(needed, available, instructionTokens = 0) {
   // Blame the instructions only when they are why it overflowed: with them at
   // the allowance, the turn would have fit.
   const overAllowance = instructionTokens - CLEAN_PROMPT_TOKENS;
   if (overAllowance > 0 && needed - overAllowance <= available) {
-    return (
-      `Cleanup instructions and dictionary too long to clean up this transcript ` +
-      `(needs ~${needed} tokens of context, have ${available}; the instructions and dictionary ` +
-      `use ~${instructionTokens}). Remove dictionary words or shorten the custom prompt.`
-    );
+    return {
+      code: "CLEANUP_INSTRUCTIONS_TOO_LONG",
+      params: { needed, available, instructions: instructionTokens },
+      message:
+        `Cleanup instructions and dictionary too long to clean up this transcript ` +
+        `(needs ~${needed} tokens of context, have ${available}; the instructions and dictionary ` +
+        `use ~${instructionTokens}). Remove dictionary words or shorten the custom prompt.`,
+    };
   }
-  return `Transcript too long to clean up in one pass (needs ~${needed} tokens of context, have ${available})`;
+  return {
+    code: "CLEANUP_TOO_LONG",
+    params: { needed, available },
+    message: `Transcript too long to clean up in one pass (needs ~${needed} tokens of context, have ${available})`,
+  };
+}
+
+/**
+ * The English message for a turn that doesn't fit (cleanBudget).
+ * @param {number} needed
+ * @param {number} available
+ * @param {number} [instructionTokens]
+ * @returns {string}
+ */
+function cleanBudgetMessage(needed, available, instructionTokens = 0) {
+  return cleanBudget(needed, available, instructionTokens).message;
+}
+
+/**
+ * The error for a turn that doesn't fit: the message, plus the `code` and
+ * `params` the engine worker carries across its process boundary (an `i18n`
+ * property wouldn't survive it).
+ * @param {number} needed
+ * @param {number} available
+ * @param {number} [instructionTokens]
+ * @returns {Error & { code: string, params: Record<string, number> }}
+ */
+function cleanBudgetError(needed, available, instructionTokens = 0) {
+  const { code, params, message } = cleanBudget(needed, available, instructionTokens);
+  return Object.assign(new Error(message), { code, params });
 }
 
 // Reaches the user the same way — it is the body of the cleanup-failed
 // notification — so it says what happened rather than naming a token count. The
 // title already says the raw transcript was used; repeating it here doubled it.
 const CLEAN_RUNAWAY_MESSAGE = "Cleanup reached its output token limit before finishing";
+const CLEAN_EMPTY_MESSAGE = "Cleanup returned no usable text";
+const CLEANUP_MESSAGES = {
+  CLEANUP_RUNAWAY: CLEAN_RUNAWAY_MESSAGE,
+  CLEANUP_EMPTY: CLEAN_EMPTY_MESSAGE,
+};
+
+/**
+ * A cleanup that ran but gave nothing to deliver, coded so callers (and
+ * error-text.js) classify it by code, never by its English message.
+ * @param {"CLEANUP_RUNAWAY" | "CLEANUP_EMPTY"} code
+ * @returns {Error & { code: string }}
+ */
+function cleanupError(code) {
+  return Object.assign(new Error(CLEANUP_MESSAGES[code]), { code });
+}
 
 // Sizing the context from the dictation cap. The floor is what an ordinary
 // dictation needs; the ceiling is where the KV cache stops being worth it (a
@@ -166,11 +254,75 @@ function cleanContextFor(maxRecordingSeconds) {
   return cleanContextSize(CLEAN_PROMPT_TOKENS, cleanTranscriptBudget(maxRecordingSeconds));
 }
 
+// How long one local cleanup may wait on a worker that is alive but silent.
+//
+// The worker heartbeats while a request has nothing to report (engines/
+// host.js): a cold model load, the prompt's prefill, a reasoning model's
+// thoughts. That keeps a slow CPU from being retired mid-load, but a wedged
+// llama.cpp call heartbeats too, because it leaves the worker's event loop
+// free. The heartbeats are honoured only up to a ceiling, and the request then
+// times out one silence deadline (180 s) later. Under the old fixed ceiling of
+// 20 minutes, with one retry after ENGINE_TIMEOUT, a stuck cleanup held a
+// dictation in "processing" for (20 + 3) x 2 = 46 minutes before the raw
+// transcript was used.
+//
+// The ceiling is now this budget, sized for the request at hand at the speeds
+// of a slow CPU, and a request that outlives it is not retried (util/retry.js):
+//   base       queueing behind a cancelled preview, a context rebuild
+//   + load     when the model isn't loaded in the worker yet
+//   + prefill  instructions + transcript, at CLEAN_WAIT_PREFILL_TPS
+//   + output   the generation cap, at CLEAN_WAIT_DECODE_TPS, for a model that
+//              thinks before its first visible word
+// capped at CLEAN_WAIT_MAX_MS, the old fixed ceiling, which the longest
+// dictations on the slowest machines still get. Visible output is progress,
+// and progress restarts the clock, so a slow but steady generation is never
+// cut off. The total wait before the fallback is at most the budget + 180 s
+// after the last progress: about 5 minutes for a short dictation on a warm
+// model, 8 cold, 23 at the very most (docs/cleanup-models.md).
+const CLEAN_WAIT_BASE_MS = 60 * 1000;
+// A 7.5 GB model from a slow disk (~50 MB/s), plus the context.
+const CLEAN_WAIT_COLD_LOAD_MS = 3 * 60 * 1000;
+// Prompt tokens a second: a 12B model on a slow CPU (the benchmark's 12-thread
+// CPU prefilled gemma-3-12b at ~70; docs/cleanup-models.md).
+const CLEAN_WAIT_PREFILL_TPS = 15;
+// Generated tokens a second for the same machine and model (the benchmark
+// decoded 12B models at 2-5 tok/s under load).
+const CLEAN_WAIT_DECODE_TPS = 5;
+// Characters per token, erring towards more tokens (as REMOTE_CHARS_PER_TOKEN).
+const CLEAN_WAIT_CHARS_PER_TOKEN = 3;
+const CLEAN_WAIT_MAX_MS = 20 * 60 * 1000;
+
+/**
+ * How long a local cleanup may go without visible progress before it is
+ * given up and the raw transcript is used (see above).
+ * @param {{promptChars?: number, transcriptChars?: number, outputRatio?: number, cold?: boolean}} turn
+ *   the instructions' and the transcript's length in characters, the style's
+ *   output ratio, and whether the worker still has to load the model
+ * @returns {number} milliseconds, at most CLEAN_WAIT_MAX_MS
+ */
+function cleanWaitBudgetMs({ promptChars, transcriptChars, outputRatio = 1, cold = false } = {}) {
+  const chars = (/** @type {any} */ n) => (Number.isFinite(n) && n > 0 ? n : 0);
+  const tokens = (/** @type {number | undefined} */ n) => Math.ceil(chars(n) / CLEAN_WAIT_CHARS_PER_TOKEN);
+  const prefill = tokens(promptChars) + tokens(transcriptChars);
+  const output = cleanMaxTokens(tokens(transcriptChars), outputRatio);
+  const ms =
+    CLEAN_WAIT_BASE_MS +
+    (cold ? CLEAN_WAIT_COLD_LOAD_MS : 0) +
+    (prefill / CLEAN_WAIT_PREFILL_TPS) * 1000 +
+    (output / CLEAN_WAIT_DECODE_TPS) * 1000;
+  return Math.min(CLEAN_WAIT_MAX_MS, Math.ceil(ms));
+}
+
 module.exports = {
+  CLEAN_WAIT_MAX_MS,
+  cleanWaitBudgetMs,
   CLEAN_CONTEXT_SLACK_TOKENS,
   CLEAN_CONTEXT_MIN,
   CLEAN_CONTEXT_MAX,
   CLEAN_RUNAWAY_MESSAGE,
+  CLEAN_EMPTY_MESSAGE,
+  cleanupError,
+  cleanBudgetError,
   CLEAN_PROMPT_TOKENS,
   MAX_OUTPUT_RATIO,
   cleanOutputTokens,
@@ -179,5 +331,8 @@ module.exports = {
   cleanContextFor,
   cleanTranscriptBudget,
   cleanMaxTokens,
+  remoteCleanMaxTokens,
+  REMOTE_REASONING_TOKENS,
+  REMOTE_REASONING_MODEL_TOKENS,
   cleanBudgetMessage,
 };

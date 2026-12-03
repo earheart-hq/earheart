@@ -9,14 +9,29 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { registerCommandIpc, REJECTED, INVALID } = require("../main/commands/ipc");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
-const CHANNELS = ["command:get", "command:stop", "command:cancel", "command:retry", "command:restart", "command:apply", "command:copy", "command:close"];
+const CHANNELS = [
+  "command:get",
+  "command:stop",
+  "command:cancel",
+  "command:retry",
+  "command:restart",
+  "command:apply",
+  "command:copy",
+  "command:close",
+];
 
 function rig() {
   const handlers = {};
   const calls = [];
   const card = { name: "command card" };
-  const record = (name, result = { ok: true }) => (...args) => { calls.push([name, ...args]); return result; };
+  const record =
+    (name, result = { ok: true }) =>
+    (...args) => {
+      calls.push([name, ...args]);
+      return result;
+    };
   const session = {
     peek: record("peek", { id: 7 }),
     stop: record("stop"),
@@ -28,10 +43,16 @@ function rig() {
   };
   let closed = 0;
   registerCommandIpc({
-    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
+    ipcMain: {
+      handle: (channel, fn) => {
+        handlers[channel] = fromAllowedWindow(channel, fn);
+      },
+    },
     session,
     isCommandSender: (sender) => sender === card,
-    closeWindow: () => { closed++; },
+    closeWindow: () => {
+      closed++;
+    },
   });
   return { handlers, calls, card, closed: () => closed };
 }
@@ -45,7 +66,13 @@ test("every command channel is registered, and only those", () => {
 
 test("senders that aren't the command card are rejected on every channel, without touching the session", async () => {
   const r = rig();
-  const windows = { overlay: { name: "overlay" }, settings: { name: "settings" }, correction: { name: "correction" }, wizard: { name: "wizard" }, none: undefined };
+  const windows = {
+    overlay: { name: "overlay" },
+    settings: { name: "settings" },
+    correction: { name: "correction" },
+    wizard: { name: "wizard" },
+    none: undefined,
+  };
   for (const channel of CHANNELS) {
     for (const [name, sender] of Object.entries(windows)) {
       const result = await call(r, channel, sender, { id: 1 });
@@ -64,8 +91,27 @@ test("an event with no sender at all is rejected", async () => {
 
 test("the card must name a command id for every action", async () => {
   const r = rig();
-  for (const channel of ["command:stop", "command:cancel", "command:retry", "command:restart", "command:apply", "command:copy"]) {
-    for (const payload of [undefined, null, {}, { id: "1" }, { id: 0 }, { id: -3 }, { id: 1.5 }, { id: NaN }, { id: {} }, "1", 1]) {
+  for (const channel of [
+    "command:stop",
+    "command:cancel",
+    "command:retry",
+    "command:restart",
+    "command:apply",
+    "command:copy",
+  ]) {
+    for (const payload of [
+      undefined,
+      null,
+      {},
+      { id: "1" },
+      { id: 0 },
+      { id: -3 },
+      { id: 1.5 },
+      { id: NaN },
+      { id: {} },
+      "1",
+      1,
+    ]) {
       assert.deepStrictEqual(await call(r, channel, r.card, payload), INVALID, `${channel} ${JSON.stringify(payload)}`);
     }
   }
@@ -79,8 +125,17 @@ test("a valid request reaches the session with just the id", async () => {
   await call(r, "command:retry", r.card, { id: 7 });
   await call(r, "command:stop", r.card, { id: 7 });
   await call(r, "command:restart", r.card, { id: 7 });
-  assert.deepStrictEqual(r.calls, [["apply", 7], ["copy", 7], ["retry", 7], ["stop", 7], ["restart", 7]],
-    "the card can't supply the text to apply or the target to apply it to");
+  assert.deepStrictEqual(
+    r.calls,
+    [
+      ["apply", 7],
+      ["copy", 7],
+      ["retry", 7],
+      ["stop", 7],
+      ["restart", 7],
+    ],
+    "the card can't supply the text to apply or the target to apply it to"
+  );
 });
 
 test("cancel and close both end the command and close the card", async () => {
@@ -91,7 +146,10 @@ test("cancel and close both end the command and close the card", async () => {
   await call(r, "command:close", r.card, { id: 9 });
   await call(r, "command:close", r.card, {});
   assert.strictEqual(r.closed(), 3, "Close always closes, even for a stale or missing id");
-  assert.deepStrictEqual(r.calls, [["cancel", 7], ["cancel", 9]]);
+  assert.deepStrictEqual(r.calls, [
+    ["cancel", 7],
+    ["cancel", 9],
+  ]);
 });
 
 test("get returns the current command to the card only", async () => {
@@ -103,23 +161,29 @@ test("get returns the current command to the card only", async () => {
 test("a throwing session answers with a plain failure and doesn't leak the error", async () => {
   const handlers = {};
   registerCommandIpc({
-    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
-    session: { apply: () => { throw new Error("SECRET internal detail"); } },
+    ipcMain: {
+      handle: (channel, fn) => {
+        handlers[channel] = fromAllowedWindow(channel, fn);
+      },
+    },
+    session: {
+      apply: () => {
+        throw new Error("SECRET internal detail");
+      },
+    },
     isCommandSender: () => true,
     closeWindow() {},
   });
-  assert.deepStrictEqual(await handlers["command:apply"]({ sender: {} }, { id: 1 }), { ok: false, error: "The command failed" });
+  assert.deepStrictEqual(await handlers["command:apply"]({ sender: {} }, { id: 1 }), {
+    ok: false,
+    error: "The command failed",
+  });
 });
 
-test("no handler is added without the sender check (source pin)", () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "main", "commands", "ipc.js"), "utf8");
-  const handles = source.split("ipcMain.handle(").slice(1);
-  assert.strictEqual(handles.length, CHANNELS.length);
-  for (const body of handles) {
-    const handler = body.slice(0, body.indexOf("\n  ipcMain.handle(") === -1 ? body.length : body.indexOf("\n  ipcMain.handle("));
-    assert.ok(/guarded\(|isCommandSender\(/.test(handler), `unguarded handler: ${handler.slice(0, 60)}`);
-  }
-});
+// No handler is added without the sender check: the registered set must equal
+// CHANNELS ("every command channel is registered, and only those"), and each of
+// those refuses a foreign sender before touching the session ("senders that
+// aren't the command card are rejected on every channel…").
 
 test("the preload gives the command card exactly the command channels and nothing of the other windows'", () => {
   // Windows checks files out with CRLF; the patterns below match LF.

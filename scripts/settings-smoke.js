@@ -112,6 +112,11 @@ const { checkWindowLock } = require("./window-lock-smoke");
 const { installPermissionHandler } = require("../main/window-guard");
 const history = require("../main/history");
 const ipc = require("../main/ipc");
+const { userError } = require("../main/error-text");
+// A model removal refused because the model is in use, as engines/index.js
+// throws it, and the text a window shows for it (en).
+const inUseError = () => userError("MODEL_IN_USE", "error.modelInUse");
+const IN_USE_TEXT = "This model is in use right now. Try again once the current dictation or test finishes.";
 // Keep each invoke handler ipc.init registers, so a check can wrap one (hold
 // settings:save's reply open) and put the real one back.
 const { ipcMain } = require("electron");
@@ -122,6 +127,9 @@ ipcMain.handle = (channel, handler) => {
   return registerHandler(channel, handler);
 };
 const engines = require("../main/engines");
+// Download failures as model-manager.js throws them: coded, so windows show
+// their translated text (error-text.js).
+const { downloadError } = require("../main/util/download-guard");
 const { registry } = engines;
 
 // The microphone picker calls getUserMedia on focus; the fake device keeps that
@@ -153,25 +161,46 @@ async function waitFor(read, message, attempts = 100) {
   throw new Error(message);
 }
 
-// A save keeps Settings open (#298): wait for its "Saved", then close the
-// window. A Save is
-// several round-trips (models:status, settings:save, hotkey registration), so
-// it gets a longer budget than one poll loop on a loaded machine.
-async function savedThenClose(win, message) {
+// Wait for the header's green "Saved", polling against a wall-clock deadline.
+// A save that really fails still fails, naming every status it saw: that is
+// how the old intermittent failure here was traced to Settings announcing its
+// own save's settings:changed echo over "Saved" when the echo landed after
+// the reply (fixed in renderer/settings.js, ownSaveEcho). A save is several
+// round-trips (models:status, settings:save, hotkey registration), so it gets
+// a longer budget than one poll loop on a loaded machine.
+async function waitForSaved(win, message, ms = 15000) {
   const run = (code) => win.webContents.executeJavaScript(code, true);
-  await waitFor(
-    () => !win.isDestroyed() && run(`document.getElementById("save-status").classList.contains("ok")`),
-    message,
-    500
-  ).catch(async (err) => {
-    const shown = win.isDestroyed() ? "(window closed)" : await run(`document.getElementById("save-status").textContent`);
-    throw new Error(`${err.message}; status: ${JSON.stringify(shown)}`);
-  });
+  const seen = [];
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (win.isDestroyed()) throw new Error(`${message}; status: "(window closed)"`);
+    const [ok, text] = await waitFor(
+      () =>
+        run(
+          `[document.getElementById("save-status").classList.contains("ok"), document.getElementById("save-status").textContent]`
+        ),
+      message,
+      1
+    );
+    if (ok) return;
+    if (text && seen[seen.length - 1] !== text) seen.push(text);
+    await sleep(25);
+  }
+  const shown = win.isDestroyed() ? "(window closed)" : await run(`document.getElementById("save-status").textContent`);
+  throw new Error(`${message}; status: ${JSON.stringify(shown)}; seen: ${JSON.stringify(seen)}`);
+}
+
+// A save keeps Settings open (#298): wait for its "Saved", then close the
+// window.
+async function savedThenClose(win, message) {
+  await waitForSaved(win, message);
   await clickClose(win);
 }
 
+const { discardAndCloseSettings } = require("./discard-settings");
+
 // There is no Close button any more (changes apply live): close the window
-// as the OS frame would.
+// as the OS frame would. A change still pending is sent as the page unloads.
 async function clickClose(win) {
   if (!win.isDestroyed()) win.close();
   await waitFor(() => win.isDestroyed(), "closing did not close Settings");
@@ -197,6 +226,8 @@ app.whenReady().then(async () => {
     // The shipped permission policy, so the microphone grant below is proven
     // through the same handler the app installs (main/window-guard.js).
     installPermissionHandler(session.defaultSession);
+    // As main.js does: keys decrypted (async safeStorage) before any save.
+    await settings.init();
     // Saved pause and discard hotkeys, so check 13 can show their launch
     // failures too.
     settings.save({
@@ -244,8 +275,7 @@ app.whenReady().then(async () => {
     const downloadCalls = [];
     const installedModels = new Set();
     const isInstalled = engines.isInstalled;
-    engines.isInstalled = (kind, modelId) =>
-      installedModels.has(`${kind}:${modelId}`) || isInstalled(kind, modelId);
+    engines.isInstalled = (kind, modelId) => installedModels.has(`${kind}:${modelId}`) || isInstalled(kind, modelId);
     engines.download = (kind, modelId, { onProgress, signal }) =>
       new Promise((resolve, reject) => {
         downloadCalls.push(`${kind}:${modelId}`);
@@ -271,10 +301,7 @@ app.whenReady().then(async () => {
     // delivered whole, one recovered from an interrupted dictation.
     const historyCfg = { enabled: true, limit: 100 };
     history.add({ raw: "whole dictation", text: "whole dictation", cleaned: false }, historyCfg);
-    history.add(
-      { raw: "recovered words", text: "recovered words", cleaned: false, incomplete: true },
-      historyCfg
-    );
+    history.add({ raw: "recovered words", text: "recovered words", cleaned: false, incomplete: true }, historyCfg);
     // And two for the search and delete checks: words that look like markup,
     // and words that need Unicode-aware case folding to find.
     const HTML_TEXT = '<img src=x onerror="window.__historyXss=1"><b>bold claim</b>';
@@ -292,20 +319,23 @@ app.whenReady().then(async () => {
     await js(`window.realConfirmDialog = window.confirmDialog; true`);
     // Model-row helpers: read a row, click one of its buttons by label, pick a
     // model in a select, list the stored custom definitions.
-    const rowState = (kind) => js(`JSON.stringify({
+    const rowState = (kind) =>
+      js(`JSON.stringify({
       select: document.getElementById(${JSON.stringify(`${kind}-builtin-model`)}).value,
       status: document.querySelector(${JSON.stringify(`#${kind}-model-manage .status`)})?.textContent,
       buttons: [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})].map((b) => b.textContent),
       announcement: document.getElementById("model-dl-announce").textContent,
     })`).then(JSON.parse);
-    const clickRowButton = (kind, text) => js(`(() => {
+    const clickRowButton = (kind, text) =>
+      js(`(() => {
       const button = [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})]
         .find((b) => b.textContent === ${JSON.stringify(text)});
       if (!button) return false;
       button.click();
       return true;
     })()`);
-    const selectModel = (kind, modelId) => js(`(() => {
+    const selectModel = (kind, modelId) =>
+      js(`(() => {
       const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
       select.value = ${JSON.stringify(modelId)};
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -313,22 +343,30 @@ app.whenReady().then(async () => {
     const definitionIds = () => (settings.get().customModels || []).map((m) => m.id);
 
     for (const kind of ["stt", "cleanup"]) {
-      const options = await js(`Array.from(document.getElementById(${JSON.stringify(`${kind}-builtin-model`)}).options, o => ({ id: o.value, label: o.textContent }))`);
-      check(`${kind} selector shows the tier and model name for every built-in`,
-        registry.listModels(kind).every(m => options.some(o => o.id === m.id && o.label === m.label)));
+      const options = await js(
+        `Array.from(document.getElementById(${JSON.stringify(`${kind}-builtin-model`)}).options, o => ({ id: o.value, label: o.textContent }))`
+      );
+      check(
+        `${kind} selector shows the tier and model name for every built-in`,
+        registry.listModels(kind).every((m) => options.some((o) => o.id === m.id && o.label === m.label))
+      );
     }
     await selectModel("stt", "fluid-speech-pro-int8");
-    check("Fluid Speech Pro is selectable by its full label",
-      await js(`document.getElementById("stt-builtin-model").selectedOptions[0].textContent`) ===
-        registry.getModel("stt", "fluid-speech-pro-int8").label);
+    check(
+      "Fluid Speech Pro is selectable by its full label",
+      (await js(`document.getElementById("stt-builtin-model").selectedOptions[0].textContent`)) ===
+        registry.getModel("stt", "fluid-speech-pro-int8").label
+    );
     await selectModel("stt", registry.DEFAULT_STT_MODEL);
 
     // 15. API key storage note and the on-disk form of a saved key.
     const keyStorage = settings.keyStorage();
-    const keyNotes = JSON.parse(await js(`JSON.stringify({
+    const keyNotes = JSON.parse(
+      await js(`JSON.stringify({
       stt: document.getElementById("stt-key-storage").textContent,
       cleanup: document.getElementById("cleanup-key-storage").textContent,
-    })`));
+    })`)
+    );
     const expectedNote = keyStorage.secure ? /^Saved encrypted/ : /^Saved unencrypted/;
     check(
       "each API key field says how the key is stored",
@@ -337,14 +375,15 @@ app.whenReady().then(async () => {
     );
     const smokeKey = "sk-settings-smoke-key";
     const beforeKey = settings.get();
-    settings.save({ ...beforeKey, stt: { ...beforeKey.stt, apiKey: smokeKey } });
-    const storedStt = JSON.parse(
-      fs.readFileSync(path.join(userData, "settings.json"), "utf8")
-    ).stt;
+    const withSmokeKey = { ...beforeKey, stt: { ...beforeKey.stt, apiKey: smokeKey } };
+    // As the form commit does: the key encrypted (async) before the save.
+    await settings.sealKeys(withSmokeKey);
+    settings.save(withSmokeKey);
+    const storedStt = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8")).stt;
     const { safeStorage } = require("electron");
     const onDiskOk = keyStorage.secure
       ? !JSON.stringify(storedStt).includes(smokeKey) &&
-        safeStorage.decryptString(Buffer.from(storedStt.apiKeyEncrypted, "base64")) === smokeKey
+        (await safeStorage.decryptStringAsync(Buffer.from(storedStt.apiKeyEncrypted, "base64"))).result === smokeKey
       : storedStt.apiKey === smokeKey && !("apiKeyEncrypted" in storedStt);
     check(
       keyStorage.secure
@@ -353,6 +392,43 @@ app.whenReady().then(async () => {
       onDiskOk && settings.get().stt.apiKey === smokeKey,
       `backend=${keyStorage.backend}`
     );
+    // Ciphertext the deprecated sync encryptString wrote before Electron 45
+    // still decrypts with the async API. On Linux without a keyring that was
+    // Chromium's "v10" format (AES-128-CBC under its fixed "peanuts" key),
+    // which the async encryptor still writes there too.
+    if (process.platform === "linux" && keyStorage.backend === "basic_text") {
+      const legacy = await safeStorage.decryptStringAsync(Buffer.from("djEwifdJMBTm6Jqwl+TUAIFPTA==", "base64"));
+      check(
+        "a key the sync safeStorage API wrote decrypts with the async one",
+        legacy.result === "sk-legacy-sync",
+        JSON.stringify(legacy)
+      );
+    }
+    // The window learns only that a key is set, never the key itself.
+    const seen = await js(`earheart.invoke("settings:get").then((data) => JSON.stringify(data))`);
+    check(
+      "settings:get tells the window a key is set without sending the key",
+      !seen.includes(smokeKey) && JSON.parse(seen).keys?.stt === true
+    );
+    // An untouched key field saves as "keep the saved key".
+    // (The form's own request, without Save's model-download step.)
+    await js(`(async () => {
+      const { collect, clearedKeys } = await import("./settings.js");
+      const { baseline } = await import("./settings/state.js");
+      await earheart.invoke("settings:save", { settings: collect(), baseline, clearKeys: clearedKeys() });
+      return true;
+    })()`);
+    check("saving the form with an empty key field keeps the saved key", settings.get().stt.apiKey === smokeKey);
+    const urlWarning = await js(`(() => {
+      const url = document.getElementById("stt-url");
+      url.value = "http://192.168.1.20:8484/v1";
+      url.dispatchEvent(new Event("input", { bubbles: true }));
+      const remote = !document.getElementById("stt-url-warning").hidden;
+      url.value = "http://127.0.0.1:8484/v1";
+      url.dispatchEvent(new Event("input", { bubbles: true }));
+      return remote && document.getElementById("stt-url-warning").hidden;
+    })()`);
+    check("a plain-http address on another computer shows a warning, a local one doesn't", urlWarning);
 
     // The window lock: Settings stays on its page and its bridge carries only
     // its own channels (main/window-guard.js, preload.js roles).
@@ -364,12 +440,14 @@ app.whenReady().then(async () => {
     });
 
     // 13. Registration status on open, before any Save.
-    const hotkeyRows = JSON.parse(await js(`JSON.stringify({
+    const hotkeyRows = JSON.parse(
+      await js(`JSON.stringify({
       record: document.getElementById("hotkey-status").textContent,
       pause: document.getElementById("pause-hotkey-status").textContent,
       discard: document.getElementById("discard-hotkey-status").textContent,
       discardField: document.getElementById("discard-hotkey").value,
-    })`));
+    })`)
+    );
     check(
       "a hotkey that failed at launch shows under its field on open",
       hotkeyRows.record === launchHotkeyError,
@@ -382,12 +460,14 @@ app.whenReady().then(async () => {
     );
     check(
       "the saved discard hotkey and its launch failure show under its field on open",
-      hotkeyRows.discardField === (process.platform === "darwin" ? "Cmd+Option+D" : "Ctrl+Alt+D") && hotkeyRows.discard === launchDiscardError,
+      hotkeyRows.discardField === (process.platform === "darwin" ? "Cmd+Option+D" : "Ctrl+Alt+D") &&
+        hotkeyRows.discard === launchDiscardError,
       JSON.stringify(hotkeyRows)
     );
     // A failure about an accelerator the field no longer holds (a rejected
     // save, since undone) stays hidden.
-    const staleRow = await js(`(() => {
+    const staleRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
       renderHotkeyStatus({
         hotkey: { ok: true },
         pauseHotkey: { ok: false, error: "stale pause failure", accelerator: "Alt+F12" },
@@ -399,10 +479,26 @@ app.whenReady().then(async () => {
       staleRow === "",
       JSON.stringify(staleRow)
     );
+    // A bound voice command hotkey can carry a warning, shown without the
+    // error styling.
+    const warningRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
+      renderHotkeyStatus({ hotkey: { ok: true }, commandsHotkey: { ok: true, warning: "Enter-to-stop is skipped" } });
+      const row = document.getElementById("commands-hotkey-status");
+      const seen = { text: row.textContent, err: row.classList.contains("err") };
+      renderHotkeyStatus(null);
+      return seen;
+    })()`);
+    check(
+      "a command hotkey warning shows under its field, not as an error",
+      warningRow.text === "Enter-to-stop is skipped" && !warningRow.err,
+      JSON.stringify(warningRow)
+    );
     // A failed swap whose rollback also failed leaves the saved hotkey unbound:
     // the result names the attempted accelerator, the field shows the saved
     // one, and the error must still show (hotkeys.js marks it unbound).
-    const unboundRow = await js(`(() => {
+    const unboundRow = await js(`(async () => {
+      const { renderHotkeyStatus } = await import("./settings.js");
       renderHotkeyStatus({
         hotkey: { ok: false, unbound: true, error: "record hotkey is now unbound", accelerator: "Alt+F11" },
         pauseHotkey: { ok: true },
@@ -421,7 +517,8 @@ app.whenReady().then(async () => {
     // main, and only the active page shows.
     const layout = JSON.parse(
       await js(`
-        (() => {
+        (async () => {
+          const { activateTab } = await import("./settings.js");
           activateTab("words");
           const host = document.querySelector("main");
           const shown = [...document.querySelectorAll(".panel")].filter(
@@ -435,9 +532,17 @@ app.whenReady().then(async () => {
       `)
     );
     check("the page scrolls inside the settings panel", layout.scrollable);
-    check("only the active page shows", layout.shown.length === 1 && layout.shown[0] === "tab-words", JSON.stringify(layout.shown));
+    check(
+      "only the active page shows",
+      layout.shown.length === 1 && layout.shown[0] === "tab-words",
+      JSON.stringify(layout.shown)
+    );
     const originalSize = win.getSize();
-    for (const [width, height] of [[772, 780], [755, 740], [560, 480]]) {
+    for (const [width, height] of [
+      [772, 780],
+      [755, 740],
+      [560, 480],
+    ]) {
       win.setSize(width, height);
       await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
       const bounds = await js(`(() => {
@@ -477,17 +582,23 @@ app.whenReady().then(async () => {
         host.style.scrollBehavior = "";
         return result;
       })()`);
-      check(`only the settings panel scrolls at ${width}×${height}`,
-        bounds.pageOverflow === 0 && bounds.pageScroll === 0 &&
-        bounds.panelScroll > 0 && bounds.headerTop === 0 &&
-        Math.abs(bounds.mainBottom - bounds.viewport) < 1 &&
-        bounds.horizontalOverflow === 0, JSON.stringify(bounds));
+      check(
+        `only the settings panel scrolls at ${width}×${height}`,
+        bounds.pageOverflow === 0 &&
+          bounds.pageScroll === 0 &&
+          bounds.panelScroll > 0 &&
+          bounds.headerTop === 0 &&
+          Math.abs(bounds.mainBottom - bounds.viewport) < 1 &&
+          bounds.horizontalOverflow === 0,
+        JSON.stringify(bounds)
+      );
     }
     win.setSize(...originalSize);
     await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
     // The rail switches pages, and every section name main sends lands on
     // the page (and group) that now holds it.
-    const pageSwitch = await js(`(() => {
+    const pageSwitch = await js(`(async () => {
+      const { activateTab, openSection } = await import("./settings.js");
       const shownPage = () => [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).map((p) => p.id).join(",");
       document.querySelector('.tab[data-tab="models"]').click();
       const clicked = { page: shownPage(), tab: document.querySelector(".tab.active").dataset.tab };
@@ -499,44 +610,71 @@ app.whenReady().then(async () => {
       activateTab("dictation");
       return { clicked, places };
     })()`);
-    check("clicking a rail entry shows only that page",
-      pageSwitch.clicked.page === "tab-models" && pageSwitch.clicked.tab === "models", JSON.stringify(pageSwitch.clicked));
-    check("old section names land on their new pages",
-      JSON.stringify(pageSwitch.places) === JSON.stringify({
-        general: "tab-dictation", live: "tab-dictation", stt: "tab-models", cleanup: "tab-models",
-        snippets: "tab-words", history: "tab-activity", usage: "tab-activity", advanced: "tab-system",
-      }), JSON.stringify(pageSwitch.places));
-    await js(`activateTab("sound"); true`);
+    check(
+      "clicking a rail entry shows only that page",
+      pageSwitch.clicked.page === "tab-models" && pageSwitch.clicked.tab === "models",
+      JSON.stringify(pageSwitch.clicked)
+    );
+    check(
+      "old section names land on their new pages",
+      JSON.stringify(pageSwitch.places) ===
+        JSON.stringify({
+          general: "tab-dictation",
+          live: "tab-dictation",
+          stt: "tab-models",
+          cleanup: "tab-models",
+          snippets: "tab-words",
+          history: "tab-activity",
+          usage: "tab-activity",
+          advanced: "tab-system",
+        }),
+      JSON.stringify(pageSwitch.places)
+    );
+    await js(`import("./settings.js").then((m) => (m.activateTab("sound"), true))`);
     await js(`document.getElementById("mic-device").focus(); true`);
-    await waitFor(() => js(`document.getElementById("mic-device-status").textContent !== ""`), "focusing the microphone picker did not discover devices");
-    const microphone = JSON.parse(await js(`JSON.stringify({
+    await waitFor(
+      () => js(`document.getElementById("mic-device-status").textContent !== ""`),
+      "focusing the microphone picker did not discover devices"
+    );
+    const microphone = JSON.parse(
+      await js(`JSON.stringify({
       value: document.getElementById("mic-device").value,
       label: document.querySelector('#mic-device option[value="missing-saved-device"]')?.textContent,
       notice: document.getElementById("mic-device-status").textContent,
-    })`));
-    check("unavailable saved microphone remains selected and explains fallback",
+    })`)
+    );
+    check(
+      "unavailable saved microphone remains selected and explains fallback",
       microphone.value === "missing-saved-device" &&
         microphone.label === "Configured microphone (not connected)" &&
         microphone.notice.includes("temporarily use the system default") &&
         microphone.notice.includes("selection stays saved"),
-      JSON.stringify(microphone));
-    const ducking = JSON.parse(await js(`JSON.stringify({
+      JSON.stringify(microphone)
+    );
+    const ducking = JSON.parse(
+      await js(`JSON.stringify({
       checked: document.getElementById("duck-other-audio").checked,
       level: document.getElementById("duck-level").value,
       status: document.getElementById("duck-status").textContent,
       card: document.getElementById("duck-other-audio").closest(".group").querySelector(".group-title").textContent,
       tab: document.getElementById("duck-other-audio").closest(".panel").id,
-    })`));
+    })`)
+    );
     // Its own card in General, named for what people look for (#365), not
     // tucked into the Microphone card.
-    check("lower-other-audio has its own Background audio group on the Microphone & sound page",
-      ducking.card === "Background audio" && ducking.tab === "tab-sound", JSON.stringify(ducking));
-    check("lower-other-audio is off by default, at 20%, and says plainly when it is unavailable",
+    check(
+      "lower-other-audio has its own Background audio group on the Microphone & sound page",
+      ducking.card === "Background audio" && ducking.tab === "tab-sound",
+      JSON.stringify(ducking)
+    );
+    check(
+      "lower-other-audio is off by default, at 20%, and says plainly when it is unavailable",
       ducking.checked === false &&
         ducking.level === "20" &&
         ducking.status.includes("Not available on this system (smoke: no volume tool)") &&
         ducking.status.includes("Dictation works as usual"),
-      JSON.stringify(ducking));
+      JSON.stringify(ducking)
+    );
     // The line follows the controller while Settings stays open (a take
     // starting or ending must not leave yesterday's "lowered" on screen).
     duckingStatus = { ...duckingStatus, available: true, mechanism: "pactl", reason: "", state: "lowered" };
@@ -545,8 +683,11 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 100));
       liveDuck = await js(`document.getElementById("duck-status").textContent`);
     }
-    check("the lower-other-audio status line follows the controller while Settings is open",
-      liveDuck === "Other audio is lowered right now.", JSON.stringify(liveDuck));
+    check(
+      "the lower-other-audio status line follows the controller while Settings is open",
+      liveDuck === "Other audio is lowered right now.",
+      JSON.stringify(liveDuck)
+    );
 
     // 9. The incomplete marker, and only on the incomplete entry.
     const historyRows = JSON.parse(
@@ -582,9 +723,12 @@ app.whenReady().then(async () => {
     };
     let failedClear;
     try {
-      await js(`window.confirmDialog = async (m) => ((window.lastConfirm = m), true); document.getElementById("history-clear").click(); true`);
+      await js(
+        `window.confirmDialog = async (m) => ((window.lastConfirm = m), true); document.getElementById("history-clear").click(); true`
+      );
       failedClear = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const status = document.getElementById("history-clear-status");
           return !status.hidden && JSON.stringify({
             status: status.textContent,
@@ -598,9 +742,12 @@ app.whenReady().then(async () => {
     }
     check(
       "a Clear history that can't delete the file says so and keeps the transcripts",
-      /still on this computer/.test(failedClear.status) && /\(EPERM\)/.test(failedClear.status) &&
-        /settings folder/.test(failedClear.status) && !/history\.json/.test(failedClear.status) &&
-        failedClear.rows === historyRows.length && history.list().length === historyRows.length,
+      /still on this computer/.test(failedClear.status) &&
+        /\(EPERM\)/.test(failedClear.status) &&
+        /settings folder/.test(failedClear.status) &&
+        !/history\.json/.test(failedClear.status) &&
+        failedClear.rows === historyRows.length &&
+        history.list().length === historyRows.length,
       JSON.stringify(failedClear)
     );
     // Clear history deletes every kept recording too (main/ipc.js): the
@@ -614,11 +761,13 @@ app.whenReady().then(async () => {
 
     // 9 (cont.). Transcript text is text: the markup-looking entry made no
     // element and ran nothing.
-    const htmlRow = JSON.parse(await js(`JSON.stringify({
+    const htmlRow = JSON.parse(
+      await js(`JSON.stringify({
       text: [...document.querySelectorAll("#history-list .text")].map((el) => el.textContent),
       elements: document.querySelectorAll("#history-list img, #history-list b").length,
       ran: window.__historyXss === 1,
-    })`));
+    })`)
+    );
     check(
       "a transcript that looks like HTML is shown as its literal words",
       htmlRow.text.includes(HTML_TEXT) && htmlRow.elements === 0 && !htmlRow.ran,
@@ -626,13 +775,15 @@ app.whenReady().then(async () => {
     );
 
     // 9 (cont.). Search, through the real handler and history module.
-    const historyView = () => js(`JSON.stringify({
+    const historyView = () =>
+      js(`JSON.stringify({
       value: document.getElementById("history-search").value,
       rows: [...document.querySelectorAll("#history-list li")].map((li) => (li.querySelector(".text") || li).textContent),
       elements: document.querySelectorAll("#history-list b, #history-list img").length,
       pager: !document.getElementById("history-pager").hidden,
     })`).then(JSON.parse);
-    const searchFor = (query) => js(`(() => {
+    const searchFor = (query) =>
+      js(`(() => {
       const field = document.getElementById("history-search");
       field.value = ${JSON.stringify(query)};
       field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -652,7 +803,11 @@ app.whenReady().then(async () => {
     const NO_MATCH = "<b>no such words</b>";
     await searchFor(NO_MATCH);
     const none = await showing([`No transcriptions match “${NO_MATCH}”.`], "a search with no match never said so");
-    check("a search with no match says so, with the query as text", none.elements === 0 && !none.pager, JSON.stringify(none));
+    check(
+      "a search with no match says so, with the query as text",
+      none.elements === 0 && !none.pager,
+      JSON.stringify(none)
+    );
 
     // An older query's answer that arrives last must not replace a newer one's.
     const realSearch = invokeHandlers.get("history:search");
@@ -684,19 +839,75 @@ app.whenReady().then(async () => {
       JSON.stringify(stale)
     );
     await searchFor("");
-    await showing(["École ΟΔΟΣ notes", HTML_TEXT, "recovered words", "whole dictation"], "clearing the search never listed everything");
+    await showing(
+      ["École ΟΔΟΣ notes", HTML_TEXT, "recovered words", "whole dictation"],
+      "clearing the search never listed everything"
+    );
+
+    // L2 (epic #427): the list is rebuilt after every dictation; keyboard
+    // focus on a card's control stays on that control. History is on the
+    // Activity page: show it, so its controls can take focus.
+    await js(`(async () => {
+      const { activateTab } = await import("./settings.js");
+      activateTab("activity");
+      const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === "recovered words");
+      li.__beforeRebuild = true;
+      li.querySelector("button.copy").focus();
+      return true;
+    })()`);
+    win.webContents.send("history:changed", { updated: true });
+    const refocused = JSON.parse(
+      await waitFor(
+        () =>
+          js(`(() => {
+      const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === "recovered words");
+      if (!li || li.__beforeRebuild) return false;
+      const active = document.activeElement;
+      return JSON.stringify({ inCard: li.contains(active), className: active?.className, tag: active?.tagName });
+    })()`),
+        "History never redrew after history:changed"
+      )
+    );
+    check(
+      "a History redraw keeps keyboard focus on the same control of the same entry",
+      refocused.inCard && refocused.className === "copy",
+      JSON.stringify(refocused)
+    );
 
     // 9 (cont.). Delete one entry: gone from the list and the file, the rest kept.
-    const deleteRow = (text) => js(`(() => {
+    const deleteRow = (text) =>
+      js(`(() => {
       window.confirmDialog = async (m) => ((window.lastConfirm = m), true);
       const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === ${JSON.stringify(text)});
+      li.querySelector("button.delete").focus();
       li.querySelector("button.delete").click();
       return true;
     })()`);
     await deleteRow(HTML_TEXT);
-    const afterDelete = await showing(["École ΟΔΟΣ notes", "recovered words", "whole dictation"], "a deleted entry stayed in the list");
+    const afterDelete = await showing(
+      ["École ΟΔΟΣ notes", "recovered words", "whole dictation"],
+      "a deleted entry stayed in the list"
+    );
+    const focusAfterDelete = JSON.parse(
+      await waitFor(
+        () =>
+          js(`(() => {
+      const active = document.activeElement;
+      const li = active?.closest("#history-list li");
+      return active !== document.body && JSON.stringify({ text: li?.querySelector(".text")?.textContent ?? null, tag: active.tagName, id: active.id });
+    })()`),
+        "focus fell to the page after a Delete"
+      ).catch(() => "{}")
+    );
+    check(
+      "after a Delete, focus moves to the entry now in its place",
+      focusAfterDelete.text === "recovered words" && focusAfterDelete.tag === "BUTTON",
+      JSON.stringify(focusAfterDelete)
+    );
     await sleep(50);
-    const onDisk = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "history.json"), "utf8")).map((e) => e.text);
+    const onDisk = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "history.json"), "utf8")).map(
+      (e) => e.text
+    );
     check(
       "Delete removes one entry, on disk too, and keeps its neighbours",
       JSON.stringify(onDisk) === JSON.stringify(afterDelete.rows),
@@ -721,7 +932,8 @@ app.whenReady().then(async () => {
     try {
       await deleteRow("recovered words");
       failedDelete = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const li = [...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === "recovered words");
           const status = li?.querySelector(".status.err")?.textContent;
           return status && JSON.stringify({ status, rows: document.querySelectorAll("#history-list li").length, enabled: !li.querySelector("button.delete").disabled });
@@ -733,16 +945,21 @@ app.whenReady().then(async () => {
     }
     check(
       "a Delete that can't write the file says so and keeps the entry",
-      /Couldn't delete this transcription/.test(failedDelete.status) && /\(EBUSY\)/.test(failedDelete.status) &&
-        !/history\.json/.test(failedDelete.status) && failedDelete.rows === 3 && failedDelete.enabled &&
+      /Couldn't delete this transcription/.test(failedDelete.status) &&
+        /\(EBUSY\)/.test(failedDelete.status) &&
+        !/history\.json/.test(failedDelete.status) &&
+        failedDelete.rows === 3 &&
+        failedDelete.enabled &&
         history.list().some((e) => e.text === "recovered words"),
       JSON.stringify(failedDelete)
     );
 
     // 9 (cont.). Filtered pagination: the pager pages through the matches, and
     // deleting the only match on the last page lands on the page before it.
-    for (let i = 1; i <= 7; i++) history.add({ raw: `pager item ${i}`, text: `pager item ${i}`, cleaned: false }, historyCfg);
-    const pagerView = () => js(`JSON.stringify({
+    for (let i = 1; i <= 7; i++)
+      history.add({ raw: `pager item ${i}`, text: `pager item ${i}`, cleaned: false }, historyCfg);
+    const pagerView = () =>
+      js(`JSON.stringify({
       rows: [...document.querySelectorAll("#history-list li .text")].map((el) => el.textContent),
       range: document.getElementById("history-range").textContent,
       shown: !document.getElementById("history-pager").hidden,
@@ -766,8 +983,14 @@ app.whenReady().then(async () => {
     const lastPage = await pagerShows(["pager item 2", "pager item 1"], "Older never showed the rest of the matches");
     check(
       "the pager pages through the matches only, with their count",
-      firstPage.shown && firstPage.range === "1–5 of 7 matching" && !firstPage.newer && firstPage.older &&
-        lastPage.shown && lastPage.range === "6–7 of 7 matching" && lastPage.newer && !lastPage.older,
+      firstPage.shown &&
+        firstPage.range === "1–5 of 7 matching" &&
+        !firstPage.newer &&
+        firstPage.older &&
+        lastPage.shown &&
+        lastPage.range === "6–7 of 7 matching" &&
+        lastPage.newer &&
+        !lastPage.older,
       JSON.stringify({ firstPage, lastPage })
     );
     await deleteRow("pager item 2");
@@ -779,7 +1002,9 @@ app.whenReady().then(async () => {
     );
     check(
       "deleting the last match on a page shows the page before it",
-      oneLeft.range === "6–6 of 6 matching" && !backOne.shown && history.list().filter((e) => /^pager item/.test(e.text)).length === 5,
+      oneLeft.range === "6–6 of 6 matching" &&
+        !backOne.shown &&
+        history.list().filter((e) => /^pager item/.test(e.text)).length === 5,
       JSON.stringify({ oneLeft, backOne })
     );
     await searchFor("");
@@ -787,9 +1012,14 @@ app.whenReady().then(async () => {
     // 17. Kept recordings (#343). First the honest status, on this machine's
     // real secure storage: without it (headless Linux: no keyring) the switch
     // can't be turned on and says why; with it, it can.
-    const realStatus = await invokeHandlers.get("recordings:status")();
+    // Asked as the Settings window: main answers no other sender.
+    const realStatus = await invokeHandlers.get("recordings:status")({
+      sender: win.webContents,
+      senderFrame: win.webContents.mainFrame,
+    });
     const card = await waitFor(
-      () => js(`(() => {
+      () =>
+        js(`(() => {
         const usage = document.getElementById("recordings-usage").textContent;
         return usage && JSON.stringify({
           disabled: document.getElementById("recordings-keep").disabled,
@@ -802,7 +1032,8 @@ app.whenReady().then(async () => {
     ).then(JSON.parse);
     check(
       "Keep recordings is off by default, and can be turned on only with secure storage",
-      !card.checked && card.disabled === !realStatus.secure &&
+      !card.checked &&
+        card.disabled === !realStatus.secure &&
         (realStatus.secure ? card.reason === "" : /can't be encrypted/.test(card.reason)) &&
         card.usage === "No recordings kept",
       JSON.stringify({ card, secure: realStatus.secure })
@@ -813,13 +1044,17 @@ app.whenReady().then(async () => {
     const recordings = require("../main/recordings");
     const { createAudioStore } = require("../main/audio-store");
     const { encodeWav } = require("../main/util/wav");
+    // Async methods only, as Electron 46 has them.
     const keyring = {
-      isEncryptionAvailable: () => true,
+      isAsyncEncryptionAvailable: async () => true,
       getSelectedStorageBackend: () => "gnome_libsecret",
-      encryptString: (text) => Buffer.from(`k:${text}`),
-      decryptString: (buf) => buf.toString().slice(2),
+      encryptStringAsync: async (text) => Buffer.from(`k:${text}`),
+      decryptStringAsync: async (buf) => ({ shouldReEncrypt: false, result: buf.toString().slice(2) }),
     };
-    const smokeStore = createAudioStore({ dir: () => path.join(app.getPath("userData"), "audio"), safeStorage: () => keyring });
+    const smokeStore = createAudioStore({
+      dir: () => path.join(app.getPath("userData"), "audio"),
+      safeStorage: () => keyring,
+    });
     const realGetStore = recordings.getStore;
     recordings.getStore = () => smokeStore;
     const { dialog } = require("electron");
@@ -829,12 +1064,14 @@ app.whenReady().then(async () => {
     try {
       const keptEntry = history.list().find((e) => e.text === "whole dictation");
       const tone = encodeWav(Float32Array.from({ length: 16000 * 3 }, (_, i) => 0.2 * Math.sin(i / 8)));
-      smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       // Both entries on one page: the pager items above fill the newest one.
       await searchFor("o");
-      const rowWith = (text) => `[...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === ${JSON.stringify(text)})`;
+      const rowWith = (text) =>
+        `[...document.querySelectorAll("#history-list li")].find((row) => row.querySelector(".text")?.textContent === ${JSON.stringify(text)})`;
       const buttons = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const li = ${rowWith("whole dictation")};
           const other = ${rowWith("recovered words")};
           return li?.querySelector("button.play") && JSON.stringify({
@@ -858,7 +1095,8 @@ app.whenReady().then(async () => {
         return true;
       })()`);
       const loaded = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const a = document.querySelector("#history-list audio.player");
           return a && a.readyState >= 1 && Number.isFinite(a.duration) && JSON.stringify({ duration: a.duration, src: a.src.slice(0, 5), controls: a.controls });
         })()`),
@@ -892,7 +1130,8 @@ app.whenReady().then(async () => {
       const expired = smokeStore.prune({ maxAgeDays: 30, maxMegabytes: 1024 });
       win.webContents.send("history:changed", { updated: true });
       const afterExpiry = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const li = ${rowWith("whole dictation")};
           return li && !li.querySelector("button.play") && JSON.stringify({
             players: document.querySelectorAll("audio").length,
@@ -904,16 +1143,26 @@ app.whenReady().then(async () => {
       ).then(JSON.parse);
       check(
         "a recording that expires while playing stops the player and releases it; the transcript stays",
-        expired.includes(keptEntry.id) && afterExpiry.players === 0 && afterExpiry.revoked === 1 &&
-          !afterExpiry.buttons.includes("Export…") && afterExpiry.buttons.includes("Copy") && !fs.existsSync(keptFile),
+        expired.includes(keptEntry.id) &&
+          afterExpiry.players === 0 &&
+          afterExpiry.revoked === 1 &&
+          !afterExpiry.buttons.includes("Export…") &&
+          afterExpiry.buttons.includes("Copy") &&
+          !fs.existsSync(keptFile),
         JSON.stringify({ expired, afterExpiry })
       );
       // Kept again, and playing, for the delete check below.
-      smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(keptEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       win.webContents.send("history:changed", { updated: true });
-      await waitFor(() => js(`!!${rowWith("whole dictation")}?.querySelector("button.play")`), "the kept-again recording never offered Play");
+      await waitFor(
+        () => js(`!!${rowWith("whole dictation")}?.querySelector("button.play")`),
+        "the kept-again recording never offered Play"
+      );
       await js(`${rowWith("whole dictation")}.querySelector("button.play").click(); true`);
-      await waitFor(() => js(`(document.querySelector("#history-list audio.player")?.readyState ?? 0) >= 1`), "the kept-again recording never loaded");
+      await waitFor(
+        () => js(`(document.querySelector("#history-list audio.player")?.readyState ?? 0) >= 1`),
+        "the kept-again recording never loaded"
+      );
 
       // Deleted while it plays: the player stops and lets go of its audio,
       // and the recording is gone from disk with its entry.
@@ -925,7 +1174,8 @@ app.whenReady().then(async () => {
         return true;
       })()`);
       const released = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const gone = !${rowWith("whole dictation")};
           return gone && JSON.stringify({
             players: document.querySelectorAll("audio").length,
@@ -937,7 +1187,9 @@ app.whenReady().then(async () => {
       ).then(JSON.parse);
       check(
         "deleting the entry being played stops the player, releases its audio, and deletes the recording",
-        released.players === 0 && released.revoked === 2 && released.errors.length === 0 &&
+        released.players === 0 &&
+          released.revoked === 2 &&
+          released.errors.length === 0 &&
           !fs.existsSync(path.join(app.getPath("userData"), "audio", `${keptEntry.id}.wav.enc`)),
         JSON.stringify(released)
       );
@@ -953,20 +1205,33 @@ app.whenReady().then(async () => {
       // and the page stays put. The pipeline is stood in for (it would need
       // an engine): it answers the way pipeline.retranscribe does.
       const olderEntry = history.list().find((e) => e.text === "recovered words");
-      smokeStore.save(olderEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(olderEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       await searchFor("");
-      await waitFor(() => js(`!document.getElementById("history-older").disabled`), "History never offered an older page");
+      await waitFor(
+        () => js(`!document.getElementById("history-older").disabled`),
+        "History never offered an older page"
+      );
       await js(`document.getElementById("history-older").click(); true`);
-      await waitFor(() => js(`!!${rowWith("recovered words")}?.querySelector("button.retranscribe")`), "the older page never offered Retranscribe");
+      await waitFor(
+        () => js(`!!${rowWith("recovered words")}?.querySelector("button.retranscribe")`),
+        "the older page never offered Retranscribe"
+      );
       const realRetranscribe = invokeHandlers.get("history:retranscribe");
       let finishRetry;
       const retryHeld = new Promise((resolve) => (finishRetry = resolve));
       let answer = "store";
       ipcMain.removeHandler("history:retranscribe");
-      registerHandler("history:retranscribe", async (event, id) => {
+      registerHandler("history:retranscribe", async (_event, id) => {
         if (answer === "busy") return { ok: false, error: "busy" };
         await retryHeld;
-        const retry = { seq: Date.now(), at: new Date().toISOString(), status: "done", raw: "retried words", text: "Retried words.", cleaned: true };
+        const retry = {
+          seq: Date.now(),
+          at: new Date().toISOString(),
+          status: "done",
+          raw: "retried words",
+          text: "Retried words.",
+          cleaned: true,
+        };
         history.setRetry(id, retry);
         win.webContents.send("history:changed", { updated: true });
         return { ok: true, stored: true, retry };
@@ -975,7 +1240,8 @@ app.whenReady().then(async () => {
         const pageBefore = await js(`document.getElementById("history-range").textContent`);
         await js(`${rowWith("recovered words")}.querySelector("button.retranscribe").click(); true`);
         const running = await waitFor(
-          () => js(`(() => {
+          () =>
+            js(`(() => {
             const b = ${rowWith("recovered words")}.querySelector("button.retranscribe");
             return b.disabled && b.textContent;
           })()`),
@@ -983,7 +1249,8 @@ app.whenReady().then(async () => {
         );
         finishRetry();
         const shown = await waitFor(
-          () => js(`(() => {
+          () =>
+            js(`(() => {
             const li = ${rowWith("recovered words")};
             return li?.querySelector(".retry-text") && JSON.stringify({
               original: li.querySelector(".text").textContent,
@@ -997,14 +1264,20 @@ app.whenReady().then(async () => {
         ).then(JSON.parse);
         check(
           "Retranscribe shows its result under the original, with its own Copy, and keeps the page",
-          running === "Retranscribing…" && shown.original === "recovered words" && shown.retry === "Retried words." &&
-            /^Retranscribed .* · cleaned$/.test(shown.head) && shown.copy && shown.range === pageBefore && /^6–/.test(pageBefore),
+          running === "Retranscribing…" &&
+            shown.original === "recovered words" &&
+            shown.retry === "Retried words." &&
+            /^Retranscribed .* · cleaned$/.test(shown.head) &&
+            shown.copy &&
+            shown.range === pageBefore &&
+            /^6–/.test(pageBefore),
           JSON.stringify({ running, shown, pageBefore })
         );
         answer = "busy";
         await js(`${rowWith("recovered words")}.querySelector("button.retranscribe").click(); true`);
         const refused = await waitFor(
-          () => js(`(() => {
+          () =>
+            js(`(() => {
             const li = ${rowWith("recovered words")};
             const msg = li.querySelector(".status.err").textContent;
             const b = li.querySelector("button.retranscribe");
@@ -1014,7 +1287,9 @@ app.whenReady().then(async () => {
         ).then(JSON.parse);
         check(
           "a refused retranscription says why and gives the button back",
-          /Another retranscription is still running/.test(refused.msg) && refused.enabled && refused.label === "Retranscribe",
+          /Another retranscription is still running/.test(refused.msg) &&
+            refused.enabled &&
+            refused.label === "Retranscribe",
           JSON.stringify(refused)
         );
       } finally {
@@ -1027,7 +1302,7 @@ app.whenReady().then(async () => {
       const realCopy = invokeHandlers.get("transcript:copy");
       const copied = [];
       ipcMain.removeHandler("transcript:copy");
-      registerHandler("transcript:copy", async (event, text) => {
+      registerHandler("transcript:copy", async (_event, text) => {
         copied.push(text);
         return { ok: true };
       });
@@ -1050,7 +1325,8 @@ app.whenReady().then(async () => {
         history.setRetry(olderEntry.id, { seq: Date.now() + Math.random(), at: new Date().toISOString(), ...retry });
         win.webContents.send("history:changed", { updated: true });
         return waitFor(
-          () => js(`(() => {
+          () =>
+            js(`(() => {
             const li = ${rowWith("recovered words")};
             const head = li?.querySelector(".retry-head")?.textContent || "";
             return head.includes(${JSON.stringify(retry.status === "failed" ? "failed" : "cancelled")}) && JSON.stringify({
@@ -1061,22 +1337,33 @@ app.whenReady().then(async () => {
           message
         ).then(JSON.parse);
       };
-      const failedView = await outcome({ status: "failed", error: "service down" }, "a failed retranscription never said so");
+      const failedView = await outcome(
+        { status: "failed", error: "service down" },
+        "a failed retranscription never said so"
+      );
       const cancelledView = await outcome({ status: "cancelled" }, "a cancelled retranscription never said so");
       check(
         "failed and cancelled retranscriptions say what happened, keep the original, and offer nothing to copy",
-        /failed: service down$/.test(failedView.head) && /cancelled by a new dictation/.test(cancelledView.head) &&
-          !failedView.text && !failedView.copy && !cancelledView.text && !cancelledView.copy &&
-          failedView.original === "recovered words" && cancelledView.original === "recovered words",
+        /failed: service down$/.test(failedView.head) &&
+          /cancelled by a new dictation/.test(cancelledView.head) &&
+          !failedView.text &&
+          !failedView.copy &&
+          !cancelledView.text &&
+          !cancelledView.copy &&
+          failedView.original === "recovered words" &&
+          cancelledView.original === "recovered words",
         JSON.stringify({ failedView, cancelledView })
       );
 
       // Two Plays in a row, the first one's recording arriving last: only
       // the second plays, and the late one never becomes a stray player.
       const ecoleEntry = history.list().find((e) => e.text === "École ΟΔΟΣ notes");
-      smokeStore.save(ecoleEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
+      await smokeStore.save(ecoleEntry.id, tone, { limits: { maxAgeDays: 30, maxMegabytes: 1024 } });
       win.webContents.send("history:changed", { updated: true });
-      await waitFor(() => js(`!!${rowWith("École ΟΔΟΣ notes")}?.querySelector("button.play")`), "the second kept recording never offered Play");
+      await waitFor(
+        () => js(`!!${rowWith("École ΟΔΟΣ notes")}?.querySelector("button.play")`),
+        "the second kept recording never offered Play"
+      );
       const realAudioGet = invokeHandlers.get("history:audio-get");
       let releaseFirst;
       const firstHeld = new Promise((resolve) => (releaseFirst = resolve));
@@ -1091,7 +1378,10 @@ app.whenReady().then(async () => {
         await js(`${rowWith("recovered words")}.querySelector("button.play").click(); true`);
         await sleep(100);
         await js(`${rowWith("École ΟΔΟΣ notes")}.querySelector("button.play").click(); true`);
-        await waitFor(() => js(`!!${rowWith("École ΟΔΟΣ notes")}.querySelector("audio.player")`), "the second Play never loaded");
+        await waitFor(
+          () => js(`!!${rowWith("École ΟΔΟΣ notes")}.querySelector("audio.player")`),
+          "the second Play never loaded"
+        );
         releaseFirst();
         await sleep(300);
         overlap = await js(`JSON.stringify({
@@ -1115,12 +1405,18 @@ app.whenReady().then(async () => {
       // back — the guidance says to restart, as docs/retained-audio.md does.
       const lockedStore = createAudioStore({
         dir: () => path.join(app.getPath("userData"), "audio"),
-        safeStorage: () => ({ ...keyring, decryptString: () => { throw new Error("keyring locked"); } }),
+        safeStorage: () => ({
+          ...keyring,
+          decryptStringAsync: async () => {
+            throw new Error("keyring locked");
+          },
+        }),
       });
       recordings.getStore = () => lockedStore;
       await js(`document.getElementById("history-enabled").dispatchEvent(new Event("change")); true`);
       const lockedLine = await waitFor(
-        () => js(`(() => {
+        () =>
+          js(`(() => {
           const line = document.getElementById("recordings-status");
           return !line.hidden && /keyring/.test(line.textContent) && line.textContent;
         })()`),
@@ -1133,7 +1429,10 @@ app.whenReady().then(async () => {
       );
       recordings.getStore = () => smokeStore;
       await js(`document.getElementById("history-enabled").dispatchEvent(new Event("change")); true`);
-      await waitFor(() => js(`document.getElementById("recordings-status").hidden`), "the guidance stayed after the keyring came back");
+      await waitFor(
+        () => js(`document.getElementById("recordings-status").hidden`),
+        "the guidance stayed after the keyring came back"
+      );
     } finally {
       recordings.getStore = realGetStore;
       dialog.showSaveDialog = realSaveDialog;
@@ -1156,7 +1455,8 @@ app.whenReady().then(async () => {
     // the active entry carries aria-current="page".
     const roved = JSON.parse(
       await js(`
-        (() => {
+        (async () => {
+          const { activateTab } = await import("./settings.js");
           activateTab("activity");
           const tab = document.querySelector('.tab[data-tab="activity"]');
           tab.focus();
@@ -1171,7 +1471,11 @@ app.whenReady().then(async () => {
         })();
       `)
     );
-    check("an arrow key on the rail moves to the next page", roved.tab === "system" && roved.page === "tab-system", JSON.stringify(roved));
+    check(
+      "an arrow key on the rail moves to the next page",
+      roved.tab === "system" && roved.page === "tab-system",
+      JSON.stringify(roved)
+    );
     check("active rail entry carries aria-current", roved.current === "page");
     check("arrow keys keep focus on the rail", roved.focus === "system");
 
@@ -1201,7 +1505,8 @@ app.whenReady().then(async () => {
 
     // Search filters every page in place, counts matches in the rail, and
     // Esc restores the page.
-    const search = JSON.parse(await js(`(() => {
+    const search = JSON.parse(
+      await js(`(() => {
       const field = document.getElementById("settings-search");
       field.value = "hotkey";
       field.dispatchEvent(new Event("input"));
@@ -1218,10 +1523,17 @@ app.whenReady().then(async () => {
           document.querySelectorAll(".search-miss").length === 0 &&
           [...document.querySelectorAll(".panel")].filter((p) => !p.hidden).length === 1,
       });
-    })()`));
-    check("search filters rows across pages and counts them in the rail",
-      search.searching && search.shown.includes("tab-dictation") && Number(search.count) > 0 && search.hotkeyRow && search.micRow,
-      JSON.stringify(search));
+    })()`)
+    );
+    check(
+      "search filters rows across pages and counts them in the rail",
+      search.searching &&
+        search.shown.includes("tab-dictation") &&
+        Number(search.count) > 0 &&
+        search.hotkeyRow &&
+        search.micRow,
+      JSON.stringify(search)
+    );
     check("Esc clears the search and restores the page", search.cleared, JSON.stringify(search));
 
     // 5. The update card carries the full release notes — the list the
@@ -1280,7 +1592,7 @@ app.whenReady().then(async () => {
     const cleared = await js(`document.getElementById("update-notes").hidden`);
     check("the notes clear when the update does", cleared === true, `hidden=${cleared}`);
 
-    await js(`activateTab("models"); true`);
+    await js(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
     // 6. The engine badge tracks the engine choice. Built-in vs
     //    OpenAI-compatible decides whether audio/words ever leave the machine,
     //    so the pill naming that consequence has to follow the radio in both
@@ -1316,17 +1628,10 @@ app.whenReady().then(async () => {
       );
       check(
         `the ${kind} engine badge follows the engine choice`,
-        badge.external.external &&
-          !badge.external.builtin &&
-          badge.builtin.builtin &&
-          !badge.builtin.external,
+        badge.external.external && !badge.external.builtin && badge.builtin.builtin && !badge.builtin.external,
         `external=${JSON.stringify(badge.external)} builtin=${JSON.stringify(badge.builtin)}`
       );
-      check(
-        `the ${kind} engine badge swaps inside a live region`,
-        badge.live === "polite",
-        `aria-live=${badge.live}`
-      );
+      check(`the ${kind} engine badge swaps inside a live region`, badge.live === "polite", `aria-live=${badge.live}`);
     }
 
     // 7. Both custom-model sections offer a way to find a compatible repo
@@ -1363,7 +1668,13 @@ app.whenReady().then(async () => {
       const body = String(url).includes("/tree/")
         ? ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"].map((p) => ({ type: "file", path: p, size: 1 }))
         : { sha: "c" };
-      return { ok: true, status: 200, async json() { return body; } };
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return body;
+        },
+      };
     };
     let refused;
     try {
@@ -1409,7 +1720,8 @@ app.whenReady().then(async () => {
     const sttDefault = registry.DEFAULT_STT_MODEL;
     const sttModel = downloadModels.stt.find((id) => id !== sttDefault);
     const cleanupModel = downloadModels.cleanup.find((id) => id !== registry.DEFAULT_CLEANUP_MODEL);
-    const startModelDownload = async (kind, modelId) => js(`(() => {
+    const startModelDownload = async (kind, modelId) =>
+      js(`(() => {
       const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
       select.value = ${JSON.stringify(modelId)};
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1435,7 +1747,9 @@ app.whenReady().then(async () => {
     );
 
     sttDownload.onProgress({
-      fraction: 0.42, received: 42, total: 100,
+      fraction: 0.42,
+      received: 42,
+      total: 100,
     });
     const switchedProgress = await js(`(() => {
       const select = document.getElementById("stt-builtin-model");
@@ -1481,16 +1795,18 @@ app.whenReady().then(async () => {
     })`).then(JSON.parse);
     check(
       "Settings keeps a wizard-owned download active after Already downloading",
-      duplicateAction === "Cancel" &&
-        duplicateState.button === "Cancel" &&
-        duplicateState.status === "Downloading…",
+      duplicateAction === "Cancel" && duplicateState.button === "Cancel" && duplicateState.status === "Downloading…",
       JSON.stringify({ duplicateAction, ...duplicateState })
     );
     wizardDownload.onProgress({
-      fraction: 0.73, received: 73, total: 100,
+      fraction: 0.73,
+      received: 73,
+      total: 100,
     });
     downloads.get(`stt:${sttModel}`).onProgress({
-      fraction: 0.58, received: 58, total: 100,
+      fraction: 0.58,
+      received: 58,
+      total: 100,
     });
     const wizardProgress = await js(`(() => {
       const select = document.getElementById("cleanup-builtin-model");
@@ -1516,7 +1832,8 @@ app.whenReady().then(async () => {
       "concurrent model progress remains isolated by kind and model",
       concurrentProgress.stt.startsWith("58%") &&
         concurrentProgress.cleanup.startsWith("73%") &&
-        concurrentProgress.sttWidth === "58%" && concurrentProgress.cleanupWidth === "73%",
+        concurrentProgress.sttWidth === "58%" &&
+        concurrentProgress.cleanupWidth === "73%",
       JSON.stringify(concurrentProgress)
     );
 
@@ -1534,31 +1851,30 @@ app.whenReady().then(async () => {
       JSON.stringify(completionAnnouncement)
     );
 
-    const failedModel = downloadModels.stt.find(
-      (id) => id !== sttDefault && id !== sttModel
-    );
+    const failedModel = downloadModels.stt.find((id) => id !== sttDefault && id !== sttModel);
     await startModelDownload("stt", failedModel);
     const failedDownload = await waitFor(
       () => downloads.get(`stt:${failedModel}`),
       "failed download did not reach the engine"
     );
-    failedDownload.reject(new Error("offline"));
+    failedDownload.reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for model.onnx: offline"));
     await sleep(150);
     const failedState = await js(`JSON.stringify({
       button: document.querySelector("#stt-model-manage button")?.textContent,
       status: document.querySelector("#stt-model-manage .status")?.textContent,
       announcement: document.getElementById("model-dl-announce").textContent,
     })`).then(JSON.parse);
+    // The raw transfer error is for the log; the row shows its code's
+    // translated text (error-text.js).
+    const failedText = require("../main/i18n").t("error.downloadUnreachable");
     check(
       "failed downloads retain an error and retry action",
       failedState.button === "Retry download" &&
-        failedState.status === "offline" &&
-        failedState.announcement.endsWith("offline"),
+        failedState.status === failedText &&
+        failedState.announcement.endsWith(failedText),
       JSON.stringify(failedState)
     );
-    const cancelModel = downloadModels.stt.find(
-      (id) => id !== sttDefault && id !== sttModel && id !== failedModel
-    );
+    const cancelModel = downloadModels.stt.find((id) => id !== sttDefault && id !== sttModel && id !== failedModel);
     await startModelDownload("stt", cancelModel);
     const cancelButton = await waitFor(
       () => js(`document.querySelector("#stt-model-manage button")?.textContent === "Cancel"`),
@@ -1581,7 +1897,8 @@ app.whenReady().then(async () => {
     );
 
     engines.remove = async () => {
-      throw new Error("model files are busy");
+      // A refusal written for the user (engines/index.js), so the row shows its text.
+      throw inUseError();
     };
     await js(`window.confirmDialog = async () => true; true`);
     await js(`(() => {
@@ -1595,7 +1912,7 @@ app.whenReady().then(async () => {
     );
     await js(`document.querySelector("#stt-model-manage button").click()`);
     const removalFailure = await waitFor(
-      () => js(`document.querySelector("#stt-model-manage .status")?.textContent === "model files are busy"`),
+      () => js(`document.querySelector("#stt-model-manage .status")?.textContent === ${JSON.stringify(IN_USE_TEXT)}`),
       "failed model removal did not appear in the row"
     );
     const removalAnnouncement = await js(`JSON.stringify({
@@ -1606,7 +1923,7 @@ app.whenReady().then(async () => {
       "failed model removals appear in the persistent live region",
       removalFailure === true &&
         removalAnnouncement.live === "polite" &&
-        removalAnnouncement.text.endsWith("model files are busy"),
+        removalAnnouncement.text.endsWith(IN_USE_TEXT),
       JSON.stringify(removalAnnouncement)
     );
 
@@ -1620,14 +1937,17 @@ app.whenReady().then(async () => {
       const busyRemove = engines.remove;
       const cleanupModel = registry.DEFAULT_CLEANUP_MODEL;
       installedModels.add(`cleanup:${cleanupModel}`);
-      engines.remove = async (kind, modelId) => { installedModels.delete(`${kind}:${modelId}`); };
+      engines.remove = async (kind, modelId) => {
+        installedModels.delete(`${kind}:${modelId}`);
+      };
       // The cleanup model row only shows with cleanup on and the built-in
       // engine picked; put the form back afterwards.
       const formBefore = await js(`JSON.stringify({
         enabled: document.getElementById("cleanup-enabled").checked,
         engine: document.querySelector('input[name="cleanup-engine"]:checked').value,
       })`).then(JSON.parse);
-      const setCleanupForm = ({ enabled, engine }) => js(`(() => {
+      const setCleanupForm = ({ enabled, engine }) =>
+        js(`(() => {
         const box = document.getElementById("cleanup-enabled");
         if (box.checked !== ${enabled}) box.click();
         const radio = document.querySelector('input[name="cleanup-engine"][value=${JSON.stringify(engine)}]');
@@ -1679,7 +1999,8 @@ app.whenReady().then(async () => {
       );
       await realClick("dialog.confirm-dialog .row button:last-child");
       const removed = await waitFor(
-        () => js(`!document.querySelector("dialog.confirm-dialog") &&
+        () =>
+          js(`!document.querySelector("dialog.confirm-dialog") &&
           document.querySelector("#cleanup-model-manage .status")?.textContent === "Not downloaded"`),
         "confirming did not remove the model"
       );
@@ -1725,7 +2046,9 @@ app.whenReady().then(async () => {
     });
     const reflected = await waitFor(
       () =>
-        js(`(() => {
+        js(`(async () => {
+          const { collect } = await import("./settings.js");
+          const { baseline } = await import("./settings/state.js");
           const mode = document.querySelector('input[name="output-mode"]:checked')?.value;
           const remind = document.getElementById("updates-remind").checked;
           return mode === "clipboard" && !remind
@@ -1764,13 +2087,15 @@ app.whenReady().then(async () => {
     // 8. A fresh profile preselects the default cleanup model in both windows.
     const cleanupDefault = registry.getModel("cleanup", registry.DEFAULT_CLEANUP_MODEL);
     const readCleanupPick = (wc) =>
-      wc.executeJavaScript(
-        `JSON.stringify({
+      wc
+        .executeJavaScript(
+          `JSON.stringify({
           value: document.getElementById("cleanup-builtin-model").value,
           first: document.getElementById("cleanup-builtin-model").options[0]?.value,
         })`,
-        true
-      ).then(JSON.parse);
+          true
+        )
+        .then(JSON.parse);
     const settingsPick = await readCleanupPick(win.webContents);
     // The premise of the preselect checks: were the default the first catalog
     // entry, a lost `select.value = …` would pass them silently.
@@ -1798,7 +2123,8 @@ app.whenReady().then(async () => {
     const wizardReflected = await waitFor(
       () =>
         wizardForDefaults.webContents.executeJavaScript(
-          `(() => {
+          `(async () => {
+            const { collect, baseline } = await import("./wizard.js");
             const mode = document.querySelector('input[name="output-mode"]:checked')?.value;
             return mode === "paste-copy"
               ? JSON.stringify({
@@ -1842,11 +2168,17 @@ app.whenReady().then(async () => {
     // persists (check 16). The Saves from here on test other fields, so the
     // models they select — the form's, and the defaults a custom-model removal
     // falls back to — count as downloaded.
-    const selectedModels = JSON.parse(await js(`JSON.stringify([
+    const selectedModels = JSON.parse(
+      await js(`JSON.stringify([
       "stt:" + document.getElementById("stt-builtin-model").value,
       "cleanup:" + document.getElementById("cleanup-builtin-model").value,
-    ])`));
-    for (const key of [...selectedModels, `stt:${registry.DEFAULT_STT_MODEL}`, `cleanup:${registry.DEFAULT_CLEANUP_MODEL}`]) {
+    ])`)
+    );
+    for (const key of [
+      ...selectedModels,
+      `stt:${registry.DEFAULT_STT_MODEL}`,
+      `cleanup:${registry.DEFAULT_CLEANUP_MODEL}`,
+    ]) {
       installedModels.add(key);
     }
 
@@ -1856,7 +2188,7 @@ app.whenReady().then(async () => {
     await js(`(() => {
       document.getElementById("max-seconds").value = "-5";
       document.getElementById("idle-unload").value = "9999";
-      (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
+      import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
     })()`);
     const savedLimits = await waitFor(() => {
       const saved = settings.get();
@@ -1869,7 +2201,8 @@ app.whenReady().then(async () => {
       `max=${savedLimits.audio.maxRecordingSeconds} idle=${savedLimits.engines.idleUnloadMinutes}`
     );
     const shownLimits = await waitFor(
-      () => js(`(() => {
+      () =>
+        js(`(() => {
         const status = document.getElementById("save-status").textContent;
         return status.startsWith("Saved —") && JSON.stringify({
           status,
@@ -1892,14 +2225,17 @@ app.whenReady().then(async () => {
     // "Deliver as one line" (#68): the switch is what Save sends — read
     // through the page's own collect(), so the window stays open for the
     // checks after this one.
-    const singleLineSent = JSON.parse(await js(`(() => {
+    const singleLineSent = JSON.parse(
+      await js(`(async () => {
+      const { collect } = await import("./settings.js");
       const box = document.getElementById("output-single-line");
       const before = box.checked;
       box.checked = !before;
       const sent = collect().output.singleLine;
       box.checked = before;
       return JSON.stringify({ before, sent });
-    })()`));
+    })()`)
+    );
     check(
       "Deliver as one line is sent from its switch",
       singleLineSent.sent === !singleLineSent.before,
@@ -1953,7 +2289,7 @@ app.whenReady().then(async () => {
     win.webContents.reload();
     await waitForLoad(win.webContents);
     await sleep(1200);
-    await js(`activateTab("models"); true`);
+    await js(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
 
     // A failed delete of the installed, selected custom STT model. The delete
     // is held open first, to see the row while the removal is in flight.
@@ -1961,7 +2297,7 @@ app.whenReady().then(async () => {
     const removalHeld = new Promise((resolve) => (releaseRemoval = resolve));
     engines.remove = async () => {
       await removalHeld;
-      throw new Error("custom model files are busy");
+      throw inUseError();
     };
     await js(`window.confirms = []; window.confirmDialog = async (m) => (window.confirms.push(m), true); true`);
     if (!(await clickRowButton("stt", "Remove"))) throw new Error("custom STT row has no Remove");
@@ -1975,14 +2311,12 @@ app.whenReady().then(async () => {
     })`).then(JSON.parse);
     check(
       "an in-flight model removal shows Removing… and disables the row's buttons",
-      inFlight.status === "Removing…" &&
-        inFlight.disabled.length > 0 &&
-        inFlight.disabled.every(Boolean),
+      inFlight.status === "Removing…" && inFlight.disabled.length > 0 && inFlight.disabled.every(Boolean),
       JSON.stringify(inFlight)
     );
     releaseRemoval();
     await waitFor(
-      () => rowState("stt").then((r) => r.status === "custom model files are busy"),
+      () => rowState("stt").then((r) => r.status === IN_USE_TEXT),
       "failed custom removal did not appear in the STT row"
     );
     const sttFailure = await rowState("stt");
@@ -1995,7 +2329,7 @@ app.whenReady().then(async () => {
       throw new Error("uninstalled custom row has no Remove from list");
     }
     await waitFor(
-      () => rowState("cleanup").then((r) => r.status === "custom model files are busy"),
+      () => rowState("cleanup").then((r) => r.status === IN_USE_TEXT),
       "failed Remove from list did not appear in the cleanup row"
     );
     const listedFailure = await rowState("cleanup");
@@ -2012,13 +2346,196 @@ app.whenReady().then(async () => {
       "failed custom model removals show the error and keep the entry",
       sttFailure.select === customStt.id &&
         sttFailure.enabled === true &&
-        sttFailure.announcement.endsWith("custom model files are busy") &&
+        sttFailure.announcement.endsWith(IN_USE_TEXT) &&
         listedFailure.select === customListed.id &&
-        listedFailure.announcement.endsWith("custom model files are busy") &&
+        listedFailure.announcement.endsWith(IN_USE_TEXT) &&
         [customStt.id, customCleanup.id, customListed.id].every((id) => definitionIds().includes(id)) &&
         settings.get().stt.builtin.model === customStt.id,
       JSON.stringify({ sttFailure, listedFailure, definitions: definitionIds() })
     );
+
+    // M5 (epic #427): a removal whose call itself fails (the handler throws
+    // past wrap(), or the IPC guard refuses it) must not leave the row on
+    // "Removing…" with its buttons disabled. A rejected call's own text
+    // (Electron's "Error invoking remote method …" around the handler's raw
+    // error) never reaches the page: each says so in the generic words.
+    {
+      const GENERIC = "Something went wrong. Open the error log from Settings for details.";
+      const RAW = /Error invoking remote method|fell over/;
+      const realRemove = invokeHandlers.get("models:remove-custom");
+      ipcMain.removeHandler("models:remove-custom");
+      registerHandler("models:remove-custom", () => {
+        throw new Error("bridge fell over");
+      });
+      try {
+        await clickRowButton("stt", "Remove");
+        const rejected = await waitFor(
+          () =>
+            js(`(() => {
+            const status = document.querySelector("#stt-model-manage .status")?.textContent || "";
+            const buttons = [...document.querySelectorAll("#stt-model-manage button")];
+            return status.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({ status, enabled: buttons.every((b) => !b.disabled) });
+          })()`),
+          "a rejected removal left the row stuck"
+        )
+          .then(JSON.parse)
+          .catch(async (err) => ({
+            error: err.message,
+            status: await js(`document.querySelector("#stt-model-manage .status")?.textContent`),
+          }));
+        check(
+          "a removal whose call rejects restores the row and says it failed, without the raw rejection",
+          rejected.enabled === true && !RAW.test(rejected.status),
+          JSON.stringify(rejected)
+        );
+      } finally {
+        ipcMain.removeHandler("models:remove-custom");
+        registerHandler("models:remove-custom", realRemove);
+      }
+      // The same for a connection test: never "Testing…" for good.
+      const realTest = invokeHandlers.get("stt:test");
+      ipcMain.removeHandler("stt:test");
+      registerHandler("stt:test", () => {
+        throw new Error("test bridge fell over");
+      });
+      try {
+        await js(`document.getElementById("stt-test").click(); true`);
+        const tested = await waitFor(
+          () =>
+            js(`(() => {
+            const el = document.getElementById("stt-test-result");
+            return el.textContent.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({
+              text: el.textContent, className: el.className, enabled: !document.getElementById("stt-test").disabled,
+            });
+          })()`),
+          "a rejected connection test stayed on Testing…"
+        )
+          .then(JSON.parse)
+          .catch(async (err) => ({
+            error: err.message,
+            text: await js(`document.getElementById("stt-test-result").textContent`),
+          }));
+        check(
+          "a connection test whose call rejects says it failed, without the raw rejection, and re-enables the button",
+          tested.className === "status err" && tested.enabled === true && !RAW.test(tested.text),
+          JSON.stringify(tested)
+        );
+      } finally {
+        ipcMain.removeHandler("stt:test");
+        registerHandler("stt:test", realTest);
+      }
+      // M5 (cont.): Clear history, Commands… and the auto-paste Fix each say
+      // when their call itself fails, and leave their button usable.
+      const failing = async (channel, run) => {
+        const real = invokeHandlers.get(channel);
+        ipcMain.removeHandler(channel);
+        registerHandler(channel, () => {
+          throw new Error(`${channel} fell over`);
+        });
+        try {
+          return await run();
+        } finally {
+          ipcMain.removeHandler(channel);
+          // palette:open is installed later, by palette-smoke.
+          if (real) registerHandler(channel, real);
+        }
+      };
+      const shown = (selector) =>
+        js(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        return !el.hidden && el.textContent.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({ text: el.textContent, className: el.className });
+      })()`);
+      const cleared = await failing("history:clear", async () => {
+        await js(`window.confirmDialog = async () => true; document.getElementById("history-clear").click(); true`);
+        return waitFor(() => shown("#history-clear-status"), "a rejected Clear history said nothing")
+          .then(JSON.parse)
+          .catch((err) => ({ error: err.message }));
+      });
+      check(
+        "a Clear history whose call rejects says it failed, without the raw rejection",
+        !cleared.error && !RAW.test(cleared.text),
+        JSON.stringify(cleared)
+      );
+      const opened = await failing("palette:open", async () => {
+        await js(`document.getElementById("commands").click(); true`);
+        return waitFor(() => shown("#commands-status"), "a rejected Commands… said nothing")
+          .then(JSON.parse)
+          .catch((err) => ({ error: err.message }));
+      });
+      check(
+        "a Commands… whose call rejects says it failed, without the raw rejection",
+        !opened.error && !RAW.test(opened.text),
+        JSON.stringify(opened)
+      );
+      const fixed = await failing("permissions:accessibility-fix", async () => {
+        await js(`document.getElementById("accessibility-fix").click(); true`);
+        return waitFor(
+          () =>
+            js(`(() => {
+            const text = document.getElementById("accessibility-status").textContent;
+            return text.includes(${JSON.stringify(GENERIC)}) && JSON.stringify({
+              text, className: document.getElementById("accessibility-status").className,
+              enabled: !document.getElementById("accessibility-fix").disabled,
+            });
+          })()`),
+          "a rejected auto-paste Fix said nothing"
+        )
+          .then(JSON.parse)
+          .catch((err) => ({ error: err.message }));
+      });
+      check(
+        "an auto-paste Fix whose call rejects says it failed, without the raw rejection, and re-enables the button",
+        fixed.className === "status err" && fixed.enabled === true && !RAW.test(fixed.text),
+        JSON.stringify(fixed)
+      );
+      // The error log and a History search, each rejected. (A rejected save
+      // is checked with the refused one, in a window of its own.)
+      const logFailed = await failing("logs:open", async () => {
+        await js(`document.getElementById("open-logs").click(); true`);
+        return waitFor(() => shown("#open-logs-result"), "a rejected Open log said nothing")
+          .then(JSON.parse)
+          .catch((err) => ({ error: err.message }));
+      });
+      check(
+        "an Open log whose call rejects says it failed, without the raw rejection",
+        !logFailed.error && !RAW.test(logFailed.text),
+        JSON.stringify(logFailed)
+      );
+      const searchFailed = await failing("history:search", async () => {
+        await js(`(() => {
+          const field = document.getElementById("history-search");
+          field.value = "rejected search";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          return true;
+        })()`);
+        return waitFor(
+          () => js(`document.getElementById("tab-activity").textContent.includes(${JSON.stringify(GENERIC)})`),
+          "a rejected History search said nothing"
+        ).catch((err) => ({ error: err.message }));
+      });
+      await js(`(() => {
+        const field = document.getElementById("history-search");
+        field.value = "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+      check(
+        "a History search whose call rejects says it failed in the generic words",
+        searchFailed === true,
+        JSON.stringify(searchFailed)
+      );
+      // Nothing anywhere on the page carries a raw rejection: its text, the
+      // values of its fields, or a title or label.
+      const leaked = await js(`(() => {
+        const texts = [document.body.textContent];
+        for (const el of document.querySelectorAll("input, textarea")) texts.push(el.value);
+        for (const el of document.querySelectorAll("[title], [aria-label]")) {
+          texts.push(el.getAttribute("title") || "", el.getAttribute("aria-label") || "");
+        }
+        return texts.filter((text) => ${RAW}.test(text)).map((text) => text.slice(0, 200));
+      })()`);
+      check("no rejected call's raw text reaches the Settings page", leaked.length === 0, JSON.stringify(leaked));
+    }
 
     // The retry succeeds once the files can be deleted.
     const removed = [];
@@ -2027,7 +2544,10 @@ app.whenReady().then(async () => {
     };
     await clickRowButton("cleanup", "Remove from list");
     await waitFor(
-      () => js(`![...document.getElementById("cleanup-builtin-model").options].some((o) => o.value === ${JSON.stringify(customListed.id)})`),
+      () =>
+        js(
+          `![...document.getElementById("cleanup-builtin-model").options].some((o) => o.value === ${JSON.stringify(customListed.id)})`
+        ),
       "Remove from list retry did not drop the entry"
     );
     // Removing the selected custom models: each select must land on the
@@ -2036,7 +2556,8 @@ app.whenReady().then(async () => {
     await clickRowButton("cleanup", "Remove");
     await clickRowButton("stt", "Remove");
     await waitFor(
-      () => js(`![...document.querySelectorAll("#stt-builtin-model option, #cleanup-builtin-model option")]
+      () =>
+        js(`![...document.querySelectorAll("#stt-builtin-model option, #cleanup-builtin-model option")]
         .some((o) => o.value === ${JSON.stringify(customStt.id)} || o.value === ${JSON.stringify(customCleanup.id)})`),
       "custom models were not removed from the selects"
     );
@@ -2059,7 +2580,9 @@ app.whenReady().then(async () => {
       rendererSaves++;
       return saveSettings(next);
     };
-    await js(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+    await js(
+      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+    );
     await waitFor(() => rendererSaves > 0, "Save after removing custom models did not reach main");
     settings.save = saveSettings;
     const persisted = {
@@ -2075,13 +2598,77 @@ app.whenReady().then(async () => {
       JSON.stringify(persisted)
     );
 
+    // API key fields through live apply: a saved key shows as set, a typed
+    // one is applied and leaves the field, Remove clears it.
+    const liveSave = async (label, action) => {
+      const before = rendererSaves;
+      settings.save = (next) => {
+        rendererSaves++;
+        return saveSettings(next);
+      };
+      try {
+        await js(action);
+        await waitFor(() => rendererSaves > before, `${label} did not reach main`);
+        await waitFor(() => js(`import("./settings.js").then((m) => !m.saveInFlight())`), `${label} did not finish`);
+      } finally {
+        settings.save = saveSettings;
+      }
+    };
+    const keyUi = () =>
+      js(`JSON.stringify({
+      value: document.getElementById("stt-key").value,
+      placeholder: document.getElementById("stt-key").placeholder,
+      removeShown: !document.getElementById("stt-key-saved").hidden,
+      status: document.getElementById("save-status").textContent,
+    })`).then(JSON.parse);
+    const withSavedKey = { ...settings.get(), stt: { ...settings.get().stt, apiKey: "sk-smoke-saved" } };
+    await settings.sealKeys(withSavedKey);
+    settings.save(withSavedKey);
+    await js(`(async () => {
+      const { resetKeyFields } = await import("./settings.js");
+      const { setKeys, setKeyStorage } = await import("./settings/state.js");
+      const d = await earheart.invoke("settings:get");
+      setKeys(d.keys);
+      setKeyStorage(d.keyStorage);
+      resetKeyFields();
+      return true;
+    })()`);
+    const shownSaved = await keyUi();
+    check(
+      "a saved key shows as set, with an empty field and a Remove button",
+      shownSaved.value === "" && shownSaved.placeholder !== "" && shownSaved.removeShown,
+      JSON.stringify(shownSaved)
+    );
+    await liveSave(
+      "applying a typed key",
+      `(() => {
+      const field = document.getElementById("stt-key");
+      field.value = "sk-smoke-typed";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`
+    );
+    const afterTyped = await keyUi();
+    check(
+      "a typed key is applied to main and the field empties",
+      settings.get().stt.apiKey === "sk-smoke-typed" && afterTyped.value === "" && afterTyped.removeShown,
+      JSON.stringify(afterTyped)
+    );
+    await liveSave("applying Remove", `document.getElementById("stt-key-remove").click(); true`);
+    const afterRemoveSave = await keyUi();
+    check(
+      "choosing Remove is applied and clears the stored key",
+      settings.get().stt.apiKey === "" && !afterRemoveSave.removeShown && afterRemoveSave.placeholder === "",
+      JSON.stringify(afterRemoveSave)
+    );
+
     // 14. A microphone chosen while permission or enumeration is pending
     // survives completion and is what Save writes to disk. Each case reopens
     // Settings on a saved device, holds the real loadMicrophones() at one
     // await, makes the choice through the real <select>, then releases.
     // Runs last: each case opens its own window, and the cases rewrite the
     // profile's microphone.
-    windows.closeSettings();
+    discardAndCloseSettings();
     await waitFor(() => win.isDestroyed(), "settings window did not close");
     const SAVED_MIC = "saved-usb-mic";
     const ALT_MIC = "desk-mic";
@@ -2100,8 +2687,9 @@ app.whenReady().then(async () => {
       try {
         // Keep the saved option the form restored, and hold the media
         // promises when the real control first receives focus.
-        const seeded = await run(`(() => {
-          activateTab("sound");
+        const seeded = await run(`(async () => {
+          const page = await import("./settings.js");
+          page.activateTab("sound");
           const select = document.getElementById("mic-device");
           if (${seedAlt}) {
             const alt = document.createElement("option");
@@ -2121,12 +2709,12 @@ app.whenReady().then(async () => {
             probe.calls.push("enumerateDevices");
             return ${JSON.stringify(hold)} === "enumerate" ? held("enumerate").then(() => devices) : Promise.resolve(devices);
           };
-          const load = loadMicrophones;
-          loadMicrophones = () => load().then(
+          select.focus();
+          // The first focus started the discovery; settle the probe with it.
+          page.micDiscovery.then(
             () => { probe.done = true; },
             (err) => { probe.error = String(err); probe.done = true; }
           );
-          select.focus();
           return select.value;
         })()`);
         const heldCall = hold === "permission" ? "getUserMedia" : "enumerateDevices";
@@ -2153,14 +2741,17 @@ app.whenReady().then(async () => {
           })()`);
         }
         if (hold === "permission") {
-          await run(reject
-            ? `window.__micProbe.permission.reject(new DOMException("denied", "NotAllowedError"))`
-            : `window.__micProbe.permission.resolve()`);
+          await run(
+            reject
+              ? `window.__micProbe.permission.reject(new DOMException("denied", "NotAllowedError"))`
+              : `window.__micProbe.permission.resolve()`
+          );
         } else if (hold === "enumerate") {
           await run(`window.__micProbe.enumerate.resolve()`);
         }
         await waitFor(() => run(`window.__micProbe.done`), "loader did not settle");
-        const state = JSON.parse(await run(`(() => {
+        const state = JSON.parse(
+          await run(`(() => {
           const select = document.getElementById("mic-device");
           const label = (id) => select.querySelector('option[value="' + CSS.escape(id) + '"]')?.textContent ?? null;
           const result = JSON.stringify({
@@ -2179,9 +2770,12 @@ app.whenReady().then(async () => {
           delete navigator.mediaDevices.getUserMedia;
           delete navigator.mediaDevices.enumerateDevices;
           return result;
-        })()`));
+        })()`)
+        );
         if (save) {
-          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
+          await run(
+            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
+          );
           await savedThenClose(raceWin, "Save never reported Saved");
           const savedAudio = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8")).audio;
           state.persisted = savedAudio.deviceId;
@@ -2190,7 +2784,7 @@ app.whenReady().then(async () => {
         return state;
       } finally {
         if (!raceWin.isDestroyed()) {
-          windows.closeSettings();
+          discardAndCloseSettings();
           await waitFor(() => raceWin.isDestroyed(), "settings window did not close");
         }
       }
@@ -2259,9 +2853,11 @@ app.whenReady().then(async () => {
     // with Close once Save says "Saved") and holds the fake engine's transfer
     // open.
     const savedJson = () => JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8"));
-    const notInstalled = (kind) => registry.listModels(kind)
-      .map((m) => m.id)
-      .find((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
+    const notInstalled = (kind) =>
+      registry
+        .listModels(kind)
+        .map((m) => m.id)
+        .find((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
     const saveSttModel = notInstalled("stt");
     const saveCleanupModel = notInstalled("cleanup");
     // The wizard checks after this block read the saved models; put back the
@@ -2278,19 +2874,21 @@ app.whenReady().then(async () => {
       await waitForLoad(saveWin.webContents);
       await sleep(1200);
       const run = (code) => saveWin.webContents.executeJavaScript(code, true);
-      const select = (kind, modelId) => run(`(() => {
+      const select = (kind, modelId) =>
+        run(`(() => {
         const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
         select.value = ${JSON.stringify(modelId)};
         select.dispatchEvent(new Event("change", { bubbles: true }));
       })()`);
-      const state = (kind) => run(`JSON.stringify({
+      const state = (kind) =>
+        run(`import("./settings.js").then((m) => JSON.stringify({
         save: document.getElementById("save-status").textContent,
         saveClass: document.getElementById("save-status").className,
-        saveDisabled: saving,
+        saveDisabled: m.saveInFlight(),
         row: document.querySelector(${JSON.stringify(`#${kind}-model-manage .status`)})?.textContent,
         width: document.querySelector(${JSON.stringify(`#${kind}-model-manage .dl-fill`)})?.style.width,
         buttons: [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})].map((b) => b.textContent),
-      })`).then(JSON.parse);
+      }))`).then(JSON.parse);
       return { saveWin, run, select, state };
     }
     try {
@@ -2303,11 +2901,11 @@ app.whenReady().then(async () => {
         const callsBefore = downloadCalls.length;
         const savesBefore = saveCount;
         const previous = savedJson().stt.builtin.model;
-        await run(`activateTab("models"); true`);
+        await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         await select("stt", saveSttModel);
         await waitFor(() => downloadCalls.length > callsBefore, "choosing a missing model did not start its download");
         downloads.get(`stt:${saveSttModel}`).onProgress({ fraction: 0.42, received: 42, total: 100 });
-        await run(`(lastSent = null, requestSave()); true`);
+        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
         const during = await waitFor(
           () => state("stt").then((s) => s.width === "42%" && !s.saveDisabled && s),
           "the switch download never showed progress"
@@ -2315,12 +2913,18 @@ app.whenReady().then(async () => {
         check(
           "choosing a missing model downloads it without a Download click, keeping the current one meanwhile",
           downloadCalls.slice(callsBefore).join() === `stt:${saveSttModel}` &&
-            saveCount > savesBefore && savedJson().stt.builtin.model === previous,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), saves: saveCount - savesBefore, model: savedJson().stt.builtin.model })
+            saveCount > savesBefore &&
+            savedJson().stt.builtin.model === previous,
+          JSON.stringify({
+            calls: downloadCalls.slice(callsBefore),
+            saves: saveCount - savesBefore,
+            model: savedJson().stt.builtin.model,
+          })
         );
         check(
           "the switch download shows its progress and says it switches when done",
-          during.row.startsWith("42%") && during.buttons.includes("Cancel") &&
+          during.row.startsWith("42%") &&
+            during.buttons.includes("Cancel") &&
             /^Downloading .+ switches when it's done\.$/.test(during.save),
           JSON.stringify(during)
         );
@@ -2336,41 +2940,58 @@ app.whenReady().then(async () => {
       // Failure, cancel, then a Download already running when the model is chosen.
       {
         const { saveWin, run, select, state } = await openSaveWindow();
-        await run(`activateTab("models"); true`);
+        await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const savedCleanup = savedJson().cleanup.builtin.model;
         await select("cleanup", saveCleanupModel);
+        // The raw transfer error is for the log; the form shows its code's
+        // translated text (error-text.js).
+        const checksumError = require("../main/i18n").t("error.downloadChecksum");
         let callsBefore = downloadCalls.length - 1;
-        await waitFor(() => downloadCalls.slice(callsBefore).includes(`cleanup:${saveCleanupModel}`), "choosing the cleanup model did not start its download");
-        downloads.get(`cleanup:${saveCleanupModel}`).reject(new Error("checksum mismatch"));
+        await waitFor(
+          () => downloadCalls.slice(callsBefore).includes(`cleanup:${saveCleanupModel}`),
+          "choosing the cleanup model did not start its download"
+        );
+        downloads
+          .get(`cleanup:${saveCleanupModel}`)
+          .reject(downloadError("DOWNLOAD_CHECKSUM", "Checksum mismatch for model.gguf"));
         const failed = await waitFor(
-          () => state("cleanup").then((s) => /checksum mismatch/.test(s.save) && !s.buttons.includes("Cancel") && s),
+          () => state("cleanup").then((s) => s.save.includes(checksumError) && !s.buttons.includes("Cancel") && s),
           "a failed switch download never said so"
         );
         check(
-          "a failed switch download shows the error and keeps the previous model",
-          /Still using the previous model/.test(failed.save) && failed.saveClass.includes("err") &&
-            !saveWin.isDestroyed() && savedJson().cleanup.builtin.model === savedCleanup &&
-            failed.row === "checksum mismatch" && failed.buttons.includes("Retry download"),
+          "a failed switch download shows the translated error and keeps the previous model",
+          failed.save.includes(checksumError) &&
+            /Still using the previous model/.test(failed.save) &&
+            failed.saveClass.includes("err") &&
+            !failed.saveDisabled &&
+            !saveWin.isDestroyed() &&
+            savedJson().cleanup.builtin.model === savedCleanup &&
+            failed.row === checksumError &&
+            failed.buttons.includes("Retry download"),
           JSON.stringify(failed)
         );
 
         // An unrelated save keeps holding the failed model back without
         // starting its download again; the row's Retry does.
         callsBefore = downloadCalls.length;
-        await run(`(lastSent = null, requestSave()); true`);
+        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
         await sleep(300);
         check(
           "an unrelated save does not restart a failed switch download",
           downloadCalls.length === callsBefore && savedJson().cleanup.builtin.model === savedCleanup,
           JSON.stringify(downloadCalls.slice(callsBefore))
         );
-        await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Retry download").click(); true`);
+        await run(
+          `[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Retry download").click(); true`
+        );
         await waitFor(() => downloadCalls.length > callsBefore, "Retry download did not restart the download");
         await waitFor(
           () => state("cleanup").then((s) => s.buttons.includes("Cancel")),
           "the retried download did not offer Cancel"
         );
-        await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Cancel").click(); true`);
+        await run(
+          `[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Cancel").click(); true`
+        );
         const cancelled = await waitFor(
           () => state("cleanup").then((s) => s.row === "Cancelled" && !s.buttons.includes("Cancel") && s),
           "a cancelled retry never said so"
@@ -2382,17 +3003,26 @@ app.whenReady().then(async () => {
         );
 
         callsBefore = downloadCalls.length;
-        await run(`[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Download").click(); true`);
+        await run(
+          `[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Download").click(); true`
+        );
         await waitFor(() => downloadCalls.length > callsBefore, "Download did not start");
-        await run(`(lastSent = null, requestSave()); true`);
+        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
         await sleep(150);
-        const joined = { calls: downloadCalls.slice(callsBefore), open: !saveWin.isDestroyed(), model: savedJson().cleanup.builtin.model };
+        const joined = {
+          calls: downloadCalls.slice(callsBefore),
+          open: !saveWin.isDestroyed(),
+          model: savedJson().cleanup.builtin.model,
+        };
         downloads.get(`cleanup:${saveCleanupModel}`).resolve();
         await savedThenClose(saveWin, "the model never switched after the running download finished");
         check(
           "a save during a running Download joins it instead of starting another",
-          joined.calls.length === 1 && joined.open && joined.model === savedCleanup &&
-            downloadCalls.slice(callsBefore).length === 1 && savedJson().cleanup.builtin.model === saveCleanupModel,
+          joined.calls.length === 1 &&
+            joined.open &&
+            joined.model === savedCleanup &&
+            downloadCalls.slice(callsBefore).length === 1 &&
+            savedJson().cleanup.builtin.model === saveCleanupModel,
           JSON.stringify(joined)
         );
       }
@@ -2400,30 +3030,45 @@ app.whenReady().then(async () => {
       // Two missing models: both download, each switches when its own lands,
       // and a failed one keeps its predecessor while the other switches.
       {
-        const missingModels = (kind) => registry.listModels(kind)
-          .map((m) => m.id)
-          .filter((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
+        const missingModels = (kind) =>
+          registry
+            .listModels(kind)
+            .map((m) => m.id)
+            .filter((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
         const [sttTwo] = missingModels("stt");
         const [cleanupFirst] = missingModels("cleanup");
         const { saveWin, run, select, state } = await openSaveWindow();
-        await run(`activateTab("models"); true`);
+        await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const before = savedJson();
         const callsBefore = downloadCalls.length;
         await select("stt", sttTwo);
         await select("cleanup", cleanupFirst);
         await waitFor(
-          () => downloadCalls.slice(callsBefore).includes(`stt:${sttTwo}`) && downloadCalls.slice(callsBefore).includes(`cleanup:${cleanupFirst}`),
+          () =>
+            downloadCalls.slice(callsBefore).includes(`stt:${sttTwo}`) &&
+            downloadCalls.slice(callsBefore).includes(`cleanup:${cleanupFirst}`),
           "choosing two missing models did not download both"
         );
-        downloads.get(`cleanup:${cleanupFirst}`).reject(new Error("offline"));
-        await waitFor(() => state("cleanup").then((s) => /offline/.test(s.save)), "the failed cleanup download never said so");
+        downloads
+          .get(`cleanup:${cleanupFirst}`)
+          .reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for model.gguf: offline"));
+        const unreachable = require("../main/i18n").t("error.downloadUnreachable");
+        await waitFor(
+          () => state("cleanup").then((s) => s.save.includes(unreachable)),
+          "the failed cleanup download never said so"
+        );
         downloads.get(`stt:${sttTwo}`).resolve();
         await waitFor(() => savedJson().stt.builtin.model === sttTwo, "speech never switched after its download");
         check(
           "each missing model switches on its own download, and a failed one keeps its predecessor",
-          savedJson().stt.builtin.model === sttTwo && savedJson().cleanup.builtin.model === before.cleanup.builtin.model &&
+          savedJson().stt.builtin.model === sttTwo &&
+            savedJson().cleanup.builtin.model === before.cleanup.builtin.model &&
             downloadCalls.slice(callsBefore).filter((c) => c === `stt:${sttTwo}`).length === 1,
-          JSON.stringify({ calls: downloadCalls.slice(callsBefore), stt: savedJson().stt.builtin.model, cleanup: savedJson().cleanup.builtin.model })
+          JSON.stringify({
+            calls: downloadCalls.slice(callsBefore),
+            stt: savedJson().stt.builtin.model,
+            cleanup: savedJson().cleanup.builtin.model,
+          })
         );
         await clickClose(saveWin);
       }
@@ -2462,7 +3107,11 @@ app.whenReady().then(async () => {
           document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
         })()`);
         await sleep(500);
-        check("a click or key that edits nothing saves nothing", saveCount === savesBefore + 1, JSON.stringify({ saves: saveCount - savesBefore }));
+        check(
+          "a click or key that edits nothing saves nothing",
+          saveCount === savesBefore + 1,
+          JSON.stringify({ saves: saveCount - savesBefore })
+        );
         await run(`(() => {
           const field = document.getElementById("pause-hotkey");
           field.click();
@@ -2475,7 +3124,11 @@ app.whenReady().then(async () => {
           () => /F9$/.test(savedJson().pauseHotkey || "") && run(`document.getElementById("pause-hotkey").value`),
           "a captured hotkey was not applied"
         );
-        check("capturing a hotkey applies it without a Save", /\+Shift\+F9$/.test(captured) && !/CommandOrControl/.test(captured), JSON.stringify(captured));
+        check(
+          "capturing a hotkey applies it without a Save",
+          /\+Shift\+F9$/.test(captured) && !/CommandOrControl/.test(captured),
+          JSON.stringify(captured)
+        );
         // A typed edit waits on its pause; closing first still sends it.
         await run(`(() => {
           const field = document.getElementById("max-seconds");
@@ -2485,16 +3138,26 @@ app.whenReady().then(async () => {
         const typed = Number(await run(`document.getElementById("max-seconds").value`));
         await sleep(50);
         await clickClose(saveWin);
-        await waitFor(() => savedJson().audio.maxRecordingSeconds === typed, "closing lost a typed change waiting on its pause", 300);
-        check("closing the window sends a typed change still waiting on its pause",
-          savedJson().audio.maxRecordingSeconds === typed, JSON.stringify({ typed, saved: savedJson().audio.maxRecordingSeconds }));
+        await waitFor(
+          () => savedJson().audio.maxRecordingSeconds === typed,
+          "closing lost a typed change waiting on its pause",
+          300
+        );
+        check(
+          "closing the window sends a typed change still waiting on its pause",
+          savedJson().audio.maxRecordingSeconds === typed,
+          JSON.stringify({ typed, saved: savedJson().audio.maxRecordingSeconds })
+        );
         const after = settings.get();
         settings.save({ ...after, pauseHotkey: "" });
       }
 
-      // Hold the first settings:save in main and answer saves in arrival
-      // order, as main does (commitSettings is synchronous), so a check can act
-      // while a save is in flight. Returns release() and a restore().
+      // Hold the first settings:save's answer and answer saves in arrival
+      // order, so a check can act while a save is in flight. Each save is
+      // handled when it arrives, as main does: the IPC guard refuses a sender
+      // already destroyed (main/ipc-guard.js), so a save sent as the window
+      // closes must be handled before the window goes, not after the hold.
+      // Returns release() and a restore().
       const holdFirstSave = () => {
         const realSave = invokeHandlers.get("settings:save");
         let release;
@@ -2504,9 +3167,10 @@ app.whenReady().then(async () => {
         ipcMain.removeHandler("settings:save");
         registerHandler("settings:save", (event, request) => {
           const first = ++calls === 1;
+          const reply = realSave(event, request);
           const answer = chain.then(async () => {
             if (first) await held;
-            return realSave(event, request);
+            return reply;
           });
           chain = answer.catch(() => {});
           return answer;
@@ -2514,9 +3178,759 @@ app.whenReady().then(async () => {
         return {
           release,
           calls: () => calls,
-          restore: () => { ipcMain.removeHandler("settings:save"); registerHandler("settings:save", realSave); },
+          restore: () => {
+            ipcMain.removeHandler("settings:save");
+            registerHandler("settings:save", realSave);
+          },
         };
       };
+
+      // A quit or update install with a change still pending (epic #427 M2,
+      // under live apply): requestSettingsClose holds it, the page sends the
+      // change, then the window closes and the held quit goes on. Nothing is
+      // asked, and a Settings with nothing pending holds nothing.
+      //
+      // No wall-clock race with the typing pause: main is asked only once
+      // the page has said a change is pending (settings:dirty, observed), and
+      // every settings:save answer is held until the check releases it, so
+      // the change is still pending when the quit asks whether or not the
+      // pause has fired by then.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        check(
+          "a quit with nothing pending in Settings is not held",
+          windows.requestSettingsClose({ onClosed: () => {} }) === true && !saveWin.isDestroyed()
+        );
+        const hold = holdFirstSave();
+        let dirtyReported = false;
+        const onDirty = (event, dirty) => {
+          if (event.sender === saveWin.webContents && dirty === true) dirtyReported = true;
+        };
+        ipcMain.on("settings:dirty", onDirty);
+        try {
+          await run(`(() => {
+            const field = document.getElementById("max-seconds");
+            field.value = String(Number(field.value) === 600 ? 590 : 600);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          })()`);
+          const typed = Number(await run(`document.getElementById("max-seconds").value`));
+          await waitFor(() => Promise.resolve(dirtyReported), "Settings never reported its change pending", 1000);
+          let closedAfter = null;
+          const held = windows.requestSettingsClose({
+            onClosed: () => {
+              closedAfter = savedJson().audio.maxRecordingSeconds;
+            },
+          });
+          // The quit's flush reaches main (or the pause's save already has);
+          // its answer is held, so Settings must still be open.
+          await waitFor(() => Promise.resolve(hold.calls() >= 1), "the held quit never sent the change");
+          const heldOpen = !saveWin.isDestroyed() && closedAfter === null;
+          hold.release();
+          await waitFor(() => saveWin.isDestroyed(), "a held quit never closed Settings", 1000);
+          await waitFor(() => closedAfter !== null, "the held quit never went on");
+          check(
+            "a quit with a change pending is held until Settings sends it, then closes it",
+            held === false && heldOpen && closedAfter === typed && savedJson().audio.maxRecordingSeconds === typed,
+            JSON.stringify({ held, heldOpen, typed, closedAfter })
+          );
+        } finally {
+          ipcMain.removeListener("settings:dirty", onDirty);
+          hold.release();
+          hold.restore();
+        }
+      }
+
+      // A refused save (main answers { ok: false, error }: nothing written)
+      // keeps the sent values in the form and says it couldn't save. It is
+      // not retried on its own, but a later change sends the refused value
+      // with the new one, and the header's Retry sends it again as it is.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        const realSave = invokeHandlers.get("settings:save");
+        const requests = [];
+        let refuse = 1;
+        let reject = 0;
+        ipcMain.removeHandler("settings:save");
+        registerHandler("settings:save", (event, request) => {
+          requests.push(request);
+          if (reject > 0) {
+            reject--;
+            throw new Error("settings:save fell over at /home/someone/.config/earheart/settings.json");
+          }
+          if (refuse > 0) {
+            refuse--;
+            return { ok: false, error: "Couldn't write the settings file (smoke)" };
+          }
+          return realSave(event, request);
+        });
+        const header = () =>
+          run(`JSON.stringify({
+            text: document.getElementById("save-status").textContent,
+            err: document.getElementById("save-status").classList.contains("err"),
+            retry: !document.getElementById("save-retry").hidden,
+            maxSeconds: Number(document.getElementById("max-seconds").value),
+            idle: Number(document.getElementById("idle-unload").value),
+          })`).then(JSON.parse);
+        const change = (id) =>
+          run(`(() => {
+            const field = document.getElementById(${JSON.stringify(id)});
+            const value = Number(field.value);
+            field.value = String(value === Number(field.max) ? value - 1 : value + 1);
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            return Number(field.value);
+          })()`);
+        try {
+          const savedBefore = savedJson().audio.maxRecordingSeconds;
+          const refusedValue = await change("max-seconds");
+          const refused = await waitFor(
+            () => header().then((h) => h.err && h),
+            "a refused save never said it couldn't save"
+          );
+          check(
+            "a refused save keeps the sent value in the form, says it couldn't save, and offers Retry",
+            refused.text === "Could not save: Couldn't write the settings file (smoke)" &&
+              refused.retry &&
+              refused.maxSeconds === refusedValue &&
+              requests.length === 1 &&
+              savedJson().audio.maxRecordingSeconds === savedBefore,
+            JSON.stringify({ refused, requests: requests.length })
+          );
+          // A shared field saved elsewhere meanwhile (the correction window
+          // adding a word, twice in a row): each note joins the refusal
+          // instead of replacing it, Retry stays, and the line is the refusal
+          // alone again once the notes pass. The broadcasts don't count the
+          // refused value as saved.
+          {
+            const bare = "Could not save: Couldn't write the settings file (smoke)";
+            const note = "Dictionary updated with saved spellings.";
+            const addWord = (word) => {
+              const disk = settings.get();
+              settings.save({
+                ...disk,
+                cleanup: { ...disk.cleanup, dictionary: [...(disk.cleanup.dictionary || []), word] },
+              });
+            };
+            const clean = () => run(`import("./settings.js").then((m) => m.cleanSettings?.audio?.maxRecordingSeconds)`);
+            const inForm = (word) =>
+              run(`document.getElementById("cleanup-dictionary").value.includes(${JSON.stringify(word)})`);
+            addWord("refusalsmokeword");
+            const noted = await waitFor(
+              () => Promise.all([inForm("refusalsmokeword"), header()]).then(([merged, h]) => merged && h),
+              "a shared field saved elsewhere after a refusal never reached the form"
+            );
+            const cleanAfterFirst = await clean();
+            addWord("refusalsmoketwo");
+            const second = await waitFor(
+              () => Promise.all([inForm("refusalsmoketwo"), header()]).then(([merged, h]) => merged && h),
+              "a second word saved elsewhere after a refusal never reached the form"
+            );
+            // The note lasts four seconds: poll well past that.
+            const later = await waitFor(
+              () => header().then((h) => h.text === bare && h),
+              "the refusal never came back alone after the notes passed",
+              1500
+            );
+            const cleanMax = await clean();
+            check(
+              "changes saved elsewhere after a refusal keep the refusal and its Retry, and the refused value unsaved",
+              noted.err &&
+                noted.retry &&
+                noted.text === `${bare} ${note}` &&
+                second.err &&
+                second.retry &&
+                second.text === `${bare} ${note}` &&
+                later.err &&
+                later.retry &&
+                later.maxSeconds === refusedValue &&
+                cleanAfterFirst !== refusedValue &&
+                cleanMax !== refusedValue &&
+                requests.length === 1 &&
+                savedJson().audio.maxRecordingSeconds === savedBefore,
+              JSON.stringify({ noted, second, later, cleanAfterFirst, cleanMax, requests: requests.length })
+            );
+          }
+          // A later change: the next request carries the refused value too.
+          const idleValue = await change("idle-unload");
+          await waitFor(() => Promise.resolve(requests.length >= 2), "a change after a refused save sent nothing");
+          await waitForSaved(saveWin, "the change after a refused save was not saved");
+          const second = requests[1].settings;
+          check(
+            "a change after a refused save re-sends the refused value with it",
+            second.audio.maxRecordingSeconds === refusedValue &&
+              second.engines.idleUnloadMinutes === idleValue &&
+              savedJson().audio.maxRecordingSeconds === refusedValue &&
+              savedJson().engines.idleUnloadMinutes === idleValue &&
+              (await header()).retry === false,
+            JSON.stringify({ sent: { max: second.audio.maxRecordingSeconds, idle: second.engines.idleUnloadMinutes } })
+          );
+          // Refused again: Retry sends the same form once more, unchanged.
+          refuse = 1;
+          const retriedValue = await change("max-seconds");
+          await waitFor(() => header().then((h) => h.err && h.retry), "the second refusal never offered Retry");
+          const before = requests.length;
+          await run(`document.getElementById("save-retry").click(); true`);
+          await waitFor(() => Promise.resolve(requests.length > before), "Retry sent nothing");
+          await waitForSaved(saveWin, "Retry did not save");
+          check(
+            "Retry after a refused save sends the form again and saves it",
+            requests[before].settings.audio.maxRecordingSeconds === retriedValue &&
+              savedJson().audio.maxRecordingSeconds === retriedValue &&
+              (await header()).retry === false,
+            JSON.stringify({ sent: requests[before].settings.audio.maxRecordingSeconds, retriedValue })
+          );
+          // A save whose call rejects (the handler threw past wrap()): the
+          // same, in the generic words, never Electron's raw rejection text.
+          reject = 1;
+          const rejectedValue = await change("max-seconds");
+          const rejected = await waitFor(
+            () =>
+              run(`(() => {
+                const el = document.getElementById("save-status");
+                return el.classList.contains("err") && JSON.stringify({
+                  text: el.textContent, title: el.title, retry: !document.getElementById("save-retry").hidden,
+                });
+              })()`),
+            "a rejected save said nothing"
+          ).then(JSON.parse);
+          const beforeRetry = requests.length;
+          await run(`document.getElementById("save-retry").click(); true`);
+          await waitFor(
+            () => Promise.resolve(requests.length > beforeRetry),
+            "Retry after a rejected save sent nothing"
+          );
+          await waitForSaved(saveWin, "Retry after a rejected save did not save");
+          check(
+            "a save whose call rejects says it couldn't save in the generic words, and Retry saves it",
+            rejected.text === "Could not save: Something went wrong. Open the error log from Settings for details." &&
+              !/Error invoking remote method|fell over|settings\.json/.test(`${rejected.text} ${rejected.title}`) &&
+              rejected.retry &&
+              savedJson().audio.maxRecordingSeconds === rejectedValue,
+            JSON.stringify(rejected)
+          );
+        } finally {
+          ipcMain.removeHandler("settings:save");
+          registerHandler("settings:save", realSave);
+          await clickClose(saveWin);
+        }
+      }
+
+      // A base URL is applied live too, but a pause in the middle of typing
+      // one must not move its section to another server: main drops a
+      // section's saved key when its origin changes. Typing a section's
+      // address over a character at a time, with a save at every pause, and
+      // ending on the same server keeps the key; leaving the field on
+      // another server drops it. Each pause is forced (applyAgain) and waited
+      // out, so the check doesn't depend on the 800 ms typing timer.
+      {
+        const urls = {
+          stt: "http://127.0.0.1:8484/v1",
+          cleanup: "http://127.0.0.1:11434/v1",
+          commands: "https://llm.example/v1",
+        };
+        const seeded = settings.get();
+        const withKeys = {
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: urls.stt, apiKey: "sk-smoke-stt" },
+          cleanup: {
+            ...seeded.cleanup,
+            enabled: true,
+            engine: "remote",
+            baseUrl: urls.cleanup,
+            apiKey: "sk-smoke-cleanup",
+          },
+          commands: { ...seeded.commands, engine: "remote", baseUrl: urls.commands, apiKey: "sk-smoke-commands" },
+        };
+        await settings.sealKeys(withKeys);
+        settings.save(withKeys);
+        const { saveWin, run } = await openSaveWindow();
+        const settle = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a base URL save never settled",
+            1000
+          );
+        const pause = () => run(`import("./settings.js").then((m) => (m.applyAgain(), true))`).then(settle);
+        try {
+          for (const section of ["stt", "cleanup", "commands"]) {
+            const id = `${section}-url`;
+            const url = urls[section];
+            const focused = await run(`(async () => {
+              const { activateTab } = await import("./settings.js");
+              const field = document.getElementById(${JSON.stringify(id)});
+              activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+              field.focus();
+              field.select();
+              return document.activeElement === field;
+            })()`);
+            const typeValue = (value) =>
+              run(`(() => {
+                const field = document.getElementById(${JSON.stringify(id)});
+                field.value = ${JSON.stringify(value)};
+                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                return true;
+              })()`);
+            const seen = [];
+            for (let n = 1; n <= url.length; n++) {
+              await typeValue(url.slice(0, n));
+              await pause();
+              if (!settings.get()[section].apiKey) seen.push(url.slice(0, n));
+            }
+            await typeValue(`${url}x`);
+            await pause();
+            await typeValue(url);
+            await pause();
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `typing the ${section} base URL over with pauses, back to the same server, keeps its key`,
+              focused &&
+                seen.length === 0 &&
+                settings.get()[section].apiKey === `sk-smoke-${section}` &&
+                settings.get()[section].baseUrl === url,
+              JSON.stringify({ focused, lostAt: seen[0], baseUrl: settings.get()[section].baseUrl })
+            );
+            // The window losing focus (switching apps to copy an address)
+            // blurs the field without leaving it: still mid-edit.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("http://12");
+            const stillActive = await run(`(() => {
+              const field = document.getElementById(${JSON.stringify(id)});
+              field.dispatchEvent(new FocusEvent("blur"));
+              field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+              return document.activeElement === field;
+            })()`);
+            await pause();
+            const keptOnDeactivate =
+              settings.get()[section].apiKey === `sk-smoke-${section}` && settings.get()[section].baseUrl === url;
+            await typeValue(url);
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `the window losing focus mid-edit doesn't apply a half-typed ${section} base URL`,
+              stillActive && keptOnDeactivate && settings.get()[section].apiKey === `sk-smoke-${section}`,
+              JSON.stringify({ stillActive, keptOnDeactivate, baseUrl: settings.get()[section].baseUrl })
+            );
+            // Another server: held while typing, applied (and the key dropped)
+            // once the field is left.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("https://elsewhere.example/v1");
+            await pause();
+            const heldWhileTyping = settings.get()[section].apiKey === `sk-smoke-${section}`;
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await waitFor(
+              () => Promise.resolve(settings.get()[section].baseUrl === "https://elsewhere.example/v1"),
+              `leaving the ${section} base URL field never applied it`,
+              1000
+            );
+            await settle();
+            check(
+              `pointing ${section} at another server drops its key once the field is left`,
+              heldWhileTyping && settings.get()[section].apiKey === "",
+              JSON.stringify({ heldWhileTyping, key: Boolean(settings.get()[section].apiKey) })
+            );
+            // A change (Enter) ends the edit too, without leaving the field;
+            // typing on from there is held again.
+            await run(`document.getElementById(${JSON.stringify(id)}).focus(); true`);
+            await typeValue("https://second.example/v1");
+            await run(
+              `document.getElementById(${JSON.stringify(id)}).dispatchEvent(new Event("change", { bubbles: true })); true`
+            );
+            await waitFor(
+              () => Promise.resolve(settings.get()[section].baseUrl === "https://second.example/v1"),
+              `a change in the ${section} base URL field never applied it`,
+              1000
+            );
+            await settle();
+            await typeValue("http://1");
+            await pause();
+            const heldAfterChange = settings.get()[section].baseUrl;
+            await typeValue("https://second.example/v1");
+            await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+            await settle();
+            check(
+              `a change applies the ${section} base URL in place, and later typing is held again`,
+              heldAfterChange === "https://second.example/v1",
+              JSON.stringify({ heldAfterChange })
+            );
+          }
+        } finally {
+          await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+            cleanup: {
+              ...after.cleanup,
+              enabled: seeded.cleanup.enabled,
+              engine: seeded.cleanup.engine,
+              baseUrl: seeded.cleanup.baseUrl,
+              apiKey: "",
+            },
+            commands: {
+              ...after.commands,
+              engine: seeded.commands.engine,
+              baseUrl: seeded.commands.baseUrl,
+              apiKey: "",
+            },
+          });
+        }
+      }
+
+      // A number field applies once its edit ends (change, Enter, leaving
+      // it, closing), never on a typing pause: backspacing "30" days to "3"
+      // on the way to "14" never saves 3, which would prune kept recordings.
+      // A save made mid-edit (a pause, Retry, a landed download) sends the
+      // saved value, and the field being typed in is never rewritten.
+      {
+        settings.save({
+          ...settings.get(),
+          recordings: { ...settings.get().recordings, maxAgeDays: 30, maxMegabytes: 1024 },
+          audio: { ...settings.get().audio, maxRecordingSeconds: 300 },
+        });
+        const sent = [];
+        const recordedSave = settings.save;
+        settings.save = (next) => {
+          sent.push({
+            days: next.recordings?.maxAgeDays,
+            mb: next.recordings?.maxMegabytes,
+            seconds: next.audio?.maxRecordingSeconds,
+          });
+          return recordedSave(next);
+        };
+        const { saveWin, run } = await openSaveWindow();
+        const settled = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a number field save never settled",
+            1000
+          ).catch(() => false);
+        // A typing pause, and every other save mid-edit: forced here.
+        const pauseThenSave = async () => {
+          await sleep(900);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+          await settled();
+        };
+        const focus = (id) =>
+          run(`(async () => {
+            const { activateTab } = await import("./settings.js");
+            const field = document.getElementById(${JSON.stringify(id)});
+            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+              fold.open = true;
+            }
+            field.focus();
+            return document.activeElement === field;
+          })()`);
+        const typeValue = (id, value) =>
+          run(`(() => {
+            const field = document.getElementById(${JSON.stringify(id)});
+            field.value = ${JSON.stringify(value)};
+            field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+            return true;
+          })()`);
+        const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+        try {
+          // Days: 30, backspaced to 3, a pause, an app switch, then 14 by change.
+          const daysFocused = await focus("recordings-days");
+          await typeValue("recordings-days", "3");
+          await pauseThenSave();
+          const daysAfterPause = { disk: settings.get().recordings.maxAgeDays, shown: await shown("recordings-days") };
+          await run(`(() => {
+            const field = document.getElementById("recordings-days");
+            field.dispatchEvent(new FocusEvent("blur"));
+            field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+            return true;
+          })()`);
+          await pauseThenSave();
+          const daysAfterSwitch = settings.get().recordings.maxAgeDays;
+          await typeValue("recordings-days", "14");
+          await run(
+            `document.getElementById("recordings-days").dispatchEvent(new Event("change", { bubbles: true })); true`
+          );
+          const daysApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxAgeDays === 14),
+            "a deliberate change to the days never applied",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "a typing pause in a recordings limit never applies the half-typed value; a change does",
+            daysFocused &&
+              daysAfterPause.disk === 30 &&
+              daysAfterPause.shown === "3" &&
+              daysAfterSwitch === 30 &&
+              daysApplied &&
+              !sent.some((s) => s.days === 3),
+            JSON.stringify({ daysFocused, daysAfterPause, daysAfterSwitch, daysApplied, sent })
+          );
+          // Megabytes: 1024 backspaced through 102 and 10, then 2048 by Enter.
+          await focus("recordings-mb");
+          await typeValue("recordings-mb", "102");
+          await pauseThenSave();
+          await typeValue("recordings-mb", "10");
+          await pauseThenSave();
+          const mbHeld = settings.get().recordings.maxMegabytes;
+          await typeValue("recordings-mb", "2048");
+          await run(`(() => {
+            const field = document.getElementById("recordings-mb");
+            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            return true;
+          })()`);
+          const mbApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxMegabytes === 2048),
+            "Enter in the megabytes field never applied it",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "backspacing the recordings size limit with pauses saves nothing until Enter",
+            mbHeld === 1024 && mbApplied && !sent.some((s) => s.mb === 102 || s.mb === 50 || s.mb === 10),
+            JSON.stringify({ mbHeld, mbApplied, sent })
+          );
+          // Max dictation length: "3" on the way to "300" isn't rewritten to 10.
+          await focus("max-seconds");
+          await typeValue("max-seconds", "3");
+          await pauseThenSave();
+          const secondsShown = await shown("max-seconds");
+          const secondsHeld = settings.get().audio.maxRecordingSeconds;
+          await typeValue("max-seconds", "240");
+          await run(`document.getElementById("max-seconds").blur(); true`);
+          const secondsApplied = await waitFor(
+            () => Promise.resolve(settings.get().audio.maxRecordingSeconds === 240),
+            "leaving the max length field never applied it",
+            1500
+          ).catch(() => false);
+          await settled();
+          check(
+            "the number field being typed in is never rewritten under the user, and applies once left",
+            secondsShown === "3" && secondsHeld === 300 && secondsApplied && !sent.some((s) => s.seconds === 10),
+            JSON.stringify({ secondsShown, secondsHeld, secondsApplied, sent })
+          );
+          // Closing the window mid-edit still sends what the field holds.
+          await focus("recordings-days");
+          await typeValue("recordings-days", "21");
+          await clickClose(saveWin);
+          const closedApplied = await waitFor(
+            () => Promise.resolve(settings.get().recordings.maxAgeDays === 21),
+            "closing mid-edit lost the number typed",
+            1500
+          ).catch(() => false);
+          check("closing Settings mid-edit applies the number field as typed", closedApplied, JSON.stringify(sent));
+        } finally {
+          settings.save = recordedSave;
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+        }
+      }
+
+      // An API key typed by hand, a character at a time with pauses and a
+      // switch to another app halfway, is never stored half-typed: a save
+      // mid-edit keeps the saved key, and the field keeps what was typed.
+      // Leaving the field, Enter, or closing the window stores exactly the
+      // full key, and only then does the field empty. A pasted key then
+      // leaving the field works the same.
+      {
+        const seeded = settings.get();
+        const withKey = {
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1", apiKey: "sk-smoke-saved" },
+        };
+        await settings.sealKeys(withKey);
+        settings.save(withKey);
+        const sentKeys = [];
+        const recordedSave = settings.save;
+        settings.save = (next) => {
+          sentKeys.push(next.stt?.apiKey);
+          return recordedSave(next);
+        };
+        const { saveWin, run } = await openSaveWindow();
+        const settled = () =>
+          waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "a key field save never settled",
+            1000
+          ).catch(() => false);
+        const pauseThenSave = async () => {
+          await sleep(900);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+          await settled();
+        };
+        const focusKey = () =>
+          run(`(async () => {
+            const { activateTab } = await import("./settings.js");
+            const field = document.getElementById("stt-key");
+            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+              fold.open = true;
+            }
+            field.focus();
+            return document.activeElement === field;
+          })()`);
+        const typeKey = (value, inputType = "insertText") =>
+          run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.value = ${JSON.stringify(value)};
+            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
+            return true;
+          })()`);
+        const shownKey = () => run(`document.getElementById("stt-key").value`);
+        // Stored once the field is left, and the field emptied after.
+        const storedThenEmptied = async (key) => {
+          const stored = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === key),
+            `the key ${key} was never stored`,
+            1500
+          ).catch(() => false);
+          await settled();
+          const emptied = await waitFor(
+            () => shownKey().then((v) => v === ""),
+            "the key field never emptied",
+            1000
+          ).catch(() => false);
+          return { stored, emptied };
+        };
+        try {
+          const full = "sk-typed-by-hand-123";
+          const focused = await focusKey();
+          const leaks = [];
+          for (let n = 1; n <= full.length; n++) {
+            await typeKey(full.slice(0, n));
+            // Halfway, the user switches apps to look at the rest of the key.
+            if (n === Math.floor(full.length / 2)) {
+              await run(`(() => {
+                const field = document.getElementById("stt-key");
+                field.dispatchEvent(new FocusEvent("blur"));
+                field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+                return true;
+              })()`);
+            }
+            if (n % 4 === 0 || n === Math.floor(full.length / 2)) {
+              await pauseThenSave();
+              const shown = await shownKey();
+              if (settings.get().stt.apiKey !== "sk-smoke-saved" || shown !== full.slice(0, n)) {
+                leaks.push({ n, stored: settings.get().stt.apiKey, shown });
+              }
+            }
+          }
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const typed = await storedThenEmptied(full);
+          check(
+            "a key typed with pauses and an app switch is stored only when the field is left, and exactly",
+            focused &&
+              leaks.length === 0 &&
+              typed.stored &&
+              typed.emptied &&
+              sentKeys.every((key) => key === "sk-smoke-saved" || key === full),
+            JSON.stringify({ focused, leaks, typed, sentKeys })
+          );
+          // Pasted, then the field left.
+          await focusKey();
+          await typeKey("sk-pasted-key-456", "insertFromPaste");
+          await pauseThenSave();
+          const pastedHeld = settings.get().stt.apiKey === full;
+          await run(`document.getElementById("stt-key").blur(); true`);
+          const pasted = await storedThenEmptied("sk-pasted-key-456");
+          check(
+            "a pasted key is stored once the field is left",
+            pastedHeld && pasted.stored && pasted.emptied,
+            JSON.stringify({ pastedHeld, pasted })
+          );
+          // Enter applies it in place.
+          await focusKey();
+          await typeKey("sk-entered-789");
+          await run(`(() => {
+            const field = document.getElementById("stt-key");
+            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            return true;
+          })()`);
+          const entered = await storedThenEmptied("sk-entered-789");
+          check("Enter in a key field stores the key", entered.stored && entered.emptied, JSON.stringify(entered));
+          // Closing the window mid-edit stores it.
+          await focusKey();
+          await typeKey("sk-closed-000");
+          await clickClose(saveWin);
+          const closed = await waitFor(
+            () => Promise.resolve(settings.get().stt.apiKey === "sk-closed-000"),
+            "closing mid-edit lost the typed key",
+            1500
+          ).catch(() => false);
+          check("closing Settings mid-edit stores the key as typed", closed, JSON.stringify(sentKeys));
+        } finally {
+          settings.save = recordedSave;
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
+
+      // An edit held back from a save in flight, then ended (the field left)
+      // before that save's answer, is sent next: the answer must not count
+      // it as sent. For a number field and a key field.
+      {
+        const seeded = settings.get();
+        settings.save({
+          ...seeded,
+          stt: { ...seeded.stt, engine: "remote", baseUrl: "http://127.0.0.1:8484/v1" },
+          recordings: { ...seeded.recordings, maxAgeDays: 30 },
+        });
+        const { saveWin, run } = await openSaveWindow();
+        const results = {};
+        try {
+          for (const [id, value, stored] of [
+            ["recordings-days", "45", () => settings.get().recordings.maxAgeDays === 45],
+            ["stt-key", "sk-ended-meanwhile", () => settings.get().stt.apiKey === "sk-ended-meanwhile"],
+          ]) {
+            const hold = holdFirstSave();
+            try {
+              await run(`(async () => {
+                const { activateTab } = await import("./settings.js");
+                const field = document.getElementById(${JSON.stringify(id)});
+                activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+                for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+                  fold.open = true;
+                }
+                field.focus();
+                field.value = ${JSON.stringify(value)};
+                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                (await import("./settings.js")).applyAgain();
+                return true;
+              })()`);
+              await waitFor(() => Promise.resolve(hold.calls() >= 1), `the ${id} save never went out`, 1500).catch(
+                () => false
+              );
+              await run(`document.getElementById(${JSON.stringify(id)}).blur(); true`);
+              hold.release();
+              results[id] = await waitFor(
+                () => Promise.resolve(stored()),
+                `the ${id} edit ended during a save was never sent`,
+                2000
+              ).catch(() => false);
+              await waitFor(
+                () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+                "the save never settled",
+                1000
+              ).catch(() => false);
+            } finally {
+              hold.release();
+              hold.restore();
+            }
+          }
+          check(
+            "an edit ended while a save that held it back is in flight is sent next",
+            results["recordings-days"] === true && results["stt-key"] === true,
+            JSON.stringify(results)
+          );
+        } finally {
+          if (!saveWin.isDestroyed()) await clickClose(saveWin);
+          const after = settings.get();
+          settings.save({
+            ...after,
+            stt: { ...after.stt, engine: seeded.stt.engine, baseUrl: seeded.stt.baseUrl, apiKey: "" },
+          });
+        }
+      }
 
       // A change queued behind a save still in flight is sent when the
       // window closes, and lands after that save.
@@ -2524,7 +3938,7 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`(lastSent = null, requestSave()); true`);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
           await run(`(() => {
             const field = document.getElementById("max-seconds");
@@ -2533,13 +3947,20 @@ app.whenReady().then(async () => {
           })()`);
           const typed = Number(await run(`document.getElementById("max-seconds").value`));
           await sleep(300); // past the save delay: queued behind the held save
-          const queued = await run(`saving && saveQueued`);
+          const queued = await run(`import("./settings.js").then((m) => m.saveQueuedBehind())`);
           saveWin.close();
           await waitFor(() => Promise.resolve(saveWin.isDestroyed()), "Settings did not close");
           hold.release();
-          await waitFor(() => savedJson().audio.maxRecordingSeconds === typed, "closing lost a change queued behind a save in flight", 300);
-          check("closing during a save in flight still sends the change queued behind it",
-            queued && savedJson().audio.maxRecordingSeconds === typed, JSON.stringify({ queued, typed, saved: savedJson().audio.maxRecordingSeconds }));
+          await waitFor(
+            () => savedJson().audio.maxRecordingSeconds === typed,
+            "closing lost a change queued behind a save in flight",
+            300
+          );
+          check(
+            "closing during a save in flight still sends the change queued behind it",
+            queued && savedJson().audio.maxRecordingSeconds === typed,
+            JSON.stringify({ queued, typed, saved: savedJson().audio.maxRecordingSeconds })
+          );
         } finally {
           hold.release();
           hold.restore();
@@ -2552,18 +3973,26 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`(lastSent = null, requestSave()); true`);
+          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
-          await run(`(() => {
+          await run(`(async () => {
+            const { current } = await import("./settings/state.js");
             current.pauseHotkey = "Ctrl+Alt+F8";
             document.getElementById("pause-hotkey").value = displayHotkey("Ctrl+Alt+F8");
             document.dispatchEvent(new KeyboardEvent("keyup"));
           })()`);
           hold.release();
-          await waitFor(() => savedJson().pauseHotkey === "Ctrl+Alt+F8", "a hotkey captured during a save was lost", 300);
-          check("a hotkey captured while a save is in flight is kept and applied",
-            savedJson().pauseHotkey === "Ctrl+Alt+F8" && await run(`current.pauseHotkey === "Ctrl+Alt+F8"`),
-            JSON.stringify({ saved: savedJson().pauseHotkey }));
+          await waitFor(
+            () => savedJson().pauseHotkey === "Ctrl+Alt+F8",
+            "a hotkey captured during a save was lost",
+            300
+          );
+          check(
+            "a hotkey captured while a save is in flight is kept and applied",
+            savedJson().pauseHotkey === "Ctrl+Alt+F8" &&
+              (await run(`import("./settings/state.js").then(({ current }) => current.pauseHotkey === "Ctrl+Alt+F8")`)),
+            JSON.stringify({ saved: savedJson().pauseHotkey })
+          );
           saveWin.close();
           await waitFor(() => Promise.resolve(saveWin.isDestroyed()), "Settings did not close");
         } finally {
@@ -2571,6 +4000,106 @@ app.whenReady().then(async () => {
           hold.restore();
           settings.save({ ...settings.get(), pauseHotkey: "" });
         }
+      }
+
+      // L1 (epic #427): a voice command hotkey that fails to register is not
+      // a green "Saved". Main keeps it saved, so the form has nothing unsaved.
+      {
+        const { saveWin, run } = await openSaveWindow();
+        const realSave = invokeHandlers.get("settings:save");
+        ipcMain.removeHandler("settings:save");
+        registerHandler("settings:save", async (...args) => ({
+          ...(await realSave(...args)),
+          commandsHotkey: { ok: false, error: "That combination is taken" },
+        }));
+        try {
+          await run(`(() => {
+            const field = document.getElementById("max-seconds");
+            field.value = String(Number(field.value) === Number(field.max) ? Number(field.value) - 1 : Number(field.value) + 1);
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+          })()`);
+          const status = JSON.parse(
+            await waitFor(
+              () =>
+                run(`(async () => {
+            const { formSent } = await import("./settings.js");
+            const el = document.getElementById("save-status");
+            return el.classList.contains("err") && JSON.stringify({ text: el.textContent, className: el.className, dirty: !formSent() });
+          })()`),
+              "a failed voice command hotkey never reported"
+            )
+          );
+          check(
+            "a failed voice command hotkey shows as a failure, not Saved",
+            status.text === "Saved, but the voice command hotkey could not be registered" && status.dirty === false,
+            JSON.stringify(status)
+          );
+        } finally {
+          ipcMain.removeHandler("settings:save");
+          registerHandler("settings:save", realSave);
+        }
+        await clickClose(saveWin);
+      }
+
+      // M4 (epic #427): a load that fails (here the IPC guard's refusal
+      // shape) says so, leaves no dead form to type into, and still closes;
+      // Retry loads the page once the failure is gone.
+      {
+        const realGet = invokeHandlers.get("settings:get");
+        const failing = async () => {
+          ipcMain.removeHandler("settings:get");
+          registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
+          try {
+            const failWin = windows.openSettings();
+            await waitForLoad(failWin.webContents);
+            const failed = JSON.parse(
+              await waitFor(
+                () =>
+                  failWin.webContents.executeJavaScript(
+                    `(() => {
+              const status = document.getElementById("save-status");
+              return status.classList.contains("err") && JSON.stringify({
+                text: status.textContent, inert: document.querySelector("main").inert,
+                retry: !!document.querySelector("header .load-retry"),
+              });
+            })()`,
+                    true
+                  ),
+                "a failed Settings load said nothing"
+              )
+            );
+            return { failWin, failed };
+          } finally {
+            ipcMain.removeHandler("settings:get");
+            registerHandler("settings:get", realGet);
+          }
+        };
+        const first = await failing();
+        check(
+          "a Settings load that fails says why, offers Retry, and leaves the form inert",
+          first.failed.text === "Couldn't load your settings: not allowed" && first.failed.inert && first.failed.retry,
+          JSON.stringify(first.failed)
+        );
+        await clickClose(first.failWin);
+        check("a Settings window that failed to load still closes", first.failWin.isDestroyed());
+        const second = await failing();
+        await second.failWin.webContents.executeJavaScript(
+          `setTimeout(() => document.querySelector("header .load-retry").click()); true`,
+          true
+        );
+        const retried = await waitFor(
+          () =>
+            !second.failWin.isDestroyed() &&
+            second.failWin.webContents.executeJavaScript(
+              `import("./settings/state.js").then(({ formReady }) => formReady &&
+            !document.querySelector("main").inert && !document.querySelector("header .load-retry"))`,
+              true
+            ),
+          "Retry never loaded Settings",
+          300
+        ).catch(() => false);
+        check("Retry loads Settings once the failure is gone", retried === true);
+        await clickClose(second.failWin);
       }
 
       // A plain Save whose own settings:changed rewrites the dictionary and
@@ -2585,7 +4114,7 @@ app.whenReady().then(async () => {
           field.value = ["", "  Padded  ", "dupe", "dupe", ...kept, ""].join("\\n");
           field.dispatchEvent(new Event("input", { bubbles: true }));
           document.querySelector('input[name="output-mode"]:not(:checked)').click();
-          (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
+          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
         })()`);
         await savedThenClose(saveWin, "a dictionary and output edit never reported Saved");
         check(
@@ -2599,6 +4128,44 @@ app.whenReady().then(async () => {
           ...after,
           output: beforeEdit.output,
           cleanup: { ...after.cleanup, dictionary: beforeEdit.cleanup.dictionary },
+        });
+      }
+
+      // The same Save with its own settings:changed held until after the
+      // reply, as happens under load: that echo must not replace "Saved"
+      // with "Dictionary updated…" (the old intermittent smoke failure).
+      {
+        const beforeEdit = settings.get();
+        const { saveWin, run } = await openSaveWindow();
+        const realSend = windows.sendToForms;
+        windows.sendToForms = (channel, payload) => {
+          if (channel !== "settings:changed") return realSend(channel, payload);
+          setTimeout(() => realSend(channel, payload), 300);
+        };
+        let after;
+        try {
+          await run(`(() => {
+            const field = document.getElementById("cleanup-dictionary");
+            field.value = field.value + "\\nEchoTerm";
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+          })()`);
+          await waitForSaved(saveWin, "the late-echo save never reported Saved");
+          await sleep(700);
+          after = await run(
+            `JSON.stringify([document.getElementById("save-status").className, document.getElementById("save-status").textContent])`
+          );
+        } finally {
+          windows.sendToForms = realSend;
+        }
+        check(
+          "a Save whose own settings:changed lands after its reply still says Saved",
+          after === JSON.stringify(["status save-line ok", "Saved"]),
+          after
+        );
+        await clickClose(saveWin);
+        settings.save({
+          ...settings.get(),
+          cleanup: { ...settings.get().cleanup, dictionary: beforeEdit.cleanup.dictionary },
         });
       }
 
@@ -2619,20 +4186,35 @@ app.whenReady().then(async () => {
         })()`);
         check("Always replace is editable with cleanup off", usable === true);
         const live = settings.get();
-        settings.save({ ...live, cleanup: { ...live.cleanup, aliases: [{ term: "kubectl", heard: ["cube cuddle"] }] } });
+        settings.save({
+          ...live,
+          cleanup: { ...live.cleanup, aliases: [{ term: "kubectl", heard: ["cube cuddle"] }] },
+        });
         const shown = await waitFor(
-          () => run(`(() => { const v = document.getElementById("cleanup-aliases").value; return v.includes("cube cuddle") && v; })()`),
+          () =>
+            run(
+              `(() => { const v = document.getElementById("cleanup-aliases").value; return v.includes("cube cuddle") && v; })()`
+            ),
           "an alias saved elsewhere never reached the open form"
         );
-        check("an alias saved elsewhere is appended to the typed rules",
-          shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl", JSON.stringify(shown));
-        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
-        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the alias Save never reported Saved", 500);
-        check("Save stores the typed and the concurrently saved aliases",
-          JSON.stringify(savedJson().cleanup.aliases) === JSON.stringify([
-            { term: "Earheart", heard: ["air heart", "ear heart"] },
-            { term: "kubectl", heard: ["cube cuddle"] },
-          ]), JSON.stringify(savedJson().cleanup.aliases));
+        check(
+          "an alias saved elsewhere is appended to the typed rules",
+          shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl",
+          JSON.stringify(shown)
+        );
+        await run(
+          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
+        );
+        await waitForSaved(saveWin, "the alias Save never reported Saved");
+        check(
+          "Save stores the typed and the concurrently saved aliases",
+          JSON.stringify(savedJson().cleanup.aliases) ===
+            JSON.stringify([
+              { term: "Earheart", heard: ["air heart", "ear heart"] },
+              { term: "kubectl", heard: ["cube cuddle"] },
+            ]),
+          JSON.stringify(savedJson().cleanup.aliases)
+        );
         const singleBefore = savedJson().output.singleLine === true;
         await run(`(() => {
           const field = document.getElementById("cleanup-aliases");
@@ -2642,22 +4224,37 @@ app.whenReady().then(async () => {
           other.checked = !other.checked;
           other.dispatchEvent(new Event("change", { bubbles: true }));
         })()`);
-        await waitFor(() => savedJson().output.singleLine === !singleBefore, "a change beside an invalid alias was not applied", 500);
-        const refused = await waitFor(() => run(`(() => {
+        await waitFor(
+          () => savedJson().output.singleLine === !singleBefore,
+          "a change beside an invalid alias was not applied",
+          500
+        );
+        const refused = await waitFor(
+          () =>
+            run(`(() => {
           const error = document.getElementById("cleanup-aliases-error");
           return !error.hidden && JSON.stringify({ error: error.textContent, status: document.getElementById("save-status").textContent });
-        })()`), "an invalid alias never showed its error").then(JSON.parse);
-        check("a heard form owned by another term is flagged under the field, naming the line, and not applied",
+        })()`),
+          "an invalid alias never showed its error"
+        ).then(JSON.parse);
+        check(
+          "a heard form owned by another term is flagged under the field, naming the line, and not applied",
           /^Not applied — Always replace, line 3: “Air Heart” already becomes “Earheart”/.test(refused.error) &&
             savedJson().cleanup.aliases.length === 2,
-          JSON.stringify(refused));
-        check("an invalid alias doesn't hold back other changes",
+          JSON.stringify(refused)
+        );
+        check(
+          "an invalid alias doesn't hold back other changes",
           savedJson().output.singleLine === !singleBefore && /except Always replace/.test(refused.status),
-          JSON.stringify(refused));
+          JSON.stringify(refused)
+        );
         settings.save({ ...settings.get(), output: { ...settings.get().output, singleLine: singleBefore } });
         await clickClose(saveWin);
         const after = settings.get();
-        settings.save({ ...after, cleanup: { ...after.cleanup, enabled: beforeEdit.cleanup.enabled, aliases: beforeEdit.cleanup.aliases } });
+        settings.save({
+          ...after,
+          cleanup: { ...after.cleanup, enabled: beforeEdit.cleanup.enabled, aliases: beforeEdit.cleanup.aliases },
+        });
       }
 
       // #336: formatting rules are added, edited and removed in the real
@@ -2681,13 +4278,20 @@ app.whenReady().then(async () => {
           return document.querySelectorAll("#format-rules .format-rule").length === 2;
         })()`);
         check("rule rows can be added and removed", ok === true);
-        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
-        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the formatting Save never reported Saved", 500);
+        await run(
+          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
+        );
+        await waitForSaved(saveWin, "the formatting Save never reported Saved");
         const saved = savedJson().formatting;
-        check("Save stores the normalized rules and the default",
-          saved.defaultStyle === "chat" && saved.rules.length === 1 &&
-            saved.rules[0].scope.type === "host" && saved.rules[0].scope.value === "github.com" && saved.rules[0].style === "code-safe",
-          JSON.stringify(saved));
+        check(
+          "Save stores the normalized rules and the default",
+          saved.defaultStyle === "chat" &&
+            saved.rules.length === 1 &&
+            saved.rules[0].scope.type === "host" &&
+            saved.rules[0].scope.value === "github.com" &&
+            saved.rules[0].style === "code-safe",
+          JSON.stringify(saved)
+        );
         await clickClose(saveWin);
         const after = settings.get();
         settings.save({ ...after, formatting: beforeEdit.formatting });
@@ -2718,10 +4322,15 @@ app.whenReady().then(async () => {
             editorHidden: document.getElementById("snippet-editor").hidden,
           };
         })()`);
-        check("a new snippet is added to the list with a rendered preview",
-          created.editorHidden && created.rows.length === 1 && /my address · home address/.test(created.rows[0]) &&
-            /On \d{4}-\d{2}-\d{2}$/.test(created.preview) && !created.preview.includes("{{"),
-          JSON.stringify(created));
+        check(
+          "a new snippet is added to the list with a rendered preview",
+          created.editorHidden &&
+            created.rows.length === 1 &&
+            /my address · home address/.test(created.rows[0]) &&
+            /On \d{4}-\d{2}-\d{2}$/.test(created.preview) &&
+            !created.preview.includes("{{"),
+          JSON.stringify(created)
+        );
         const live = settings.get();
         settings.save({ ...live, snippets: [{ id: "snp_elsewhere", triggers: ["sign off"], content: "Best,\nAda" }] });
         await waitFor(
@@ -2746,18 +4355,34 @@ app.whenReady().then(async () => {
           return document.getElementById("snippet-error").textContent;
         })()`);
         check("an unknown tag is refused where it is typed", /Unknown tag {{nope}}/.test(blocked), blocked);
-        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
-        const halfEdited = await waitFor(() => run(`(() => { const s = document.getElementById("save-status"); return !saving && s.className !== "status save-line" && s.textContent; })()`), "a save with a snippet half-edited never settled");
-        check("a half-edited snippet never reaches disk, and doesn't block a save",
-          !/Not saved|Could not save/.test(halfEdited) && savedJson().snippets.every((r) => !r.triggers.includes("bad tag")),
-          JSON.stringify({ halfEdited, snippets: savedJson().snippets }));
-        await run(`document.getElementById("snippet-cancel").click(); (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave())`);
-        await waitFor(() => run(`document.getElementById("save-status").classList.contains("ok")`), "the snippet Save never reported Saved", 500);
+        await run(
+          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+        );
+        const halfEdited = await waitFor(
+          () =>
+            run(
+              `import("./settings.js").then((m) => { const s = document.getElementById("save-status"); return !m.saveInFlight() && s.className !== "status save-line" && s.textContent; })`
+            ),
+          "a save with a snippet half-edited never settled"
+        );
+        check(
+          "a half-edited snippet never reaches disk, and doesn't block a save",
+          !/Not saved|Could not save/.test(halfEdited) &&
+            savedJson().snippets.every((r) => !r.triggers.includes("bad tag")),
+          JSON.stringify({ halfEdited, snippets: savedJson().snippets })
+        );
+        await run(
+          `document.getElementById("snippet-cancel").click(); import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
+        );
+        await waitForSaved(saveWin, "the snippet Save never reported Saved");
         const stored = savedJson().snippets;
-        check("Save stores the typed snippet exactly beside the one saved elsewhere",
-          stored.length === 2 && stored.some((r) => r.content === body && r.triggers.join("|") === "my address|home address") &&
+        check(
+          "Save stores the typed snippet exactly beside the one saved elsewhere",
+          stored.length === 2 &&
+            stored.some((r) => r.content === body && r.triggers.join("|") === "my address|home address") &&
             stored.some((r) => r.id === "snp_elsewhere"),
-          JSON.stringify(stored));
+          JSON.stringify(stored)
+        );
         await clickClose(saveWin);
         const reopened = await openSaveWindow();
         const rows = await reopened.run(`document.querySelectorAll("#snippet-list li").length`);
@@ -2765,27 +4390,164 @@ app.whenReady().then(async () => {
         await reopened.run(`(() => {
           document.querySelector("#snippet-list li button").click();
           document.getElementById("snippet-delete").click();
-          (document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave());
+          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
         })()`);
-        await waitFor(() => reopened.run(`document.getElementById("save-status").classList.contains("ok")`), "the snippet delete never reported Saved", 500);
-        check("deleting a snippet and saving removes it from disk", savedJson().snippets.length === 1, JSON.stringify(savedJson().snippets));
+        await waitForSaved(reopened.saveWin, "the snippet delete never reported Saved");
+        check(
+          "deleting a snippet and saving removes it from disk",
+          savedJson().snippets.length === 1,
+          JSON.stringify(savedJson().snippets)
+        );
         await clickClose(reopened.saveWin);
         settings.save({ ...settings.get(), snippets: beforeEdit.snippets });
+      }
+
+      // An open snippet draft isn't lost when Settings goes away. While it is
+      // open the header says it isn't saved yet, through unrelated saves. A
+      // complete draft (every required field filled, and valid) is saved with
+      // the rest when the window closes, or when a quit holds it; an
+      // incomplete one is dropped, and main logs the drop (not the text).
+      {
+        const beforeDrafts = settings.get();
+        const logger = require("../main/util/logger");
+        const realWarn = logger.warn;
+        const warnings = [];
+        logger.warn = (...args) => {
+          warnings.push(args.join(" "));
+          return realWarn(...args);
+        };
+        const draft = (run, triggers, content) =>
+          run(`(() => {
+            const set = (id, value) => {
+              const el = document.getElementById(id);
+              el.value = value;
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            document.getElementById("snippet-new").click();
+            set("snippet-triggers", ${JSON.stringify(triggers)});
+            set("snippet-content", ${JSON.stringify(content)});
+            return true;
+          })()`);
+        const headerText = (run) => run(`document.getElementById("save-status").textContent`);
+        const DRAFT_NOTE = "Snippet draft not saved yet — add it to keep it";
+        const hasTrigger = (trigger) => (savedJson().snippets || []).some((r) => r.triggers.includes(trigger));
+        try {
+          // Closed with a complete draft, after an unrelated save.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            await draft(run, "draft on close", "Saved when the window closes");
+            const shown = await headerText(run);
+            await run(`(() => {
+              const field = document.getElementById("max-seconds");
+              const value = Number(field.value);
+              field.value = String(value === Number(field.max) ? value - 1 : value + 1);
+              field.dispatchEvent(new Event("change", { bubbles: true }));
+              return true;
+            })()`);
+            const sentMax = Number(await run(`document.getElementById("max-seconds").value`));
+            await waitFor(
+              () => Promise.resolve(savedJson().audio.maxRecordingSeconds === sentMax),
+              "the unrelated change beside a snippet draft was never saved",
+              1000
+            );
+            await waitFor(
+              () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+              "the save beside a snippet draft never settled"
+            );
+            const afterSave = await headerText(run);
+            check(
+              "while a snippet draft is open the header says it isn't saved yet, through an unrelated save",
+              shown === DRAFT_NOTE && afterSave === DRAFT_NOTE && !hasTrigger("draft on close"),
+              JSON.stringify({ shown, afterSave })
+            );
+            await clickClose(saveWin);
+            await waitFor(
+              () => Promise.resolve(hasTrigger("draft on close")),
+              "a complete snippet draft was lost when Settings closed",
+              300
+            );
+            check("closing Settings saves a complete snippet draft with the rest", hasTrigger("draft on close"));
+          }
+          // Closed with an incomplete draft: dropped, and the drop logged.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            const before = warnings.length;
+            await draft(run, "half a draft", "");
+            await clickClose(saveWin);
+            await waitFor(
+              () => Promise.resolve(warnings.length > before),
+              "dropping an incomplete snippet draft was never logged",
+              300
+            );
+            const logged = warnings.slice(before);
+            check(
+              "closing Settings drops an incomplete snippet draft and logs the drop, not its text",
+              !hasTrigger("half a draft") &&
+                logged.some((line) => /unfinished snippet draft/.test(line)) &&
+                logged.every((line) => !line.includes("half a draft")),
+              JSON.stringify(logged)
+            );
+          }
+          // A quit with only a complete draft open: held until it is saved.
+          {
+            const { saveWin, run } = await openSaveWindow();
+            let dirtyReported = false;
+            const onDirty = (event, dirty) => {
+              if (event.sender === saveWin.webContents && dirty === true) dirtyReported = true;
+            };
+            ipcMain.on("settings:dirty", onDirty);
+            try {
+              await draft(run, "draft on quit", "Saved when a quit holds Settings");
+              await waitFor(
+                () => Promise.resolve(dirtyReported),
+                "an open snippet draft was never reported pending",
+                1000
+              );
+              let closedWith = null;
+              const held = windows.requestSettingsClose({
+                onClosed: () => {
+                  closedWith = hasTrigger("draft on quit");
+                },
+              });
+              await waitFor(() => Promise.resolve(closedWith !== null), "the held quit never went on", 1000);
+              check(
+                "a quit with a complete snippet draft open is held until the draft is saved",
+                held === false && closedWith === true && saveWin.isDestroyed(),
+                JSON.stringify({ held, closedWith })
+              );
+            } finally {
+              ipcMain.removeListener("settings:dirty", onDirty);
+            }
+          }
+        } finally {
+          logger.warn = realWarn;
+          settings.save({ ...settings.get(), snippets: beforeDrafts.snippets });
+        }
       }
 
       // An edit made while the save is in flight is not in what was saved:
       // Save must say so instead of "Saved", and disk keeps the sent value.
       // Cover a plain field and a limit that the response used to overwrite.
       for (const { id, readSaved, nextValue } of [
-        { id: "stt-language", readSaved: () => savedJson().stt.language, nextValue: (value) => value === "fr" ? "de" : "fr" },
-        { id: "max-seconds", readSaved: () => savedJson().audio.maxRecordingSeconds, nextValue: (value) => value === 300 ? 600 : 300 },
+        {
+          id: "stt-language",
+          readSaved: () => savedJson().stt.language,
+          nextValue: (value) => (value === "fr" ? "de" : "fr"),
+        },
+        {
+          id: "max-seconds",
+          readSaved: () => savedJson().audio.maxRecordingSeconds,
+          nextValue: (value) => (value === 300 ? 600 : 300),
+        },
       ]) {
         const { saveWin, run } = await openSaveWindow();
         const before = readSaved();
         const typed = nextValue(before);
         const realSave = invokeHandlers.get("settings:save");
         let release;
-        const held = new Promise((resolve) => { release = resolve; });
+        const held = new Promise((resolve) => {
+          release = resolve;
+        });
         let reached = false;
         ipcMain.removeHandler("settings:save");
         registerHandler("settings:save", async (...args) => {
@@ -2795,7 +4557,9 @@ app.whenReady().then(async () => {
           return reply;
         });
         try {
-          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+          await run(
+            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+          );
           await waitFor(() => reached, "the held Save never reached main");
           await run(`(() => {
             const field = document.getElementById(${JSON.stringify(id)});
@@ -2804,7 +4568,8 @@ app.whenReady().then(async () => {
           })()`);
           release();
           const during = await waitFor(
-            () => run(`(() => {
+            () =>
+              run(`(() => {
               const status = document.getElementById("save-status");
               return status.textContent.startsWith("Saved") && JSON.stringify({
                 text: status.textContent,
@@ -2825,7 +4590,9 @@ app.whenReady().then(async () => {
           ipcMain.removeHandler("settings:save");
           registerHandler("settings:save", realSave);
         }
-        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+        await run(
+          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+        );
         await savedThenClose(saveWin, `${id}: the second Save never reported Saved`);
         check(
           `${id}: a second Save persists the edit made during the first`,
@@ -2837,22 +4604,36 @@ app.whenReady().then(async () => {
       // erase edits made after Save, even before the response can reconcile.
       for (const field of ["output", "remind"]) {
         const cfg = settings.get();
-        settings.save({ ...cfg, output: { ...cfg.output, mode: "paste", restoreClipboard: true }, updates: { ...cfg.updates, remind: true } });
+        settings.save({
+          ...cfg,
+          output: { ...cfg.output, mode: "paste", restoreClipboard: true },
+          updates: { ...cfg.updates, remind: true },
+        });
         const { saveWin, run } = await openSaveWindow();
-        const readSaved = () => field === "output" ? savedJson().output.mode : savedJson().updates.remind;
+        const readSaved = () => (field === "output" ? savedJson().output.mode : savedJson().updates.remind);
         const sent = field === "output" ? "clipboard" : false;
         const edited = field === "output" ? "paste-copy" : true;
-        const setField = (value) => run(field === "output"
-          ? `document.querySelector('input[name="output-mode"][value="${value}"]').click(); true`
-          : `(() => { const el = document.getElementById("updates-remind"); el.checked = ${value}; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-        const readField = () => run(field === "output"
-          ? `document.querySelector('input[name="output-mode"]:checked').value`
-          : `document.getElementById("updates-remind").checked`);
+        const setField = (value) =>
+          run(
+            field === "output"
+              ? `document.querySelector('input[name="output-mode"][value="${value}"]').click(); true`
+              : `(() => { const el = document.getElementById("updates-remind"); el.checked = ${value}; el.dispatchEvent(new Event("change", { bubbles: true })); })()`
+          );
+        const readField = () =>
+          run(
+            field === "output"
+              ? `document.querySelector('input[name="output-mode"]:checked').value`
+              : `document.getElementById("updates-remind").checked`
+          );
         const realSave = invokeHandlers.get("settings:save");
         let releaseSave;
         let releaseReply;
-        const heldSave = new Promise((resolve) => { releaseSave = resolve; });
-        const heldReply = new Promise((resolve) => { releaseReply = resolve; });
+        const heldSave = new Promise((resolve) => {
+          releaseSave = resolve;
+        });
+        const heldReply = new Promise((resolve) => {
+          releaseReply = resolve;
+        });
         let reached = false;
         ipcMain.removeHandler("settings:save");
         registerHandler("settings:save", async (...args) => {
@@ -2864,39 +4645,59 @@ app.whenReady().then(async () => {
         });
         try {
           await setField(sent);
-          await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+          await run(
+            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+          );
           await waitFor(() => reached, "Save did not reach the held handler");
           await setField(edited);
           releaseSave();
           // Baseline advancement proves the renderer received the broadcast,
           // independently of the response, which is still held here.
-          await waitFor(() => run(`baseline.${field === "output" ? "outputMode" : "remind"} === ${JSON.stringify(sent)}`), "save broadcast did not advance the baseline");
+          await waitFor(
+            () =>
+              run(
+                `import("./settings/state.js").then(({ baseline }) => baseline.${field === "output" ? "outputMode" : "remind"} === ${JSON.stringify(sent)})`
+              ),
+            "save broadcast did not advance the baseline"
+          );
           const broadcastValue = await readField();
-          check(`${field}: save broadcast preserves a later edit and advances baseline`,
+          check(
+            `${field}: save broadcast preserves a later edit and advances baseline`,
             broadcastValue === edited && readSaved() === sent,
-            JSON.stringify({ shown: broadcastValue, saved: readSaved(), edited, sent }));
+            JSON.stringify({ shown: broadcastValue, saved: readSaved(), edited, sent })
+          );
           releaseReply();
-          await waitFor(() => run(`!saving`), "held response did not finish");
+          await waitFor(
+            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+            "held response did not finish"
+          );
           const responseValue = await readField();
           await waitFor(() => readSaved() === edited, `${field}: the later edit was never applied`, 500);
-          check(`${field}: save response preserves the edit and applies it next`,
+          check(
+            `${field}: save response preserves the edit and applies it next`,
             responseValue === edited && readSaved() === edited,
-            JSON.stringify({ shown: responseValue, saved: readSaved() }));
+            JSON.stringify({ shown: responseValue, saved: readSaved() })
+          );
         } finally {
           releaseSave();
           releaseReply();
           ipcMain.removeHandler("settings:save");
           registerHandler("settings:save", realSave);
         }
-        await run(`(document.getElementById("save-status").className = "status save-line", lastSent = null, requestSave()); true`);
+        await run(
+          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
+        );
         await savedThenClose(saveWin, `${field}: second Save did not report Saved`);
-        check(`${field}: second Save persists the edit protected from the broadcast`,
-          readSaved() === edited, JSON.stringify({ saved: readSaved(), edited }));
+        check(
+          `${field}: second Save persists the edit protected from the broadcast`,
+          readSaved() === edited,
+          JSON.stringify({ saved: readSaved(), edited })
+        );
       }
     } finally {
       settings.save = countedSave;
       // A failed case leaves its window open; close it so the next block starts clean.
-      windows.closeSettings();
+      discardAndCloseSettings();
       const saved = settings.get();
       settings.save({
         ...saved,
@@ -2916,22 +4717,30 @@ app.whenReady().then(async () => {
     } finally {
       installPermissionHandler(session.defaultSession);
     }
-    await require("./wizard-smoke").checkWizard({ waitFor, check, setDuckingStatus: (status) => { duckingStatus = status; } });
+    await require("./wizard-smoke").checkWizard({
+      waitFor,
+      check,
+      invokeHandlers,
+      setDuckingStatus: (status) => {
+        duckingStatus = status;
+      },
+    });
     await require("./correction-smoke").checkCorrection({ waitFor, check, savedThenClose });
-    await require("./theme-smoke").checkTheme({ waitFor, check, savedThenClose });
+    await require("./theme-smoke").checkTheme({ waitFor, check, savedThenClose, waitForSaved });
     await require("./i18n-smoke").checkI18n({ waitFor, check });
 
     // The i18n check closes Settings without waiting; Commands needs a fresh one.
     await waitFor(
-      async () => require("electron").BrowserWindow.getAllWindows().every((w) => w.isDestroyed() || !w.webContents.getURL().includes("settings.html")),
+      async () =>
+        require("electron")
+          .BrowserWindow.getAllWindows()
+          .every((w) => w.isDestroyed() || !w.webContents.getURL().includes("settings.html")),
       "the Settings window did not finish closing"
     );
     await require("./palette-smoke").checkPalette({ waitFor, check, invokeHandlers });
 
     const failed = checks.filter((c) => !c.ok);
-    console.log(
-      `[settings-smoke] ${checks.length - failed.length}/${checks.length} checks passed`
-    );
+    console.log(`[settings-smoke] ${checks.length - failed.length}/${checks.length} checks passed`);
     app.exit(failed.length ? 1 : 0);
   } catch (err) {
     console.error("[settings-smoke] error:", err);

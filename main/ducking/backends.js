@@ -22,16 +22,27 @@
 //   read(device?)        the default device (no argument) or that device:
 //                        { device, volume, muted, raw } — volume is 0..1
 //                        (above 1 when the OS over-amplifies), raw is whatever
-//                        write() takes back. Resolves null when `device` is
+//                        write() takes back; Windows adds `step`, one
+//                        hardware volume step as a scalar, when the
+//                        endpoint reports it. Resolves null when `device` is
 //                        gone, and { …, volume: null } when the device has no
 //                        volume control.
 //   scale(raw, fraction) the raw value for `fraction` of `raw`
 //   same(a, b)           whether two raw readings are the same volume, in the
 //                        tool's own resolution (no tolerance: one step is a
 //                        user's change)
-//   matches(read, asked) whether a readback right after write(asked) is that
-//                        write landing, within the tool's own rounding — and
-//                        not someone else's change in between
+//   matches(read, asked, prior)
+//                        whether a readback right after write(asked) is that
+//                        write landing, within the tool's own rounding or
+//                        hardware steps — and not someone else's change in
+//                        between. `prior` is the level before the set.
+//   holds(read, asked, step)
+//                        optional: whether a reading taken long after
+//                        write(asked) (crash recovery, a set whose readback
+//                        never came) still shows that write, within the
+//                        device's hardware `step` (the read's `step`, when
+//                        the tool reports one). Defaults to
+//                        matches(read, asked), without the prior.
 //   write(device, raw)   sets it and resolves to read(device) afterwards, or
 //                        null when the device is gone. Not addressable
 //                        (macOS): it sets whichever device is the default,
@@ -51,7 +62,55 @@
 //
 // The pure builders and parsers are exported for the unit tests.
 
+const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
+
 const PACTL_NORM = 65536; // PA_VOLUME_NORM: 100%
+
+/**
+ * Runs a platform tool (main/util/exec-file.js execFileAsync with the
+ * backend's timeout) and resolves to its stdout.
+ * @typedef {(cmd: string, args: string[], opts?: Parameters<typeof import("../util/exec-file").execFileAsync>[2]) => Promise<string>} DuckRun
+ */
+
+/** @typedef {[cmd: string, args: string[]]} ToolCommand */
+
+/**
+ * A raw level in the tool's own units: pactl's per-channel integers, wpctl's
+ * and Windows' scalar, macOS' 0..100 (null when the device has no volume).
+ * @typedef {number | number[] | null} DuckRaw
+ */
+
+/**
+ * One device's state, as read().
+ * @template R
+ * @typedef {{ device: string, volume: number | null, muted: boolean, raw: R, step?: number }} DuckReading
+ */
+
+/**
+ * write()'s readback. macOS names whichever device is the default after the
+ * set: null when none is flagged.
+ * @template R
+ * @typedef {Omit<DuckReading<R>, "device"> & { device: string | null }} DuckWriteReading
+ */
+
+/**
+ * The backend interface described above. Method syntax: each backend narrows
+ * `raw` to its own units.
+ * @template [R=DuckRaw]
+ * @typedef {{
+ *   name: string,
+ *   addressable: boolean,
+ *   probe(): Promise<unknown>,
+ *   read(device?: string): Promise<DuckReading<R> | null>,
+ *   scale(raw: R, fraction: number): R,
+ *   same(a: R, b: R): boolean,
+ *   matches(got: R, asked: R, prior?: R): boolean,
+ *   holds?(got: R, asked: R, step?: number): boolean,
+ *   write(device: string, raw: R): Promise<DuckWriteReading<R> | null>,
+ *   warm?(): Promise<void>,
+ *   close?(): void,
+ * }} DuckBackend
+ */
 
 // --- pactl ------------------------------------------------------------------
 
@@ -59,6 +118,7 @@ const PACTL_NORM = 65536; // PA_VOLUME_NORM: 100%
 // the number format parseable.
 const C_LOCALE = { env: { ...process.env, LC_ALL: "C" } };
 
+/** @type {{ defaultSink: () => ToolCommand, getVolume: (sink: string) => ToolCommand, getMute: (sink: string) => ToolCommand, setVolume: (sink: string, channels: number[]) => ToolCommand }} */
 const pactl = {
   defaultSink: () => ["pactl", ["get-default-sink"]],
   getVolume: (sink) => ["pactl", ["get-sink-volume", sink]],
@@ -70,23 +130,33 @@ const pactl = {
 // "Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: 26214 / ..."
 // → [26214, 26214]. The raw values (the first number after each channel name)
 // are exact, unlike the rounded percentages.
+/** @param {unknown} text */
 function parsePactlVolume(text) {
-  const line = String(text).split("\n").find((l) => /^\s*Volume:/.test(l));
+  const line = String(text)
+    .split("\n")
+    .find((l) => /^\s*Volume:/.test(l));
   if (!line) throw new Error(`unexpected pactl volume output: ${String(text).trim().slice(0, 80)}`);
   const channels = [...line.matchAll(/:\s*(\d+)\s*\//g)].map((m) => Number(m[1]));
   if (!channels.length) throw new Error(`unexpected pactl volume output: ${line.trim().slice(0, 80)}`);
   return channels;
 }
 
+/** @param {unknown} text */
 function parsePactlMute(text) {
   const m = /Mute:\s*(yes|no)/.exec(String(text));
   if (!m) throw new Error(`unexpected pactl mute output: ${String(text).trim().slice(0, 80)}`);
   return m[1] === "yes";
 }
 
-const isPactlGone = (err) => /No such entity/i.test(err?.message || "");
+/** @param {unknown} err */
+const isPactlGone = (err) => /No such entity/i.test(/** @type {Error | undefined} */ (err)?.message || "");
 
+/**
+ * @param {DuckRun} run
+ * @returns {DuckBackend<number[]>}
+ */
 function createPactlBackend(run) {
+  /** @param {string} [device] */
   async function read(device) {
     const sink = device ?? (await run(...pactl.defaultSink(), C_LOCALE)).trim();
     if (!sink) throw new Error("pactl reports no default output");
@@ -124,6 +194,7 @@ function createPactlBackend(run) {
 
 const DEFAULT_SINK = "@DEFAULT_AUDIO_SINK@";
 
+/** @type {{ inspect: (id: string | number) => ToolCommand, getVolume: (id: string | number) => ToolCommand, setVolume: (id: string | number, volume: number) => ToolCommand }} */
 const wpctl = {
   inspect: (id) => ["wpctl", ["inspect", String(id)]],
   getVolume: (id) => ["wpctl", ["get-volume", String(id)]],
@@ -134,6 +205,7 @@ const wpctl = {
 // "id 36, type PipeWire:Interface:Node\n ... * node.name = "auto_null"" →
 // { id: 36, name: "auto_null" }. The node id alone can be reused by a device
 // plugged in later, so the name goes with it.
+/** @param {unknown} text */
 function parseWpctlInspect(text) {
   const id = /^id\s+(\d+),/m.exec(String(text));
   if (!id) throw new Error(`unexpected wpctl inspect output: ${String(text).trim().slice(0, 80)}`);
@@ -142,16 +214,23 @@ function parseWpctlInspect(text) {
 }
 
 // "Volume: 0.40" or "Volume: 0.40 [MUTED]".
+/** @param {unknown} text */
 function parseWpctlVolume(text) {
   const m = /Volume:\s*([0-9]*\.?[0-9]+)(\s*\[MUTED\])?/.exec(String(text));
   if (!m) throw new Error(`unexpected wpctl volume output: ${String(text).trim().slice(0, 80)}`);
   return { volume: Number(m[1]), muted: !!m[2] };
 }
 
-const isWpctlGone = (err) => /not found/i.test(err?.message || "");
+/** @param {unknown} err */
+const isWpctlGone = (err) => /not found/i.test(/** @type {Error | undefined} */ (err)?.message || "");
 
+/**
+ * @param {DuckRun} run
+ * @returns {DuckBackend<number>}
+ */
 function createWpctlBackend(run) {
   // device = "<id>:<node.name>"
+  /** @param {string} [device] */
   async function read(device) {
     let node;
     try {
@@ -192,12 +271,21 @@ function createWpctlBackend(run) {
 
 // --- macOS --------------------------------------------------------------------
 
+/** @type {{ get: () => ToolCommand, set: (volume: number) => ToolCommand, devices: () => ToolCommand }} */
 const osa = {
-  get: () => ["osascript", ["-e", "get volume settings"]],
+  get: () => [OSASCRIPT, ["-e", "get volume settings"]],
   // The level travels as argv, never spliced into the script text.
   set: (volume) => [
-    "osascript",
-    ["-e", "on run argv", "-e", "set volume output volume (item 1 of argv as integer)", "-e", "end run", String(volume)],
+    OSASCRIPT,
+    [
+      "-e",
+      "on run argv",
+      "-e",
+      "set volume output volume (item 1 of argv as integer)",
+      "-e",
+      "end run",
+      String(volume),
+    ],
   ],
   // Which device is the default output. osascript can't say, and only ever
   // addresses the default, so this is the identity the ownership check uses.
@@ -207,6 +295,7 @@ const osa = {
 // "output volume:44, input volume:75, alert volume:100, output muted:false".
 // A device without a software volume (some HDMI/USB outputs) reports
 // "output volume:missing value".
+/** @param {unknown} text */
 function parseOsaVolume(text) {
   const s = String(text);
   const vol = /output volume:\s*(\d+|missing value)/.exec(s);
@@ -222,6 +311,7 @@ function parseOsaVolume(text) {
 // null when none is flagged. Two outputs with the same name on the same
 // transport (two identical USB DACs) can't be told apart, and osascript would
 // write whichever is the default: that is refused rather than guessed.
+/** @param {unknown} text */
 function parseMacDefaultOutput(text) {
   let data;
   try {
@@ -251,6 +341,10 @@ function parseMacDefaultOutput(text) {
   return def;
 }
 
+/**
+ * @param {DuckRun} run
+ * @returns {DuckBackend<number | null>}
+ */
 function createMacBackend(run) {
   // system_profiler is the slow one (most of a second): the volume query
   // runs alongside it.
@@ -270,18 +364,26 @@ function createMacBackend(run) {
     // The tool itself; a device problem (none, ambiguous) is read()'s to report.
     probe: async () => parseOsaVolume(await run(...osa.get())),
     read,
+    // Only ever given a level read with a volume control (lower() skips null).
+    /** @param {number} raw @param {number} fraction */
     scale: (raw, fraction) => Math.max(0, Math.min(100, Math.round(raw * fraction))),
     same: (a, b) => a === b,
     // Many outputs snap to 1/16 steps (6.25 points): up to ~3 points of
     // rounding; a volume-key press moves a whole step and is not mistaken.
-    matches: (got, asked) => Math.abs(got - asked) <= 3,
+    // A readback can be null (the output has no volume control now), and
+    // null matches no level.
+    /** @param {number | null} got @param {number | null} asked */
+    matches: (got, asked) => got !== null && asked !== null && Math.abs(got - asked) <= 3,
     // Every caller has just read() the default device (lower, restore): the
     // set goes out at once, without a second system_profiler (#369; that
     // lookup cost most of a second and narrowed no window — a switch can land
     // between its answer and the set just the same). A switch before the set
     // shows up here: the readback names the device that is the default now,
     // and the controller keeps the marker for the one it meant.
-    async write(device, raw) {
+    // `raw` is a level read with a volume control: lower() and restore never
+    // write a null one.
+    /** @param {string} _device @param {number} raw */
+    async write(_device, raw) {
       await run(...osa.set(raw));
       // The volume query starts right after the set (alongside the slower
       // device lookup), so a user's change can't slip in behind ours.
@@ -318,6 +420,7 @@ interface IAudioEndpointVolume {
   int GetChannelVolumeLevelScalar(uint ch, out float level);
   int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
   int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+  int GetVolumeStepInfo(out uint step, out uint count);
 }
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
@@ -342,8 +445,13 @@ public static class EarheartVolume {
     float level; bool mute;
     Marshal.ThrowExceptionForHR(v.GetMasterVolumeLevelScalar(out level));
     Marshal.ThrowExceptionForHR(v.GetMute(out mute));
+    // The hardware step count, for judging a level read long after a set
+    // (holds() in JS); 0 when the endpoint won't say.
+    uint step, count;
+    if (v.GetVolumeStepInfo(out step, out count) != 0) count = 0;
     return "{\"device\":\"" + id.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\",\"volume\":" +
-      level.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"muted\":" + (mute ? "true" : "false") + "}";
+      level.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"muted\":" + (mute ? "true" : "false") +
+      ",\"steps\":" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
   }
   static IMMDevice Find(string id) {
     IMMDeviceEnumerator e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
@@ -393,23 +501,37 @@ while ($true) {
 // refused before it reaches PowerShell.
 const WIN_DEVICE_ID = /^[A-Za-z0-9{}.\-#_\\?&]{1,256}$/;
 
-const winEncoded = Buffer.from(WIN_SCRIPT, "utf16le").toString("base64");
-
-const WIN_HELPER = [
-  "powershell.exe",
-  ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", winEncoded],
-];
+// Encoded by main/util/system-tools.js, and without -ExecutionPolicy Bypass:
+// the script is a command string, not a .ps1 file, so execution policy never
+// applies to it (the other PowerShell calls never had the flag), a Group
+// Policy setting would outrank it anyway, and it only made a hidden, encoded
+// helper look more like malware.
+/** @type {ToolCommand} */
+const WIN_HELPER = [powershellPath(), powershellArgs(WIN_SCRIPT)];
 
 // One request line for the helper, validated: nothing else reaches PowerShell.
+/**
+ * @param {number} id
+ * @param {string} op "set", else a read
+ * @param {string} [device]
+ * @param {number} [level]
+ */
 function winRequest(id, op, device, level) {
   if (device && !WIN_DEVICE_ID.test(device)) throw new Error("refusing an unexpected audio endpoint id");
-  if (op === "set" && !(Number.isFinite(level) && level >= 0 && level <= 1)) throw new Error("volume out of range");
+  if (
+    op === "set" &&
+    !(Number.isFinite(level) && /** @type {number} */ (level) >= 0 && /** @type {number} */ (level) <= 1)
+  )
+    throw new Error("volume out of range");
+  /** @type {{ id: number, op: string, device: string, level?: number }} */
   const req = { id, op: op === "set" ? "set" : "read", device: device || "" };
-  if (op === "set") req.level = Number(level.toFixed(4));
+  if (op === "set") req.level = Number(/** @type {number} */ (level).toFixed(4));
   return `${JSON.stringify(req)}\n`;
 }
 
+/** @param {unknown} text the helper's answer: a JSON line, or its parsed `r` */
 function parseWinState(text) {
+  /** @type {any} */
   let data;
   try {
     data = typeof text === "string" ? JSON.parse(text.trim()) : text;
@@ -422,7 +544,12 @@ function parseWinState(text) {
   if (typeof data.device !== "string" || !Number.isFinite(data.volume) || typeof data.muted !== "boolean") {
     throw new Error("unexpected PowerShell output");
   }
-  return { device: data.device, volume: data.volume, muted: data.muted, raw: data.volume };
+  /** @type {DuckReading<number>} */
+  const state = { device: data.device, volume: data.volume, muted: data.muted, raw: data.volume };
+  // One hardware step as a scalar (GetVolumeStepInfo's count spans 0..1),
+  // only when the endpoint reported a count.
+  if (Number.isInteger(data.steps) && data.steps >= 2) state.step = 1 / (data.steps - 1);
+  return state;
 }
 
 // The long-lived PowerShell behind the Windows backend (#369). Starting
@@ -432,12 +559,28 @@ function parseWinState(text) {
 // milliseconds. One request at a time; a request that times out kills the
 // process, and the next one starts a fresh helper. close() lets it go
 // (the feature turned off, quit); the next request starts it again.
+/**
+ * @typedef {import("node:child_process").ChildProcessByStdio<import("node:stream").Writable, import("node:stream").Readable, import("node:stream").Readable>} WinHelperChild
+ */
+
+/**
+ * The request in flight.
+ * @typedef {{ id: number, resolve: (r: unknown) => void, reject: (err: unknown) => void, timer: NodeJS.Timeout }} WinPending
+ */
+
+/**
+ * @param {typeof import("node:child_process").spawn} spawn
+ * @param {{ timeoutMs?: number }} [opts]
+ */
 function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
+  /** @type {WinHelperChild | null} */
   let child = null;
   let buf = "";
   let stderr = "";
+  /** @type {WinPending | null} */
   let current = null; // { id, resolve, reject, timer }
   let nextId = 1;
+  /** @type {Promise<unknown>} */
   let queue = Promise.resolve();
 
   // The request in flight, now answered: its timer stopped, no longer current.
@@ -449,6 +592,10 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
     return c;
   }
 
+  /**
+   * @param {WinHelperChild} proc
+   * @param {unknown} err
+   */
   function drop(proc, err) {
     if (child !== proc) return;
     child = null;
@@ -468,8 +615,7 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
     proc.stdout.on("data", (chunk) => {
       if (child !== proc) return;
       buf += chunk;
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
+      for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         let msg;
@@ -478,7 +624,7 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
         } catch {
           continue; // not ours (a PowerShell warning, say)
         }
-        if (current && msg?.id === current.id) take().resolve(msg.r);
+        if (current && msg?.id === current.id) /** @type {WinPending} */ (take()).resolve(msg.r);
       }
     });
     proc.stderr?.on("data", (chunk) => {
@@ -491,15 +637,24 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
     // Never what keeps a process alive: the app quits, or a script exits, with
     // the helper idle (stdin closing ends it).
     proc.unref?.();
-    for (const s of [proc.stdin, proc.stdout, proc.stderr]) s?.unref?.();
+    // The pipes are net.Sockets, which have unref().
+    for (const s of /** @type {(import("node:net").Socket | null)[]} */ ([proc.stdin, proc.stdout, proc.stderr]))
+      s?.unref?.();
   }
 
+  /**
+   * @param {string} op
+   * @param {string} [device]
+   * @param {number} [level]
+   * @returns {Promise<unknown>}
+   */
   function send(op, device, level) {
     return new Promise((resolve, reject) => {
       const id = nextId++;
       const line = winRequest(id, op, device, level);
       if (!child) start();
-      const proc = child;
+      // start() has just set it.
+      const proc = /** @type {WinHelperChild} */ (child);
       current = {
         id,
         resolve,
@@ -517,6 +672,11 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
   return {
     // Resolves to the request's raw result ({ device, volume, muted } |
     // { gone } | { error }), parsed by parseWinState.
+    /**
+     * @param {string} op
+     * @param {string} [device]
+     * @param {number} [level]
+     */
     request(op, device, level) {
       const result = queue.then(() => send(op, device, level));
       queue = result.catch(() => {});
@@ -533,14 +693,40 @@ function createWinHelper(spawn, { timeoutMs = 15000 } = {}) {
   };
 }
 
+/**
+ * @param {ReturnType<typeof createWinHelper>} helper
+ * @returns {DuckBackend<number>}
+ */
 function createWindowsBackend(helper) {
+  /**
+   * @param {string} op
+   * @param {string} [device]
+   * @param {number} [level]
+   */
   const call = async (op, device, level) => parseWinState(await helper.request(op, device, level));
   return {
     name: "powershell",
     addressable: true,
     same: (a, b) => Math.abs(a - b) < 1e-6,
-    // The level goes in with four decimals and comes back as a float32.
-    matches: (got, asked) => Math.abs(got - asked) <= 1e-4,
+    // The level goes in with four decimals and comes back as a float32. An
+    // endpoint with hardware volume steps snaps the set to the nearest step
+    // (#427 M6), so a readback that moved off the prior level and is nearer
+    // the asked-for level than the prior one is that set too. The helper
+    // reads back in-process right after the set, so a user's change can
+    // hardly land between the two; one that does and lands that near is
+    // taken as ours. Only for that immediate readback: see holds().
+    matches: (got, asked, prior) =>
+      Math.abs(got - asked) <= 1e-4 ||
+      (Number.isFinite(prior) && Math.abs(got - asked) < Math.abs(got - /** @type {number} */ (prior))),
+    // A level read long after the set (a crash marker, a set that timed out
+    // unread) is ours only while it is still the asked-for level, snapped to
+    // the nearest hardware step at most: half the endpoint's step (`step`,
+    // from parseWinState), or the tool's own rounding when it reports none.
+    // Never judged against the prior: a user who has since set a level
+    // nearer the lowered one keeps it.
+    holds: (got, asked, step) =>
+      Math.abs(got - asked) <=
+      1e-4 + (Number.isFinite(step) && /** @type {number} */ (step) > 0 ? /** @type {number} */ (step) / 2 : 0),
     probe: () => call("read"),
     // Start the helper (and compile the shim) ahead of the first take.
     warm: () => call("read").then(() => {}),
@@ -560,6 +746,12 @@ function createWindowsBackend(helper) {
 // The backends to try on `platform`, best first; the first whose probe answers
 // is used.
 // `spawn` (child_process.spawn) starts the Windows helper.
+/**
+ * @param {string} platform
+ * @param {DuckRun} run
+ * @param {{ spawn?: typeof import("node:child_process").spawn, timeoutMs?: number }} [opts]
+ * @returns {DuckBackend[]}
+ */
 function candidates(platform, run, { spawn = require("node:child_process").spawn, timeoutMs } = {}) {
   if (platform === "darwin") return [createMacBackend(run)];
   if (platform === "win32") return [createWindowsBackend(createWinHelper(spawn, { timeoutMs }))];

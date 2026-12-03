@@ -11,7 +11,10 @@ const vm = require("node:vm");
 const ROOT = path.join(__dirname, "..");
 const source = fs.readFileSync(path.join(ROOT, "renderer", "platform-context.js"), "utf8");
 const sandbox = {};
-vm.runInNewContext(`${source}\nthis.platformMatches = platformMatches; this.showForPlatform = showForPlatform;`, sandbox);
+vm.runInNewContext(
+  `${source}\nthis.platformMatches = platformMatches; this.showForPlatform = showForPlatform;`,
+  sandbox
+);
 const { platformMatches, showForPlatform } = sandbox;
 
 test("Wayland notes are for Linux Wayland sessions only", () => {
@@ -35,10 +38,12 @@ test("showForPlatform hides what doesn't apply and reveals what does", () => {
   const els = { wayland: el("wayland"), mac: el("darwin"), others: el("not-darwin"), either: el("darwin win32") };
   const root = { querySelectorAll: () => Object.values(els) };
   showForPlatform(root, { platform: "win32", wayland: false });
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(els).map(([k, v]) => [k, v.hidden])),
-    { wayland: true, mac: true, others: false, either: false }
-  );
+  assert.deepEqual(Object.fromEntries(Object.entries(els).map(([k, v]) => [k, v.hidden])), {
+    wayland: true,
+    mac: true,
+    others: false,
+    either: false,
+  });
 });
 
 test("every platform-specific sentence starts hidden, and both pages load the helper first", () => {

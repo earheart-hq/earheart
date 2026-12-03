@@ -12,8 +12,14 @@ const { deliverText } = require("./output/single-line");
 const logger = require("./util/logger");
 const { t, onChange: onLocaleChange } = require("./i18n");
 
+/** @type {Electron.Tray | null} */
 let tray = null;
-let pipeline = null;
+// Set by init() before anything reads it: main.js inits the tray before the
+// palette, hotkeys and IPC handlers that call into this module exist, and
+// refresh() returns early until `tray` is set.
+/** @type {typeof import("./pipeline")} */
+let pipeline = /** @type {any} */ (null);
+/** @type {Electron.App | null} */
 let appRef = null;
 
 const ASSETS = path.join(__dirname, "..", "assets");
@@ -26,6 +32,7 @@ const OUTPUT_MODES = [
 
 const iconCache = new Map();
 
+/** @param {string} name */
 function icon(name) {
   // Pass the ICO path directly so Windows selects the native size for its DPI.
   if (process.platform === "win32") return path.join(ASSETS, name.replace(/\.png$/, ".ico"));
@@ -53,27 +60,35 @@ async function copyLast() {
   if (pipeline.getState() === "processing") return { ok: false, error: "Wait for processing to finish." };
   const text = lastTranscript();
   if (!text) return { ok: false, error: "No transcription to copy." };
-  try { await deliver(deliverText(text, settings.get().output), { mode: "clipboard" }); return { ok: true }; }
-  catch (err) {
-    logger.warn(`could not copy transcript: ${err.message}`);
+  try {
+    await deliver(deliverText(text, settings.get().output), { mode: "clipboard" });
+    return { ok: true };
+  } catch (err) {
+    logger.warn(`could not copy transcript: ${/** @type {Error} */ (err).message}`);
     try {
       new Notification({ title: t("tray.copyFailed.title"), body: t("tray.copyFailed.body") }).show();
-    } catch (notifyErr) { logger.warn(`copy notification failed: ${notifyErr.message}`); }
-    return { ok: false, error: err.message };
+    } catch (notifyErr) {
+      logger.warn(`copy notification failed: ${/** @type {Error} */ (notifyErr).message}`);
+    }
+    return { ok: false, error: /** @type {Error} */ (err).message };
   }
 }
 function correctLast() {
   if (pipeline.getState() === "idle") windows.openCorrection(history.list()[0]);
 }
 let openCommands = () => {};
-function setOpenCommands(open) { openCommands = open; }
+/** @param {() => unknown} open */
+function setOpenCommands(open) {
+  openCommands = open;
+}
 
 function statisticsItem() {
   return { label: t("tray.statistics"), click: () => windows.openSettings({ section: "usage" }) };
 }
 
+/** @param {Electron.App} app */
 function buildMenu(app) {
-  const cfg = settings.get();
+  const cfg = settings.peek();
   // Check the radio for what delivery does, legacy encoding included.
   const shownMode = settings.effectiveOutputMode(cfg.output);
   const state = pipeline.getState();
@@ -82,12 +97,7 @@ function buildMenu(app) {
   const lastText = lastTranscript();
   return Menu.buildFromTemplate([
     {
-      label:
-        state === "recording"
-          ? t("tray.stop")
-          : state === "processing"
-            ? t("tray.processing")
-            : t("tray.start"),
+      label: state === "recording" ? t("tray.stop") : state === "processing" ? t("tray.processing") : t("tray.start"),
       enabled: state !== "processing",
       click: () => pipeline.toggle(),
     },
@@ -96,7 +106,9 @@ function buildMenu(app) {
       // from dictation. While a command records, the same item finishes it.
       label: commands.isRecording() ? t("tray.finishVoiceCommand") : t("tray.voiceCommand"),
       enabled: state === "idle" || commands.isRecording(),
-      click: () => commands.begin(),
+      click: () => {
+        commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
+      },
     },
     {
       label: t("tray.cancel"),
@@ -119,7 +131,7 @@ function buildMenu(app) {
     { type: "separator" },
     ...OUTPUT_MODES.map(({ labelKey, mode }) => ({
       label: t(labelKey),
-      type: "radio",
+      type: /** @type {const} */ ("radio"),
       checked: shownMode === mode,
       click: () => setOutputMode(mode),
     })),
@@ -152,6 +164,7 @@ function buildMenu(app) {
 // successful save rebuilds the menu through the settings change listener
 // (main/ipc.js); a failed one rebuilds it here so the radio goes back to the
 // mode that is actually saved.
+/** @param {string} mode */
 function setOutputMode(mode) {
   const cur = settings.get();
   try {
@@ -159,7 +172,7 @@ function setOutputMode(mode) {
     // form does: "paste" must restore, "paste-copy" is the keep-it mode.
     settings.save({ ...cur, output: { ...cur.output, mode, restoreClipboard: true } });
   } catch (err) {
-    logger.warn(`could not save the output mode: ${err.message}`);
+    logger.warn(`could not save the output mode: ${/** @type {Error} */ (err).message}`);
     refresh();
     // The menu has closed by now, so say so: otherwise the user walks away
     // believing the mode changed. Best-effort, like every notification here.
@@ -169,7 +182,7 @@ function setOutputMode(mode) {
         body: t("tray.outputModeFailed.body"),
       }).show();
     } catch (notifyErr) {
-      logger.warn(`output-mode notification failed: ${notifyErr.message}`);
+      logger.warn(`output-mode notification failed: ${/** @type {Error} */ (notifyErr).message}`);
     }
   }
 }
@@ -177,6 +190,7 @@ function setOutputMode(mode) {
 // Update entries appear only while there is something to act on; the menu is
 // rebuilt on every updates state change (main.js wires updates.init's
 // onStateChange to refresh), so the label tracks download progress.
+/** @returns {Electron.MenuItemConstructorOptions[]} */
 function updateItems() {
   const u = updates.getState();
   if (u.status === "available" && u.method === "install") {
@@ -189,10 +203,7 @@ function updateItems() {
     const label = u.progress
       ? t("tray.downloadingUpdatePct", { percent: Math.round((u.progress.fraction || 0) * 100) })
       : t("tray.downloadingUpdate");
-    return [
-      { label, enabled: false },
-      { type: "separator" },
-    ];
+    return [{ label, enabled: false }, { type: "separator" }];
   }
   if (u.status === "ready") {
     return [
@@ -217,6 +228,10 @@ function refresh(app = appRef) {
   tray.setContextMenu(buildMenu(app));
 }
 
+/**
+ * @param {Electron.App} app
+ * @param {typeof import("./pipeline")} pipelineModule
+ */
 function init(app, pipelineModule) {
   appRef = app;
   pipeline = pipelineModule;
@@ -227,7 +242,8 @@ function init(app, pipelineModule) {
     tray.on("click", () => pipeline.toggle());
   }
   if (process.platform === "darwin" && app.dock) {
-    const updateDock = () => app.dock.setMenu(Menu.buildFromTemplate([statisticsItem()]));
+    const updateDock = () =>
+      /** @type {Electron.Dock} */ (app.dock).setMenu(Menu.buildFromTemplate([statisticsItem()]));
     updateDock();
     onLocaleChange(updateDock);
   }

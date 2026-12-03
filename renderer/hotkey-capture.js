@@ -1,48 +1,105 @@
 // Shared hotkey-capture machinery for the settings window and the setup
-// wizard (both load this as a classic script before their own; each page's
-// own top-level `let platform = ...` is what acceleratorFromEvent reads at
-// keydown time — classic scripts share one global lexical environment, the
-// same arrangement overlay.html uses for transcript.js).
+// wizard (both load this as a classic script before their page module). The
+// OS whose key names apply is set once main reports it (setHotkeyPlatform);
+// until then it reads as Linux, as the pages did before they loaded.
 
 // How an accelerator reads on this computer ("Ctrl+Shift+Space", or
 // "Cmd+Shift+Space" on macOS), from the table renderer/hotkey-names.js shares
 // with main's notifications. Display only: settings keep the stored
 // accelerator, and the capture fields show this form of it. Pages load
 // hotkey-names.js first; under require() (unit tests) it is required here.
-const hotkeyNames =
-  typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyNames : require("./hotkey-names");
+const hotkeyNames = typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyNames : require("./hotkey-names");
 
+// A process.platform value, from settings:get.
+let hotkeyPlatform = "linux";
+/** @param {string} platform */
+function setHotkeyPlatform(platform) {
+  hotkeyPlatform = platform;
+}
+
+/** @param {string} accelerator */
 function displayHotkey(accelerator) {
-  return hotkeyNames.formatHotkey(accelerator, platform);
+  return hotkeyNames.formatHotkey(accelerator, hotkeyPlatform);
 }
 
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta"]);
 
 const PRINTABLE_KEY_CODES = Object.assign(Object.create(null), {
-  KeyA: "A", KeyB: "B", KeyC: "C", KeyD: "D", KeyE: "E", KeyF: "F",
-  KeyG: "G", KeyH: "H", KeyI: "I", KeyJ: "J", KeyK: "K", KeyL: "L",
-  KeyM: "M", KeyN: "N", KeyO: "O", KeyP: "P", KeyQ: "Q", KeyR: "R",
-  KeyS: "S", KeyT: "T", KeyU: "U", KeyV: "V", KeyW: "W", KeyX: "X",
-  KeyY: "Y", KeyZ: "Z",
-  Digit0: "0", Digit1: "1", Digit2: "2", Digit3: "3", Digit4: "4",
-  Digit5: "5", Digit6: "6", Digit7: "7", Digit8: "8", Digit9: "9",
-  Numpad0: "num0", Numpad1: "num1", Numpad2: "num2", Numpad3: "num3",
-  Numpad4: "num4", Numpad5: "num5", Numpad6: "num6", Numpad7: "num7",
-  Numpad8: "num8", Numpad9: "num9",
+  KeyA: "A",
+  KeyB: "B",
+  KeyC: "C",
+  KeyD: "D",
+  KeyE: "E",
+  KeyF: "F",
+  KeyG: "G",
+  KeyH: "H",
+  KeyI: "I",
+  KeyJ: "J",
+  KeyK: "K",
+  KeyL: "L",
+  KeyM: "M",
+  KeyN: "N",
+  KeyO: "O",
+  KeyP: "P",
+  KeyQ: "Q",
+  KeyR: "R",
+  KeyS: "S",
+  KeyT: "T",
+  KeyU: "U",
+  KeyV: "V",
+  KeyW: "W",
+  KeyX: "X",
+  KeyY: "Y",
+  KeyZ: "Z",
+  Digit0: "0",
+  Digit1: "1",
+  Digit2: "2",
+  Digit3: "3",
+  Digit4: "4",
+  Digit5: "5",
+  Digit6: "6",
+  Digit7: "7",
+  Digit8: "8",
+  Digit9: "9",
+  Numpad0: "num0",
+  Numpad1: "num1",
+  Numpad2: "num2",
+  Numpad3: "num3",
+  Numpad4: "num4",
+  Numpad5: "num5",
+  Numpad6: "num6",
+  Numpad7: "num7",
+  Numpad8: "num8",
+  Numpad9: "num9",
   NumpadEnter: "Enter",
-  NumpadDecimal: "numdec", NumpadAdd: "numadd", NumpadSubtract: "numsub",
-  NumpadMultiply: "nummult", NumpadDivide: "numdiv",
-  Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
-  Backslash: "\\", BracketLeft: "[", BracketRight: "]", Backquote: "`",
-  Minus: "-", Equal: "=",
+  NumpadDecimal: "numdec",
+  NumpadAdd: "numadd",
+  NumpadSubtract: "numsub",
+  NumpadMultiply: "nummult",
+  NumpadDivide: "numdiv",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backslash: "\\",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
 });
 
+/**
+ * @param {KeyboardEvent} event
+ * @returns {string | null}
+ */
 function acceleratorFromEvent(event) {
   if (MODIFIER_KEYS.has(event.key)) return null;
   const parts = [];
   // On macOS, physical Ctrl must stay Ctrl — CommandOrControl would register Cmd.
-  if (event.ctrlKey) parts.push(platform === "darwin" ? "Control" : "CommandOrControl");
-  if (event.metaKey) parts.push(platform === "darwin" ? "Command" : "Super");
+  if (event.ctrlKey) parts.push(hotkeyPlatform === "darwin" ? "Control" : "CommandOrControl");
+  if (event.metaKey) parts.push(hotkeyPlatform === "darwin" ? "Command" : "Super");
   if (event.altKey) parts.push("Alt");
   if (event.shiftKey) parts.push("Shift");
   if (parts.length === 0) return null; // require at least one modifier
@@ -64,11 +121,16 @@ function acceleratorFromEvent(event) {
 // While capturing, main releases the global hotkeys (hotkeys:capture):
 // otherwise the OS swallows a press of the current record hotkey — the
 // field never sees it, and a dictation starts instead.
+/**
+ * @param {HTMLInputElement} input
+ * @param {{ apply(accelerator: string): void, restore(): string }} handlers
+ */
+// biome-ignore lint/correctness/noUnusedVariables: a classic-script global the pages call
 function wireHotkeyCapture(input, { apply, restore }) {
   function startCapture() {
     if (!input.classList.contains("capturing")) earheart.send("hotkeys:capture", true);
     input.classList.add("capturing");
-    input.value = "Press keys…";
+    input.value = i18n.t("hotkey.pressKeys");
   }
   function endCapture() {
     if (input.classList.contains("capturing")) earheart.send("hotkeys:capture", false);
@@ -110,7 +172,7 @@ function wireHotkeyCapture(input, { apply, restore }) {
 
 // Only the pure mapping is exported for unit tests (transcript.js pattern);
 // MODIFIER_KEYS stays private, and wireHotkeyCapture's consumers are the
-// pages' classic-script globals, not require().
+// pages, through the globals this classic script defines, not require().
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { acceleratorFromEvent, displayHotkey };
+  module.exports = { acceleratorFromEvent, displayHotkey, setHotkeyPlatform };
 }

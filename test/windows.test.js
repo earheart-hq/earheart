@@ -18,13 +18,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 
 const WINDOWS = require.resolve("../main/windows");
 
 // A BrowserWindow that records every call as [name, ...args], so a test can
 // assert not just that something happened but where it happened relative to
 // everything else. Geometry answers are fixed: nothing here depends on layout.
-function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} } = {}) {
+function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {}, loadFails = false } = {}) {
   // Tracks the NSWindow's all-Spaces collection-behaviour bit, so a test can
   // clear it after creation to stand in for the bit being lost at runtime.
   // refuseRejoin stands in for the other failure the production warn
@@ -45,11 +46,15 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} 
         once: (event, handler) => {
           webContentsHandlers[event] = handler;
         },
+        removeListener: (event, handler) => {
+          if (webContentsHandlers[event] === handler) delete webContentsHandlers[event];
+        },
         setWindowOpenHandler: (handler) => {
           webContentsHandlers.windowOpen = handler;
         },
         send: (channel, payload) => calls.push(["send", channel, payload]),
         isLoading: () => false,
+        isCrashed: () => this.crashed === true,
         reload: () => calls.push(["reload"]),
       };
     }
@@ -69,6 +74,11 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} 
     }
     loadFile(file, options) {
       calls.push(["loadFile", file, options]);
+      // Electron rejects with ERR_ABORTED when a load is cut off by a close
+      // or another navigation.
+      if (loadFails)
+        return Promise.reject(Object.assign(new Error("ERR_ABORTED (-3) loading"), { code: "ERR_ABORTED" }));
+      return Promise.resolve();
     }
     setBounds(bounds) {
       calls.push(["setBounds", bounds]);
@@ -123,12 +133,25 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {} 
     }
     destroy() {
       calls.push(["destroy"]);
+      // Like Electron: no "close", straight to "closed".
+      if (!this.closed) {
+        this.closed = true;
+        this.handlers.closed?.();
+      }
     }
-    on(name, handler) { this.handlers[name] = handler; }
-    once(name, handler) { this.handlers[name] = handler; }
+    on(name, handler) {
+      this.handlers[name] = handler;
+    }
+    once(name, handler) {
+      this.handlers[name] = handler;
+    }
     close() {
       let prevented = false;
-      this.handlers.close?.({ preventDefault: () => { prevented = true; } });
+      this.handlers.close?.({
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
       if (!prevented) {
         this.closed = true;
         this.handlers.closed?.();
@@ -151,9 +174,13 @@ function loadWindows({
   confirm = () => 0,
   init = true,
   nativeTheme = { shouldUseDarkColors: true },
+  save = null,
+  loadFails = false,
+  isPackaged = false,
 } = {}) {
   const calls = [];
   const warnings = [];
+  const errors = [];
   const infos = [];
   const webContentsHandlers = {};
   const ipc = {};
@@ -162,19 +189,22 @@ function loadWindows({
   // distance to its work area — a fair stand-in for Electron's choice.
   const nearest = ({ x, y }) => {
     const dist = (a) =>
-      Math.hypot(
-        Math.max(a.x - x, 0, x - (a.x + a.width)),
-        Math.max(a.y - y, 0, y - (a.y + a.height))
-      );
+      Math.hypot(Math.max(a.x - x, 0, x - (a.x + a.width)), Math.max(a.y - y, 0, y - (a.y + a.height)));
     return displays.reduce((best, a) => (dist(a) < dist(best) ? a : best));
   };
   const electron = {
+    app: { isPackaged },
     nativeTheme,
-    BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers }),
-    dialog: { showMessageBoxSync: (win, options) => { calls.push(["confirm", options]); return confirm(); } },
+    BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
+    dialog: {
+      showMessageBoxSync: (_win, options) => {
+        calls.push(["confirm", options]);
+        return confirm();
+      },
+    },
     ipcMain: {
       on: (channel, handler) => {
-        ipc[channel] = handler;
+        ipc[channel] = fromAllowedWindow(channel, handler);
       },
     },
     screen: {
@@ -187,10 +217,14 @@ function loadWindows({
   Module._load = function (request, ...rest) {
     if (request === "electron") return electron;
     if (request === "./settings") {
-      return { get: () => stored, save: (next) => saved.push(next) };
+      return { get: () => stored, save: save || ((next) => saved.push(next)) };
     }
     if (request === "./util/logger") {
-      return { info: (msg) => infos.push(msg), warn: (msg) => warnings.push(msg), error: () => {} };
+      return {
+        info: (msg) => infos.push(msg),
+        warn: (...args) => warnings.push(args.join(" ")),
+        error: (...args) => errors.push(args.join(" ")),
+      };
     }
     return realLoad.call(this, request, ...rest);
   };
@@ -198,7 +232,7 @@ function loadWindows({
   try {
     const windows = require(WINDOWS);
     if (init) windows.init(); // the overlay's handlers, as main.js registers them
-    return { windows, calls, warnings, infos, webContentsHandlers, ipc, saved, displays };
+    return { windows, calls, warnings, errors, infos, webContentsHandlers, ipc, saved, displays };
   } finally {
     Module._load = realLoad;
     delete require.cache[WINDOWS];
@@ -269,10 +303,173 @@ test("overlay renderer loss replays the exact error status after reload", () => 
   );
   webContentsHandlers["did-finish-load"]();
 
-  const replay = calls.find(
-    ([name, channel]) => name === "send" && channel === "pipeline:status"
-  );
+  const replay = calls.find(([name, channel]) => name === "send" && channel === "pipeline:status");
   assert.deepStrictEqual(replay, ["send", "pipeline:status", status]);
+});
+
+// Audit L4: the reloading flag was cleared only by the reload's did-finish-load.
+// A reload that failed left it set, and from then on every error card was held
+// for a load that would never come.
+test("overlay renderer loss: a failed reload doesn't swallow later error cards", () => {
+  const { windows, calls, webContentsHandlers } = loadWindows();
+  windows.createOverlay({ onOverlayRendererGone: () => {} });
+  webContentsHandlers["render-process-gone"]();
+  webContentsHandlers["did-fail-load"]({}, -6, "ERR_FILE_NOT_FOUND", "file:///overlay.html", true);
+  assert.strictEqual(webContentsHandlers["did-finish-load"], undefined, "the finish listener is let go");
+
+  const status = { status: "error", detail: { message: "a later failure" } };
+  windows.sendToOverlay("pipeline:status", status);
+  const sent = calls.find(([name, channel]) => name === "send" && channel === "pipeline:status");
+  assert.deepStrictEqual(sent, ["send", "pipeline:status", status]);
+});
+
+// Audit L4: a renderer that keeps dying used to be reloaded at once, every
+// time, forever. The first crash still reloads at once; a crash soon after
+// waits (1 s, 2 s, 4 s), and past that the overlay stops reloading and says so.
+function crashLoopRig(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const rig = loadWindows();
+  rig.gaveUp = 0;
+  rig.windows.createOverlay({ onOverlayRendererGone() {}, onOverlayCrashLoop: () => rig.gaveUp++ });
+  rig.crash = () => {
+    rig.webContentsHandlers["render-process-gone"]();
+  };
+  rig.reloads = () => countOf(rig.calls, "reload");
+  rig.loaded = () => rig.webContentsHandlers["did-finish-load"]?.();
+  return rig;
+}
+
+test("overlay crash loop: later crashes in the window back off before reloading", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1, "the first crash reloads at once");
+  rig.loaded();
+  for (const [n, delay] of [
+    [2, 1000],
+    [3, 2000],
+    [4, 4000],
+  ]) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} doesn't reload at once`);
+    t.mock.timers.tick(delay - 1);
+    assert.strictEqual(rig.reloads(), n - 1, `crash ${n} waits ${delay} ms`);
+    t.mock.timers.tick(1);
+    assert.strictEqual(rig.reloads(), n, `crash ${n} reloads after ${delay} ms`);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+test("overlay crash loop: past the limit it stops reloading, says so, and lets error cards through", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 4; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.reloads(), 4);
+  rig.crash();
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 4, "the fifth crash in a minute is not reloaded");
+  assert.strictEqual(rig.gaveUp, 1, "the crash-loop hook runs once");
+  const status = { status: "error", detail: { message: "a later failure" } };
+  rig.windows.sendToOverlay("pipeline:status", status);
+  assert.deepStrictEqual(
+    rig.calls.find(([name, channel]) => name === "send" && channel === "pipeline:status"),
+    ["send", "pipeline:status", status],
+    "no error card is held for a reload that won't come"
+  );
+});
+
+test("overlay crash loop: crashes spread beyond the window start the count again", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 6; i++) {
+    rig.crash();
+    assert.strictEqual(rig.reloads(), i + 1, `crash ${i + 1}, a minute after the last, reloads at once`);
+    rig.loaded();
+    t.mock.timers.tick(61_000);
+  }
+  assert.strictEqual(rig.gaveUp, 0);
+});
+
+// A renderer that dies mid-reload reports neither did-finish-load nor
+// did-fail-load for that reload (checked on Electron 45 by
+// scripts/overlay-crash-smoke.js), so its listeners used to stay attached and
+// fire on some later load.
+test("overlay crash loop: a crash mid-reload lets go of that reload's listeners", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  assert.ok(rig.webContentsHandlers["did-finish-load"], "the reload waits for its load");
+  rig.crash(); // before that load finished; this one waits 1 s
+  assert.strictEqual(
+    rig.webContentsHandlers["did-finish-load"],
+    undefined,
+    "the dead reload's finish listener is gone"
+  );
+  assert.strictEqual(rig.webContentsHandlers["did-fail-load"], undefined, "and its fail listener");
+  t.mock.timers.tick(1000);
+  assert.strictEqual(rig.reloads(), 2);
+  assert.ok(rig.webContentsHandlers["did-finish-load"], "the new reload waits for its own load");
+});
+
+test("overlay crash loop: a new dictation during the wait reloads now", (t) => {
+  const rig = crashLoopRig(t);
+  rig.crash();
+  rig.loaded();
+  rig.crash();
+  assert.strictEqual(rig.reloads(), 1);
+  rig.windows.createOverlay();
+  assert.strictEqual(rig.reloads(), 2, "the user asked for the overlay: no point waiting");
+  t.mock.timers.tick(60_000);
+  assert.strictEqual(rig.reloads(), 2, "the cancelled timer doesn't reload again");
+});
+
+test("overlay crash loop: after giving up, a new dictation gets a fresh overlay window", (t) => {
+  const rig = crashLoopRig(t);
+  for (let i = 0; i < 5; i++) {
+    rig.crash();
+    t.mock.timers.tick(10_000);
+    rig.loaded();
+  }
+  assert.strictEqual(rig.gaveUp, 1);
+  const before = countOf(rig.calls, "construct");
+  rig.windows.createOverlay();
+  assert.strictEqual(countOf(rig.calls, "construct"), before + 1, "the dead window is replaced");
+  assert.ok(names(rig.calls).includes("destroy"), "the dead window is destroyed");
+  // The fresh window gets a full budget, and the same hooks.
+  rig.crash();
+  assert.strictEqual(countOf(rig.calls, "reload"), 5, "its first crash reloads at once");
+});
+
+test("a window load cut off by a close is logged, not left as an unhandled rejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const { windows, warnings } = loadWindows({ loadFails: true });
+    windows.createOverlay();
+    windows.openSettings();
+    windows.openCorrection({ text: "x" });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(warnings.filter((line) => /ERR_ABORTED/.test(line)).length >= 3, warnings.join("\n"));
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("a drag-end whose settings save fails is logged instead of throwing out of the IPC listener", () => {
+  const { windows, ipc, warnings } = loadWindows({
+    save: () => {
+      throw new Error("EACCES: permission denied");
+    },
+  });
+  windows.createOverlay();
+  ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
+  ipc["overlay:drag"]({}, { x: 10, y: 10 });
+  assert.doesNotThrow(() => ipc["overlay:drag-end"]());
+  assert.ok(warnings.some((line) => /EACCES/.test(line)));
 });
 
 // --- The guarantees that predate the Spaces fix -----------------------------
@@ -319,12 +516,7 @@ test("win32: showOverlay() makes no all-Spaces call and keeps the topmost-band s
     during
       .filter(([n]) => n === "setAlwaysOnTop" || n === "moveTop" || n === "showInactive")
       .map(([n, ...args]) => [n, ...args]),
-    [
-      ["showInactive"],
-      ["setAlwaysOnTop", false],
-      ["setAlwaysOnTop", true, "screen-saver"],
-      ["moveTop"],
-    ],
+    [["showInactive"], ["setAlwaysOnTop", false], ["setAlwaysOnTop", true, "screen-saver"], ["moveTop"]],
     "the Windows topmost-band refresh must still run, in order, after showInactive()"
   );
 });
@@ -372,10 +564,7 @@ test("darwin: the card never takes focus and the hit-testing nudge survives", (t
   // Transparent frameless windows do not hit-test until their bounds change
   // while visible, so the nudge has to follow showInactive(), not precede it.
   const shown = indexOf(calls, "showInactive");
-  const nudge = names(calls).reduce(
-    (acc, name, i) => (name === "setSize" && i > shown ? [...acc, i] : acc),
-    []
-  );
+  const nudge = names(calls).flatMap((name, i) => (name === "setSize" && i > shown ? [i] : []));
   assert.strictEqual(nudge.length, 2, "the one-pixel nudge must still be a pair of setSize calls");
   assert.deepStrictEqual(calls[nudge[0]], ["setSize", 500, 96]);
   assert.deepStrictEqual(calls[nudge[1]], ["setSize", 500, 95]);
@@ -527,7 +716,10 @@ test("darwin: an idle wake toggles the hidden overlay off then on, skipping the 
     [false, ALL_SPACES],
     [true, ALL_SPACES],
   ]);
-  assert.deepStrictEqual(names(during).filter((n) => TEARDOWN.includes(n)), []);
+  assert.deepStrictEqual(
+    names(during).filter((n) => TEARDOWN.includes(n)),
+    []
+  );
   assert.deepStrictEqual(infos, ["overlay re-joined all Spaces after resume (now true)"]);
   assert.deepStrictEqual(warnings, []);
 
@@ -651,12 +843,58 @@ test("every app window gets its role, isolation and the navigation guard", () =>
     assert.strictEqual(prefs.nodeIntegration, false, role);
     assert.strictEqual(prefs.sandbox, true, role);
     assert.match(prefs.preload, /preload\.js$/, role);
+    assert.strictEqual(prefs.spellcheck, false, `${role}: no spellchecker, so no dictionary download`);
 
     const event = { url: "file:///tmp/evil.html", isSameDocument: false, prevented: false };
     event.preventDefault = () => (event.prevented = true);
     webContentsHandlers["will-navigate"](event);
     assert.ok(event.prevented, `${role}: navigation away must be refused`);
     assert.deepStrictEqual(webContentsHandlers.windowOpen({ url: "https://example.com/" }), { action: "deny" }, role);
+  }
+});
+
+// Every window main creates is registered with the IPC guard under the role
+// the preload is given, so its own channels pass the main-side sender check —
+// and the roles are exactly the ones the preload knows.
+test("every window main creates is registered with the guard under its preload role", () => {
+  const { senderRole } = require("../main/ipc-guard");
+  const roles = [];
+  for (const open of [
+    (w) => w.createOverlay(),
+    (w) => w.openSettings(),
+    (w) => w.openWizard(),
+    (w) => w.openCorrection({ id: "e1", text: "words" }),
+    (w) => w.createPaletteWindow(),
+    (w) => w.openCommand(),
+  ]) {
+    const { windows, calls } = loadWindows();
+    const win = open(windows);
+    const constructs = calls.filter(([name]) => name === "construct");
+    assert.strictEqual(constructs.length, 1, "one window per opener");
+    const [arg] = constructs[0][1].webPreferences.additionalArguments;
+    const role = arg.replace("--earheart-role=", "");
+    assert.strictEqual(senderRole({ sender: win.webContents }).role, role, `${role} is registered with the guard`);
+    roles.push(role);
+  }
+  assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
+});
+
+// DevTools in a packaged build would let anyone at the keyboard drive the
+// window's bridge (settings:get and the rest); in development they stay.
+test("app windows get DevTools in development only", () => {
+  for (const isPackaged of [false, true]) {
+    const { windows, calls } = loadWindows({ isPackaged });
+    windows.createOverlay();
+    windows.openSettings();
+    windows.openWizard();
+    windows.openCorrection({ id: "e1", text: "words" });
+    windows.createPaletteWindow();
+    windows.openCommand();
+    const constructs = calls.filter(([name]) => name === "construct");
+    assert.strictEqual(constructs.length, 6);
+    for (const [, options] of constructs) {
+      assert.strictEqual(options.webPreferences.devTools, !isPackaged, options.webPreferences.additionalArguments[0]);
+    }
   }
 });
 
@@ -677,6 +915,25 @@ test("the overlay keeps backgroundThrottling off; the forms keep their framed op
   assert.strictEqual(wizard.title, "Welcome to Earheart");
 });
 
+// The framed windows are created painted in their palette's --ink, so a
+// mismatch is a flash of the wrong ink before the stylesheet lands (#348).
+test("Settings and the wizard are created in their palette's --ink", () => {
+  const palettes = require("../scripts/theme-contrast").readPalettes();
+  for (const [scheme, dark] of [
+    ["dark", true],
+    ["light", false],
+  ]) {
+    const { windows, calls } = loadWindows({ nativeTheme: { shouldUseDarkColors: dark } });
+    windows.openSettings();
+    windows.openWizard();
+    const forms = calls.filter(([name]) => name === "construct").map(([, options]) => options);
+    assert.strictEqual(forms.length, 2);
+    for (const form of forms) {
+      assert.strictEqual(form.backgroundColor.toLowerCase(), palettes[scheme].get("--ink").toLowerCase(), scheme);
+    }
+  }
+});
+
 test("re-opening Settings or the wizard shows the existing window instead of a second one", () => {
   const { windows, calls } = loadWindows();
   const first = windows.openSettings();
@@ -695,14 +952,15 @@ test("re-opening Settings from the wizard pushes navigation without reloading dr
   const loadsBefore = countOf(calls, "loadFile");
   windows.openSettings({ fromWizard: true, section: "stt", model: true });
   assert.strictEqual(countOf(calls, "loadFile"), loadsBefore);
-  assert.deepStrictEqual(calls.findLast(([name]) => name === "send"),
-    ["send", "settings:navigate", { fromWizard: true, section: "stt", model: true }]);
+  assert.deepStrictEqual(
+    calls.findLast(([name]) => name === "send"),
+    ["send", "settings:navigate", { fromWizard: true, section: "stt", model: true }]
+  );
 });
 test("Settings validates initial destination and exposes model targeting", () => {
   const { windows, calls } = loadWindows();
   windows.openSettings({ section: "cleanup", model: true });
-  assert.deepStrictEqual(calls.find(([name]) => name === "loadFile")[2],
-    { query: { section: "cleanup", model: "1" } });
+  assert.deepStrictEqual(calls.find(([name]) => name === "loadFile")[2], { query: { section: "cleanup", model: "1" } });
 });
 
 /* ---------------- overlay placement ---------------- */
@@ -815,7 +1073,10 @@ test("overlay resize is capped by the work area and floored at the base height",
   // upward from a fixed bottom edge.
   ipc["overlay:resize"]({}, { height: 5000 });
   assert.deepStrictEqual(lastOf(calls, "setBounds")[1], {
-    x: 710, y: bottom - (1080 - 48), width: 500, height: 1080 - 48,
+    x: 710,
+    y: bottom - (1080 - 48),
+    width: 500,
+    height: 1080 - 48,
   });
 
   // Shrinking below the base card is floored at the base height.
@@ -842,7 +1103,6 @@ test("overlay growth near the top of the screen is floored at the work-area top"
   assert.deepStrictEqual(lastOf(calls, "setBounds")[1], { x: 710, y: 0, width: 500, height: 400 });
 });
 
-
 test("uncopied corrections require confirmation on native close and quit", () => {
   let response = 0;
   const { windows, calls } = loadWindows({ confirm: () => response });
@@ -861,6 +1121,19 @@ test("uncopied corrections require confirmation on native close and quit", () =>
   assert.strictEqual(windows.getCorrectionText(), "");
 });
 
+// Review C6: a quit for an update installer that is already running must not
+// be cancelled by the editor's own close prompt.
+test("discardCorrection closes a dirty editor without asking, so a quit for an install can't be cancelled", () => {
+  const { windows, calls } = loadWindows({ confirm: () => 0 }); // "Keep editing", were it asked
+  const win = windows.openCorrection({ text: "original" });
+  windows.setCorrectionDirty(win.webContents, true);
+  windows.discardCorrection();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0);
+  assert.strictEqual(windows.confirmCorrectionClose(), true);
+  windows.discardCorrection(); // nothing open: a no-op
+});
+
 test("a successfully copied draft closes without discard confirmation", () => {
   const { windows, calls } = loadWindows();
   const win = windows.openCorrection({ text: "original" });
@@ -876,7 +1149,12 @@ test("opening another transcript keeps the active draft and explains why", () =>
   const first = windows.openCorrection({ text: "first" });
   assert.strictEqual(windows.openCorrection({ text: "second" }), first);
   assert.strictEqual(windows.getCorrectionText(), "first");
-  assert.ok(calls.some(([name, channel, text]) => name === "send" && channel === "correction:notice" && text.includes("current correction is still open")));
+  assert.ok(
+    calls.some(
+      ([name, channel, text]) =>
+        name === "send" && channel === "correction:notice" && text.includes("current correction is still open")
+    )
+  );
 });
 
 // #204: the overlay's IPC handlers are registered by init() from the
@@ -889,11 +1167,18 @@ test("requiring windows.js registers no IPC handler until init(), which is idemp
   assert.deepStrictEqual(channels, ["overlay:drag", "overlay:drag-end", "overlay:drag-start", "overlay:resize"]);
   const handlers = channels.map((c) => ipc[c]);
   windows.init();
-  assert.deepStrictEqual(channels.map((c) => ipc[c]), handlers, "a second init registers nothing new");
+  assert.deepStrictEqual(
+    channels.map((c) => ipc[c]),
+    handlers,
+    "a second init registers nothing new"
+  );
 });
 
 test("each framed window is created in the current palette's ink (#348)", () => {
-  for (const [dark, ink] of [[true, "#090b0c"], [false, "#ffffff"]]) {
+  for (const [dark, ink] of [
+    [true, "#090b0c"],
+    [false, "#ffffff"],
+  ]) {
     const { windows, calls } = loadWindows({ nativeTheme: { shouldUseDarkColors: dark } });
     windows.openSettings();
     windows.openWizard();
@@ -918,8 +1203,11 @@ test("refreshInk repaints only the open framed windows, never the overlay (#348)
   const correction = windows.openCorrection({ text: "draft" });
   nativeTheme.shouldUseDarkColors = false;
   windows.refreshInk();
-  assert.deepStrictEqual(painted(), ["#ffffff", "#ffffff", "#ffffff"],
-    "Settings, the wizard and the correction window repaint; the transparent overlay does not");
+  assert.deepStrictEqual(
+    painted(),
+    ["#ffffff", "#ffffff", "#ffffff"],
+    "Settings, the wizard and the correction window repaint; the transparent overlay does not"
+  );
 
   // A window destroyed under its reference (closed, or destroyed before its
   // closed handler ran) is skipped, and the others still repaint.
@@ -939,7 +1227,137 @@ test("History navigation requested during Settings load reaches its ready docume
   windows.openSettings({ section: "history", query: "", entryId: "selected" });
   assert.equal(calls.filter(([name, channel]) => name === "send" && channel === "settings:navigate").length, 0);
   webContentsHandlers["did-stop-loading"]();
-  assert.deepEqual(calls.findLast(([name]) => name === "send"), ["send", "settings:navigate", {
-    fromWizard: false, section: "history", model: false, query: "", entryId: "selected",
-  }]);
+  assert.deepEqual(
+    calls.findLast(([name]) => name === "send"),
+    [
+      "send",
+      "settings:navigate",
+      {
+        fromWizard: false,
+        section: "history",
+        model: false,
+        query: "",
+        entryId: "selected",
+      },
+    ]
+  );
+});
+
+// M2 (epic #427), under live apply: Settings asks nothing on close. Its X
+// closes at once (the page sends a change still pending as it unloads); only
+// a quit or an update install, which can't count on that message landing
+// before the app goes, is held while the page sends it.
+test("Settings' X closes at once, with nothing asked, even with a change pending", () => {
+  const { windows, calls } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty({}, true);
+  assert.strictEqual(
+    windows.requestSettingsClose({ onClosed: () => {} }),
+    true,
+    "other renderers cannot mark Settings pending"
+  );
+  windows.setSettingsDirty(win.webContents, true);
+  assert.strictEqual(windows.requestSettingsClose(), true, "a plain close is never held");
+  const before = calls.length;
+  win.close();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.deepStrictEqual(
+    calls.slice(before).filter(([name, channel]) => name === "send" && channel === "settings:close-request"),
+    []
+  );
+  assert.strictEqual(calls.filter(([name]) => name === "confirm").length, 0, "no native dialog");
+});
+
+test("a quit held for a pending change asks the page to send it, then closes Settings and goes on", () => {
+  const { windows, calls } = loadWindows();
+  let win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  const before = calls.length;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  assert.deepStrictEqual(
+    calls.slice(before).filter(([name]) => name === "send"),
+    [["send", "settings:close-request", undefined]]
+  );
+  assert.strictEqual(win.isDestroyed(), false, "held while the page sends its change");
+  windows.setSettingsDirty({}, false);
+  assert.strictEqual(win.isDestroyed(), false, "only the Settings page can release the hold");
+  // The page sent its change: nothing pending, so the window closes itself.
+  windows.setSettingsDirty(win.webContents, false);
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1, "the quit goes on once Settings has closed");
+
+  // Nothing pending: nothing held.
+  win = windows.openSettings();
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), true);
+  assert.strictEqual(windows.requestSettingsClose(), true);
+  win.close();
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), true, "no Settings window");
+});
+
+// A hung Settings page must not hold a quit (or an update install) forever:
+// one that hasn't sent its change within SETTINGS_ANSWER_MS is closed, the
+// change lost and logged.
+test("a quit held for a Settings page that never sends its change goes on after the deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows, warnings } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS - 1);
+  assert.strictEqual(quits, 0);
+  assert.strictEqual(win.isDestroyed(), false);
+  t.mock.timers.tick(1);
+  assert.strictEqual(win.isDestroyed(), true, "the window goes, without the page");
+  assert.strictEqual(quits, 1, "the quit goes on");
+  assert.ok(
+    warnings.some((w) => /change is lost/i.test(w)),
+    "the lost change is logged"
+  );
+  assert.strictEqual(windows.requestSettingsClose(), true);
+});
+
+test("a page still reporting a change pending doesn't stretch the deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS / 2);
+  windows.setSettingsDirty(win.webContents, true); // a save still in flight
+  t.mock.timers.tick(windows.SETTINGS_ANSWER_MS / 2);
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1);
+});
+
+test("an unresponsive Settings page lets a held quit go on at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { windows } = loadWindows();
+  const win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  windows.setSettingsDirty(win.webContents, true); // still saving, then hung
+  win.handlers.unresponsive?.();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1);
+});
+
+test("a crashed Settings page holds nothing, and one that dies while sending releases the quit", () => {
+  const { windows, webContentsHandlers } = loadWindows();
+  let win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  win.crashed = true;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => {} }), true, "nothing to ask a dead page");
+  win.close();
+
+  win = windows.openSettings();
+  windows.setSettingsDirty(win.webContents, true);
+  let quits = 0;
+  assert.strictEqual(windows.requestSettingsClose({ onClosed: () => quits++ }), false);
+  webContentsHandlers["render-process-gone"]?.();
+  assert.strictEqual(win.isDestroyed(), true);
+  assert.strictEqual(quits, 1);
 });

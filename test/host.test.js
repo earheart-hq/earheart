@@ -60,9 +60,13 @@ test("host: progress messages invoke onProgress without settling the request", a
   const { child, host } = setup();
 
   const seen = [];
-  const promise = host.request("clean", { transcript: "x" }, {
-    onProgress: (p) => seen.push(p),
-  });
+  const promise = host.request(
+    "clean",
+    { transcript: "x" },
+    {
+      onProgress: (p) => seen.push(p),
+    }
+  );
   const { id } = child.sent[0];
 
   child.emit("message", { id, progress: 0.25 });
@@ -89,10 +93,14 @@ test("host: non-numeric progress is dropped without touching the timeout", async
   const { child, host } = setup();
 
   const seen = [];
-  const promise = host.request("clean", {}, {
-    timeoutMs: 30,
-    onProgress: (p) => seen.push(p),
-  });
+  const promise = host.request(
+    "clean",
+    {},
+    {
+      timeoutMs: 30,
+      onProgress: (p) => seen.push(p),
+    }
+  );
   const { id } = child.sent[0];
   child.emit("message", { id, progress: "0.5" });
   child.emit("message", { id, progress: { sneaky: true } });
@@ -118,10 +126,7 @@ test("host: a request times out on silence, and progress resets the clock", asyn
   const { child, host } = setup();
 
   // Silent worker: the request must reject at the deadline.
-  await assert.rejects(
-    host.request("clean", {}, { timeoutMs: 20 }),
-    /timed out/
-  );
+  await assert.rejects(host.request("clean", {}, { timeoutMs: 20 }), /timed out/);
 
   // Progressing worker: each interim message re-arms the timer, so the request
   // survives well past a single timeout window and still resolves. Margins are
@@ -155,7 +160,8 @@ test("host: a timeout retires the wedged worker so later requests reach a fresh 
   await assert.rejects(sibling, (err) => err.code === "ENGINE_EXITED");
   assert.strictEqual(host.busy(), false);
 
-  const fresh = (currentChild = createFakeChild());
+  const fresh = createFakeChild();
+  currentChild = fresh;
   const next = host.request("clean", {});
   assert.strictEqual(fresh.sent.length, 1, "the next request forks a successor");
   fresh.emit("message", { id: fresh.sent[0].id, ok: true, result: "from fresh" });
@@ -194,15 +200,150 @@ test("host: progress re-arms the timeout, it doesn't disable it", async () => {
   // pipeline forever on a worker that emits once and then wedges.
   const { child, host } = setup();
 
-  const promise = host.request("clean", {}, {
-    timeoutMs: 100,
-    onProgress: () => {},
-  });
+  const promise = host.request(
+    "clean",
+    {},
+    {
+      timeoutMs: 100,
+      onProgress: () => {},
+    }
+  );
   const { id } = child.sent[0];
   await new Promise((r) => setTimeout(r, 30)); // well inside the first window
   child.emit("message", { id, progress: 0.1 });
   // Worker goes silent: the re-armed deadline must still fire.
   await assert.rejects(promise, /timed out/);
+});
+
+test("host: a heartbeat keeps a silent-but-alive request open without reaching onProgress", async () => {
+  // A cold model load or a long prompt evaluation reports no progress; the
+  // worker's heartbeat says it is still alive, so the silence deadline must
+  // not retire it (a long CPU cleanup used to be killed, retried, then raw).
+  const { child, host } = setup();
+  const seen = [];
+  const promise = host.request("clean", {}, { timeoutMs: 150, onProgress: (p) => seen.push(p) });
+  const { id } = child.sent[0];
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    child.emit("message", { id, heartbeat: true });
+  }
+  assert.strictEqual(child.killed, false);
+  child.emit("message", { id, ok: true, result: "slow prefill" });
+  assert.strictEqual(await promise, "slow prefill");
+  assert.deepStrictEqual(seen, [], "a heartbeat never moves the caller's bar");
+});
+
+test("host: heartbeats alone can't keep a request open past their ceiling", async () => {
+  // A heartbeat proves the worker's event loop runs, not that its native work
+  // does: a wedged llama call must still time out, just later.
+  const { child, host } = setup();
+  const promise = host.request("clean", {}, { timeoutMs: 60, heartbeatCeilingMs: 150 });
+  const { id } = child.sent[0];
+  const beat = setInterval(() => child.emit("message", { id, heartbeat: true }), 20);
+  try {
+    await assert.rejects(promise, (err) => err.code === "ENGINE_TIMEOUT");
+  } finally {
+    clearInterval(beat);
+  }
+  assert.strictEqual(child.killed, true);
+});
+
+test("host: real progress restarts the heartbeat ceiling", async () => {
+  const { child, host } = setup();
+  const promise = host.request("clean", {}, { timeoutMs: 60, heartbeatCeilingMs: 120, onProgress: () => {} });
+  const { id } = child.sent[0];
+  const beat = setInterval(() => child.emit("message", { id, heartbeat: true }), 20);
+  try {
+    await new Promise((r) => setTimeout(r, 100));
+    child.emit("message", { id, progress: 0.5 }); // generation started
+    await new Promise((r) => setTimeout(r, 100)); // past the first ceiling
+    child.emit("message", { id, ok: true, result: "done" });
+    assert.strictEqual(await promise, "done");
+  } finally {
+    clearInterval(beat);
+  }
+});
+
+// Let the promise callbacks a timer tick set off run.
+async function settle() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+// A worker whose event loop runs while its native call never returns: it
+// answers nothing, but heartbeats every 10 s for whichever request is newest.
+async function heartbeatForever(t, child, untilMs, onTick) {
+  for (let elapsed = 0; elapsed < untilMs; elapsed += 10000) {
+    t.mock.timers.tick(10000);
+    const last = child.sent[child.sent.length - 1];
+    if (last && !child.killed) child.emit("message", { id: last.id, heartbeat: true });
+    await settle();
+    if (onTick?.()) return;
+  }
+}
+
+test("host: a request kept open only by heartbeats ends within its ceiling plus one silence deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { child, host } = setup();
+  const ceiling = 5 * 60 * 1000;
+  let failure = null;
+  host.request("clean", {}, { heartbeatCeilingMs: ceiling }).catch((err) => {
+    failure = err;
+  });
+  await heartbeatForever(t, child, 60 * 60 * 1000, () => failure !== null);
+  assert.ok(failure, "the request ended");
+  assert.strictEqual(failure.code, "ENGINE_TIMEOUT");
+  // The ceiling, then the 180 s silence deadline the last honoured heartbeat armed.
+  assert.ok(Date.now() <= ceiling + 180000, `ended after ${Date.now() / 60000} min`);
+  // It already had its whole budget: a retry would only wait it out again.
+  assert.strictEqual(failure.outlivedBudget, true);
+  assert.strictEqual(child.killed, true);
+});
+
+test("host: a worker that goes silent without heartbeats is not marked as having outlived its budget", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { host } = setup();
+  let failure = null;
+  host.request("clean", {}, { heartbeatCeilingMs: 5 * 60 * 1000 }).catch((err) => {
+    failure = err;
+  });
+  t.mock.timers.tick(180000);
+  await settle();
+  assert.strictEqual(failure?.code, "ENGINE_TIMEOUT");
+  assert.ok(!failure.outlivedBudget, "a wedged event loop is still retried once");
+});
+
+test("host: a wedged cleanup under withRetry falls back after one budget, not two", async (t) => {
+  // The 46-minute case: a stuck llama call heartbeated up to the 20-minute
+  // ceiling plus 180 s, then ENGINE_TIMEOUT bought a second attempt that did
+  // the same. Now one cleanup waits at most its ceiling plus 180 s in total.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { withRetry } = require("../main/util/retry");
+  const { child, host } = setup();
+  const ceiling = 20 * 60 * 1000;
+  let failure = null;
+  withRetry(() => host.request("clean", {}, { heartbeatCeilingMs: ceiling })).catch((err) => {
+    failure = err;
+  });
+  await heartbeatForever(t, child, 2 * 60 * 60 * 1000, () => failure !== null);
+  assert.strictEqual(failure?.code, "ENGINE_TIMEOUT");
+  assert.strictEqual(child.sent.filter((m) => m.type === "clean").length, 1, "not sent again");
+  assert.ok(Date.now() <= ceiling + 180000, `fell back after ${Date.now() / 60000} min`);
+});
+
+test("host: stop() resolves only once the killed worker has exited", async () => {
+  // Deleting a model on Windows must wait for the process's file handles.
+  const { child, host } = setup();
+  host.request("ping").catch(() => {});
+  let done = false;
+  const stopped = host.stop().then(() => {
+    done = true;
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(done, false, "killed is not yet exited");
+  child.emit("exit", 0);
+  await stopped;
+  assert.strictEqual(done, true);
+  await host.stop(); // no worker: resolves at once
 });
 
 test("host: worker exit rejects in-flight requests", async () => {
@@ -269,7 +410,8 @@ test("host: a retired worker can't clobber its successor", async () => {
   host.stop(); // idle eviction; the fake kill() leaves `a` able to emit
   assert.strictEqual(exits, 1);
 
-  const b = (currentChild = createFakeChild());
+  const b = createFakeChild();
+  currentChild = b;
   const second = host.request("transcribe", {});
   assert.strictEqual(b.sent.length, 1, "the request went to the successor");
 
@@ -319,6 +461,53 @@ test("host: failures carry stable codes, and a worker exit keeps its exit code",
   await assert.rejects(failed, (err) => err.message === "STT model not loaded" && err.code === undefined);
 });
 
+test("host: a worker-reported error keeps its code and name across the process boundary", async () => {
+  // Callers classify a failure by err.code / err.name (a cancelled cleanup is
+  // an AbortError, a cut-off transform TRANSFORM_TRUNCATED), not by matching
+  // the English message, so both have to survive the trip.
+  const { child, host } = setup();
+  const failed = host.request("clean", {});
+  child.emit("message", {
+    id: child.sent[0].id,
+    ok: false,
+    error: "cleanup cancelled",
+    code: "CLEANUP_CANCELLED",
+    name: "AbortError",
+  });
+  await assert.rejects(failed, (err) => {
+    assert.strictEqual(err.message, "cleanup cancelled");
+    assert.strictEqual(err.code, "CLEANUP_CANCELLED");
+    assert.strictEqual(err.name, "AbortError");
+    return true;
+  });
+  // Only strings are taken: a malformed field can't become an engine code.
+  const odd = host.request("clean", {});
+  child.emit("message", { id: child.sent[1].id, ok: false, error: "x", code: { evil: 1 }, name: 7 });
+  await assert.rejects(odd, (err) => err.code === undefined && err.name === "Error");
+});
+
+test("host: a worker-reported error keeps only the finite numbers of its params", async () => {
+  // A cleanup turn that doesn't fit (cleanBudgetError) is shown with its
+  // numbers; nothing but finite numbers may come along for the formatter.
+  const { child, host } = setup();
+  const failed = host.request("clean", {});
+  child.emit("message", {
+    id: child.sent[0].id,
+    ok: false,
+    error: "too long",
+    code: "CLEANUP_TOO_LONG",
+    params: { needed: 5000, available: 4096, leak: "sk-secret", big: Infinity, nested: { a: 1 } },
+  });
+  await assert.rejects(failed, (err) => {
+    assert.strictEqual(err.code, "CLEANUP_TOO_LONG");
+    assert.deepStrictEqual(err.params, { needed: 5000, available: 4096 });
+    return true;
+  });
+  const bare = host.request("clean", {});
+  child.emit("message", { id: child.sent[1].id, ok: false, error: "x", params: "nope" });
+  await assert.rejects(bare, (err) => err.params === undefined);
+});
+
 test("the loadcheck deadline covers Metal init on the macOS CI runner with headroom", () => {
   // scripts/engine-smoke.js and --engine-check share it. Measured: 34.9 s for
   // getLlama({ gpu: "metal" }) on macos-latest (llama.cpp v0.5.0 compiles its
@@ -350,10 +539,15 @@ test("host: crash and timeout diagnostics contain engine identity but no request
     assert.deepStrictEqual(
       { ...fields, uptimeMs: undefined, lastRequest: fields.lastRequest.type },
       {
-        serviceName: "earheart-cleanup", exitCode: 134, exitCodeHex: "0x86",
-        uptimeMs: undefined, lastRequest: "prime-cleanup",
-        requests: ["prime-cleanup"], stderrTail: undefined, cleanupResident: true,
-      },
+        serviceName: "earheart-cleanup",
+        exitCode: 134,
+        exitCodeHex: "0x86",
+        uptimeMs: undefined,
+        lastRequest: "prime-cleanup",
+        requests: ["prime-cleanup"],
+        stderrTail: undefined,
+        cleanupResident: true,
+      }
     );
     assert.ok(fields.uptimeMs >= 0);
     const { host: silent } = setup();
@@ -396,7 +590,11 @@ test("host: a failing describe callback never masks the exit", async () => {
   logger.error = (...args) => errors.push(args);
   try {
     currentChild = createFakeChild();
-    const host = createHost({ describe: () => { throw new Error("nope"); } });
+    const host = createHost({
+      describe: () => {
+        throw new Error("nope");
+      },
+    });
     const request = host.request("ping");
     currentChild.emit("exit", 1);
     await assert.rejects(request, /engine process exited/);
@@ -523,6 +721,22 @@ test("a peek in flight resolves null when the worker exits", async () => {
   const read = host.peek("memory");
   child.emit("exit", 1);
   assert.equal(await read, null);
+});
+
+test("host: a postMessage that throws rejects without leaving a pending entry behind", async () => {
+  // An argument that can't be structured-cloned (or a child torn down under
+  // us) makes postMessage throw synchronously. The request must reject at
+  // once and not linger in `pending`: a leftover entry keeps busy() true
+  // (blocking idle eviction), and its timer later stop()s whichever worker is
+  // current, failing a healthy successor's requests as ENGINE_EXITED.
+  const { child, host } = setup();
+  child.postMessage = () => {
+    throw new Error("An object could not be cloned.");
+  };
+  await assert.rejects(host.request("transcribe", {}, { timeoutMs: 20 }), /could not be cloned/);
+  assert.strictEqual(host.busy(), false, "the failed request is not left in flight");
+  await new Promise((r) => setTimeout(r, 40)); // past the request's deadline
+  assert.strictEqual(child.killed, false, "its timer must not retire the worker");
 });
 
 test("a failed peek reply resolves null", async () => {

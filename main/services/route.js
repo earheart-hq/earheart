@@ -24,22 +24,37 @@ const registry = require("../engines/registry");
 // engines and both callers (final clean and live preview) get the same
 // guarantee. "verbatim" keeps every word by definition and "custom" runs the
 // user's own prompt, so neither is second-guessed.
+/** @type {Set<string | undefined>} */
 const TIDIED_STYLES = new Set(["clean", "polished"]);
+
+/**
+ * A settings slice (`stt`, `cleanup`, `commands`) as a stage receives it: the
+ * remote fields, the builtin fields, and which of the two runs.
+ * @typedef {import("./service-url").ServiceConfig & import("../engines").EngineConfig & { engine?: string }} RouteConfig
+ */
 
 // Not every model needs it, and on technical dictation it costs more than it
 // saves: a catalog model measured clean on its own carries
 // `stumbleBackstop: false` (main/engines/registry.js) and is delivered as it
 // answered. A remote server or a user-added model runs a model nobody has
 // measured, so it keeps the net.
+/** @param {RouteConfig} cfg */
 function needsBackstop(cfg) {
   if (!TIDIED_STYLES.has(cfg.style)) return false;
   if (cfg.engine !== "builtin") return true;
-  const model = registry.getModel("cleanup", cfg.builtin && cfg.builtin.model);
-  return !model || model.stumbleBackstop !== false;
+  const model = registry.getModel("cleanup", cfg.builtin?.model);
+  return model?.stumbleBackstop !== false;
 }
 
 // `opts.onDecodeMs` only has an effect on the builtin engine (the worker
 // reports its decode timing); the HTTP client ignores it.
+/**
+ * @param {Buffer | ArrayBuffer} wav
+ * @param {RouteConfig} cfg
+ * @param {AbortSignal} [signal]
+ * @param {{ onDecodeMs?: (ms: number) => void }} [opts]
+ * @returns {Promise<string>}
+ */
 function transcribe(wav, cfg, signal, opts) {
   const impl = cfg.engine === "builtin" ? engines.transcribe : stt.transcribe;
   return impl(wav, cfg, signal, opts);
@@ -47,6 +62,13 @@ function transcribe(wav, cfg, signal, opts) {
 
 // `opts.onProgress` only has an effect on the builtin engine (the worker
 // streams token progress); the HTTP client ignores it.
+/**
+ * @param {string} raw
+ * @param {RouteConfig} cfg
+ * @param {AbortSignal} [signal]
+ * @param {{ onProgress?: (fraction: number) => void, maxRecordingSeconds?: number }} [opts]
+ * @returns {Promise<string>}
+ */
 async function clean(raw, cfg, signal, opts) {
   const impl = cfg.engine === "builtin" ? engines.clean : cleanup.clean;
   const cleaned = await impl(raw, cfg, signal, opts);
@@ -58,6 +80,13 @@ async function clean(raw, cfg, signal, opts) {
 // borrows, the context sizing). "remote" goes only to the service named in
 // cfg: it never falls back to the cleanup or STT endpoints, because the text
 // sent is the user's selection. Any engine value but "remote" runs locally.
+/**
+ * @param {{ instruction: string, selection?: string }} request
+ * @param {RouteConfig} cfg
+ * @param {AbortSignal | undefined} signal
+ * @param {{ cleanupModelId: string, maxRecordingSeconds?: number }} opts
+ * @returns {Promise<string>}
+ */
 function transform(request, cfg, signal, opts) {
   const impl = cfg.engine === "remote" ? transformClient.transform : engines.transform;
   return impl(request, cfg, signal, opts);

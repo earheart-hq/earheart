@@ -80,12 +80,6 @@ Earheart works with any agent you can type into — no integration, plugin, API
 key, or account required. It pastes into the focused window and leaves the
 prompt for you to review and submit.
 
-If you want Earheart to start the task itself, opt in under Settings → History:
-review a transcript, pick a project, and send it to an installed Codex or
-Claude Code, then follow, cancel or reply to it. See
-[docs/agent-tasks.md](docs/agent-tasks.md). The brief then goes to that
-agent's provider, so it is off by default.
-
 ### Quick start for agents
 
 1. [Install Earheart](#install) and finish the first-run wizard.
@@ -154,9 +148,7 @@ Each row says where to turn it on and where the details are.
 | **Voice commands** | Tray ▸ Voice command… (or set a hotkey in Settings → Dictation → Voice commands). Say "make this friendlier" over a selection, or "write a thank-you note" with nothing selected; review, then Replace or Copy. | [commands.md](docs/commands.md) |
 | **Spoken snippets** | Settings → Words → Snippets. Save text under a trigger phrase, then say the phrase while dictating. | [snippets.md](docs/snippets.md) |
 | **Formatting by destination** | Settings → Words → Formatting by destination. Per-website and per-app capitalization and punctuation. | [formatting-profiles.md](docs/formatting-profiles.md) |
-| **Starter packs / Learn from a folder** | Settings → Words → Dictionary. Add vocabulary packs, or pick a project folder and review the suggested terms. | [Starter packs](#starter-packs-and-learning-from-a-project) |
-| **Send to coding agents** | Settings → History → turn on *Send transcripts to coding agents*, then **Send to agent…** on a History entry. | [agent-tasks.md](docs/agent-tasks.md) |
-| **Local tool servers (MCP)** | Settings → Advanced → Tools. Experimental. | [tools.md](docs/tools.md) |
+| **Starter packs** | Settings → Words → Dictionary. Add vocabulary packs for coding agents, web, cloud and Python terms. | [Starter packs](#starter-packs) |
 | **Double-tap to start** | Settings → Dictation → Hotkey activation. | [double-tap.md](docs/double-tap.md) |
 | **Press Enter to stop and paste** | Settings → Dictation. | [Using Earheart](#using-earheart) |
 | **Automatic microphone choice** | Settings → Microphone & sound → Microphone ▸ *Choose automatically*, with Bluetooth and virtual-device switches. | [microphone-selection.md](docs/microphone-selection.md) |
@@ -223,11 +215,12 @@ Each row says where to turn it on and where the details are.
   button, or foot pedal; `earheart --pause` pauses and resumes. Prefer a
   hands-free double-tap? See [docs/double-tap.md](docs/double-tap.md).
 - **Speech-to-text with NVIDIA Parakeet** — Parakeet TDT 0.6B v3 (multilingual,
-  25 languages, full precision) runs in-process via sherpa-onnx / ONNX Runtime, faster than
+  25 languages, int8 by default; full precision optional) runs in-process via sherpa-onnx / ONNX Runtime, faster than
   realtime on CPU. Or use any OpenAI-compatible transcription API or the
   optional [`earheart-stt`](stt-server/) server.
 - **Auto-paste, clipboard, or both** — paste straight into the focused app
-  (with clipboard restore), paste *and* keep the transcript on the clipboard,
+  (with clipboard restore; on Linux it is skipped when the paste can't be
+  confirmed, e.g. in a terminal or on Wayland, so the transcript stays), paste *and* keep the transcript on the clipboard,
   or clipboard-only if you prefer to paste yourself. Turn on **Deliver as one
   line** (Settings → Dictation) when you dictate into an agent in a terminal,
   where a pasted line break can send the prompt before you're done. It applies
@@ -249,12 +242,6 @@ Each row says where to turn it on and where the details are.
 - **Kept recordings (optional)** — opt in to keep each dictation's audio,
   encrypted with your OS keychain, then play, seek, export or retranscribe it
   from History. Off by default; 30 days and 1 GB unless you change them.
-- **Local tool servers (optional, experimental)** — connect MCP servers you
-  run yourself over stdio (Settings → Advanced → Tools), see the tools they
-  offer, and choose per tool: off, ask each time, always allow or deny. Servers
-  start only when you press Discover or a tool is called. Voice commands do not
-  call these tools yet, so nothing runs them from your voice today. See
-  [docs/tools.md](docs/tools.md).
 - **Start on login (optional)** — have Earheart launch into the tray
   automatically when you sign in, so the hotkey is always ready. Off by
   default; toggle it under Settings → System. Works on Windows, macOS and
@@ -274,7 +261,7 @@ and choose an asset (`<version>` is the version number, such as `0.8.0`):
 | System | Download |
 | --- | --- |
 | 🪟 Windows | `Earheart-Setup-<version>.exe` for the installer, or `Earheart-<version>.exe` to run a portable build. Windows on ARM (Snapdragon X) uses these x64 builds under built-in emulation; both engines work, but there is no separate ARM build yet. |
-| 🍎 macOS | `Earheart-<version>-arm64.dmg` for Apple Silicon (M1/M2/M3/M4). Intel Macs are no longer supported: the last release with an Intel build was [v0.33.9](https://github.com/earheart-hq/earheart/releases/tag/v0.33.9), and Intel installs keep working on it but get no further updates. Check the Apple menu → **About This Mac**: an Apple Silicon Mac lists a “Chip”, an Intel Mac a “Processor”. |
+| 🍎 macOS | `Earheart-<version>-arm64.dmg` for Apple Silicon (M1/M2/M3/M4), macOS 13 Ventura or later. Intel Macs are no longer supported: the last release with an Intel build was [v0.33.9](https://github.com/earheart-hq/earheart/releases/tag/v0.33.9), and Intel installs keep working on it but get no further updates. Check the Apple menu → **About This Mac**: an Apple Silicon Mac lists a “Chip”, an Intel Mac a “Processor”. |
 | 🐧 Linux | `Earheart-<version>.AppImage` for any distro, or `earheart_<version>_amd64.deb` for Debian/Ubuntu. |
 
 ### 2. Install it
@@ -337,7 +324,7 @@ in Settings → Models → Speech-to-text. Running it needs
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh   # Linux / macOS
 winget install astral-sh.uv                       # Windows
-cd stt-server && uv run earheart-stt              # start the server
+cd stt-server && uv run --extra cpu earheart-stt  # start the server
 ```
 
 Or point Earheart at a hosted transcription service (OpenAI, Groq, …) —
@@ -375,11 +362,12 @@ private with nothing to configure. Prefer a remote service? Switch any time in
 Settings → Models.
 
 On the speech step, **Download speech** shows the remaining
-catalog size and starts the Parakeet download (≈ 2.5 GB) while you finish the
+catalog size and starts the Parakeet int8 download (≈ 670 MB) while you finish the
 other choices. Cleanup quality and style are under **Customize**. The output
 step asks separately to download your selected cleanup model (Granite 4.0
 Micro by default, ≈ 2.1 GB); cleanup waits until speech is ready so the two
-transfers do not share its bandwidth. The final step shows real combined bytes.
+transfers do not share its bandwidth (≈ 2.8 GB for both defaults). The final
+step shows real combined bytes.
 
 **Finish setup** becomes available as soon as speech is ready. Optional cleanup
 continues after the wizard closes (if its download failed, Finish setup starts
@@ -400,8 +388,8 @@ why the download failed). Settings shows the progress and can cancel it.
 Until cleanup lands, dictations stay raw, with one notice per launch pointing
 to Settings → Models.
 
-You can choose another built-in model later in Settings → Models — int8 Parakeet
-(≈ 670 MB), Fluid Speech Pro (≈ 801 MB), or Gemma 3 1B (≈ 0.8 GB), for example.
+You can choose another built-in model later in Settings → Models — full-precision
+Parakeet (≈ 2.5 GB), Fluid Speech Pro (≈ 801 MB), or Gemma 3 1B (≈ 0.8 GB), for example.
 Built-in choices show both their resource tier (Small, Medium, or Large) and
 original model name, including in the wizard and selected-model summary.
 [Fluid Speech Pro by FluidVoice](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro)
@@ -411,9 +399,11 @@ transcription; Earheart's separate cleanup step remains optional.
 See the [STT model benchmark](docs/stt-models.md) for an English subset comparison,
 observed CPU decoding times, and evaluation limitations.
 Settings has no Save button: every change applies on its own (switches and
-menus at once, typed text after a short pause or when you leave the field),
-and a line at the top of the window says *Saving…*, *Saved*, or what didn't
-apply. Close it with the window's own close button. Pick a model that isn't
+menus at once, typed text after a short pause or when you leave the field;
+numbers, server addresses and API keys when you press Enter or leave the
+field), and a line at the top of the window says *Saving…*, *Saved*, or what
+didn't apply. A save that failed stays on that line with **Retry** until it
+applies. Close it with the window's own close button. Pick a model that isn't
 downloaded yet and Earheart keeps using the current one while the new one
 downloads, with its progress and **Cancel** in the model row, then switches
 to it. If the download fails or you cancel it, Settings says why and your
@@ -635,29 +625,15 @@ the result on the card, then **Replace selection** or **Copy**. It runs on your
 Cleanup model by default; a remote service is used only if you name one. See
 [docs/commands.md](docs/commands.md).
 
-### Starter packs and learning from a project
+### Starter packs
 
-Settings → Words → Dictionary has two ways to fill the dictionary without
-typing every identifier:
-
-- **Starter packs** — toggleable lists for Coding agents, JS / Web, Cloud /
-  Kubernetes and Python / Data (at most 40 terms each). Enabled packs are added
-  to the cleanup prompt *after* your own terms and are never copied into your
-  list, so switching one off removes exactly its words. The prompt carries at
-  most 400 terms in total; your own terms are never dropped, packs only fill
-  what room is left.
-- **Learn from a folder…** — you pick a project folder, and Earheart suggests
-  words from its manifest (`package.json`, `pyproject.toml`, `Cargo.toml`
-  names and dependencies), top-level directory and file names, and exported
-  symbols. It runs only when you click the button, reads only inside the folder
-  you chose, never follows symlinks, skips `node_modules`, build output and
-  hidden directories, and is bounded (300 source files, 3 levels deep, the
-  first 64 KiB of each file). Only identifier-shaped words come back — no paths
-  or file contents — ranked (manifest name, then top-level directories,
-  dependencies, exports, file names) and cut to 40. You review the list,
-  untick what you would not say, and the words join the dictionary only when
-  you press **Add selected** and then **Save**. Additions respect the
-  dictionary's 256-term / 8,192-character limits.
+Settings → Words → Dictionary offers **starter packs** so you don't have to
+type every identifier: toggleable lists for Coding agents, JS / Web, Cloud /
+Kubernetes and Python / Data (at most 40 terms each). Enabled packs are added
+to the cleanup prompt *after* your own terms and are never copied into your
+list, so switching one off removes exactly its words. The prompt carries at
+most 400 terms in total; your own terms are never dropped, packs only fill
+what room is left.
 
 The cleanup directive still tells the model to never force a term in where the
 speaker clearly said something else. `node scripts/eval-vocabulary.mjs
@@ -672,8 +648,7 @@ arm has not been run yet**. Some pack words are also ordinary words ("Cursor",
 "Claude", "Lambda", "Prettier"); packs are off by default for that reason, and
 if one misfires, switch the pack off or use the dictionary directly. A dictionary
 over the 256-term / 8,192-character limits is never truncated: Settings keeps
-the last list that fit and says "Not applied — …" under the field. Not yet shipped: an
-`earheart --learn-vocab <path>` command and an MCP tool for agents to call.
+the last list that fit and says "Not applied — …" under the field.
 
 ### Always replace
 
@@ -794,9 +769,22 @@ checksum-verified. Only add models from repos you trust.
   sudo apt install wtype          # wlroots Wayland (Sway, Hyprland, …)
   ```
 
-- **Global hotkeys on Wayland**: GNOME and KDE on Wayland prevent apps from
-  grabbing global keys. Instead, bind a system keyboard shortcut (GNOME
-  Settings → Keyboard → Custom Shortcuts) to:
+- **Global hotkeys on Wayland**: Wayland doesn't let apps grab keys
+  directly. On GNOME and KDE Plasma, Earheart's hotkeys go through the desktop's
+  global-shortcuts portal instead. GNOME should ask once, the first time
+  Earheart binds them, with a dialog listing the keys; approve it, and later
+  launches re-bind silently. KDE binds without asking, and the keys show up in
+  System Settings → Shortcuts. The portal finds Earheart by its
+  `dev.cleanunicorn.earheart.desktop` entry, which the `.deb` installs
+  (earlier releases used `earheart.desktop`, so GNOME may ask once more
+  after you update). An AppImage has no entry of that name unless you
+  install one, so the portal may refuse it. A
+  refused bind can still look registered to Earheart, so if the hotkey does
+  nothing, use the fallback. Desktops whose portal has no global shortcuts
+  (Sway and other wlroots compositors) need the fallback too.
+
+  The fallback: bind a system keyboard shortcut (GNOME Settings → Keyboard →
+  Custom Shortcuts) to:
 
   ```bash
   earheart --toggle
@@ -870,25 +858,31 @@ checksum-verified. Only add models from repos you trust.
   the Linux Secret Service such as GNOME Keyring or KWallet). On Linux without
   a keyring they are saved unencrypted, and Settings says so under each API key
   field — set up a keyring and restart Earheart to encrypt them.
-- Tool servers you add (optional) are programs on your computer that run with
-  your permissions: Earheart starts one only on request, with a minimal
-  environment, and asks before each call by default. Secret environment values
-  are encrypted like API keys where the OS allows it. See
-  [docs/tools.md](docs/tools.md).
 - A settings file damaged by a crash or a bad hand-edit is kept as
   `settings.json.corrupt-<timestamp>` next to the fresh one, so nothing is
   silently thrown away.
-- If you turn on "Send transcripts to coding agents", the briefs you
-  explicitly send go to the Codex or Claude Code you chose, and its provider
-  processes them. Tasks are kept in `agent-tasks.json` (user-only) and are
-  deleted with Clear history.
 - Voice commands send your selected text and spoken instruction only to the
   writing model you chose: the built-in Cleanup model on your machine (the
   default) or a remote service you name for them. They are never saved to
   History or logged ([docs/commands.md](docs/commands.md)).
-- Earheart requires no account and sends no usage telemetry. It downloads
-  models from Hugging Face and checks GitHub Releases for updates. You can
-  turn off automatic checks in Settings → System → Updates.
+- Earheart requires no account and sends no usage telemetry or crash
+  reports. The network requests Earheart's own code makes are:
+  - **Hugging Face** — downloading the built-in models you choose (first run,
+    or later in Settings), and, only when you add a custom model in Settings,
+    reading that repository's file list from the Hugging Face API.
+  - **GitHub Releases** — the update check (`latest*.yml` and
+    `release-notes.json`) and, when you accept an update, the installer
+    itself, verified against the feed's SHA-512. Automatic checks run shortly
+    after launch and then periodically; turn them off in Settings → System →
+    Updates (a manual **Check for updates** still works).
+  - **Services you configure** — a remote speech-to-text, cleanup or voice
+    command endpoint you set up in Settings. It receives audio or text only
+    when that stage uses it, plus a short test request or a model-list request
+    when you press the matching button in Settings.
+
+  These go through your system's proxy settings and trusted certificates, so
+  they work behind a corporate proxy or TLS-inspecting gateway. Chromium's
+  spellchecker is off, so it never downloads dictionaries from Google.
 
 ## Star history
 
@@ -913,8 +907,9 @@ to report a bug or suggest an improvement.
 
 Want to hack on Earheart? It's plain JavaScript with no bundler and only two
 runtime dependencies (the native STT and cleanup engines). See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, architecture
-overview, and how to build installers.
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and how to build
+installers, and [ARCHITECTURE.md](ARCHITECTURE.md) for how the processes,
+windows and dictation pipeline fit together.
 
 Our [code of conduct](CODE_OF_CONDUCT.md) covers participation in Earheart’s
 project spaces.

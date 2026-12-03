@@ -8,7 +8,8 @@
 //      TEXT (markup in any of them stays inert), with the remote-service
 //      privacy line only for a remote command.
 //   3. Apply and Copy follow the session: a drifted target leaves only Copy and
-//      says why; a good target pastes the RESULT, once, never the instruction.
+//      says why; a good target pastes the RESULT, once, never the instruction;
+//      a failed Copy or a refused Apply shows its error.
 //   4. A failed transform keeps the selection and the instruction on screen
 //      with no Apply and no Copy.
 //   5. Cancel at every stage closes the card; a late result after Cancel never
@@ -65,7 +66,7 @@ function check(name, ok, detail) {
   console.log(`[command-smoke] ${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-const SELECTION = "<img src=x onerror=\"window.__pwned=1\"> original <b>selected</b> text";
+const SELECTION = '<img src=x onerror="window.__pwned=1"> original <b>selected</b> text';
 const INSTRUCTION = "make it <i>friendlier</i>";
 const OUTPUT = "A <u>friendlier</u> version";
 
@@ -75,7 +76,17 @@ app.whenReady().then(async () => {
     windows.init();
 
     // A session over fakes, shown in the real window.
-    const state = { pasted: [], copied: [], focus: { id: "x11:1" }, transform: async () => OUTPUT, remote: false, handlers: null, cancels: 0 };
+    const state = {
+      pasted: [],
+      copied: [],
+      focus: { id: "x11:1" },
+      transform: async () => OUTPUT,
+      remote: false,
+      handlers: null,
+      cancels: 0,
+      copyFails: false,
+      refuse: false,
+    };
     const session = createCommandSession({
       getConfig: () => ({ engine: state.remote ? "remote" : "builtin", timeoutMs: 5000, allowApply: true }),
       selection: { capture: async () => ({ ok: true, text: SELECTION }) },
@@ -85,18 +96,38 @@ app.whenReady().then(async () => {
         fingerprint: async () => state.focus,
       },
       transform: (request, signal) => state.transform(request, signal),
-      startRecording: (handlers) => { state.handlers = handlers; return 7; },
+      startRecording: (handlers) => {
+        state.handlers = handlers;
+        return 7;
+      },
       stopRecording() {},
-      cancelRecording: () => { state.cancels++; },
-      writeClipboard: (text) => state.copied.push(text),
-      paste: async (text) => { state.pasted.push(text); return { method: "paste" }; },
-      onView: (view) => { if (view) windows.sendToCommand("command:state", view); else windows.closeCommand(); },
+      cancelRecording: () => {
+        state.cancels++;
+      },
+      writeClipboard: async (text) => {
+        if (state.copyFails) throw new Error("clipboard unavailable");
+        state.copied.push(text);
+      },
+      paste: async (text) => {
+        state.pasted.push(text);
+        return { method: "paste" };
+      },
+      onView: (view) => {
+        if (view) windows.sendToCommand("command:state", view);
+        else windows.closeCommand();
+      },
     });
     const handlers = new Map();
     registerCommandIpc({
-      ipcMain: { handle: (channel, fn) => { handlers.set(channel, fn); ipcMain.handle(channel, fn); } },
+      ipcMain: {
+        handle: (channel, fn) => {
+          handlers.set(channel, fn);
+          ipcMain.handle(channel, fn);
+        },
+      },
       session,
-      isCommandSender: windows.isCommandSender,
+      // `refuse` stands in for main refusing the card's own request.
+      isCommandSender: (sender) => !state.refuse && windows.isCommandSender(sender),
       closeWindow: () => windows.closeCommand(),
     });
 
@@ -117,13 +148,49 @@ app.whenReady().then(async () => {
     await started;
     state.handlers.onTranscript(7, INSTRUCTION);
     await waitFor(() => run('document.getElementById("output").textContent.length > 0'), "the result never rendered");
-    check("selection, instruction and result render as text", await run(`
+    check(
+      "selection, instruction and result render as text",
+      await run(`
       document.getElementById("selection").textContent === ${JSON.stringify(SELECTION)} &&
       document.getElementById("instruction").textContent === ${JSON.stringify(INSTRUCTION)} &&
-      document.getElementById("output").textContent === ${JSON.stringify(OUTPUT)}`));
-    check("markup in them stays inert", await run(`!document.querySelector("pre img, pre b, pre i, pre u") && window.__pwned === undefined`));
+      document.getElementById("output").textContent === ${JSON.stringify(OUTPUT)}`)
+    );
+    check(
+      "markup in them stays inert",
+      await run(`!document.querySelector("pre img, pre b, pre i, pre u") && window.__pwned === undefined`)
+    );
     check("a local command shows no remote-service notice", await run('document.getElementById("remote-note").hidden'));
-    check("Apply and Copy are offered once there is a valid result", await run('!document.getElementById("apply").hidden && !document.getElementById("apply").disabled && !document.getElementById("copy").hidden'));
+    check(
+      "Apply and Copy are offered once there is a valid result",
+      await run(
+        '!document.getElementById("apply").hidden && !document.getElementById("apply").disabled && !document.getElementById("copy").hidden'
+      )
+    );
+    // The card loads the i18n client: a locale change retexts the static copy
+    // and redraws what the card set itself (title, phase), without losing the
+    // result. The draft Romanian catalog is registered in this page only.
+    const retexted = JSON.parse(
+      await run(`(() => {
+      EarheartLocales.ro = ${JSON.stringify(require("../renderer/locales/ro.js"))};
+      i18n.apply({ locale: "ro", rev: 1e9 });
+      const text = (id) => document.getElementById(id).textContent;
+      const out = { lang: document.documentElement.lang, title: text("title"), phase: text("phase"),
+        apply: text("apply"), output: text("output") };
+      i18n.apply({ locale: "en", rev: 1e9 + 1 });
+      out.back = text("title");
+      return JSON.stringify(out);
+    })()`)
+    );
+    check(
+      "the card follows the UI language and redraws its own text",
+      retexted.lang === "ro" &&
+        retexted.title === "Rescrie selecția" &&
+        retexted.phase === "Verifică rezultatul înainte de a-l folosi" &&
+        retexted.apply === "Înlocuiește selecția" &&
+        retexted.output === OUTPUT &&
+        retexted.back === "Rewrite selection",
+      JSON.stringify(retexted)
+    );
 
     // ---- 3: copy, then drifted apply, then a good apply ----
     await run('document.getElementById("copy").click()');
@@ -131,39 +198,102 @@ app.whenReady().then(async () => {
     check("Copy puts the result, not the instruction, on the clipboard", state.copied[0] === OUTPUT);
     // The main-side effect can precede the invoke reply. Wait until the
     // renderer releases its pending-action guard before clicking Apply.
-    await waitFor(() => run('!document.getElementById("copy").disabled && !document.getElementById("apply").disabled'), "Copy never finished in the card");
+    await waitFor(
+      () => run('!document.getElementById("copy").disabled && !document.getElementById("apply").disabled'),
+      "Copy never finished in the card"
+    );
 
     state.focus = { id: "x11:2" }; // the user switched windows
     await run('document.getElementById("apply").click()');
     // A pending Apply also disables the button; only the drift notice proves
     // the request finished and the target check actually rejected it.
-    await waitFor(() => run('document.getElementById("apply").disabled && document.getElementById("notice").textContent.includes("changed") && !document.getElementById("copy").disabled'), "a drifted target was not rejected by the card");
+    await waitFor(
+      () =>
+        run(
+          'document.getElementById("apply").disabled && document.getElementById("notice").textContent.includes("changed") && !document.getElementById("copy").disabled'
+        ),
+      "a drifted target was not rejected by the card"
+    );
     check("a drifted target is never pasted into", state.pasted.length === 0);
-    check("the card says why and keeps Copy", await run('document.getElementById("notice").textContent.includes("changed") && !document.getElementById("copy").hidden'));
+    check(
+      "the card says why and keeps Copy",
+      await run(
+        'document.getElementById("notice").textContent.includes("changed") && !document.getElementById("copy").hidden'
+      )
+    );
 
     state.focus = { id: "x11:1" };
     await session.begin();
     state.handlers.onTranscript(7, INSTRUCTION);
-    await waitFor(() => run('document.getElementById("output").textContent.length > 0 && !document.getElementById("apply").disabled'), "second result never rendered");
+    await waitFor(
+      () =>
+        run('document.getElementById("output").textContent.length > 0 && !document.getElementById("apply").disabled'),
+      "second result never rendered"
+    );
     await run('document.getElementById("apply").click(); document.getElementById("apply").click()');
     await waitFor(() => state.pasted.length >= 1, "Apply never pasted");
     await sleep(100);
-    check("Apply pastes the result exactly once", state.pasted.length === 1 && state.pasted[0] === OUTPUT, JSON.stringify(state.pasted));
+    check(
+      "Apply pastes the result exactly once",
+      state.pasted.length === 1 && state.pasted[0] === OUTPUT,
+      JSON.stringify(state.pasted)
+    );
     check("the instruction is never pasted", !state.pasted.includes(INSTRUCTION));
 
+    // A failure whose reply carries only an error is shown, never a silent
+    // no-op: a Copy that throws in main, then an Apply main refuses.
+    const notice = 'document.getElementById("notice").hidden ? "" : document.getElementById("notice").textContent';
+    state.copyFails = true;
+    await run('document.getElementById("copy").click()');
+    await waitFor(
+      async () =>
+        (await run(notice)) === "The command failed" && (await run('!document.getElementById("copy").disabled')),
+      "a failed Copy showed nothing"
+    );
+    check("a failed Copy shows its error", true);
+    state.copyFails = false;
+    await session.begin();
+    state.handlers.onTranscript(7, INSTRUCTION);
+    await waitFor(
+      () =>
+        run('document.getElementById("output").textContent.length > 0 && !document.getElementById("apply").disabled'),
+      "third result never rendered"
+    );
+    state.refuse = true;
+    await run('document.getElementById("apply").click()');
+    await waitFor(
+      async () => (await run(notice)) === REJECTED.error && (await run('!document.getElementById("apply").disabled')),
+      "a refused Apply showed nothing"
+    );
+    state.refuse = false;
+    check("a refused Apply shows its error and pastes nothing", state.pasted.length === 1);
+
     // ---- 4: a failed transform ----
-    state.transform = async () => { throw new Error("The model returned no text"); };
+    state.transform = async () => {
+      throw new Error("The model returned no text");
+    };
     await session.begin();
     state.handlers.onTranscript(7, INSTRUCTION);
     await waitFor(() => run('!document.getElementById("error").hidden'), "the failure never rendered");
-    check("a failed transform keeps the selection and the instruction", await run(`
+    check(
+      "a failed transform keeps the selection and the instruction",
+      await run(`
       document.getElementById("selection").textContent === ${JSON.stringify(SELECTION)} &&
-      document.getElementById("instruction").textContent === ${JSON.stringify(INSTRUCTION)}`));
-    check("and offers neither Apply nor Copy, only Retry", await run('document.getElementById("apply").hidden && document.getElementById("copy").hidden && !document.getElementById("retry").hidden'));
+      document.getElementById("instruction").textContent === ${JSON.stringify(INSTRUCTION)}`)
+    );
+    check(
+      "and offers neither Apply nor Copy, only Retry",
+      await run(
+        'document.getElementById("apply").hidden && document.getElementById("copy").hidden && !document.getElementById("retry").hidden'
+      )
+    );
 
     // ---- 5: cancel, with a late result ----
     let release;
-    state.transform = () => new Promise((resolve) => { release = resolve; });
+    state.transform = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
     state.pasted.length = 0;
     await session.begin();
     state.handlers.onTranscript(7, INSTRUCTION);
@@ -204,7 +334,10 @@ app.whenReady().then(async () => {
     win = await open();
     run = page(win);
     await session.begin();
-    await waitFor(() => run('!document.getElementById("remote-note").hidden'), "a remote command did not say text leaves the machine");
+    await waitFor(
+      () => run('!document.getElementById("remote-note").hidden'),
+      "a remote command did not say text leaves the machine"
+    );
     check("a remote command says the text is sent to the service", true);
     session.dispose();
     win.destroy();
@@ -214,12 +347,23 @@ app.whenReady().then(async () => {
     const settingsWin = windows.openSettings();
     await waitForLoad(settingsWin.webContents);
     const reachable = await settingsWin.webContents.executeJavaScript(
-      `(async () => { try { await earheart.invoke("command:apply", { id: 1 }); return "reached"; } catch (e) { return e.message; } })()`, true);
+      `(async () => { try { await earheart.invoke("command:apply", { id: 1 }); return "reached"; } catch (e) { return e.message; } })()`,
+      true
+    );
     check("Settings' bridge can't invoke command channels", /Unknown channel/.test(reachable), reachable);
     // Main refuses a request from any sender but the card, even if a bridge let it through.
-    const refused = await handlers.get("command:apply")({ sender: settingsWin.webContents }, { id: 1 });
-    const accepted = await handlers.get("command:get")({ sender: win.webContents }, {});
-    check("main refuses command requests from other windows", refused && refused.ok === false && refused.error === REJECTED.error);
+    const refused = await handlers.get("command:apply")(
+      { sender: settingsWin.webContents, senderFrame: settingsWin.webContents.mainFrame },
+      { id: 1 }
+    );
+    const accepted = await handlers.get("command:get")(
+      { sender: win.webContents, senderFrame: win.webContents.mainFrame },
+      {}
+    );
+    check(
+      "main refuses command requests from other windows",
+      refused && refused.ok === false && refused.error === REJECTED.error
+    );
     check("and answers the card", accepted && accepted.ok === true);
     settingsWin.destroy();
     session.dispose();

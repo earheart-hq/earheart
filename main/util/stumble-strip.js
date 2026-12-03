@@ -9,7 +9,9 @@
 // Both passes are deliberately narrow, because never losing the user's words
 // outranks a tidier transcript:
 //   - fillers: the "um" / "uh" / "erm" families only, never words that can
-//     be meaningful ("like", "you know", "so", "right");
+//     be meaningful ("like", "you know", "so", "right"), and a bare "um" only
+//     in a text that shows it is English (it is a word in German and
+//     Portuguese);
 //   - repeats: an immediately re-spoken word only, and never one whose
 //     doubling can be deliberate ("had had", "very very", "two two",
 //     "dot dot slash").
@@ -22,8 +24,314 @@
 const FILLER = /(?<![\p{L}\p{N}_-])(?:u[mh]+|erm+)(?![\p{L}\p{N}_-])/giu;
 
 // "UM" / "UH" in caps reads as an acronym, not a stumble, so it stays.
+/** @param {string} match */
 function isStrippableFiller(match) {
   return match !== match.toUpperCase();
+}
+
+// "um" on its own is also a word: "at / around / in order to" in German ("um
+// fünf Uhr", "um zu lernen", "ich ziehe um") and "a / one" in Portuguese
+// ("tenho um carro", "um, dois, três"). Parakeet v3 transcribes 25 languages
+// and nothing upstream says which one a transcript is in (the built-in engine
+// auto-detects and reports no language; stt.language is empty by default and
+// the cleanup config never sees it), so the text has to tell. Neither its
+// position nor its punctuation can: both languages fence it with commas too
+// ("Deutsch, um zu arbeiten"). So a bare "um" is cut only from a text that
+// shows it is English (looksEnglish: enough of its words are English function
+// words) and shows no sign of being anything else — a letter outside A–Z, or
+// one of the German/Portuguese function words below. A text with no signal
+// either way keeps it: "Comprei um livro novo." and "Er rief um Hilfe." hold
+// no listed word and no diacritic, and leaving an English filler in is the
+// cheap mistake. Judged over the whole text, not the sentence, because a short
+// sentence ("Um carro novo.") carries no evidence of its own. "umm", "uhm",
+// "uh" and "erm" are not words in any of these languages and still go.
+const AMBIGUOUS_FILLER = /^um$/i;
+const NON_ENGLISH_LETTER = /(?![A-Za-z])\p{L}/u;
+// ASCII-only function words, so "tenho um carro" and "wir treffen uns um acht"
+// are caught without a diacritic. Nothing here is an English word, filler,
+// name or acronym: one in an English transcript would quietly switch the "um"
+// pass off. That is why "die", "was", "in", "an", "so", "also", "will", "bin",
+// "war", "hat", "mit", "aus", "des", "los" ("Los Angeles"), "er", "do", "no",
+// "as", "os", "dos", "eu", "em" ("em dash"), "num", "nas", "sim", "na", "para"
+// and "com" ("dot com") are missing, and so are single letters ("a", "e", "o":
+// "e.g.", "o'clock").
+const NON_ENGLISH_WORD = new Set([
+  // German
+  "ich",
+  "du",
+  "sie",
+  "wir",
+  "ihr",
+  "uns",
+  "euch",
+  "mich",
+  "dich",
+  "sich",
+  "mir",
+  "dir",
+  "ihm",
+  "ihn",
+  "der",
+  "das",
+  "dem",
+  "ein",
+  "eine",
+  "einen",
+  "einem",
+  "einer",
+  "und",
+  "oder",
+  "aber",
+  "nicht",
+  "ist",
+  "sind",
+  "bist",
+  "haben",
+  "habe",
+  "wird",
+  "werden",
+  "zu",
+  "zum",
+  "zur",
+  "von",
+  "auf",
+  "bei",
+  "nach",
+  "noch",
+  "schon",
+  "auch",
+  "wie",
+  "wo",
+  "dass",
+  "wenn",
+  "uhr",
+  "es",
+  "ja",
+  "nein",
+  "gibt",
+  "kann",
+  "muss",
+  "heute",
+  "morgen",
+  "sehr",
+  "jetzt",
+  "dann",
+  "denn",
+  "weil",
+  "damit",
+  "darum",
+  "herum",
+  "geht",
+  "zwei",
+  "drei",
+  "vier",
+  "sechs",
+  "sieben",
+  "acht",
+  "neun",
+  "zehn",
+  // Portuguese
+  "ele",
+  "ela",
+  "eles",
+  "elas",
+  "nos",
+  "voce",
+  "uma",
+  "umas",
+  "uns",
+  "de",
+  "da",
+  "das",
+  "numa",
+  "por",
+  "que",
+  "nao",
+  "mas",
+  "se",
+  "foi",
+  "esta",
+  "estou",
+  "tenho",
+  "tem",
+  "ter",
+  "muito",
+  "isso",
+  "isto",
+  "aqui",
+  "meu",
+  "minha",
+  "seu",
+  "sua",
+  "quando",
+  "como",
+  "mais",
+  "hoje",
+  "obrigado",
+  "obrigada",
+  "dois",
+  "duas",
+  "quatro",
+  "cinco",
+  "seis",
+  "sete",
+  "oito",
+  "nove",
+  "dez",
+  "bom",
+]);
+// A word not opened by an apostrophe: the "em" in "tell 'em" is English.
+const TEXT_WORD = /(?<![\p{L}\p{N}'’])\p{L}+/gu;
+
+// Any sign that `text` is not English: a letter outside A-Z, or one of the
+// function words above. Also what keeps util/join-text.js from lower-casing a
+// German noun after a join.
+/** @param {string} text */
+function umMayBeAWord(text) {
+  if (NON_ENGLISH_LETTER.test(text)) return true;
+  for (const [word] of text.matchAll(TEXT_WORD)) {
+    if (NON_ENGLISH_WORD.has(word.toLowerCase())) return true;
+  }
+  return false;
+}
+
+// English function words, and the everyday words a short English dictation
+// may consist of ("line one um", "wait, um!"). None is also a German,
+// Portuguese or Romanian word, so a text in one of those languages can't lend
+// its evidence: "in", "am", "are", "an", "as", "do", "no", "so", "was",
+// "will", "me", "see", "her", "not", "just", "to" ("tô"), "a" and "e" are left
+// out for that reason. "I" counts only as a capital standing alone (the
+// Romanian clitic is "i-").
+const ENGLISH_WORD = new Set([
+  "the",
+  "and",
+  "of",
+  "we",
+  "you",
+  "it",
+  "its",
+  "is",
+  "isn",
+  "that",
+  "this",
+  "these",
+  "those",
+  "with",
+  "have",
+  "has",
+  "had",
+  "been",
+  "be",
+  "but",
+  "they",
+  "them",
+  "he",
+  "she",
+  "him",
+  "his",
+  "my",
+  "your",
+  "our",
+  "their",
+  "us",
+  "what",
+  "which",
+  "who",
+  "how",
+  "why",
+  "when",
+  "where",
+  "there",
+  "here",
+  "can",
+  "could",
+  "would",
+  "should",
+  "shall",
+  "if",
+  "or",
+  "at",
+  "on",
+  "by",
+  "from",
+  "about",
+  "into",
+  "than",
+  "then",
+  "now",
+  "very",
+  "really",
+  "think",
+  "know",
+  "want",
+  "need",
+  "going",
+  "get",
+  "got",
+  "let",
+  "make",
+  "did",
+  "does",
+  "don",
+  "doesn",
+  "didn",
+  "won",
+  "wait",
+  "one",
+  "two",
+  "three",
+  "line",
+  "step",
+  "well",
+  "like",
+  "some",
+  "any",
+  "out",
+  "up",
+  "go",
+  "new",
+  "send",
+]);
+// English that German and Portuguese speakers borrow ("Okay, er rief um
+// Hilfe."): evidence only in a text made of nothing else ("um... okay").
+const BORROWED_WORD = new Set(["ok", "okay", "hello", "yes", "yeah", "thanks", "thank", "please"]);
+const FILLER_WORD = /^(?:u[mh]+|erm+)$/i;
+
+/**
+ * Positive evidence that `text` is English: one of its words is a common
+ * English word (ENGLISH_WORD), or every word but the fillers is borrowed
+ * English (BORROWED_WORD). One word is enough, because technical dictation
+ * runs on nouns ("add star star slash star dot test dot js to the jest
+ * config"); that is why the list holds no word a German, Portuguese or
+ * Romanian sentence would use.
+ * @param {string} text
+ * @returns {boolean}
+ */
+function looksEnglish(text) {
+  let borrowed = false;
+  let other = false;
+  for (const match of text.matchAll(TEXT_WORD)) {
+    const word = match[0];
+    const lower = word.toLowerCase();
+    const standaloneI = word === "I" && text[match.index + 1] !== "-";
+    if (standaloneI || ENGLISH_WORD.has(lower)) return true;
+    if (FILLER_WORD.test(word)) continue;
+    if (BORROWED_WORD.has(lower)) borrowed = true;
+    else other = true;
+  }
+  return borrowed && !other;
+}
+
+/**
+ * Which FILLER matches in `text` the backstop removes: one rule, shared with
+ * the cleanup benchmark (scripts/cleanup-metrics.js) so it counts exactly
+ * what is stripped.
+ * @param {string} text
+ * @returns {(match: string) => boolean}
+ */
+function fillerFilter(text) {
+  const keepUm = umMayBeAWord(text) || !looksEnglish(text);
+  return (m) => isStrippableFiller(m) && !(keepUm && AMBIGUOUS_FILLER.test(m));
 }
 
 const CUT = "\u0000"; // stands in for a removed filler
@@ -39,10 +347,13 @@ const CAP = "\u0001"; // marks a sentence that lost its opening word
  */
 function stripFillers(text) {
   if (typeof text !== "string" || text === "") return text;
+  // The markers are in-band: text that already holds one is left as it is.
+  if (text.includes(CUT) || text.includes(CAP)) return text;
 
   let hit = false;
+  const strippable = fillerFilter(text);
   const marked = text.replace(FILLER, (m) => {
-    if (!isStrippableFiller(m)) return m;
+    if (!strippable(m)) return m;
     hit = true;
     return CUT;
   });
@@ -104,7 +415,7 @@ function stripFillers(text) {
   );
 
   out = out
-    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (m, ch) => ch.toUpperCase())
+    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (_m, ch) => ch.toUpperCase())
     .split(CAP)
     .join("");
 
@@ -114,27 +425,87 @@ function stripFillers(text) {
 // Common doubled words that are grammatical in ordinary speech, not stutters.
 // Collapsing these changes the sentence, so they are left exactly as spoken.
 const KEEP_DOUBLED = new Set([
-  "had", "that", "very", "really", "so", "no", "yes", "yeah", "ha", "hah",
-  "bye", "night", "sorry", "hey", "well", "much", "many", "long", "far",
-  "more", "less", "big", "little", "good", "bad", "again",
-  "nous", "vous", "dat", "die", "der", "das", "den", "dem", "que",
+  "had",
+  "that",
+  "very",
+  "really",
+  "so",
+  "no",
+  "yes",
+  "yeah",
+  "ha",
+  "hah",
+  "bye",
+  "night",
+  "sorry",
+  "hey",
+  "well",
+  "much",
+  "many",
+  "long",
+  "far",
+  "more",
+  "less",
+  "big",
+  "little",
+  "good",
+  "bad",
+  "again",
+  "nous",
+  "vous",
+  "dat",
+  "die",
+  "der",
+  "das",
+  "den",
+  "dem",
+  "que",
 ]);
 
 // Digits and number words: a repeat is data ("two two three" is a phone
 // number, not a stumble), never a stutter.
 const NUMBER_WORD = new Set([
-  "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight",
-  "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
-  "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
-  "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand",
-  "million", "billion", "double", "triple",
+  "zero",
+  "oh",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+  "hundred",
+  "thousand",
+  "million",
+  "billion",
+  "double",
+  "triple",
 ]);
 
 // A word followed by itself, separated by spaces only — punctuation between
 // them ("No, no") means the repetition was deliberate. Case-insensitive so
 // "The the" is caught; the callback decides on the casing.
-const REPEAT =
-  /(?<![\p{L}\p{N}'’-])([\p{L}\p{N}][\p{L}\p{N}'’-]*)((?:[^\S\n]+\1)+)(?![\p{L}\p{N}'’-])/giu;
+const REPEAT = /(?<![\p{L}\p{N}'’-])([\p{L}\p{N}][\p{L}\p{N}'’-]*)((?:[^\S\n]+\1)+)(?![\p{L}\p{N}'’-])/giu;
 
 // Spoken symbols: code dictation doubles them on purpose ("dot dot slash" is
 // ../, "equals equals" is ==, "dash dash force" is --force). When the model
@@ -143,12 +514,32 @@ const REPEAT =
 // (docs/cleanup-models.md): every symbol this backstop broke was one of these,
 // and exempting them kept every filler it removed.
 const SYMBOL_WORD = new Set([
-  "dot", "dash", "hyphen", "slash", "backslash", "equals", "underscore",
-  "star", "asterisk", "pipe", "ampersand", "plus", "minus", "colon",
-  "semicolon", "hash", "pound", "bang", "tilde", "caret", "percent", "dollar",
+  "dot",
+  "dash",
+  "hyphen",
+  "slash",
+  "backslash",
+  "equals",
+  "underscore",
+  "star",
+  "asterisk",
+  "pipe",
+  "ampersand",
+  "plus",
+  "minus",
+  "colon",
+  "semicolon",
+  "hash",
+  "pound",
+  "bang",
+  "tilde",
+  "caret",
+  "percent",
+  "dollar",
   "backtick",
 ]);
 
+/** @param {string} word */
 function collapsible(word) {
   const key = word.toLowerCase();
   if (KEEP_DOUBLED.has(key) || NUMBER_WORD.has(key) || SYMBOL_WORD.has(key)) return false;
@@ -169,12 +560,10 @@ function collapsible(word) {
  */
 function collapseRepeats(text) {
   if (typeof text !== "string" || text === "") return text;
-  const out = text.replace(REPEAT, (m, word, rest) => {
+  const out = text.replace(REPEAT, (m, /** @type {string} */ word, /** @type {string} */ rest) => {
     if (!collapsible(word)) return m;
     const echoes = rest.trim().split(/[^\S\n]+/);
-    const stutter = echoes.every(
-      (e) => e === e.toLowerCase() || (word === "I" && e === "I")
-    );
+    const stutter = echoes.every((e) => e === e.toLowerCase() || (word === "I" && e === "I"));
     return stutter ? word : m;
   });
   return out.length > 0 ? out : text;
@@ -210,8 +599,9 @@ const QUOTE_CLOSE = /([.!?]+["”'’])$/u;
 const LITERAL_TOKEN = /[^\s]+/gu;
 // What surrounds a token without being part of it: sentence punctuation stays
 // outside, so a path ending a sentence still ends it for the filler pass.
-const TOKEN_EDGES = /^([(\[{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
+const TOKEN_EDGES = /^([([{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
 
+/** @param {string} t */
 function isLiteralToken(t) {
   return (
     /[\p{L}\p{N}_][./\\_][\p{L}\p{N}_]/u.test(t) ||
@@ -233,11 +623,12 @@ const PUA = /[\uE000-\uF8FF]/;
  */
 function maskLiterals(text) {
   if (PUA.test(text)) return null;
+  /** @type {string[]} */
   const saved = [];
   // 6400 placeholders (U+E000–U+F8FF); past that a placeholder would be a
   // real character that can't be put back, so the text is left alone.
   let overflow = false;
-  const hold = (literal) => {
+  const hold = (/** @type {string} */ literal) => {
     if (saved.length >= 0x1900) {
       overflow = true;
       return literal;
@@ -251,7 +642,8 @@ function maskLiterals(text) {
   });
   masked = masked.replace(LITERAL_TOKEN, (token) => {
     if (PUA.test(token)) return token;
-    const [, open, core, close] = token.match(TOKEN_EDGES);
+    // Every part of TOKEN_EDGES is optional, so it matches any token.
+    const [, open, core, close] = /** @type {RegExpMatchArray} */ (token.match(TOKEN_EDGES));
     return core && isLiteralToken(core) ? `${open}${hold(core)}${close}` : token;
   });
   if (overflow) return null;
@@ -278,7 +670,18 @@ function stripStumbles(text) {
   return literals.unmask(collapseRepeats(stripFillers(literals.masked)));
 }
 
-// FILLER, REPEAT and isStrippableFiller are exported for the cleanup
-// benchmark (scripts/cleanup-metrics.js), which counts exactly what this
-// backstop strips and so must use the same rules, not a copy of them.
-module.exports = { stripStumbles, stripFillers, collapseRepeats, maskLiterals, FILLER, REPEAT, isStrippableFiller };
+// FILLER, REPEAT, isStrippableFiller and fillerFilter are exported for the
+// cleanup benchmark (scripts/cleanup-metrics.js), which counts exactly what
+// this backstop strips and so must use the same rules, not a copy of them.
+module.exports = {
+  looksNonEnglish: umMayBeAWord,
+  looksEnglish,
+  stripStumbles,
+  stripFillers,
+  collapseRepeats,
+  maskLiterals,
+  FILLER,
+  REPEAT,
+  isStrippableFiller,
+  fillerFilter,
+};

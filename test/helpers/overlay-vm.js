@@ -19,14 +19,16 @@ const QUANTUM = 128;
 // and arithmetic sees 0. Assigned properties read back.
 function inert() {
   const store = {};
+  // biome-ignore lint/complexity/useArrowFunction: the construct trap needs a constructible target
   return new Proxy(function () {}, {
-    get(target, prop) {
+    get(_target, prop) {
       if (prop === Symbol.toPrimitive) return () => 0;
       if (prop === "then") return undefined;
       if (prop in store) return store[prop];
-      return (store[prop] = inert());
+      store[prop] = inert();
+      return store[prop];
     },
-    set(target, prop, value) {
+    set(_target, prop, value) {
       store[prop] = value;
       return true;
     },
@@ -57,6 +59,10 @@ function fakeParam() {
 //                                     stream); `calls` are the constraints so far
 //   enumerateDevices()                absent → the page sees no such function
 //   invoke(channel, payload)          the IPC invoke bridge (mics:classes …)
+//   elements                          true → getElementById returns one stable
+//                                     node per id whose click listeners
+//                                     click(id) runs, read back by element(id)
+//   platform                          earheart.platform, as the preload sets it
 function createOverlayVm({
   outputLatency = 0.04,
   baseLatency = 0.01,
@@ -67,6 +73,8 @@ function createOverlayVm({
   getUserMedia = null,
   enumerateDevices = null,
   invoke = async () => {},
+  elements = false,
+  platform = "linux",
 } = {}) {
   const sent = [];
   const handlers = {};
@@ -75,6 +83,21 @@ function createOverlayVm({
   const queue = []; // { owner, data }: posts not yet delivered to the page
   let node = null;
   let deviceChange = null;
+  // elements: true — each id's node, and the click listeners bound to it.
+  const nodes = new Map();
+  const clicks = new Map();
+  const elementById = (id) => {
+    if (!elements) return inert();
+    if (!nodes.has(id)) {
+      const el = inert();
+      clicks.set(id, []);
+      el.addEventListener = (type, fn) => {
+        if (type === "click") clicks.get(id).push(fn);
+      };
+      nodes.set(id, el);
+    }
+    return nodes.get(id);
+  };
 
   // ---- the real worklet, in its own scope ----
   function processorFor(owner) {
@@ -88,7 +111,7 @@ function createOverlayVm({
           this.port = { onmessage: null, postMessage: (data) => queue.push({ owner, data }) };
         }
       },
-      registerProcessor: (name, cls) => (scope.Processor = cls),
+      registerProcessor: (_name, cls) => (scope.Processor = cls),
     };
     vm.runInNewContext(fs.readFileSync(path.join(RENDERER, "recorder-worklet.js"), "utf8"), scope);
     owner.scope = scope;
@@ -231,7 +254,7 @@ function createOverlayVm({
     },
     AudioContext: FakeAudioContext,
     AudioWorkletNode: FakeWorkletNode,
-    document: { getElementById: () => inert(), createElement: () => inert(), body: inert(), documentElement: inert() },
+    document: { getElementById: elementById, createElement: () => inert(), body: inert(), documentElement: inert() },
     // Root custom properties read like the stylesheet's; anything else "".
     getComputedStyle: (element) => {
       const tokens = element === context.document.documentElement ? rootTokens() : {};
@@ -243,7 +266,8 @@ function createOverlayVm({
           mediaCalls.push(constraints?.audio);
           if (getUserMedia) {
             const made = await getUserMedia(constraints, mediaCalls, makeStream);
-            if (!streams.some((s) => s.stream === made)) streams.push({ stream: made, track: made.getAudioTracks()[0] });
+            if (!streams.some((s) => s.stream === made))
+              streams.push({ stream: made, track: made.getAudioTracks()[0] });
             return made;
           }
           // Default mic: the first call gets the initial stream; every later
@@ -260,6 +284,7 @@ function createOverlayVm({
       },
     },
     earheart: {
+      platform,
       on: (channel, fn) => (handlers[channel] = fn),
       send: (channel, payload) => sent.push({ channel, payload }),
       invoke: (channel, payload) => invoke(channel, payload),
@@ -273,7 +298,15 @@ function createOverlayVm({
     const translator = core.createTranslator({ locale: "en", catalogs: require("../../renderer/locales") });
     context.i18n = { t: translator.t, locale: "en", onChange: () => () => {} };
   }
-  for (const file of ["chunk-boundary.js", "microphone.js", "mic-policy.js", "record-cues.js", "speech-probe.js", "transcript.js", "overlay.js"]) {
+  for (const file of [
+    "chunk-boundary.js",
+    "microphone.js",
+    "mic-policy.js",
+    "record-cues.js",
+    "speech-probe.js",
+    "transcript.js",
+    "overlay.js",
+  ]) {
     vm.runInContext(fs.readFileSync(path.join(RENDERER, file), "utf8"), context, { filename: file });
   }
 
@@ -286,7 +319,9 @@ function createOverlayVm({
     oscillators,
     contexts,
     queue,
-    get track() { return streams[streams.length - 1].track; },
+    get track() {
+      return streams[streams.length - 1].track;
+    },
     mediaCalls,
     streams,
     makeStream,
@@ -300,6 +335,11 @@ function createOverlayVm({
     send(channel, payload) {
       handlers[channel](payload);
     },
+    // elements: true only. The node #id is bound to, and a click on it.
+    element: (id) => elementById(id),
+    click(id) {
+      for (const fn of clicks.get(id) || []) fn(inert());
+    },
     eval: (code) => vm.runInContext(code, context),
     settle,
     // Render `quanta` quanta of marker samples through the real processor.
@@ -308,7 +348,7 @@ function createOverlayVm({
         if (node.ctx.state !== "running") return;
         const frame = node.ctx.frame;
         const input = new Float32Array(QUANTUM);
-        for (let i = 0; i < QUANTUM; i++) input[i] = ((((frame + i) % 30000) + 1) + 0.5) / 0x7fff;
+        for (let i = 0; i < QUANTUM; i++) input[i] = (((frame + i) % 30000) + 1) / 32768;
         node.scope.currentFrame = frame;
         node.processor.process([[input]]);
         node.ctx.frame += QUANTUM;

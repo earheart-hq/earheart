@@ -6,14 +6,24 @@ const assert = require("node:assert");
 const { createOverlayVm, wavInts } = require("./helpers/overlay-vm");
 
 const dev = (deviceId, label, groupId = deviceId) => ({ kind: "audioinput", deviceId, label, groupId });
-const USB_AND_AIRPODS = [dev("default", "Default - AirPods", "g-air"), dev("air", "AirPods", "g-air"), dev("usb", "USB Mic", "g-usb")];
+const USB_AND_AIRPODS = [
+  dev("default", "Default - AirPods", "g-air"),
+  dev("air", "AirPods", "g-air"),
+  dev("usb", "USB Mic", "g-usb"),
+];
 const RECORDS = [
   { name: "AirPods", bluetooth: true, virtual: false },
   { name: "USB Mic", bluetooth: false, virtual: false },
 ];
 
 const payload = (sid, extra = {}) => ({
-  sid, deviceId: "", maxSeconds: 60, discardHotkey: "", sounds: null, livePreview: { enabled: false }, ...extra,
+  sid,
+  deviceId: "",
+  maxSeconds: 60,
+  discardHotkey: "",
+  sounds: null,
+  livePreview: { enabled: false },
+  ...extra,
 });
 const AUTO_NO_BT = { mode: "auto", includeBluetooth: false, includeVirtual: true };
 
@@ -64,7 +74,13 @@ test("auto with only a Bluetooth mic uses the system default and shows why", asy
 });
 
 test("a probe that is slow, throws or is missing never delays or fails the take", async () => {
-  for (const invoke of [() => new Promise(() => {}), async () => { throw new Error("no handler"); }, async () => undefined]) {
+  for (const invoke of [
+    () => new Promise(() => {}),
+    async () => {
+      throw new Error("no handler");
+    },
+    async () => undefined,
+  ]) {
     const rig = createOverlayVm({ enumerateDevices: () => USB_AND_AIRPODS, invoke });
     rig.send("record:start", payload(4, { mic: AUTO_NO_BT }));
     await new Promise((resolve) => setTimeout(resolve, 450)); // past the lookup budget
@@ -87,8 +103,9 @@ test("the auto-chosen device vanishing at open falls back to the system default 
   const rig = createOverlayVm({
     enumerateDevices: () => USB_AND_AIRPODS,
     invoke: async () => ({ records: RECORDS, available: true }),
-    getUserMedia: async (c, calls) => {
-      if (calls.length === 1) throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
+    getUserMedia: async (_c, calls) => {
+      if (calls.length === 1)
+        throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
       return rig.streams[0].stream;
     },
   });
@@ -102,18 +119,23 @@ for (const mode of ["manual", "auto"]) {
     const rig = createOverlayVm({
       enumerateDevices: () => USB_AND_AIRPODS,
       invoke: async () => ({ records: RECORDS, available: true }),
-      getUserMedia: async () => { throw Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }); },
+      getUserMedia: async () => {
+        throw Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+      },
     });
     rig.send("record:start", payload(7, { deviceId: "saved", mic: { ...AUTO_NO_BT, mode } }));
     await rig.settle();
-    assert.deepStrictEqual(plain(rig.messages("record:error")), [{ sid: 7, message: "Microphone unavailable: Permission denied" }]);
+    assert.deepStrictEqual(plain(rig.messages("record:error")), [
+      { sid: 7, message: "Microphone unavailable: Permission denied" },
+    ]);
   });
 }
 
 test("manual mode with a missing saved mic keeps today's notice and default retry", async () => {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls) => {
-      if (calls.length === 1) throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
+    getUserMedia: async (_c, calls) => {
+      if (calls.length === 1)
+        throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
       return rig.streams[0].stream;
     },
   });
@@ -126,7 +148,7 @@ test("manual mode with a missing saved mic keeps today's notice and default retr
 // A rig whose second microphone (the replacement) is a fresh fake stream.
 function recoverableRig(extra = {}) {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls, make) => (calls.length === 1 ? rig.streams[0].stream : make().stream),
+    getUserMedia: async (_c, calls, make) => (calls.length === 1 ? rig.streams[0].stream : make().stream),
     ...extra,
   });
   return rig;
@@ -163,7 +185,7 @@ test("a mic lost mid-take is re-acquired; speech before the loss stays in the WA
 
 test("a loss that cannot be recovered keeps the take, plays the error cue once and delivers what was captured", async () => {
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls) => {
+    getUserMedia: async (_c, calls) => {
       if (calls.length === 1) return rig.streams[0].stream;
       throw Object.assign(new Error("none"), { name: "NotFoundError" });
     },
@@ -179,13 +201,16 @@ test("a loss that cannot be recovered keeps the take, plays the error cue once a
   rig.deliver();
   await rig.settle();
   assert.strictEqual(rig.messages("audio:captured").length, 1);
-  assert.ok(rig.contexts.some((c) => !c.isRecording && rig.oscillators.some((o) => o.ctx === c)), "the error cue played on the cue output");
+  assert.ok(
+    rig.contexts.some((c) => !c.isRecording && rig.oscillators.some((o) => o.ctx === c)),
+    "the error cue played on the cue output"
+  );
 });
 
 test("stop racing the re-acquire releases the new stream and still delivers", async () => {
   let release;
   const rig = createOverlayVm({
-    getUserMedia: async (c, calls, make) => {
+    getUserMedia: async (_c, calls, make) => {
       if (calls.length === 1) return rig.streams[0].stream;
       await new Promise((resolve) => (release = resolve));
       return make().stream;

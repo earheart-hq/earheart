@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="overlay.css" />
@@ -31,7 +31,7 @@
       <div id="update" hidden role="status">
         <div id="update-head">
           <span id="update-title"></span>
-          <button id="update-close" title="Later" aria-label="Later" data-i18n-attr="aria-label:overlay.updateCloseAriaLabel; title:overlay.updateCloseTitle">
+          <button type="button" id="update-close" title="Later" aria-label="Later" data-i18n-attr="aria-label:overlay.updateCloseAriaLabel; title:overlay.updateCloseTitle">
             <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
           </button>
         </div>
@@ -44,12 +44,12 @@
           <div id="update-bar-fill"></div>
         </div>
         <div id="update-actions">
-          <button id="update-now" class="pill primary"></button>
+          <button type="button" id="update-now" class="pill primary"></button>
           <!-- Grouped so the two ways of saying no wrap to the next line
                together, instead of one of them dangling under the primary. -->
           <div id="update-outs">
-            <button id="update-skip" class="pill quiet" data-i18n="overlay.updateSkip">Skip this version</button>
-            <button id="update-never" class="pill quiet" data-i18n="overlay.updateNever">Don't remind me</button>
+            <button type="button" id="update-skip" class="pill quiet" data-i18n="overlay.updateSkip">Skip this version</button>
+            <button type="button" id="update-never" class="pill quiet" data-i18n="overlay.updateNever">Don't remind me</button>
           </div>
         </div>
       </div>
@@ -74,8 +74,8 @@
            so, and offer to transcribe it again or let it go. -->
       <div id="take-actions" hidden>
         <span id="take-note" aria-live="polite"></span>
-        <button id="take-retry" class="pill primary" data-i18n="overlay.takeRetry">Retry transcription</button>
-        <button id="take-discard" class="pill quiet" data-i18n="overlay.takeDiscard">Discard</button>
+        <button type="button" id="take-retry" class="pill primary" data-i18n="overlay.takeRetry">Retry transcription</button>
+        <button type="button" id="take-discard" class="pill quiet" data-i18n="overlay.takeDiscard">Discard</button>
       </div>
       <div id="controls">
         <!-- The state, said in one word next to its dot: Listening / Paused /
@@ -83,7 +83,7 @@
              every state change without the timer's chatter. -->
         <div id="status" aria-live="polite" aria-atomic="true">
           <span id="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Starting mic…</span>
+          <span id="status-text" data-i18n="overlay.startingMic">Starting mic…</span>
         </div>
         <!-- The live waveform is the proof of hearing: your voice drawn as it
              lands, newest at the right edge, carried left. Outside recording it
@@ -109,17 +109,17 @@
         <!-- Pause holds the dictation: capture and timer freeze, and pressing
              it again resumes the same dictation. While paused it shows the
              resume (play) glyph. -->
-        <button id="pause" title="Pause" aria-label="Pause" aria-pressed="false" disabled>
+        <button type="button" id="pause" title="Pause" aria-label="Pause" aria-pressed="false" disabled data-i18n-attr="title:overlay.pause; aria-label:overlay.pause">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-pause" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"></rect><rect x="5" y="3" width="5" height="18" rx="1"></rect></svg>
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-resume" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg>
         </button>
         <!-- Done: the one filled key — finish the dictation and let Earheart
              transcribe and deliver the text. -->
-        <button id="stop" title="Done — transcribe and insert" aria-label="Done — transcribe and insert" data-i18n-attr="aria-label:overlay.stopAriaLabel; title:overlay.stopTitle">
+        <button type="button" id="stop" title="Done — transcribe and insert" aria-label="Done — transcribe and insert" data-i18n-attr="aria-label:overlay.stopAriaLabel; title:overlay.stopTitle">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
         </button>
         <!-- Discard: a plain X — cancel the dictation, nothing gets typed. -->
-        <button id="cancel" title="Discard — nothing is typed" aria-label="Discard dictation">
+        <button type="button" id="cancel" title="Discard — nothing is typed" aria-label="Discard dictation" data-i18n-attr="title:overlay.discardTitle; aria-label:overlay.discardLabel">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
         </button>
       </div>

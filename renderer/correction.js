@@ -1,30 +1,50 @@
-const $ = (id) => document.getElementById(id);
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<CorrectionPageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const transcript = $("transcript");
 const spelling = $("spelling");
+/** @typedef {{ start: number, end: number, text: string }} CorrectionSelection */
+/** @typedef {{ before: string, after: string, start: number, end: number }} Replacement */
+/** @type {CorrectionSelection | null} */
 let selection = null;
 let busy = false;
 let ready = false;
 let original = "";
+/** @type {boolean | null} */
 let lastDirty = null;
 let composing = false;
+/** @type {Replacement[]} */
 const replacements = [];
 
 function pendingSpelling() {
-  return selection && selection.text === transcript.value && spelling.value.trim() &&
-    spelling.value.trim() !== selection.text.slice(selection.start, selection.end);
+  return (
+    selection &&
+    selection.text === transcript.value &&
+    spelling.value.trim() &&
+    spelling.value.trim() !== selection.text.slice(selection.start, selection.end)
+  );
 }
 
+/** @param {KeyboardEvent} event */
 function compositionEvent(event) {
   return composing || event.isComposing || event.keyCode === 229;
 }
-document.addEventListener("compositionstart", () => { composing = true; });
-document.addEventListener("compositionend", () => { composing = false; });
+document.addEventListener("compositionstart", () => {
+  composing = true;
+});
+document.addEventListener("compositionend", () => {
+  composing = false;
+});
 
 function updateActions() {
   const selected = selection && selection.text === transcript.value && selection.end > selection.start;
+  // `selected` implies `selection` is set; tsc can't follow that alias on a `let`.
   $("selection-hint").textContent = selected
-    ? `Selected: “${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}”. Press Tab to correct its spelling.`
-    : "Select text, then press Tab to correct it. You can also edit the transcript directly.";
+    ? i18n.t("correction.selectedHint", {
+        text: `${/** @type {CorrectionSelection} */ (selection).text.slice(/** @type {CorrectionSelection} */ (selection).start, /** @type {CorrectionSelection} */ (selection).end).slice(0, 120)}${/** @type {CorrectionSelection} */ (selection).end - /** @type {CorrectionSelection} */ (selection).start > 120 ? "…" : ""}`,
+      })
+    : i18n.t("correction.selectionHint");
   $("replace").disabled = busy || !selected || !spelling.value.trim();
   $("remember").disabled = $("replace").disabled;
   $("copy").disabled = busy || !ready || !transcript.value.trim();
@@ -51,14 +71,19 @@ function captureSelection() {
   const end = transcript.selectionEnd - selected.length + selected.trimEnd().length;
   // Focus changes can emit select/keyup again without a new selection. Keep
   // a typed spelling until the user chooses another phrase or edits the text.
-  if (selection?.text === transcript.value &&
-      ((selection.start === start && selection.end === end) || (end <= start && pendingSpelling()))) return;
+  if (
+    selection?.text === transcript.value &&
+    ((selection.start === start && selection.end === end) || (end <= start && pendingSpelling()))
+  )
+    return;
   selection = end > start ? { start, end, text: transcript.value } : null;
   spelling.value = selection ? transcript.value.slice(start, end) : "";
   updateActions();
 }
 transcript.addEventListener("select", captureSelection);
-transcript.addEventListener("keyup", (event) => { if (!compositionEvent(event)) captureSelection(); });
+transcript.addEventListener("keyup", (event) => {
+  if (!compositionEvent(event)) captureSelection();
+});
 transcript.addEventListener("mouseup", captureSelection);
 transcript.addEventListener("input", () => {
   selection = null;
@@ -69,9 +94,11 @@ transcript.addEventListener("input", () => {
 });
 spelling.addEventListener("input", updateActions);
 
+/** @param {boolean} remember */
 async function replace(remember) {
   if ($("replace").disabled) return;
-  const chosen = { ...selection };
+  // Replace is disabled (checked above) unless a selection is held.
+  const chosen = { .../** @type {CorrectionSelection} */ (selection) };
   const replacement = spelling.value.trim();
   busy = true;
   updateActions();
@@ -79,24 +106,32 @@ async function replace(remember) {
     if (remember) {
       const always = $("always-replace").checked;
       const heard = chosen.text.slice(chosen.start, chosen.end).trim();
-      const result = await earheart.invoke("correction:remember", always ? { spelling: replacement, heard } : { spelling: replacement });
-      if (!result.ok) throw new Error(result.error);
-      $("dictionary-note").textContent = always
-        ? `“${heard}” will become “${replacement}” in future dictations. Manage aliases in Settings → Words → Always replace.`
-        : result.cleanupEnabled
-          ? "Remembered spellings guide future cleanup. Manage them in Settings → Words → Dictionary."
-          : "Cleanup is off. This spelling is saved, but will only guide future dictations when cleanup is enabled.";
+      const result = await earheart.invoke(
+        "correction:remember",
+        always ? { spelling: replacement, heard } : { spelling: replacement }
+      );
+      if (!result.ok) throw i18n.refusal(result.error);
+      showNote(
+        always
+          ? () => i18n.t("correction.aliasNote", { heard, replacement })
+          : result.cleanupEnabled
+            ? () => i18n.t("correction.rememberedNote")
+            : () => i18n.t("correction.savedCleanupOff")
+      );
     }
     transcript.value = chosen.text.slice(0, chosen.start) + replacement + chosen.text.slice(chosen.end);
-    if (transcript.value !== chosen.text) replacements.push({ before: chosen.text, after: transcript.value, start: chosen.start, end: chosen.end });
+    if (transcript.value !== chosen.text)
+      replacements.push({ before: chosen.text, after: transcript.value, start: chosen.start, end: chosen.end });
     selection = null;
     spelling.value = "";
     $("always-replace").checked = false;
-    $("status").textContent = remember ? `Replaced and remembered “${replacement}”.` : "Replaced this occurrence.";
+    $("status").textContent = remember
+      ? i18n.t("correction.replacedRemembered", { replacement })
+      : i18n.t("correction.replacedOnce");
     transcript.focus();
     transcript.setSelectionRange(chosen.start + replacement.length, chosen.start + replacement.length);
   } catch (err) {
-    $("status").textContent = `${err.message} Your draft is still here; you can use Replace only.`;
+    $("status").textContent = i18n.t("correction.replaceFailed", { message: i18n.errorText(err) });
   } finally {
     busy = false;
     updateActions();
@@ -106,7 +141,8 @@ $("replace").addEventListener("click", () => replace(false));
 $("remember").addEventListener("click", () => replace(true));
 $("undo").addEventListener("click", () => {
   if ($("undo").disabled) return;
-  const previous = replacements.pop();
+  // Undo is disabled (checked above) while the list is empty.
+  const previous = /** @type {Replacement} */ (replacements.pop());
   if (transcript.value !== previous.after) {
     replacements.length = 0;
     updateActions();
@@ -115,20 +151,23 @@ $("undo").addEventListener("click", () => {
   transcript.value = previous.before;
   selection = null;
   spelling.value = "";
-  $("status").textContent = "Replacement undone. Already remembered spellings stay in your dictionary.";
+  $("status").textContent = i18n.t("correction.undone");
   transcript.focus();
   transcript.setSelectionRange(previous.start, previous.end);
   updateActions();
 });
 spelling.addEventListener("keydown", (event) => {
   if (compositionEvent(event)) return;
-  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); replace(true); }
+  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    replace(true);
+  }
 });
 
 async function copy() {
   if ($("copy").disabled) return;
   if (pendingSpelling()) {
-    $("status").textContent = "Apply your spelling with Replace & remember or Replace only before copying.";
+    $("status").textContent = i18n.t("correction.applyFirst");
     $("remember").focus();
     return;
   }
@@ -136,21 +175,31 @@ async function copy() {
   updateActions();
   try {
     const result = await earheart.invoke("transcript:copy", transcript.value);
-    if (!result.ok) throw new Error(result.error);
-    const closed = await earheart.invoke("correction:close", { copied: true });
-    if (closed?.ok === false) throw new Error(closed.error || "Could not close the editor");
+    if (!result.ok) throw i18n.refusal(result.error);
+    // The handler answers nothing; a close main refuses (main/ipc-guard.js)
+    // answers { ok: false, error }, which keeps the draft.
+    const closed = /** @type {IpcFailure | undefined} */ (await earheart.invoke("correction:close"));
+    if (closed?.ok === false) throw i18n.refusal(closed.error || i18n.t("correction.closeFailed"));
   } catch (err) {
-    $("status").textContent = `Could not copy: ${err.message}. Your draft is still here.`;
+    $("status").textContent = i18n.t("correction.copyFailed", { message: i18n.errorText(err) });
   } finally {
     busy = false;
     updateActions();
   }
 }
 $("copy").addEventListener("click", copy);
-$("cancel").addEventListener("click", () => earheart.invoke("correction:close"));
+// Cancel and Esc close without copying; a refused close says so.
+async function close() {
+  const closed = /** @type {IpcFailure | undefined} */ (await earheart.invoke("correction:close"));
+  if (closed?.ok === false) $("status").textContent = closed.error || i18n.t("correction.closeFailed");
+}
+$("cancel").addEventListener("click", close);
 document.addEventListener("keydown", (event) => {
   if (compositionEvent(event)) return;
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); copy(); }
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    copy();
+  }
   if (event.key === "Escape" && !busy) {
     event.preventDefault();
     if (document.activeElement === spelling) {
@@ -159,28 +208,44 @@ document.addEventListener("keydown", (event) => {
       spelling.value = "";
       transcript.focus();
       transcript.setSelectionRange(start, start);
-      $("status").textContent = "Pending replacement cancelled.";
+      $("status").textContent = i18n.t("correction.pendingCancelled");
       updateActions();
-    } else earheart.invoke("correction:close");
+    } else close();
   }
 });
 earheart.on("correction:notice", (notice) => {
-  const message = typeof notice === "string" ? notice : notice?.message;
-  $("status").textContent = typeof message === "string" ? message : "Another transcript cannot replace your active correction draft. Copy or close this draft first.";
+  $("status").textContent = typeof notice === "string" ? notice : i18n.t("correction.otherTranscript");
+});
+// The dictionary note and the selection hint follow a language change; a
+// status line already shown keeps its language until the next one.
+/** @type {(() => string) | null} */
+let noteText = null;
+/** @param {() => string} text */
+function showNote(text) {
+  noteText = text;
+  $("dictionary-note").textContent = text();
+}
+i18n.onChange(() => {
+  updateActions();
+  if (noteText) $("dictionary-note").textContent = noteText();
 });
 updateActions();
 (async () => {
   try {
     const data = await earheart.invoke("correction:get");
+    // A get main refuses (main/ipc-guard.js) answers { ok: false, error }; it
+    // is no empty transcript to edit.
+    const refused = /** @type {IpcFailure} */ (/** @type {unknown} */ (data));
+    if (refused?.ok === false) throw i18n.refusal(refused.error);
     transcript.value = data.text || "";
     original = transcript.value;
     ready = true;
-    $("dictionary-note").textContent = data.cleanupEnabled
-      ? "Remember spellings to guide future cleanup, or tick Always replace for an exact rule. No model retraining."
-      : "Cleanup is off. Remembered spellings take effect when cleanup is enabled; Always replace works either way.";
-    if (!data.text) $("status").textContent = "No saved transcript yet. Enable History and finish a dictation first.";
+    showNote(data.cleanupEnabled ? () => i18n.t("correction.introNote") : () => i18n.t("correction.introNoteOff"));
+    if (!data.text) $("status").textContent = i18n.t("correction.empty");
     updateActions();
     transcript.focus();
     transcript.setSelectionRange(0, 0);
-  } catch (err) { $("status").textContent = `Could not open transcript: ${err.message}`; }
+  } catch (err) {
+    $("status").textContent = i18n.t("correction.openFailed", { message: i18n.errorText(err) });
+  }
 })();

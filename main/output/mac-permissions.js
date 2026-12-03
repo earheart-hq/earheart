@@ -4,16 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const logger = require("../util/logger");
 const { execFileAsync } = require("../util/exec-file");
+const { OSASCRIPT } = require("../util/system-tools");
 
 // Deep link to System Settings ▸ Privacy & Security ▸ Accessibility. The URL is
 // unchanged across the old System Preferences and the new System Settings, so it
 // resolves on modern macOS (Ventura+).
-const ACCESSIBILITY_PANE_URL =
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+const ACCESSIBILITY_PANE_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 // Privacy & Security ▸ Automation: where a denied "control System Events"
 // decision is undone.
-const AUTOMATION_PANE_URL =
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
+const AUTOMATION_PANE_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
 
 // Probe System Events without sending a keystroke.
 const PROBE_SCRIPT = 'tell application "System Events" to get name';
@@ -54,12 +53,13 @@ function openAccessibilitySettings() {
 async function automationStatus({ run = execFileAsync, platform = process.platform } = {}) {
   if (platform !== "darwin") return "granted";
   try {
-    await run("osascript", ["-e", PROBE_SCRIPT], { timeout: OSASCRIPT_TIMEOUT_MS });
+    await run(OSASCRIPT, ["-e", PROBE_SCRIPT], { timeout: OSASCRIPT_TIMEOUT_MS });
     return "granted";
   } catch (err) {
-    logger.warn("automation probe failed:", err.cause ?? err);
-    if (err.killed) return "pending";
-    return AUTOMATION_DENIED.test(err.message) ? "denied" : "error";
+    // execFileAsync rejects with an Error carrying `killed` (util/exec-file.js).
+    logger.warn("automation probe failed:", /** @type {Error} */ (err).cause ?? err);
+    if (/** @type {{ killed?: boolean }} */ (err).killed) return "pending";
+    return AUTOMATION_DENIED.test(/** @type {Error} */ (err).message) ? "denied" : "error";
   }
 }
 
@@ -75,6 +75,7 @@ function openAutomationSettings() {
 // for every app. Only for the packaged app: under `npm start` the decisions
 // belong to Electron or the terminal, not to Earheart. Best-effort; resolves
 // whether the reset went through.
+/** @param {string} service - the TCC service name */
 async function resetMacPermission(
   service,
   { run = execFileAsync, platform = process.platform, packaged = app.isPackaged } = {}
@@ -85,7 +86,7 @@ async function resetMacPermission(
     logger.info(`tccutil reset ${service} ${MAC_BUNDLE_ID}: ok`);
     return true;
   } catch (err) {
-    logger.warn(`tccutil reset ${service} failed:`, err.cause ?? err);
+    logger.warn(`tccutil reset ${service} failed:`, /** @type {Error} */ (err).cause ?? err);
     return false;
   }
 }
@@ -103,13 +104,16 @@ const macPermissions = {
  * auto-paste permission). For whichever permission is off, clear Earheart's
  * recorded decision so macOS asks again, fire the native prompt, and open the
  * pane as the fallback. Other platforms report granted.
- * @param {object} [p] - permission primitives, injectable for tests
+ * @param {{ accessibilityTrusted: (prompt?: boolean) => boolean, automationStatus: () => Promise<string>,
+ *   resetMacPermission: (service: string) => Promise<boolean>, openAccessibilitySettings: () => Promise<unknown>,
+ *   openAutomationSettings: () => Promise<unknown> }} [p] - permission primitives, injectable for tests
  * @returns {Promise<{granted: boolean, pane?: "accessibility"|"automation",
  *   opened?: boolean, reset?: boolean, automation?: string}>}
  *   `reset` says whether the stale decision was cleared; `automation` is the
  *   final probe status when the Automation pane is the one to act on.
  */
 async function fixPastePermissions(p = macPermissions) {
+  /** @type {{ granted: boolean, pane: "accessibility" | "automation", reset: boolean, automation?: string }} */
   let result;
   if (!p.accessibilityTrusted()) {
     const reset = await p.resetMacPermission(TCC_ACCESSIBILITY);
@@ -143,10 +147,22 @@ async function fixPastePermissions(p = macPermissions) {
 // Passive state for the settings window's refocus check: never resets or
 // opens anything. `automation` is only probed once Accessibility is on, so the
 // UI can move on to the next blocker after the user flips the first toggle.
-async function checkPastePermissions(p = macPermissions) {
-  if (!p.accessibilityTrusted()) return { granted: false, accessibility: false };
-  const automation = await p.automationStatus();
-  return { granted: automation === "granted", accessibility: true, automation };
+// Checks that overlap share one probe: an unanswered Automation prompt holds it
+// for up to OSASCRIPT_TIMEOUT_MS, and each refocus meanwhile would otherwise
+// start another osascript.
+const checksInFlight = new WeakMap();
+
+/** @param {Pick<typeof macPermissions, "accessibilityTrusted" | "automationStatus">} [p] */
+function checkPastePermissions(p = macPermissions) {
+  const running = checksInFlight.get(p);
+  if (running) return running;
+  const check = (async () => {
+    if (!p.accessibilityTrusted()) return { granted: false, accessibility: false };
+    const automation = await p.automationStatus();
+    return { granted: automation === "granted", accessibility: true, automation };
+  })().finally(() => checksInFlight.delete(p));
+  checksInFlight.set(p, check);
+  return check;
 }
 
 // Which build the automatic stale-grant repair last ran for. Its own file, not
@@ -164,6 +180,7 @@ const repairMarker = {
       return "";
     }
   },
+  /** @param {string} version */
   write(version) {
     try {
       fs.writeFileSync(repairMarkerPath(), version);
@@ -176,6 +193,10 @@ const repairMarker = {
 // Whether startup should run the repair: a returning user's visible launch in
 // a paste mode. A first run hasn't chosen how to deliver yet and a hidden login
 // launch stays silent; the first skipped paste covers both.
+/**
+ * @param {{ smokeTest?: boolean, firstRun?: boolean, hidden?: boolean, mode?: string }} startup
+ * @returns {boolean}
+ */
 function shouldRepairAtStartup({ smokeTest, firstRun, hidden, mode }) {
   return !smokeTest && !firstRun && !hidden && mode !== "clipboard";
 }
@@ -184,6 +205,8 @@ function shouldRepairAtStartup({ smokeTest, firstRun, hidden, mode }) {
 // per launch, shared while in flight: two overlapping resets could clear a
 // grant the user accepted from the first prompt.
 let repairRanThisLaunch = false;
+/** @typedef {"not-needed" | "already-repaired" | "repaired" | "reset-failed"} RepairOutcome */
+/** @type {Promise<RepairOutcome> | null} */
 let repairInFlight = null;
 
 /**
@@ -199,7 +222,8 @@ let repairInFlight = null;
  * clipboard-only to paste later still gets it. At most once per launch. The
  * build is recorded only when both resets went through, so a failure is
  * retried next launch.
- * @returns {Promise<"not-needed"|"already-repaired"|"repaired"|"reset-failed">}
+ * @param {Parameters<typeof runPastePermissionRepair>[0]} [options] - injectable for tests
+ * @returns {Promise<RepairOutcome>}
  *   "already-repaired" also covers the unpackaged app, which only prompts.
  */
 function repairPastePermissions(options) {
@@ -212,6 +236,7 @@ function repairPastePermissions(options) {
   return repairInFlight;
 }
 
+/** @returns {Promise<RepairOutcome>} */
 async function runPastePermissionRepair({
   p = macPermissions,
   marker = repairMarker,
@@ -235,8 +260,7 @@ async function runPastePermissionRepair({
   // chased from here: resetting it blind could revoke a grant the user has
   // since given. That paste fails with -1743, whose note sends the user to
   // Fix, which resets Automation only on a confirmed denial.
-  const reset =
-    (await p.resetMacPermission(TCC_ACCESSIBILITY)) && (await p.resetMacPermission(TCC_APPLE_EVENTS));
+  const reset = (await p.resetMacPermission(TCC_ACCESSIBILITY)) && (await p.resetMacPermission(TCC_APPLE_EVENTS));
   if (reset) {
     marker.write(version);
     logger.info(`cleared stale auto-paste permissions for ${version}`);

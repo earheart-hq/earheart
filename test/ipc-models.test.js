@@ -18,6 +18,10 @@ const ipcPath = require.resolve("../main/ipc");
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const hfModels = require("../main/services/hf-models");
+const catalogs = require("../renderer/locales");
+const i18n = require("../main/i18n");
+const { downloadError } = require("../main/util/download-guard");
+const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPath)] });
 
 // Load main/ipc.js against fakes, run init(), and return its handlers keyed by
@@ -32,31 +36,37 @@ const resolveFrom = (spec) => require.resolve(spec, { paths: [path.dirname(ipcPa
 // a builtin test clean gets the context a dictation would.
 test("cleanup:test passes the saved max dictation length to the cleanup route", async () => {
   const seen = [];
-  const { handlers } = loadIpcHandlers({ audio: { maxRecordingSeconds: 900 } }, {
-    route: {
-      clean: async (text, cfg, signal, opts) => {
-        seen.push(opts?.maxRecordingSeconds);
-        return "cleaned";
+  const { handlers } = loadIpcHandlers(
+    { audio: { maxRecordingSeconds: 900 } },
+    {
+      route: {
+        clean: async (_text, _cfg, _signal, opts) => {
+          seen.push(opts?.maxRecordingSeconds);
+          return "cleaned";
+        },
       },
-    },
-  });
+    }
+  );
   assert.deepStrictEqual(await handlers["cleanup:test"]({}, { engine: "builtin" }), { ok: true, sample: "cleaned" });
   assert.deepStrictEqual(seen, [900]);
 });
 
-function loadIpcHandlers(cfg, {
-  engines = {},
-  hf = {},
-  route = {},
-  shell = {},
-  windows = {},
-  deliver = {},
-  history = {},
-  autostart = {},
-  updates = {},
-  logger = {},
-  init = {},
-} = {}) {
+function loadIpcHandlers(
+  cfg,
+  {
+    engines = {},
+    hf = {},
+    route = {},
+    shell = {},
+    windows = {},
+    deliver = {},
+    history = {},
+    autostart = {},
+    updates = {},
+    logger = {},
+    init = {},
+  } = {}
+) {
   const handlers = {};
   const saved = [];
   const broadcasts = [];
@@ -68,6 +78,7 @@ function loadIpcHandlers(cfg, {
     cleanupPromptOffer: () => null,
     DEFAULTS: {},
     keyStorage: () => ({ secure: true, backend: null, unreadable: [] }),
+    sealKeys: async () => {},
     get: () => stored,
     onChanged: (fn) => {
       changeListeners.add(fn);
@@ -81,11 +92,19 @@ function loadIpcHandlers(cfg, {
       return next;
     },
   };
-  const recordWindowCall = (name) => (...args) => windowCalls.push([name, ...args]);
+  const recordWindowCall =
+    (name) =>
+    (...args) =>
+      windowCalls.push([name, ...args]);
   const stubs = {
     [resolveFrom("electron")]: {
       app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
-      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; }, on() {} },
+      ipcMain: {
+        handle: (channel, fn) => {
+          handlers[channel] = fromAllowedWindow(channel, fn);
+        },
+        on() {},
+      },
       shell,
     },
     [resolveFrom("./settings")]: settings,
@@ -106,6 +125,7 @@ function loadIpcHandlers(cfg, {
       sendToForms: (channel, payload) => broadcasts.push({ channel, payload }),
       openSettings: recordWindowCall("openSettings"),
       closeSettings: recordWindowCall("closeSettings"),
+      setSettingsDirty: recordWindowCall("setSettingsDirty"),
       openWizard: recordWindowCall("openWizard"),
       closeWizard: recordWindowCall("closeWizard"),
       ...windows,
@@ -129,21 +149,26 @@ function loadIpcHandlers(cfg, {
     require("../main/engines/catalog").bindCustomModels(settings);
     require(ipcPath).init({ applyHotkeys: () => ({}), onSettingsChanged() {}, ...init });
   });
-  return { handlers, saved, broadcasts, warnings, windowCalls };
+  return { handlers, saved, broadcasts, warnings, windowCalls, onSettingsChanged: settings.onChanged };
 }
 
 test("models:status retains removal identity and unknown custom sizes", () => {
   const model = { id: "custom-example", kind: "stt", label: "Example", note: "Local", custom: true };
-  const { handlers } = loadIpcHandlers({}, {
-    engines: {
-      registry: {
-        ...registry,
-        listModels: (kind) => kind === "stt" ? [model] : [],
-        totalBytes: () => { throw new Error("incomplete files must remain unknown"); },
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        registry: {
+          ...registry,
+          listModels: (kind) => (kind === "stt" ? [model] : []),
+          totalBytes: () => {
+            throw new Error("incomplete files must remain unknown");
+          },
+        },
+        isInstalled: (kind, id) => kind === "stt" && id === model.id,
       },
-      isInstalled: (kind, id) => kind === "stt" && id === model.id,
-    },
-  });
+    }
+  );
   assert.deepStrictEqual(handlers["models:status"](), {
     stt: [{ ...model, installed: true, bytes: null }],
     cleanup: [],
@@ -184,6 +209,23 @@ test("removing the selected custom cleanup model falls back to Granite 4.0 Micro
   assert.deepStrictEqual(saved[0].customModels, []);
   // The STT selection is not touched by a cleanup removal.
   assert.strictEqual(saved[0].stt.builtin.model, "parakeet-tdt-0.6b-v3-int8");
+});
+
+// M6: the removal switches the selected model outside the form's commit path.
+// It still reaches every settings.onChanged subscriber, which is where main.js
+// hangs the pipeline's reaction (ready notice, background prime of the newly
+// selected cleanup model; see test/main-lifecycle.test.js).
+test("removing the selected custom model reports the switch to settings change listeners", async (t) => {
+  t.after(() => registry.setCustomModels([]));
+  const { handlers, onSettingsChanged } = loadIpcHandlers(configWith(customCleanup.id));
+  const changes = [];
+  onSettingsChanged((change) => changes.push(change));
+
+  await handlers["models:remove-custom"]({}, { modelId: customCleanup.id });
+
+  assert.strictEqual(changes.length, 1);
+  assert.strictEqual(changes[0].previous.cleanup.builtin.model, customCleanup.id);
+  assert.strictEqual(changes[0].current.cleanup.builtin.model, "granite-4.0-micro");
 });
 
 test("removing a custom cleanup model that isn't selected keeps the selection", async (t) => {
@@ -252,7 +294,10 @@ for (const code of ["EBUSY", "EPERM"]) {
     // Actionable copy for the user; the raw error, with its path, goes to the log.
     assert.match(result.error, /in use or locked.*try again/);
     assert.doesNotMatch(result.error, new RegExp(code));
-    assert.ok(warnings.some((w) => w.includes(code) && w.includes(customCleanup.id)), warnings.join("\n"));
+    assert.ok(
+      warnings.some((w) => w.includes(code) && w.includes(customCleanup.id)),
+      warnings.join("\n")
+    );
     assert.strictEqual(saved.length, 0, "a failed delete must not drop the definition");
     assert.ok(registry.getModel("cleanup", customCleanup.id), "still registered");
 
@@ -274,7 +319,7 @@ test("remove-custom drops a definition the registry doesn't know without deletin
   const cfg = { ...configWith("gemma-3-1b"), customModels: [invalid] };
   const removeCalls = [];
   const { handlers, saved } = loadIpcHandlers(cfg, {
-    engines: { remove: async (kind, id) => removeCalls.push(id) },
+    engines: { remove: async (_kind, id) => removeCalls.push(id) },
   });
 
   const result = await handlers["models:remove-custom"]({}, { modelId: invalid.id });
@@ -298,7 +343,7 @@ function abortableDownload(events) {
   const download = (kind, id, { signal }) => {
     events.push(`download:${kind}:${id}`);
     started.resolve();
-    return new Promise((resolve, reject) => {
+    return new Promise((_resolve, reject) => {
       signal.addEventListener(
         "abort",
         async () => {
@@ -341,8 +386,11 @@ for (const channel of ["models:remove", "models:remove-custom"]) {
     await new Promise((r) => setImmediate(r));
     const again = await handlers["models:download"]({}, key);
     assert.strictEqual(again.ok, false);
-    assert.strictEqual(events.includes(`remove:cleanup:${customCleanup.id}`), false,
-      "files must not be deleted while the download is still settling");
+    assert.strictEqual(
+      events.includes(`remove:cleanup:${customCleanup.id}`),
+      false,
+      "files must not be deleted while the download is still settling"
+    );
 
     fake.finishCleanup();
     const result = await within(removing, 1000, channel);
@@ -374,12 +422,16 @@ test("removing one model leaves another model's download running", async (t) => 
   const fake = abortableDownload(events);
   const removed = [];
   const { handlers } = loadIpcHandlers(configWith("gemma-3-1b"), {
-    engines: { download: fake.download, remove: async (kind, id) => removed.push(id) },
+    engines: { download: fake.download, remove: async (_kind, id) => removed.push(id) },
   });
   const downloading = handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" });
   await fake.started;
 
-  const result = await within(handlers["models:remove"]({}, { kind: "cleanup", modelId: "gemma-3-1b" }), 1000, "remove");
+  const result = await within(
+    handlers["models:remove"]({}, { kind: "cleanup", modelId: "gemma-3-1b" }),
+    1000,
+    "remove"
+  );
 
   assert.strictEqual(result.ok, true);
   assert.deepStrictEqual(removed, ["gemma-3-1b"]);
@@ -528,7 +580,7 @@ test("a second change to a model that is already being changed is refused", asyn
   const removed = [];
   const { handlers, saved } = loadIpcHandlers(configWith(customCleanup.id), {
     engines: {
-      remove: async (kind, id) => {
+      remove: async (_kind, id) => {
         await gate.promise;
         removed.push(id);
       },
@@ -540,10 +592,14 @@ test("a second change to a model that is already being changed is refused", asyn
   // A double-clicked Remove sends the same request again mid-delete.
   // Bounded, so a missing guard fails here instead of waiting on the gate.
   const second = await within(
-    handlers["models:remove-custom"]({}, { modelId: customCleanup.id }), 1000, "second remove-custom"
+    handlers["models:remove-custom"]({}, { modelId: customCleanup.id }),
+    1000,
+    "second remove-custom"
   ).catch((err) => ({ ok: "waited", error: err.message }));
   const plain = await within(
-    handlers["models:remove"]({}, { kind: "cleanup", modelId: customCleanup.id }), 1000, "models:remove"
+    handlers["models:remove"]({}, { kind: "cleanup", modelId: customCleanup.id }),
+    1000,
+    "models:remove"
   ).catch((err) => ({ ok: "waited", error: err.message }));
 
   assert.strictEqual(second.ok, false);
@@ -571,26 +627,37 @@ test("re-adding over a hand-edited definition that names no directory replaces i
     "wipe:cleanup:custom-o-r-gguf-q4-k-m:https://huggingface.co/o/r-GGUF/resolve/aaa/r-Q4_K_M.gguf",
   ]);
   const stored = h.saved.at(-1).customModels;
-  assert.deepStrictEqual(stored.map((m) => m.kind), ["cleanup"]);
+  assert.deepStrictEqual(
+    stored.map((m) => m.kind),
+    ["cleanup"]
+  );
 });
 
-test("models:remove gives actionable copy for a locked file and passes other errors through", async (t) => {
+test("models:remove gives actionable copy for a locked file and words any other error generically", async (t) => {
   t.after(() => registry.setCustomModels([]));
   let next;
   const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
-    engines: { remove: async () => { throw next; } },
+    engines: {
+      remove: async () => {
+        throw next;
+      },
+    },
   });
   const key = { kind: "cleanup", modelId: "gemma-3-1b" };
 
-  next = Object.assign(new Error("EACCES: permission denied, rmdir '/x/models/cleanup/gemma-3-1b'"), { code: "EACCES" });
+  next = Object.assign(new Error("EACCES: permission denied, rmdir '/x/models/cleanup/gemma-3-1b'"), {
+    code: "EACCES",
+  });
   const locked = await handlers["models:remove"]({}, key);
   next = new Error("Unknown cleanup model: gemma-3-1b");
   const other = await handlers["models:remove"]({}, key);
 
   assert.match(locked.error, /in use or locked/);
-  assert.strictEqual(warnings.length, 1);
+  assert.strictEqual(warnings.length, 2);
   assert.match(warnings[0], /EACCES/);
-  assert.strictEqual(other.error, "Unknown cleanup model: gemma-3-1b");
+  // Not written for the user (error-text.js): the generic text, the message logged.
+  assert.strictEqual(other.error, catalogs.en["error.generic"]);
+  assert.match(warnings[1], /Unknown cleanup model: gemma-3-1b/);
 });
 
 test("re-adding an id under the other kind wipes the bytes under both kinds", async (t) => {
@@ -613,7 +680,10 @@ test("re-adding an id under the other kind wipes the bytes under both kinds", as
     "wipe:stt:custom-o-r-gguf-q4-k-m:https://huggingface.co/o/r-GGUF/resolve/bbb/r-Q4_K_M.gguf",
   ]);
   const stored = h.saved.at(-1).customModels.filter((m) => m.id === result.modelId);
-  assert.deepStrictEqual(stored.map((m) => m.kind), ["stt"]);
+  assert.deepStrictEqual(
+    stored.map((m) => m.kind),
+    ["stt"]
+  );
 });
 
 test("re-adding a changed custom model stops its download before wiping", async (t) => {
@@ -631,8 +701,11 @@ test("re-adding a changed custom model stops its download before wiping", async 
 
   const readding = h.add();
   await new Promise((r) => setImmediate(r));
-  assert.strictEqual(events.slice(sinceStart).some((e) => e.startsWith("wipe:")), false,
-    "the old revision must not be wiped while its download is still settling");
+  assert.strictEqual(
+    events.slice(sinceStart).some((e) => e.startsWith("wipe:")),
+    false,
+    "the old revision must not be wiped while its download is still settling"
+  );
   fake.finishCleanup();
   const result = await within(readding, 1000, "add-custom");
 
@@ -653,14 +726,26 @@ function serveTree(t, paths) {
   globalThis.fetch = async (url) => {
     const body = String(url).includes("/tree/")
       ? paths.map((p) => ({ type: "file", path: p, size: 1 }))
-      : { sha: "c" };
-    return { ok: true, status: 200, async json() { return body; } };
+      : { sha: "cccccccccccccccccccccccccccccccccccccccc" };
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return body;
+      },
+    };
   };
-  t.after(() => { globalThis.fetch = realFetch; });
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
 }
 
 for (const [what, url, message] of [
-  ["a Canary repo", "csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8", /NeMo Canary model, which Earheart can't run/],
+  [
+    "a Canary repo",
+    "csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8",
+    /NeMo Canary model, which Earheart can't run/,
+  ],
   ["an unidentified encoder-decoder repo", "u/fire-red-asr", /Couldn't tell which kind of speech model/],
 ]) {
   test(`Find versions and Add both refuse ${what}, and nothing is saved`, async (t) => {
@@ -727,7 +812,10 @@ test("the Settings Test results never show a provider's reply", async () => {
     });
   });
   await withReply(400, echo, async (baseUrl) => {
-    const cleanup = await handlers["cleanup:test"]({}, { engine: "remote", baseUrl, apiKey: "sk-client-secret", model: "m" });
+    const cleanup = await handlers["cleanup:test"](
+      {},
+      { engine: "remote", baseUrl, apiKey: "sk-client-secret", model: "m" }
+    );
     assert.deepStrictEqual(cleanup, { ok: false, error: "Cleanup service error 400" });
     assert.doesNotMatch(cleanup.error, SECRETS);
   });
@@ -749,16 +837,20 @@ test("the Settings Test results name an unreachable host in plain words", async 
 
 test("the Test and lookup handlers return the success shape the Settings UI reads", async () => {
   const seen = [];
-  const { handlers } = loadIpcHandlers({}, {
-    route: {
-      transcribe: async (wav, cfg) => seen.push(["transcribe", Buffer.isBuffer(wav) || wav instanceof Uint8Array, cfg]),
-      clean: async (text, cfg) => {
-        seen.push(["clean", text, cfg]);
-        return "x".repeat(300);
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      route: {
+        transcribe: async (wav, cfg) =>
+          seen.push(["transcribe", Buffer.isBuffer(wav) || wav instanceof Uint8Array, cfg]),
+        clean: async (text, cfg) => {
+          seen.push(["clean", text, cfg]);
+          return "x".repeat(300);
+        },
       },
-    },
-    hf: { listGgufQuants: async () => ({ repo: "o/r", recommended: "Q4_K_M", variants: [] }) },
-  });
+      hf: { listGgufQuants: async () => ({ repo: "o/r", recommended: "Q4_K_M", variants: [] }) },
+    }
+  );
 
   assert.deepStrictEqual(await handlers["stt:test"]({}, { engine: "builtin" }), { ok: true });
   // The sample is clipped so a runaway model can't flood the Settings card.
@@ -781,15 +873,86 @@ test("the Test and lookup handlers return the success shape the Settings UI read
   });
 });
 
+test("the Test and lookup handlers use the saved key only for the saved server", async () => {
+  const seen = [];
+  const authSeen = [];
+  const server = require("node:http").createServer((req, res) => {
+    authSeen.push(req.headers.authorization ?? null);
+    req.resume();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ id: "m" }] }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  try {
+    const stored = {
+      stt: { engine: "remote", baseUrl, apiKey: "sk-saved-stt" },
+      cleanup: { engine: "remote", baseUrl: `${baseUrl}/`, apiKey: "sk-saved-cleanup" },
+      commands: { engine: "remote", baseUrl: "", apiKey: "" },
+      audio: {},
+    };
+    const { handlers } = loadIpcHandlers(stored, {
+      route: {
+        transcribe: async (_wav, cfg) => seen.push(["stt", cfg.apiKey]),
+        clean: async (_text, cfg) => {
+          seen.push(["cleanup", cfg.apiKey]);
+          return "ok";
+        },
+      },
+    });
+
+    // No key from the form: the saved key, in main.
+    assert.deepStrictEqual(await handlers["stt:test"]({}, { engine: "remote", baseUrl, model: "m" }), { ok: true });
+    assert.strictEqual(
+      (await handlers["cleanup:test"]({}, { engine: "remote", baseUrl, model: "m", apiKey: "" })).ok,
+      true
+    );
+    // A key typed in the form wins.
+    await handlers["stt:test"]({}, { engine: "remote", baseUrl, apiKey: "sk-typed" });
+    // The form's "remove the saved key" choice tests without one.
+    await handlers["stt:test"]({}, { engine: "remote", baseUrl, clearKey: true });
+    assert.deepStrictEqual(seen, [
+      ["stt", "sk-saved-stt"],
+      ["cleanup", "sk-saved-cleanup"],
+      ["stt", "sk-typed"],
+      ["stt", ""],
+    ]);
+
+    // A different server never receives the saved key.
+    const other = await handlers["stt:test"]({}, { engine: "remote", baseUrl: "https://other.example/v1" });
+    assert.strictEqual(other.ok, false);
+    assert.match(other.error, /API key/);
+    assert.strictEqual(seen.length, 4);
+
+    // The model list names its section; an unknown one gets no saved key.
+    assert.deepStrictEqual(await handlers["models:list-remote"]({}, { section: "cleanup", baseUrl }), {
+      ok: true,
+      models: ["m"],
+    });
+    await handlers["models:list-remote"]({}, { section: "audio", baseUrl });
+    await handlers["models:list-remote"]({}, { baseUrl });
+    assert.deepStrictEqual(authSeen, ["Bearer sk-saved-cleanup", null, null]);
+    const elsewhere = await handlers["models:list-remote"]({}, { section: "stt", baseUrl: "http://127.0.0.2:1/v1" });
+    assert.strictEqual(elsewhere.ok, false);
+    assert.strictEqual(authSeen.length, 3);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("every Test and lookup handler turns a throw into { ok: false, error }", async () => {
   const boom = () => {
     throw new Error("boom");
   };
-  const { handlers } = loadIpcHandlers({}, {
-    route: { transcribe: async () => boom(), clean: boom },
-    hf: { listGgufQuants: async () => boom() },
-    shell: { openExternal: async () => boom() },
-  });
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      route: { transcribe: async () => boom(), clean: boom },
+      hf: { listGgufQuants: async () => boom() },
+      shell: { openExternal: async () => boom() },
+    }
+  );
 
   for (const [channel, payload] of [
     ["stt:test", {}],
@@ -797,13 +960,28 @@ test("every Test and lookup handler turns a throw into { ok: false, error }", as
     ["models:hf-variants", { kind: "cleanup", url: "o/r" }],
     ["models:browse-hf", { kind: "cleanup" }],
   ]) {
-    assert.deepStrictEqual(await handlers[channel]({}, payload), { ok: false, error: "boom" }, channel);
+    assert.deepStrictEqual(
+      await handlers[channel]({}, payload),
+      { ok: false, error: catalogs.en["error.generic"] },
+      channel
+    );
   }
   // A kind the renderer shouldn't send is refused before anything is fetched.
   assert.deepStrictEqual(await handlers["models:hf-variants"]({}, { kind: "tts", url: "o/r" }), {
     ok: false,
     error: "Unknown model kind: tts",
   });
+  // Nor does a kind that names an Object.prototype member.
+  for (const channel of ["models:hf-variants", "models:add-custom"]) {
+    assert.deepStrictEqual(
+      await handlers[channel]({}, { kind: "constructor", url: "o/r" }),
+      {
+        ok: false,
+        error: "Unknown model kind: constructor",
+      },
+      channel
+    );
+  }
   // A non-http base URL never reaches fetch.
   const remote = await handlers["models:list-remote"]({}, { baseUrl: "file:///etc" });
   assert.strictEqual(remote.ok, false);
@@ -814,10 +992,16 @@ test("models:browse-hf opens the hub search for the kind, never a renderer URL",
   const opened = [];
   const { handlers } = loadIpcHandlers({}, { shell: { openExternal: async (url) => opened.push(url) } });
 
-  assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "stt", url: "https://evil.example" }), { ok: true });
+  assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "stt", url: "https://evil.example" }), {
+    ok: true,
+  });
   assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "nope" }), {
     ok: false,
     error: "Unknown model kind: nope",
+  });
+  assert.deepStrictEqual(await handlers["models:browse-hf"]({}, { kind: "toString" }), {
+    ok: false,
+    error: "Unknown model kind: toString",
   });
   assert.deepStrictEqual(opened, [hfModels.searchUrl("stt")]);
 });
@@ -837,11 +1021,15 @@ test("a second download of the same model is refused and leaves the first runnin
 
   const second = await handlers["models:download"]({}, key);
 
-  // Settings matches this exact string to keep its row on the first transfer.
-  assert.deepStrictEqual(second, { ok: false, error: "Already downloading" });
+  // Settings and the wizard keep their row on the first transfer by `running`,
+  // not by the (translated) text.
+  assert.deepStrictEqual(second, { ok: false, running: true, error: "Already downloading" });
   assert.deepStrictEqual(events, ["download:cleanup:gemma-3-1b"], "only one transfer starts");
-  assert.deepStrictEqual(broadcasts.filter((b) => b.channel === "models:done"), [],
-    "the refused request reports nothing; the running transfer will");
+  assert.deepStrictEqual(
+    broadcasts.filter((b) => b.channel === "models:done"),
+    [],
+    "the refused request reports nothing; the running transfer will"
+  );
 
   assert.deepStrictEqual(await handlers["models:cancel"]({}, key), { ok: true });
   fake.finishCleanup();
@@ -856,14 +1044,19 @@ test("a second download of the same model is refused and leaves the first runnin
 test("a join request waits for the running download's own result without a second transfer", async () => {
   const transfers = [];
   let finish;
-  const { handlers, broadcasts } = loadIpcHandlers({}, {
-    engines: {
-      download: (kind, id) => {
-        transfers.push(`${kind}:${id}`);
-        return new Promise((resolve, reject) => { finish = { resolve, reject }; });
+  const { handlers, broadcasts } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: (kind, id) => {
+          transfers.push(`${kind}:${id}`);
+          return new Promise((resolve, reject) => {
+            finish = { resolve, reject };
+          });
+        },
       },
-    },
-  });
+    }
+  );
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
   const manual = handlers["models:download"]({}, { ...key, owner: "wizard" });
 
@@ -875,8 +1068,11 @@ test("a join request waits for the running download's own result without a secon
   assert.deepStrictEqual(await within(again, 1000, "second join"), { ok: true });
   assert.deepStrictEqual(await manual, { ok: true });
   assert.deepStrictEqual(transfers, ["stt:parakeet-tdt-0.6b-v3"], "joining starts no transfer");
-  assert.strictEqual(broadcasts.filter((b) => b.channel === "models:done").length, 1,
-    "the transfer reports once, not once per joiner");
+  assert.strictEqual(
+    broadcasts.filter((b) => b.channel === "models:done").length,
+    1,
+    "the transfer reports once, not once per joiner"
+  );
 });
 
 test("a join request reports the running download's failure, and owner-scoped cancel still applies", async () => {
@@ -901,18 +1097,21 @@ test("a join request reports the running download's failure, and owner-scoped ca
 
 test("a join request with nothing in flight starts the download like a plain request", async () => {
   const transfers = [];
-  const { handlers } = loadIpcHandlers({}, {
-    engines: {
-      download: async (kind, id) => {
-        transfers.push(`${kind}:${id}`);
-        throw new Error("checksum mismatch");
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: async (kind, id) => {
+          transfers.push(`${kind}:${id}`);
+          throw downloadError("DOWNLOAD_CHECKSUM", "Checksum mismatch for encoder.int8.onnx");
+        },
       },
-    },
-  });
+    }
+  );
 
   const result = await handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3", join: true });
 
-  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: "checksum mismatch" });
+  assert.deepStrictEqual(result, { ok: false, cancelled: false, error: catalogs.en["error.downloadChecksum"] });
   assert.deepStrictEqual(transfers, ["stt:parakeet-tdt-0.6b-v3"]);
 });
 
@@ -922,21 +1121,27 @@ test("a join request with nothing in flight starts the download like a plain req
 test("models:status keeps a model's last download failure until a new transfer starts", async () => {
   let outcome = "fail";
   let hold;
-  const { handlers } = loadIpcHandlers({}, {
-    engines: {
-      download: () => {
-        if (outcome === "fail") return Promise.reject(new Error("offline"));
-        if (outcome === "hold") return new Promise((resolve) => { hold = resolve; });
-        return Promise.resolve();
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: () => {
+          if (outcome === "fail")
+            return Promise.reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for m.gguf: fetch failed"));
+          if (outcome === "hold")
+            return new Promise((resolve) => {
+              hold = resolve;
+            });
+          return Promise.resolve();
+        },
       },
-    },
-  });
+    }
+  );
   const key = { kind: "cleanup", modelId: "gemma-3-1b" };
-  const statusOf = async () =>
-    (await handlers["models:status"]()).cleanup.find((m) => m.id === key.modelId);
+  const statusOf = async () => (await handlers["models:status"]()).cleanup.find((m) => m.id === key.modelId);
 
   await handlers["models:download"]({}, key);
-  assert.strictEqual((await statusOf()).error, "offline");
+  assert.strictEqual((await statusOf()).error, catalogs.en["error.downloadUnreachable"]);
 
   outcome = "hold";
   const running = handlers["models:download"]({}, key);
@@ -964,13 +1169,16 @@ test("models:status reports no failure for a cancelled download", async () => {
 });
 
 test("a finished download relays progress to every window and reports done", async () => {
-  const { handlers, broadcasts } = loadIpcHandlers({}, {
-    engines: {
-      download: async (kind, id, { onProgress }) => {
-        onProgress({ received: 5, total: 10 });
+  const { handlers, broadcasts } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: async (_kind, _id, { onProgress }) => {
+          onProgress({ received: 5, total: 10 });
+        },
       },
-    },
-  });
+    }
+  );
 
   const result = await handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" });
 
@@ -983,31 +1191,44 @@ test("a finished download relays progress to every window and reports done", asy
 
 test("a failed download is reported as an error, not a cancellation, and can be retried", async () => {
   let fail = true;
-  const { handlers, broadcasts } = loadIpcHandlers({}, {
-    engines: {
-      download: async () => {
-        if (fail) throw new Error("HTTP 503");
+  const { handlers, broadcasts } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: async () => {
+          if (fail) throw downloadError("DOWNLOAD_HTTP", "Download failed for m.gguf: HTTP 503", { status: 503 });
+        },
       },
-    },
-  });
+    }
+  );
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
 
-  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: "HTTP 503" });
+  assert.deepStrictEqual(await handlers["models:download"]({}, key), {
+    ok: false,
+    cancelled: false,
+    error: i18n.t("error.downloadHttp", { status: "503" }),
+  });
   fail = false;
   // The failed transfer left no entry behind, so a retry isn't "Already downloading".
   assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: true });
-  assert.deepStrictEqual(broadcasts.map((b) => b.payload.ok), [false, true]);
+  assert.deepStrictEqual(
+    broadcasts.map((b) => b.payload.ok),
+    [false, true]
+  );
 });
 
 test("downloading an installed model reports done without a transfer", async () => {
-  const { handlers, broadcasts } = loadIpcHandlers({}, {
-    engines: {
-      isInstalled: () => true,
-      download: async () => {
-        throw new Error("must not download");
+  const { handlers, broadcasts } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        isInstalled: () => true,
+        download: async () => {
+          throw new Error("must not download");
+        },
       },
-    },
-  });
+    }
+  );
 
   const result = await handlers["models:download"]({}, { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" });
 
@@ -1032,14 +1253,21 @@ for (const kind of ["stt", "cleanup"]) {
   test(`an unknown ${kind} model reports its identity without transferring and can be retried`, async () => {
     let available = false;
     const transfers = [];
-    const { handlers, broadcasts } = loadIpcHandlers({}, {
-      engines: {
-        isInstalled: (kind, modelId) => available ? false : registryIsInstalled(kind, modelId),
-        download: async (kind, modelId) => { transfers.push({ kind, modelId }); },
-      },
-    });
+    const { handlers, broadcasts } = loadIpcHandlers(
+      {},
+      {
+        engines: {
+          isInstalled: (kind, modelId) => (available ? false : registryIsInstalled(kind, modelId)),
+          download: async (kind, modelId) => {
+            transfers.push({ kind, modelId });
+          },
+        },
+      }
+    );
     const key = { kind, modelId: "gone" };
-    const rejected = { ok: false, error: `Unknown ${kind} model: gone` };
+    // The identity travels in kind and modelId; the registry's own message is not
+    // written for the user, so the text is the generic one (error-text.js).
+    const rejected = { ok: false, error: catalogs.en["error.generic"] };
     const rejectedNotification = { channel: "models:done", payload: { ...key, ...rejected } };
 
     assert.deepStrictEqual(await handlers["models:download"]({}, key), rejected);
@@ -1071,7 +1299,7 @@ test("model handlers answer a missing payload instead of throwing", async () => 
   const { handlers, saved } = loadIpcHandlers(configWith("gemma-3-1b"), {
     engines: { isInstalled: registryIsInstalled },
     route: {
-      transcribe: async (wav, cfg) => {
+      transcribe: async (_wav, cfg) => {
         if (!cfg) throw new Error("no config");
       },
       clean: async (text, cfg) => {
@@ -1097,8 +1325,9 @@ test("model handlers answer a missing payload instead of throwing", async () => 
     assert.strictEqual(typeof result.ok, "boolean", `${channel}: ${JSON.stringify(result)}`);
     if (!result.ok) assert.strictEqual(typeof result.error, "string", channel);
   }
-  // models:cancel has nothing to cancel; nothing else may have written settings.
-  assert.deepStrictEqual(saved.map((s) => s.customModels.length), [1], "only remove-custom saves, a no-op filter");
+  // Each is refused at the IPC boundary (main/ipc-payloads.js) before its
+  // handler runs, so nothing writes settings.
+  assert.deepStrictEqual(saved, [], "no handler ran");
 });
 
 /* ---------------- windows, logs, permissions, history, updates ---------------- */
@@ -1113,15 +1342,18 @@ test("wizard:open and wizard:skip drive the windows", async () => {
   // Skipping persists the current settings so the wizard runs only once, and
   // opens Settings without the post-wizard review banner.
   assert.deepStrictEqual(saved, [cfg]);
-  assert.deepStrictEqual(skipped, { settings: cfg });
+  assert.deepStrictEqual(skipped, { settings: cfg, keys: { stt: false, cleanup: false, commands: false } });
   assert.deepStrictEqual(windowCalls, [["openWizard"], ["openSettings", undefined], ["closeWizard"]]);
 });
 
 test("settings:get reports the OS start-on-boot state, or the stored one if the OS can't say", async () => {
   let osState = () => true;
-  const { handlers } = loadIpcHandlers({ startOnBoot: false }, {
-    autostart: { isEnabled: () => osState() },
-  });
+  const { handlers } = loadIpcHandlers(
+    { startOnBoot: false },
+    {
+      autostart: { isEnabled: () => osState() },
+    }
+  );
 
   assert.strictEqual(handlers["settings:get"]().settings.startOnBoot, true);
   osState = () => {
@@ -1135,16 +1367,19 @@ test("settings:get reports the OS start-on-boot state, or the stored one if the 
 
 test("a save still succeeds when start-on-boot can't be applied", async () => {
   const ok = { ok: true };
-  const { handlers, saved, warnings } = loadIpcHandlers({ hotkey: "F9" }, {
-    autostart: {
-      apply: () => {
-        throw new Error("read-only autostart dir");
+  const { handlers, saved, warnings } = loadIpcHandlers(
+    { hotkey: "F9" },
+    {
+      autostart: {
+        apply: () => {
+          throw new Error("read-only autostart dir");
+        },
       },
-    },
-    init: { applyHotkeys: () => ({ hotkey: ok, pauseHotkey: ok }) },
-  });
+      init: { applyHotkeys: () => ({ hotkey: ok, pauseHotkey: ok }) },
+    }
+  );
 
-  const reply = handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
+  const reply = await handlers["settings:save"]({}, { settings: { hotkey: "F10", startOnBoot: true } });
 
   assert.strictEqual(reply.settings.hotkey, "F10");
   assert.strictEqual(saved.length, 1);
@@ -1190,7 +1425,11 @@ test("logs:open opens the log, reveals it, or opens its folder, and always names
   );
   // A clean install has a log path but no file yet: open its folder.
   assert.deepStrictEqual(await run(missing, { openPath: openPath("") }), { ok: true, path: missing, action: "folder" });
-  assert.deepStrictEqual(await run(missing, { openPath: openPath("denied") }), { ok: false, error: "denied", path: missing });
+  assert.deepStrictEqual(await run(missing, { openPath: openPath("denied") }), {
+    ok: false,
+    error: "denied",
+    path: missing,
+  });
   assert.deepStrictEqual(opened, [
     present,
     present,
@@ -1204,9 +1443,12 @@ test("logs:open opens the log, reveals it, or opens its folder, and always names
 test("the auto-paste permission handlers pass the platform answer through", async () => {
   const check = { ok: false, missing: "accessibility" };
   const fix = { ok: true, pane: "automation" };
-  const { handlers } = loadIpcHandlers({}, {
-    deliver: { checkPastePermissions: () => check, fixPastePermissions: async () => fix },
-  });
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      deliver: { checkPastePermissions: () => check, fixPastePermissions: async () => fix },
+    }
+  );
 
   assert.strictEqual(await handlers["permissions:accessibility-check"](), check);
   assert.strictEqual(await handlers["permissions:accessibility-fix"](), fix);
@@ -1215,7 +1457,17 @@ test("the auto-paste permission handlers pass the platform answer through", asyn
 test("history:search returns the page history.search found", async () => {
   const page = { entries: [{ id: "a", text: "hello" }], total: 1, offset: 0, limit: 5, all: 1 };
   const requests = [];
-  const { handlers } = loadIpcHandlers({}, { history: { search: (request) => (requests.push(request), page) } });
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      history: {
+        search: (request) => {
+          requests.push(request);
+          return page;
+        },
+      },
+    }
+  );
   assert.deepStrictEqual(await handlers["history:search"]({}, { query: "hello", limit: 5 }), { ok: true, ...page });
   assert.deepStrictEqual(requests, [{ query: "hello", limit: 5 }]);
 });
@@ -1223,19 +1475,25 @@ test("history:search returns the page history.search found", async () => {
 test("each updater handler calls its updater action and answers what the UI reads", async () => {
   const calls = [];
   const state = { status: "idle" };
-  const record = (name) => (...args) => calls.push([name, ...args]);
-  const { handlers } = loadIpcHandlers({}, {
-    updates: {
-      getState: () => state,
-      check: async (opts) => calls.push(["check", opts]),
-      startUpdate: record("startUpdate"),
-      installNow: record("installNow"),
-      cancel: record("cancel"),
-      skipVersion: record("skipVersion"),
-      dismissPrompt: record("dismissPrompt"),
-      stopReminding: record("stopReminding"),
-    },
-  });
+  const record =
+    (name) =>
+    (...args) =>
+      calls.push([name, ...args]);
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      updates: {
+        getState: () => state,
+        check: async (opts) => calls.push(["check", opts]),
+        startUpdate: record("startUpdate"),
+        installNow: record("installNow"),
+        cancel: record("cancel"),
+        skipVersion: record("skipVersion"),
+        dismissPrompt: record("dismissPrompt"),
+        stopReminding: record("stopReminding"),
+      },
+    }
+  );
 
   assert.strictEqual(await handlers["updates:get"](), state);
   // A manual check answers with the state it produced.
@@ -1261,16 +1519,23 @@ test("each updater handler calls its updater action and answers what the UI read
   ]);
 });
 
- test("models:status exposes catalog bytes and active progress before a window subscribes", async () => {
+test("models:status exposes catalog bytes and active progress before a window subscribes", async () => {
   let release;
   const completed = [];
-  const { handlers } = loadIpcHandlers({}, {
-    engines: { download: async (kind, id, { onProgress }) => {
-      onProgress({ received: 123, total: 456, fraction: 123 / 456 });
-      await new Promise((resolve) => { release = resolve; });
-    } },
-    init: { onCleanupDownloaded: (id) => completed.push(id) },
-  });
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: async (_kind, _id, { onProgress }) => {
+          onProgress({ received: 123, total: 456, fraction: 123 / 456 });
+          await new Promise((resolve) => {
+            release = resolve;
+          });
+        },
+      },
+      init: { onCleanupDownloaded: (id) => completed.push(id) },
+    }
+  );
   const key = { kind: "cleanup", modelId: "granite-4.0-micro" };
   const task = handlers["models:download"]({}, key);
   const row = handlers["models:status"]().cleanup.find((m) => m.id === key.modelId);
@@ -1280,21 +1545,33 @@ test("each updater handler calls its updater action and answers what the UI read
   await task;
   assert.strictEqual(handlers["models:status"]().cleanup.find((m) => m.id === key.modelId).download, undefined);
   assert.deepStrictEqual(completed, [key.modelId]);
- });
+});
 
 test("wizard ownership token cannot cancel an independently started transfer", async () => {
   let signal;
   let finish;
-  const { handlers } = loadIpcHandlers({}, { engines: { download: async (kind, id, opts) => {
-    signal = opts.signal;
-    await new Promise((resolve) => { finish = resolve; });
-  } } });
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      engines: {
+        download: async (_kind, _id, opts) => {
+          signal = opts.signal;
+          await new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    }
+  );
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
   const task = handlers["models:download"]({}, key);
-  assert.equal((await handlers["models:download"]({}, { ...key, owner: "wizard" })).error, "Already downloading");
+  const again = await handlers["models:download"]({}, { ...key, owner: "wizard" });
+  assert.equal(again.error, "Already downloading");
+  assert.equal(again.running, true);
   await handlers["models:cancel"]({}, { ...key, owner: "wizard" });
   assert.equal(signal.aborted, false);
-  finish(); await task;
+  finish();
+  await task;
 });
 
 for (const readiness of [
@@ -1303,7 +1580,7 @@ for (const readiness of [
   { ok: true, label: "installed" },
   { ok: true, label: "remote" },
 ]) {
-  test("wizard Skip routes " + (readiness.reason || readiness.label) + " speech without downloading", async () => {
+  test(`wizard Skip routes ${readiness.reason || readiness.label} speech without downloading`, async () => {
     let started = 0;
     const cfg = { stt: { engine: readiness.label === "remote" ? "remote" : "builtin" } };
     const { handlers, windowCalls } = loadIpcHandlers(cfg, {
@@ -1317,3 +1594,114 @@ for (const readiness of [
     assert.equal(started, 0);
   });
 }
+
+/* ---------------- failures reach the renderer as keyed text (error-text.js) ---------------- */
+
+// An arbitrary exception's message is for the log, never for a window: it can
+// quote a path, a response body or a key. Each handler answers the generic,
+// translated text in the same { ok: false, error } shape and logs the raw one.
+test("model, Test and Hugging Face failures never send a raw message to a window, only to the log", async (t) => {
+  t.after(() => registry.setCustomModels([]));
+  const SECRET = "sk-secret-value /home/someone/.config/earheart";
+  const leak = () => new Error(`boom ${SECRET}`);
+  const generic = catalogs.en["error.generic"];
+  const { handlers, broadcasts, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+    engines: {
+      download: async () => {
+        throw leak();
+      },
+      remove: async () => {
+        throw leak();
+      },
+    },
+    route: {
+      transcribe: async () => {
+        throw leak();
+      },
+      clean: async () => {
+        throw leak();
+      },
+    },
+    hf: {
+      listGgufQuants: async () => {
+        throw leak();
+      },
+    },
+  });
+  const key = { kind: "cleanup", modelId: "gemma-3-1b" };
+
+  assert.deepStrictEqual(await handlers["models:download"]({}, key), { ok: false, cancelled: false, error: generic });
+  assert.deepStrictEqual(
+    broadcasts.filter((b) => b.channel === "models:done").map((b) => b.payload),
+    [{ ...key, ok: false, cancelled: false, error: generic }]
+  );
+  assert.strictEqual(handlers["models:status"]().cleanup.find((m) => m.id === key.modelId).error, generic);
+  for (const [channel, payload] of [
+    ["models:remove", key],
+    ["models:hf-variants", { kind: "cleanup", url: "o/r" }],
+    ["models:add-custom", { kind: "cleanup", url: "o/r" }],
+    ["stt:test", {}],
+    ["cleanup:test", {}],
+  ]) {
+    assert.deepStrictEqual(await handlers[channel]({}, payload), { ok: false, error: generic }, channel);
+  }
+  // Each raw message reaches the log once.
+  assert.strictEqual(warnings.filter((w) => String(w).includes(SECRET)).length, 6, JSON.stringify(warnings));
+});
+
+test("authored, user-facing refusals still reach the window as written", async () => {
+  const inUse = Object.assign(
+    new Error("This model is in use right now. Try again once the current dictation or test finishes."),
+    { code: "MODEL_IN_USE" }
+  );
+  const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+    engines: {
+      remove: async () => {
+        throw inUse;
+      },
+    },
+  });
+  const key = { kind: "cleanup", modelId: "gemma-3-1b" };
+  assert.deepStrictEqual(await handlers["models:remove"]({}, key), { ok: false, error: inUse.message });
+  for (const [url, message] of [
+    ["", /Paste a Hugging Face URL/],
+    ["https://example.com/o/r", /Only huggingface\.co URLs/],
+  ]) {
+    const result = await handlers["models:hf-variants"]({}, { kind: "cleanup", url });
+    assert.match(result.error, message, url);
+  }
+  const badUrl = await handlers["models:list-remote"]({}, { baseUrl: "" });
+  assert.match(badUrl.error, /Base URL is required/);
+  assert.deepStrictEqual(warnings, [], "nothing was hidden, so nothing extra is logged");
+});
+
+// Coded Hugging Face failures (hf-models.js) reach Settings as their specific,
+// translated text; the raw message, which can quote a foreign error, is logged.
+test("Hugging Face lookup failures reach the window as their specific, translated text", async () => {
+  const answering = (status) => async () => ({ ok: false, status, json: async () => ({}) });
+  const offline = async () => {
+    throw new Error("getaddrinfo ENOTFOUND huggingface.co");
+  };
+  for (const [fetchImpl, expected] of [
+    [answering(401), catalogs.en["error.hfGated"]],
+    [answering(404), catalogs.en["error.hfNotFound"]],
+    [answering(429), catalogs.en["error.hfRateLimited"]],
+    [answering(502), i18n.t("error.hfHttp", { status: "502" })],
+    [offline, i18n.t("error.serviceUnreachable", { host: "huggingface.co" })],
+  ]) {
+    const failure = await hfModels.listGgufQuants({ owner: "o", repo: "r" }, fetchImpl).catch((e) => e);
+    const { handlers, warnings } = loadIpcHandlers(configWith("gemma-3-1b"), {
+      hf: {
+        listGgufQuants: async () => {
+          throw failure;
+        },
+      },
+    });
+    const result = await handlers["models:hf-variants"]({}, { kind: "cleanup", url: "o/r" });
+    assert.deepStrictEqual(result, { ok: false, error: expected }, failure.message);
+    assert.ok(
+      warnings.some((w) => String(w).includes(failure.message)),
+      "the raw message is logged"
+    );
+  }
+});

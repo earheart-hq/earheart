@@ -1,43 +1,95 @@
 // Overlay renderer: owns the microphone. Records 16 kHz mono PCM via an
 // AudioWorklet, encodes WAV on stop, and ships it to the main process.
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<OverlayPageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 const SAMPLE_RATE = 16000;
 
-const card = document.getElementById("card");
-const stopBtn = document.getElementById("stop");
-const pauseBtn = document.getElementById("pause");
-const cancelBtn = document.getElementById("cancel");
-const statusText = document.getElementById("status-text");
-const detailText = document.getElementById("detail-text");
-const timerEl = document.getElementById("timer");
-const meter = document.getElementById("meter");
-const meterCtx = meter.getContext("2d");
-const transcriptEl = document.getElementById("transcript");
-const transcriptCleanEl = document.getElementById("transcript-clean");
-const transcriptRawEl = document.getElementById("transcript-raw");
-const progressEl = document.getElementById("progress");
-const progressFill = document.getElementById("progress-fill");
-const updateEl = document.getElementById("update");
-const updateTitle = document.getElementById("update-title");
-const updateNote = document.getElementById("update-note");
-const updateNotes = document.getElementById("update-notes");
-const updateBar = document.getElementById("update-bar");
-const updateBarFill = document.getElementById("update-bar-fill");
-const updateNow = document.getElementById("update-now");
-const updateOuts = document.getElementById("update-outs");
-const updateSkip = document.getElementById("update-skip");
-const updateNever = document.getElementById("update-never");
-const updateClose = document.getElementById("update-close");
-const takeActions = document.getElementById("take-actions");
-const takeNote = document.getElementById("take-note");
-const takeRetry = document.getElementById("take-retry");
-const takeDiscard = document.getElementById("take-discard");
+const card = $("card");
+const stopBtn = $("stop");
+const pauseBtn = $("pause");
+const cancelBtn = $("cancel");
+const statusText = $("status-text");
+const detailText = $("detail-text");
+const timerEl = $("timer");
+const meter = $("meter");
+// A canvas with no other context type always yields its 2d context.
+const meterCtx = /** @type {CanvasRenderingContext2D} */ (meter.getContext("2d"));
+const transcriptEl = $("transcript");
+const transcriptCleanEl = $("transcript-clean");
+const transcriptRawEl = $("transcript-raw");
+const progressEl = $("progress");
+const progressFill = $("progress-fill");
+const updateEl = $("update");
+const updateTitle = $("update-title");
+const updateNote = $("update-note");
+const updateNotes = $("update-notes");
+const updateBar = $("update-bar");
+const updateBarFill = $("update-bar-fill");
+const updateNow = $("update-now");
+const updateOuts = $("update-outs");
+const updateSkip = $("update-skip");
+const updateNever = $("update-never");
+const updateClose = $("update-close");
+const takeActions = $("take-actions");
+const takeNote = $("take-note");
+const takeRetry = $("take-retry");
+const takeDiscard = $("take-discard");
 
+/**
+ * One open take: startRecording builds it, teardown retires it.
+ * @typedef {object} Recording
+ * @property {number} sid
+ * @property {string} microphoneNotice
+ * @property {number} recoveries
+ * @property {boolean | "swapped"} recovering
+ * @property {boolean} [trackEnded]
+ * @property {MediaStream} stream
+ * @property {MediaStreamAudioSourceNode} source
+ * @property {AudioWorkletNode} recorder
+ * @property {Float32Array[]} chunks
+ * @property {number[]} chunkOffsets
+ * @property {number} sampleCount
+ * @property {Promise<number | null>} resumedAt
+ * @property {(ended?: MediaStreamTrack) => void} onTrackLost
+ * @property {number | null} clockProbeId
+ * @property {boolean} clockRetried
+ * @property {boolean} clockSwapping
+ * @property {number | null} guardUntil
+ * @property {boolean} guardSpent
+ * @property {number | undefined} inputLatency
+ * @property {number | null} startedAt
+ * @property {number | null} pausedAt
+ * @property {number} pausedMs
+ * @property {boolean} draining
+ * @property {number} committedSamples
+ * @property {number} seq
+ * @property {number} timerId
+ * @property {number} maxSeconds
+ * @property {number | null} maxTimerId
+ * @property {boolean} capWarned
+ * @property {number | null} partialTimerId
+ * @property {Promise<void>} [flushed]
+ */
+/** The recorder worklet's node (recorder-worklet.js). @typedef {AudioWorkletNode} RecorderNode */
+/**
+ * A capture event for the cue lifecycle (record-cues.js cueStep).
+ * @typedef {{ type: string; sid: number | null }} CueEvent
+ */
+/**
+ * Chromium reports the mic path's latency in a track's settings; the DOM lib
+ * doesn't list it.
+ * @typedef {{ getSettings?: () => MediaTrackSettings & { latency?: number } }} LatencyTrack
+ */
+/** @type {Recording | null} */
 let recording = null; // { sid, stream, source, recorder, chunks, startedAt, timerId, maxTimerId, partialTimerId }
 let generation = 0; // bumped on every start/teardown to invalidate stale awaits
+/** @type {number | null} */
 let currentSid = null; // session id from the main process
 let stopWhenReady = false; // stop arrived while getUserMedia was still pending
-let levels = new Array(24).fill(0);
+const levels = new Array(24).fill(0);
 // The discard hotkey as the user reads it ("Ctrl+Alt+X"), from record:start;
 // empty when none is set. The ✕ key's tooltip names it.
 let discardHotkeyLabel = "";
@@ -49,13 +101,16 @@ let discardHotkeyLabel = "";
 // context, because teardown suspends the recording one the moment a take ends.
 // A cue is a courtesy: every path here is wrapped so a sound failure never
 // reaches capture or delivery.
+/** @type {{ volume: number } | null} */
 let cueSounds = null; // { volume } for the current take, null when sounds are off
 let cueState = initialCueState();
 const cuePlayer = createCuePlayer();
+/** @type {AudioContext | null} */
 let cueContext = null; // created on the first take with sounds on
 // Suspend the cue context this long after its last cue ends.
 const CUE_PARK_AFTER_MS = 1000;
 // The cues this page tried to play, newest last (read by the overlay smoke).
+/** @type {{ cue: string; sid: number | null; played: boolean }[]} */
 const cueLog = [];
 
 function ensureCueContext() {
@@ -72,6 +127,10 @@ function ensureCueContext() {
 // Feed one capture event to the cue lifecycle and play what it earns. The
 // reducer always runs; a cue only sounds when the user turned sounds on.
 // Returns the played cue's handle (see playCue), or null.
+/**
+ * @param {CueEvent} event
+ * @param {AudioContext | null} [startContext]
+ */
 function stepCue(event, startContext = null) {
   try {
     const prev = cueState;
@@ -108,9 +167,12 @@ function stepCue(event, startContext = null) {
 // normally reused across sessions (a stalled engine can be replaced): suspended while
 // idle, resumed per dictation. That leaves getUserMedia as the only real cost
 // between the hotkey and a live microphone.
+/** @type {AudioContext | null} */
 let audioContext = null; // set once the warm-up below resolves
+/** @type {Promise<AudioContext> | null} */
 let audioEngineReady = null; // Promise<AudioContext>
 
+/** @returns {Promise<AudioContext>} */
 function ensureAudioEngine() {
   if (!audioEngineReady) {
     const ready = (async () => {
@@ -154,6 +216,7 @@ function resetAudioEngine() {
 // Once permission and engine readiness resolve, bound the wait for first
 // samples. Permission prompts themselves may remain open indefinitely.
 const MIC_START_TIMEOUT_MS = 10000;
+/** @type {number | null} */
 let startWatchdogId = null;
 
 function clearStartWatchdog() {
@@ -168,9 +231,16 @@ function clearStartWatchdog() {
 // Stop probing on ANY first sample post, including one inside the cue guard.
 const MIC_CLOCK_PROBE_MS = 250;
 const MIC_CLOCK_STALL_MS = 1000;
+/**
+ * @param {Recording} rec
+ * @param {AudioContext} context
+ * @param {Promise<number | null>} resumedAt
+ * @param {() => void} recover
+ */
 function watchMicClock(rec, context, resumedAt, recover) {
   let resumed = false;
   let lastTime = context.currentTime;
+  /** @type {number | null} */
   let stillSince = null;
   resumedAt.then((at) => {
     if (at === null) return;
@@ -201,6 +271,7 @@ function watchMicClock(rec, context, resumedAt, recover) {
 // Live preview state: the latest raw and cleaned partial transcripts. The
 // cleaned line is the prominent text; the raw tail is the part of the raw
 // transcript past the cleaned prefix (what's been heard but not yet cleaned).
+/** @type {IpcRecordStart["livePreview"] | null} */
 let livePreview = null; // { intervalMs, maxSeconds } when enabled this session
 let partialRaw = "";
 let partialClean = "";
@@ -209,7 +280,8 @@ let partialClean = "";
 // don't redraw the wave per message. Instead each frame eases the displayed
 // head level toward the latest levels on a requestAnimationFrame loop: fewer
 // canvas redraws (one per frame, not per audio chunk) and a smoother write.
-let displayLevels = new Array(24).fill(0);
+const displayLevels = new Array(24).fill(0);
+/** @type {number | null} */
 let meterRaf = null;
 
 // The waveform: the dictation's voice drawn as it lands. One column is
@@ -226,17 +298,14 @@ const WAVE_GAIN = 6; // level → amplitude gain, shared by both paint sites
 // appearance. Re-read when the scheme flips; a frozen take repaints at once.
 let waveColor = "";
 function readWaveColor() {
-  waveColor = getComputedStyle(document.documentElement)
-    .getPropertyValue("--accent")
-    .trim();
+  waveColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
 }
 readWaveColor();
-window
-  .matchMedia("(prefers-color-scheme: dark)")
-  .addEventListener("change", () => {
-    readWaveColor();
-    drawMeter();
-  });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  readWaveColor();
+  drawMeter();
+});
+/** @type {number[]} */
 let waveHistory = []; // newest first: waveHistory[0] sits at the right edge
 let wavePushAt = 0; // rAF timestamp of the last written column
 
@@ -245,6 +314,7 @@ let wavePushAt = 0; // rAF timestamp of the last written column
 // mid-take takes effect on the next frame, as the CSS media block does.
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+/** @param {number} now */
 function meterFrame(now) {
   let moved = false;
   for (let i = 0; i < levels.length; i++) {
@@ -293,6 +363,7 @@ function stopMeter() {
 // to see it finish (the 0.15s width transition fits inside), short enough not
 // to trail into the next phase's own progress.
 const PROGRESS_COMPLETE_HOLD_MS = 400;
+/** @type {number | null} */
 let progressHideTimer = null;
 
 // Statuses whose layout reserves the bar's box (see overlay.css), so a
@@ -306,8 +377,13 @@ const PROGRESS_HOLD_STATUSES = new Set(["transcribing", "cleaning", "delivering"
 // Title of the done card by how the text was delivered.
 // UI text goes through the catalog (#349): `tr` formats in the window's
 // current language, English until main reports another.
+/**
+ * @param {string} key
+ * @param {Record<string, unknown>} [params]
+ */
 const tr = (key, params) => i18n.t(key, params);
 
+/** @type {Record<string, string>} */
 const DONE_TITLE_KEY = {
   clipboard: "overlay.done.clipboard",
   "paste-copy": "overlay.done.pasteCopy",
@@ -316,16 +392,26 @@ const DONE_TITLE_KEY = {
   "clipboard-changed": "overlay.done.clipboardChanged",
 };
 
+// What setStatus last put on the card, so a language change can put it back
+// (i18n-client resets the marked status line and keys to their defaults).
+/** @type {{ status: string; title: string; detail: string | undefined } | null} */
+let shownStatus = null;
+
+/**
+ * @param {string} status
+ * @param {string} title
+ * @param {string} [detail]
+ */
 function setStatus(status, title, detail) {
+  shownStatus = { status, title, detail };
   card.dataset.status = status;
-  document.getElementById("raw-reason").hidden = true;
+  $("raw-reason").hidden = true;
   takeActions.hidden = true;
   // The stop key only works while there's a take to stop (a paused take still
   // counts). Disable it for keyboard and assistive tech too, not just
   // visually — the unlit-key style and pointer-events guard live in
   // overlay.css.
-  stopBtn.disabled =
-    status !== "recording" && status !== "starting" && status !== "paused";
+  stopBtn.disabled = status !== "recording" && status !== "starting" && status !== "paused";
   // The pause key latches a live take and releases it; anywhere else it is
   // inert. Its label follows the action it would perform.
   pauseBtn.disabled = status !== "recording" && status !== "paused";
@@ -338,18 +424,13 @@ function setStatus(status, title, detail) {
   pauseBtn.setAttribute("aria-pressed", String(status === "paused"));
   detailText.textContent = detail || "";
   card.toggleAttribute("data-detail", Boolean(detail));
-  detailText.title =
-    detail && detailText.scrollHeight > 32 ? detail : "";
+  detailText.title = detail && detailText.scrollHeight > 32 ? detail : "";
   // The X key's label follows the action it would perform, like pause above.
   // It reads "Dismiss" once nothing can be discarded anymore: in the terminal
   // states the take is settled, and during delivery the paste is already in
   // flight — pipeline:cancel cannot un-type it. Everywhere earlier the
   // promise holds: cancelling before delivery really means nothing is typed.
-  const settled =
-    status === "delivering" ||
-    status === "done" ||
-    status === "empty" ||
-    status === "error";
+  const settled = status === "delivering" || status === "done" || status === "empty" || status === "error";
   cancelBtn.title = settled
     ? tr("overlay.dismiss")
     : tr(discardHotkeyLabel ? "overlay.discardTitleHotkey" : "overlay.discardTitle", { hotkey: discardHotkeyLabel });
@@ -421,6 +502,11 @@ function drawMeter(frac = 0) {
   // One painter for both sites below. The amp floor closes over barW (never
   // the bar's own width): the growing live column must keep the full-height
   // minimum, or its floor would shrink on every sub-column frame.
+  /**
+   * @param {number} x
+   * @param {number} width
+   * @param {number} level
+   */
   const paintBar = (x, width, level) => {
     const amp = Math.max(barW, Math.min(1, level * WAVE_GAIN) * maxAmp);
     meterCtx.roundRect(x, (h - amp) / 2, width, amp, Math.min(width, barW) / 2);
@@ -448,10 +534,12 @@ function drawMeter(frac = 0) {
 // Milliseconds of audio actually captured: wall time since the first samples,
 // minus every paused span (including one still open). The visible timer and
 // the max-duration cap both read this, so they can never disagree.
+/** @param {Recording} rec a take that has started (every caller checks startedAt) */
 function capturedMs(rec) {
-  return (rec.pausedAt ?? Date.now()) - rec.startedAt - rec.pausedMs;
+  return (rec.pausedAt ?? Date.now()) - /** @type {number} */ (rec.startedAt) - rec.pausedMs;
 }
 
+/** @param {number} seconds */
 function clockText(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
@@ -459,6 +547,11 @@ function clockText(seconds) {
 // Whole seconds left before the max-duration cap stops the take, once inside
 // the last minute; null before that. Rounded up, so the countdown reads 0:01
 // (not 0:00) for the final second the cap still lets through.
+/**
+ * @param {number} capturedMs
+ * @param {number} capSeconds
+ * @param {number} [warnMs]
+ */
 function capCountdown(capturedMs, capSeconds, warnMs = 60000) {
   const remainingMs = capSeconds * 1000 - capturedMs;
   if (remainingMs > warnMs) return null;
@@ -467,6 +560,7 @@ function capCountdown(capturedMs, capSeconds, warnMs = 60000) {
 
 // The status title while capturing: in the last minute before the cap it
 // says the take is about to stop, so the user can wrap up their thought.
+/** @param {Recording} rec */
 function listeningTitle(rec) {
   return rec.capWarned ? tr("overlay.stoppingSoon") : tr("overlay.listening");
 }
@@ -475,7 +569,7 @@ function updateTimer() {
   // startedAt is set on the FIRST audio samples, not at setup: the timer
   // counts captured audio, so it starts the moment "Listening…" appears —
   // and holds while the take is paused.
-  if (!recording || !recording.startedAt) return;
+  if (!recording?.startedAt) return;
   const captured = capturedMs(recording);
   const left = capCountdown(captured, recording.maxSeconds);
   if (left === null) {
@@ -495,10 +589,18 @@ function updateTimer() {
   }
 }
 
+/**
+ * @param {Float32Array[]} chunks
+ * @param {number} [knownTotal]
+ */
 function encodeWav(chunks, knownTotal) {
   const total = knownTotal !== undefined ? knownTotal : totalSamples(chunks);
   const buffer = new ArrayBuffer(44 + total * 2);
   const view = new DataView(buffer);
+  /**
+   * @param {number} offset
+   * @param {string} str
+   */
   const writeStr = (offset, str) => {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
   };
@@ -520,26 +622,34 @@ function encodeWav(chunks, knownTotal) {
   // renderer thread at stop, right on the hotkey→paste critical path. Native
   // byte order is little-endian on every platform Electron ships on, matching
   // the WAV's LE samples.
+  // One convention with main (main/util/wav.js toPcm16Sample): round(s·32768)
+  // clamped to [-32768, 32767], so both signs scale alike and a sample reads
+  // back (÷32768, wavToFloat32) as itself. NaN stays NaN, which the Int16Array
+  // stores as 0.
   const pcm = new Int16Array(buffer, 44, total);
   let offset = 0;
   for (let c = 0; c < chunks.length; c++) {
     const chunk = chunks[c];
     const len = chunk.length;
     for (let i = 0; i < len; i++) {
-      const s = chunk[i];
-      pcm[offset++] = s <= -1 ? -32768 : s >= 1 ? 32767 : s < 0 ? s * 0x8000 : s * 0x7fff;
+      pcm[offset++] = Math.max(-32768, Math.min(32767, Math.round(chunk[i] * 32768)));
     }
   }
   return buffer;
 }
 
 // Total samples recorded so far across all worklet chunks.
+/** @param {Float32Array[]} chunks */
 function totalSamples(chunks) {
   let n = 0;
   for (let i = 0; i < chunks.length; i++) n += chunks[i].length;
   return n;
 }
 
+/**
+ * @param {Recording} rec
+ * @param {Float32Array} samples
+ */
 function pushChunk(rec, samples) {
   rec.chunkOffsets.push(rec.sampleCount);
   rec.chunks.push(samples);
@@ -548,6 +658,10 @@ function pushChunk(rec, samples) {
 
 // Find the first chunk whose end exceeds `from` via binary search over cumulative
 // offsets, so live-preview slicing stays O(log N + chunk) on long recordings.
+/**
+ * @param {number[]} chunkOffsets
+ * @param {number} from
+ */
 function firstChunkIndex(chunkOffsets, from) {
   let lo = 0;
   let hi = chunkOffsets.length - 1;
@@ -562,6 +676,12 @@ function firstChunkIndex(chunkOffsets, from) {
 // Flatten the recorded samples in [from, to) into one buffer. Uses `chunkOffsets`
 // when available to jump straight to `from`, so we only ever touch the slice the
 // live preview needs — not the whole growing buffer.
+/**
+ * @param {Float32Array[]} chunks
+ * @param {number} from
+ * @param {number} to
+ * @param {number[] | null} [chunkOffsets]
+ */
 function flattenRange(chunks, from, to, chunkOffsets = null) {
   const flat = new Float32Array(to - from);
   if (!chunks.length || to <= from) return flat;
@@ -599,6 +719,10 @@ const BOUNDARY_SEARCH_SEC = 3;
 const BOUNDARY_HOP_SEC = 0.05;
 
 // RMS of the trailing `windowSamples` recorded samples.
+/**
+ * @param {Float32Array[]} chunks
+ * @param {number} windowSamples
+ */
 function trailingRms(chunks, windowSamples) {
   let needed = windowSamples;
   let sum = 0;
@@ -636,9 +760,7 @@ function sendPartial() {
   const chunkSamples = (livePreview.chunkSeconds || 10) * SAMPLE_RATE;
   const liveSamples = total - from;
   const windowSamples = Math.floor(QUIET_WINDOW_SEC * SAMPLE_RATE);
-  const paused =
-    liveSamples >= chunkSamples &&
-    trailingRms(recording.chunks, windowSamples) < QUIET_RMS;
+  const paused = liveSamples >= chunkSamples && trailingRms(recording.chunks, windowSamples) < QUIET_RMS;
   const forced = !paused && liveSamples >= chunkSamples * 2;
   const final = paused || forced;
   if (!final && !livePreview.display) return;
@@ -743,10 +865,7 @@ function micLive() {
   // visible timer so the two never disagree: a slow-to-wake device must not
   // eat dictation time, and a mic that never delivers is the watchdog's
   // error to report — not a premature empty "Nothing heard".
-  recording.maxTimerId = setTimeout(
-    () => stopRecording(),
-    recording.maxSeconds * 1000
-  );
+  recording.maxTimerId = setTimeout(() => stopRecording(), recording.maxSeconds * 1000);
   setStatus("recording", listeningTitle(recording), recording.microphoneNotice || "");
   reportCapture(true);
 }
@@ -755,6 +874,7 @@ function micLive() {
 // pause, resume, a track that ended). Main lowers other apps' playback while
 // it is, when the user opted in (main/ducking/); leaving the recording state
 // counts as not capturing there, so stop/cancel/error need no message.
+/** @param {boolean} live */
 function reportCapture(live) {
   if (recording) earheart.send("record:capture", { sid: recording.sid, live: live && !recording.trackEnded });
 }
@@ -766,6 +886,7 @@ function reportCapture(live) {
 // Unlike main's clamp it rejects rather than clamps (9.4 → 600, where main
 // stores 10): only main's already-clamped integers arrive here in practice,
 // so a value outside the range means something upstream broke.
+/** @param {number} value */
 function recordingCapSeconds(value) {
   if (!Number.isFinite(value)) return 600;
   const seconds = Math.round(value);
@@ -785,10 +906,16 @@ function recordingCapSeconds(value) {
 const MIC_LOOKUP_BUDGET_MS = 300;
 const micLabels = new Map(); // deviceId → label, from the latest labelled enumeration
 
+/**
+ * @template T, F
+ * @param {Promise<T>} promise
+ * @param {F} fallback
+ * @returns {Promise<T | F>}
+ */
 function withinBudget(promise, fallback) {
   return Promise.race([
     Promise.resolve(promise).catch(() => fallback),
-    new Promise((resolve) => setTimeout(() => resolve(fallback), MIC_LOOKUP_BUDGET_MS)),
+    /** @type {Promise<F>} */ (new Promise((resolve) => setTimeout(() => resolve(fallback), MIC_LOOKUP_BUDGET_MS))),
   ]);
 }
 
@@ -805,6 +932,10 @@ async function listMicrophones() {
   }
 }
 
+/**
+ * @param {IpcRecordStart["mic"]} mic
+ * @param {string} savedId
+ */
 async function pickMicrophone(mic, savedId) {
   const [devices, classes] = await Promise.all([
     withinBudget(listMicrophones(), []),
@@ -833,13 +964,17 @@ try {
   });
 } catch {}
 
+/** @param {IpcRecordStart} start */
 async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: live, discardHotkey, sounds }) {
   // A new session always supersedes whatever was running.
   teardown();
   const myGeneration = ++generation;
   const isCurrent = () => myGeneration === generation;
+  /** @param {MediaStream | null | undefined} stream */
   const stopStream = (stream) => {
-    stream?.getTracks().forEach((track) => track.stop());
+    stream?.getTracks().forEach((track) => {
+      track.stop();
+    });
   };
   currentSid = sid;
   destinationEl.hidden = true;
@@ -847,9 +982,13 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   // Read per take, so a binding saved in Settings shows on the next dictation.
   discardHotkeyLabel = typeof discardHotkey === "string" ? discardHotkey : "";
   stopWhenReady = false;
-  livePreview = live && live.enabled ? live : null;
+  livePreview = live?.enabled ? live : null;
   // Read per take, like the cap: a Settings change applies from the next one.
-  cueSounds = Number.isFinite(sounds?.volume) && sounds.volume > 0 ? { volume: Math.min(1, sounds.volume) } : null;
+  // Number.isFinite(undefined) is false, so sounds is set past the first test.
+  cueSounds =
+    Number.isFinite(sounds?.volume) && /** @type {{ volume: number }} */ (sounds).volume > 0
+      ? { volume: Math.min(1, /** @type {{ volume: number }} */ (sounds).volume) }
+      : null;
   cuePlayer.begin(); // cut the previous take's cue, void its park
   stepCue({ type: "start", sid });
   // Wake the stop/error cue output while the mic opens, off the capture path.
@@ -870,6 +1009,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   card.removeAttribute("data-cap-warning");
   let microphoneNotice = "";
 
+  /** @type {Promise<MediaStream | null> | null} */
   let streamPromise = null;
   try {
     // The two independent waits overlap: opening the mic and readying the
@@ -898,8 +1038,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         // A saved USB/Bluetooth device can disappear between sessions. Retry
         // once with the system default instead of making every dictation fail.
         if (!wanted || !isMissingMicrophone(err)) throw err;
-        microphoneNotice =
-          mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
+        microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: microphoneConstraints(),
         });
@@ -910,10 +1049,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         return stream;
       }
     })();
-    let [stream, context] = await Promise.all([
-      streamPromise,
-      ensureAudioEngine(),
-    ]);
+    let [stream, context] = await Promise.all([streamPromise, ensureAudioEngine()]);
     if (myGeneration !== generation || !stream) {
       // Cancelled while the microphone was being opened: shut it down. The
       // shared context stays parked (whoever superseded us manages it).
@@ -946,23 +1082,35 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         message: tr("overlay.micTimeout"),
       });
     }, MIC_START_TIMEOUT_MS);
-    function connect(context, activeStream = stream) {
+    // connect runs only once the stream is open (the !stream return above).
+    /**
+     * @param {AudioContext} context
+     * @param {MediaStream} [activeStream]
+     */
+    function connect(context, activeStream = /** @type {MediaStream} */ (stream)) {
       // Keep the normal resume/graph setup overlap. Probe only after the
       // resume promise resolves; its rejection still uses the main watchdog.
-      const resumedAt = context.resume().then(() => performance.now(), () => null);
+      const resumedAt = context.resume().then(
+        () => performance.now(),
+        () => null
+      );
+      /** @type {MediaStreamAudioSourceNode | undefined} */
       let source;
+      /** @type {AudioWorkletNode | undefined} */
       let recorder;
       try {
         source = context.createMediaStreamSource(activeStream);
         recorder = new AudioWorkletNode(context, "recorder");
+        /** @type {Float32Array[]} */
         const chunks = [];
+        /** @type {number[]} */
         const chunkOffsets = [];
         recorder.port.onmessage = (event) => {
           // The node is disconnected on teardown, but a message can already be in
           // flight; never let a stale session's samples leak into the current one.
           if (!recording || recording.clockSwapping || recording.recorder !== recorder) return;
           if (event.data.samples?.length) {
-            clearTimeout(recording.clockProbeId);
+            clearTimeout(recording.clockProbeId ?? undefined);
             recording.clockProbeId = null;
           }
           // Pause handshake: {drained} confirms the worklet flushed its partial
@@ -989,7 +1137,8 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
                   cueEnd: cue.endTime,
                   outputLatency: context.outputLatency,
                   baseLatency: context.baseLatency,
-                  inputLatency: recording.inputLatency,
+                  // ingestPost calls this synchronously, while the take is still set.
+                  inputLatency: /** @type {Recording} */ (recording).inputLatency,
                   sampleRate: context.sampleRate,
                 })
               : 0;
@@ -1016,11 +1165,17 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         // track. The take goes on either way — stop still delivers what was
         // captured — but first we try once to re-acquire a microphone (#339).
         const [track] = activeStream.getAudioTracks();
+        /** @param {MediaStreamTrack | undefined} ended */
         const onTrackEnded = (ended) => {
           // Stale: another session, a stop/cancel that already tore the take down,
           // or a track we already replaced. A second "ended" for the same loss
           // (the event and a devicechange both fire) is absorbed by trackEnded.
-          if (recording?.recorder !== recorder || recording.stream.getAudioTracks()[0] !== ended) return;
+          // recorder is set: this closure is built after it is assigned.
+          if (
+            recording?.recorder !== /** @type {RecorderNode} */ (recorder) ||
+            recording.stream.getAudioTracks()[0] !== ended
+          )
+            return;
           // A clock rebuild is swapping the graph: recoverClock re-checks the
           // track when the new graph is in place, so recover once, on that graph.
           if (recording.clockSwapping) return;
@@ -1030,14 +1185,20 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           recording.recovering = false;
           recording.trackEnded = true;
           reportCapture(false);
-          recoverCapture(recording, recorder, context, { sid, deviceId, mic, isCurrent });
+          recoverCapture(recording, /** @type {RecorderNode} */ (recorder), context, { sid, deviceId, mic, isCurrent });
         };
         track?.addEventListener("ended", () => onTrackEnded(track));
 
         return {
-          source, recorder, chunks, chunkOffsets, sampleCount: 0, resumedAt,
+          source,
+          recorder,
+          chunks,
+          chunkOffsets,
+          sampleCount: 0,
+          resumedAt,
           // Bound to this graph's recorder, so a clock rebuild swaps it too.
-          onTrackLost: (ended) => onTrackEnded(ended ?? recording?.stream.getAudioTracks()[0]),
+          onTrackLost: /** @param {MediaStreamTrack} [ended] */ (ended) =>
+            onTrackEnded(ended ?? recording?.stream.getAudioTracks()[0]),
         };
       } catch (err) {
         if (recorder) {
@@ -1050,6 +1211,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       }
     }
 
+    /** @param {Recording} rec */
     async function recoverClock(rec) {
       if (!isCurrent() || recording !== rec || rec.clockRetried || rec.recovering) return;
       rec.clockRetried = true;
@@ -1101,7 +1263,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       guardUntil: null,
       guardSpent: false,
       // The mic path's own latency when Chromium reports it (seconds).
-      inputLatency: stream.getAudioTracks()[0]?.getSettings?.().latency,
+      inputLatency: /** @type {LatencyTrack | undefined} */ (stream.getAudioTracks()[0])?.getSettings?.().latency,
       // Set by micLive() on the first samples; "Listening…" and the timer wait
       // for it. Until then the card still shows "Starting mic…".
       startedAt: null,
@@ -1128,9 +1290,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       maxTimerId: null,
       // Set by updateTimer() once the last minute before the cap begins.
       capWarned: false,
-      partialTimerId: livePreview
-        ? setInterval(sendPartial, livePreview.intervalMs || 1200)
-        : null,
+      partialTimerId: livePreview ? setInterval(sendPartial, livePreview.intervalMs || 1200) : null,
     };
     const rec = recording;
     watchMicClock(rec, context, graph.resumedAt, () => recoverClock(rec));
@@ -1178,8 +1338,15 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
 //    stop/cancel/new session racing the attempt just releases the new stream.
 const MAX_RECOVERIES = 2;
 
+/**
+ * @param {Recording} rec
+ * @param {AudioWorkletNode} recorder
+ * @param {AudioContext} context
+ * @param {{ sid: number; deviceId: string; mic: IpcRecordStart["mic"]; isCurrent: () => boolean }} take
+ */
 async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCurrent }) {
   const stillCurrent = () => recording === rec && recording.recorder === recorder && isCurrent();
+  /** @param {string} notice */
   const fail = (notice) => {
     if (!stillCurrent()) return;
     rec.recovering = false;
@@ -1192,6 +1359,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
   rec.recovering = true;
   rec.microphoneNotice = tr("overlay.micLostSwitching");
   if (!rec.pausedAt && rec.startedAt) setStatus("recording", listeningTitle(rec), rec.microphoneNotice);
+  /** @type {MediaStream | null} */
   let next = null;
   try {
     let wanted = deviceId;
@@ -1211,7 +1379,9 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
       next = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
     }
     if (!stillCurrent()) {
-      next.getTracks().forEach((t) => t.stop());
+      next.getTracks().forEach((t) => {
+        t.stop();
+      });
       return;
     }
     const [track] = next.getAudioTracks();
@@ -1223,17 +1393,21 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     try {
       rec.source.disconnect();
     } catch {}
-    rec.stream.getTracks().forEach((t) => t.stop());
+    rec.stream.getTracks().forEach((t) => {
+      t.stop();
+    });
     rec.source = source;
     rec.stream = next;
-    rec.inputLatency = track.getSettings?.().latency;
+    rec.inputLatency = /** @type {LatencyTrack} */ (track).getSettings?.().latency;
     rec.microphoneNotice = notice || tr("overlay.micChanged");
     rec.recovering = "swapped"; // trackEnded clears when this stream delivers
     track.addEventListener("ended", () => rec.onTrackLost?.(track));
     next = null;
     rememberMicrophoneLabels();
-  } catch (err) {
-    next?.getTracks().forEach((t) => t.stop());
+  } catch {
+    next?.getTracks().forEach((t) => {
+      t.stop();
+    });
     fail(tr("overlay.micLostKept"));
   }
 }
@@ -1255,6 +1429,10 @@ const STOP_FLUSH_TIMEOUT_MS = 150;
 // timeout; rec.flushed resolves when the tail is complete. Words spoken right
 // up to the stop keystroke live in those in-flight messages — dropping them
 // would clip the last syllable off every dictation.
+/**
+ * @param {{ collectTail?: boolean }} [options]
+ * @returns {Recording | null}
+ */
 function teardown({ collectTail = false } = {}) {
   generation++; // invalidates any startRecording still awaiting the mic
   stopWhenReady = false;
@@ -1263,7 +1441,7 @@ function teardown({ collectTail = false } = {}) {
   if (!recording) return null;
   const rec = recording;
   recording = null;
-  clearTimeout(rec.clockProbeId);
+  clearTimeout(rec.clockProbeId ?? undefined);
   clearInterval(rec.timerId);
   if (rec.maxTimerId) clearTimeout(rec.maxTimerId);
   if (rec.partialTimerId) clearInterval(rec.partialTimerId);
@@ -1276,27 +1454,31 @@ function teardown({ collectTail = false } = {}) {
   // Tear down the session's graph but keep the shared context: disconnect the
   // nodes, retire the worklet processor, release the microphone.
   if (collectTail) {
-    rec.flushed = new Promise((resolve) => {
-      let fallback = null;
-      const done = () => {
-        clearTimeout(fallback);
-        rec.recorder.port.onmessage = null;
-        resolve();
-      };
-      fallback = setTimeout(done, STOP_FLUSH_TIMEOUT_MS);
-      rec.recorder.port.onmessage = (event) => {
-        if (event.data.flushed) done();
-        // Only sample messages join the tail — a {drained} confirm from a
-        // pause immediately before the stop carries no audio. The tail goes
-        // through the same start-cue guard as live posts: a stop right after
-        // the guard ended must keep what follows it, never what the cue
-        // covered (once the guard is spent this passes everything).
-        else if (event.data.samples) {
-          const { kept } = ingestPost(rec, event.data, () => 0);
-          if (kept.length > 0) pushChunk(rec, kept);
-        }
-      };
-    });
+    rec.flushed = new Promise(
+      /** @param {(value?: void) => void} resolve */ (resolve) => {
+        /** @type {number | null} */
+        let fallback = null;
+        // done runs from the timer or a later message, both after fallback is set.
+        const done = () => {
+          clearTimeout(fallback ?? undefined);
+          rec.recorder.port.onmessage = null;
+          resolve();
+        };
+        fallback = setTimeout(done, STOP_FLUSH_TIMEOUT_MS);
+        rec.recorder.port.onmessage = (event) => {
+          if (event.data.flushed) done();
+          // Only sample messages join the tail — a {drained} confirm from a
+          // pause immediately before the stop carries no audio. The tail goes
+          // through the same start-cue guard as live posts: a stop right after
+          // the guard ended must keep what follows it, never what the cue
+          // covered (once the guard is spent this passes everything).
+          else if (event.data.samples) {
+            const { kept } = ingestPost(rec, event.data, () => 0);
+            if (kept.length > 0) pushChunk(rec, kept);
+          }
+        };
+      }
+    );
   } else {
     rec.recorder.port.onmessage = null;
   }
@@ -1309,7 +1491,9 @@ function teardown({ collectTail = false } = {}) {
   try {
     rec.recorder.disconnect();
   } catch {}
-  rec.stream.getTracks().forEach((track) => track.stop());
+  rec.stream.getTracks().forEach((track) => {
+    track.stop();
+  });
   audioContext?.suspend().catch(() => {});
   return rec;
 }
@@ -1345,13 +1529,16 @@ async function stopRecording() {
 }
 
 function cancelRecording() {
-  const sid = currentSid;
+  // currentSid is set by startRecording before any take exists and never
+  // cleared, so it is a number whenever there is a take to report cancelled
+  // (before the first take only stepCue sees it, which takes null).
+  const sid = /** @type {number} */ (currentSid);
   const rec = teardown();
   stepCue({ type: "cancel", sid });
   if (rec) {
     earheart.send("record:cancelled", { sid });
   } else {
-    const settled = ["delivering", "done", "empty", "error"].includes(
+    const settled = /** @type {(string | undefined)[]} */ (["delivering", "done", "empty", "error"]).includes(
       card.dataset.status
     );
     earheart.send("pipeline:cancel", settled ? { dismiss: true } : undefined);
@@ -1365,7 +1552,7 @@ function cancelRecording() {
 // (startedAt set) can pause; Done and Discard keep working from the paused
 // state, and the global hotkey still stops as usual.
 function togglePause() {
-  if (!recording || !recording.startedAt) return;
+  if (!recording?.startedAt) return;
   if (!recording.pausedAt) {
     recording.pausedAt = Date.now();
     // Ask the worklet to flush its partial batch before we start discarding
@@ -1380,13 +1567,17 @@ function togglePause() {
     }
     // Mute at the track so nothing is even delivered; the onmessage guard
     // discards any chunk already in flight.
-    recording.stream.getAudioTracks().forEach((track) => (track.enabled = false));
+    recording.stream.getAudioTracks().forEach((track) => {
+      track.enabled = false;
+    });
     setStatus("paused", tr("overlay.paused"), recording.microphoneNotice || tr("overlay.pressPlay"));
     reportCapture(false);
   } else {
     recording.pausedMs += Date.now() - recording.pausedAt;
     recording.pausedAt = null;
-    recording.stream.getAudioTracks().forEach((track) => (track.enabled = true));
+    recording.stream.getAudioTracks().forEach((track) => {
+      track.enabled = true;
+    });
     const remainingMs = recording.maxSeconds * 1000 - capturedMs(recording);
     if (remainingMs <= 0) {
       // The take was already at the cap when it paused; finish it.
@@ -1406,8 +1597,8 @@ function togglePause() {
 earheart.on("record:start", startRecording);
 // The matched destination rule, shown while recording (#336). textContent
 // only: the label holds a user-supplied host. Dropped for a stale take.
-const destinationEl = document.getElementById("destination");
-earheart.on("record:destination", ({ sid, label } = {}) => {
+const destinationEl = $("destination");
+earheart.on("record:destination", ({ sid, label }) => {
   if (sid !== currentSid || typeof label !== "string" || !label) return;
   destinationEl.textContent = label.slice(0, 120);
   destinationEl.hidden = false;
@@ -1461,17 +1652,20 @@ earheart.on("pipeline:progress", ({ phase, fraction }) => {
   }
 });
 
+/** @param {{ retry?: { attempt: number; of: number } } | undefined} detail */
 function retryDetail(detail) {
   const retry = detail?.retry;
   return retry ? tr("overlay.retrying", { attempt: retry.attempt, of: retry.of }) : "";
 }
 
 // The last post-recording status, so a language change can repaint it in place.
+/** @type {IpcPipelineStatus | null} */
 let lastPipelineStatus = null;
 const SETTLED_PIPELINE = new Set(["transcribing", "cleaning", "delivering", "done", "empty", "error"]);
 
+/** @param {IpcPipelineStatus} payload */
 function onPipelineStatus({ status, detail }) {
-  lastPipelineStatus = SETTLED_PIPELINE.has(status) ? { status, detail } : null;
+  lastPipelineStatus = SETTLED_PIPELINE.has(status) ? /** @type {IpcPipelineStatus} */ ({ status, detail }) : null;
   if (status === "done" || status === "empty" || status === "error") destinationEl.hidden = true;
   // The live preview belongs to the recording phase; the moment the pipeline
   // reports a post-recording status, retire the transcript so it doesn't linger
@@ -1493,11 +1687,12 @@ function onPipelineStatus({ status, detail }) {
       // A note means auto-paste was attempted and failed: say so in the
       // title, and put the reason or what to do where the preview would go —
       // the text is on the clipboard either way.
-      const delivered = detail?.method === "clipboard-changed"
-        ? tr(DONE_TITLE_KEY["clipboard-changed"])
-        : detail?.note
-          ? tr("overlay.done.pasteFailed")
-          : tr(DONE_TITLE_KEY[detail?.method] ?? "overlay.done.paste");
+      const delivered =
+        detail?.method === "clipboard-changed"
+          ? tr(DONE_TITLE_KEY["clipboard-changed"])
+          : detail?.note
+            ? tr("overlay.done.pasteFailed")
+            : tr(DONE_TITLE_KEY[detail?.method] ?? "overlay.done.paste");
       // Some of the speech never made it into the transcript (the engine
       // stopped part-way). The OS notification that said so is gone in
       // seconds; the card is what the user is still looking at, so the title
@@ -1505,9 +1700,9 @@ function onPipelineStatus({ status, detail }) {
       setStatus(
         "done",
         detail?.incomplete ? tr("overlay.done.incomplete", { title: delivered }) : delivered,
-        detail?.note || detail?.preview
+        detail?.note || detail?.info || detail?.preview
       );
-      const rawReason = document.getElementById("raw-reason");
+      const rawReason = $("raw-reason");
       rawReason.hidden = detail?.rawReason !== "cleanup-downloading";
       rawReason.textContent = rawReason.hidden ? "" : tr("overlay.rawReason");
       syncOverlayHeight();
@@ -1522,7 +1717,9 @@ function onPipelineStatus({ status, detail }) {
       if (detail?.failedTake) {
         const minutes = Math.floor(detail.failedTake.expiresInSec / 60);
         const remaining = minutes < 1 ? tr("overlay.lessThanMinute") : tr("overlay.minutes", { count: minutes });
-        takeNote.textContent = tr(detail.failedTake.earlier ? "overlay.earlierKept" : "overlay.recordingKept", { remaining });
+        takeNote.textContent = tr(detail.failedTake.earlier ? "overlay.earlierKept" : "overlay.recordingKept", {
+          remaining,
+        });
         takeActions.hidden = false;
         // ✕ only dismisses the card; next to a Discard pill, say what stays.
         // The tray icon is the menu bar icon on macOS.
@@ -1559,12 +1756,21 @@ earheart.on("pipeline:take-released", () => {
 // Two kinds share this panel: kind "update" (a newer version is out — the
 // payload's status drives the buttons below) and kind "whatsnew" (the app has
 // just updated itself; here's what changed, with nothing to decide).
+/** @type {IpcUpdatePrompt | null} */
 let updatePrompt = null;
 
 // Per status: what the main button says and which handler it calls; whether it
 // is the recommended action (filled white) or just an escape hatch (Cancel, during a
 // download nobody needs talking into); and whether the two "stop bothering me"
 // exits still make sense — they don't once the update is already downloading.
+/**
+ * @typedef {object} UpdateAction
+ * @property {string} [labelKey]
+ * @property {"updates:apply" | "updates:cancel" | "updates:install" | "updates:dismiss" | null} channel
+ * @property {boolean} primary
+ * @property {boolean} outs
+ */
+/** @type {Record<string, UpdateAction>} */
 const UPDATE_ACTIONS = {
   available: { channel: "updates:apply", primary: true, outs: true },
   downloading: { labelKey: "overlay.update.cancel", channel: "updates:cancel", primary: false, outs: false },
@@ -1575,6 +1781,7 @@ const UPDATE_ACTIONS = {
 
 // The what's-new card asks for nothing, so it gets one way out and no
 // "stop bothering me" exits — there's nothing left to bother anyone about.
+/** @type {UpdateAction} */
 const WHATSNEW_ACTION = {
   labelKey: "overlay.update.gotIt",
   channel: "updates:dismiss",
@@ -1582,11 +1789,14 @@ const WHATSNEW_ACTION = {
   outs: false,
 };
 
+/** @param {Partial<IpcUpdatePrompt>} p */
 function actionFor(p) {
   if (p.kind === "whatsnew") return WHATSNEW_ACTION;
-  return UPDATE_ACTIONS[p.status] || UPDATE_ACTIONS.available;
+  // An absent status reads as undefined and falls back to "available".
+  return UPDATE_ACTIONS[/** @type {string} */ (p.status)] || UPDATE_ACTIONS.available;
 }
 
+/** @param {IpcUpdatePrompt} p */
 function updateText(p) {
   const pct = Math.round((p.progress?.fraction || 0) * 100);
   if (p.kind === "whatsnew") {
@@ -1617,6 +1827,7 @@ function updateText(p) {
 // that comes from a file off the network, so it never becomes markup.
 // Only worth showing while there's still a decision to make: once the download
 // is running the changes are already bought, and the progress line is the news.
+/** @param {IpcUpdatePrompt} p */
 function renderUpdateNotes(p) {
   const show = p.kind === "whatsnew" || p.status === "available";
   const items = show ? p.notes || [] : [];
@@ -1679,12 +1890,25 @@ earheart.on("updates:prompt", (payload) => {
 });
 
 // A language change repaints what is on the card in place: the settled
-// pipeline status and the update prompt. An active capture keeps running and
-// its status line is refreshed by its next state change.
+// pipeline status, an active capture's status line and keys, and the update
+// prompt. The capture itself keeps running untouched. Anything that can't be
+// re-derived is put back as it was (the static defaults just replaced it).
 i18n.onChange(() => {
-  if (lastPipelineStatus && card.dataset.status === lastPipelineStatus.status) onPipelineStatus(lastPipelineStatus);
+  repaintStatus();
   if (updatePrompt) renderUpdatePrompt();
 });
+
+function repaintStatus() {
+  // Nothing set yet: the static defaults the client just applied are right.
+  if (!shownStatus) return;
+  const status = card.dataset.status;
+  if (lastPipelineStatus && status === lastPipelineStatus.status) onPipelineStatus(lastPipelineStatus);
+  else if (status === "starting") setStatus("starting", tr("overlay.startingMic"), shownStatus.detail);
+  else if (status === "recording" && recording) setStatus("recording", listeningTitle(recording), shownStatus.detail);
+  else if (status === "paused" && recording) {
+    setStatus("paused", tr("overlay.paused"), recording.microphoneNotice || tr("overlay.pressPlay"));
+  } else setStatus(shownStatus.status, shownStatus.title, shownStatus.detail);
+}
 
 updateNow.addEventListener("click", () => {
   const action = actionFor(updatePrompt || {});
@@ -1723,7 +1947,7 @@ cancelBtn.addEventListener("click", cancelRecording);
 // natively.
 let dragging = false;
 card.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || event.target.closest("button")) return;
+  if (event.button !== 0 || /** @type {Element} */ (event.target).closest("button")) return;
   dragging = true;
   card.classList.add("dragging");
   card.setPointerCapture(event.pointerId);
@@ -1737,7 +1961,9 @@ card.addEventListener("pointerdown", (event) => {
 // it once per frame; this is lossless because the main process positions from a
 // recorded origin (see windows.js), not from accumulated deltas, so dropping the
 // intermediate points never desyncs the card from the cursor.
+/** @type {{ x: number; y: number } | null} */
 let pendingDrag = null;
+/** @type {number | null} */
 let dragRaf = null;
 function flushDrag() {
   dragRaf = null;

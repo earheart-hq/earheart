@@ -5,43 +5,31 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 
 const { withStubs } = require("./helpers/stub-modules");
-const path = require("node:path");
 
 const { encodeWav, encodeSilenceWav, wavToFloat32, wavDurationSec } = require("../main/util/wav");
-const { deepMerge, DEFAULTS, cleanupPromptOffer, promptFingerprint, PREVIOUS_DEFAULT_PROMPTS } = require("../main/settings");
+const {
+  deepMerge,
+  DEFAULTS,
+  cleanupPromptOffer,
+  promptFingerprint,
+  PREVIOUS_DEFAULT_PROMPTS,
+} = require("../main/settings");
 const { diffLines, foldUnchanged } = require("../renderer/prompt-diff");
 const { resolveCleanup } = require("../main/cleanup-styles");
-const {
-  stripFillers,
-  collapseRepeats,
-  stripStumbles,
-} = require("../main/util/stumble-strip");
+const { stripFillers, collapseRepeats, stripStumbles } = require("../main/util/stumble-strip");
 const { FLUENT, TECHNICAL, TECHNICAL_HELDOUT } = require("../scripts/dictation-corpus");
 const autostart = require("../main/autostart");
 const { reconcileTranscript } = require("../renderer/transcript");
-const {
-  microphoneConstraints,
-  isMissingMicrophone,
-  microphoneErrorMessage,
-} = require("../renderer/microphone");
+const { microphoneConstraints, isMissingMicrophone, microphoneErrorMessage } = require("../renderer/microphone");
 
 test("microphone fallback only retries a missing saved device", () => {
   assert.deepStrictEqual(microphoneConstraints("saved-device").deviceId, {
     exact: "saved-device",
   });
   assert.strictEqual(microphoneConstraints().deviceId, undefined);
-  assert.strictEqual(
-    isMissingMicrophone({ name: "OverconstrainedError", constraint: "deviceId" }),
-    true
-  );
-  assert.strictEqual(
-    isMissingMicrophone({ name: "NotAllowedError", constraint: "deviceId" }),
-    false
-  );
-  assert.strictEqual(
-    isMissingMicrophone({ name: "OverconstrainedError", constraint: "facingMode" }),
-    false
-  );
+  assert.strictEqual(isMissingMicrophone({ name: "OverconstrainedError", constraint: "deviceId" }), true);
+  assert.strictEqual(isMissingMicrophone({ name: "NotAllowedError", constraint: "deviceId" }), false);
+  assert.strictEqual(isMissingMicrophone({ name: "OverconstrainedError", constraint: "facingMode" }), false);
 });
 
 test("microphone errors use the error name when the browser message is blank", () => {
@@ -209,11 +197,7 @@ test("wavToFloat32 tolerates an extra chunk before data", () => {
   listChunk.write("LIST", 0);
   listChunk.writeUInt32LE(listSize, 4);
   listChunk.write("abc", 8);
-  const buf = Buffer.concat([
-    base.subarray(0, fmtEnd),
-    listChunk,
-    base.subarray(fmtEnd),
-  ]);
+  const buf = Buffer.concat([base.subarray(0, fmtEnd), listChunk, base.subarray(fmtEnd)]);
   buf.writeUInt32LE(buf.length - 8, 4); // fix RIFF size
   const out = wavToFloat32(buf);
   assert.strictEqual(out.sampleRate, 16000);
@@ -246,7 +230,10 @@ test("cleanupPromptOffer stays quiet for the current default and a decided offer
   assert.match(custom.id, /^[0-9a-f]{16}$/);
   assert.strictEqual(cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: custom.id })), null);
   // A decision on an older default doesn't answer this one.
-  assert.strictEqual(cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: "0123456789abcdef" })).kind, "custom");
+  assert.strictEqual(
+    cleanupPromptOffer(cfg({ systemPrompt: "My own rules.", promptOfferDecided: "0123456789abcdef" })).kind,
+    "custom"
+  );
   assert.strictEqual(cleanupPromptOffer({}), null);
 });
 
@@ -257,16 +244,15 @@ test("cleanupPromptOffer offers the v0.43 default as a plain switch", () => {
     ""
   );
   assert.notStrictEqual(previous, DEFAULTS.cleanup.systemPrompt);
-  assert.strictEqual(cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: previous } }).kind, "previous-default");
+  assert.strictEqual(
+    cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: previous } }).kind,
+    "previous-default"
+  );
 });
 
 test("cleanupPromptOffer recognises an untouched earlier default", () => {
   // A stand-in for an earlier default: any text whose fingerprint is listed.
-  const first = [
-    "You clean up raw speech-to-text transcriptions.",
-    "",
-    "Rules:",
-  ].join("\n");
+  const first = ["You clean up raw speech-to-text transcriptions.", "", "Rules:"].join("\n");
   PREVIOUS_DEFAULT_PROMPTS.add(promptFingerprint(first));
   try {
     const offer = cleanupPromptOffer({ cleanup: { ...DEFAULTS.cleanup, systemPrompt: first } });
@@ -299,17 +285,25 @@ test("diffLines marks what the new default removes and adds, in order", () => {
     { op: "add", line: "d" },
   ]);
   assert.deepStrictEqual(diffLines("x", "x"), [{ op: "same", line: "x" }]);
-  assert.deepStrictEqual(diffLines("", "y"), [{ op: "del", line: "" }, { op: "add", line: "y" }]);
+  assert.deepStrictEqual(diffLines("", "y"), [
+    { op: "del", line: "" },
+    { op: "add", line: "y" },
+  ]);
 });
 
 /* ---------------- stumble stripping ---------------- */
 
+test("stripFillers leaves text alone when it already holds its in-band marker characters", () => {
+  // U+0000 / U+0001 stand in for a cut filler and a lost capital while it
+  // works; one already in the text would be read as a cut (#427 audit 04 N6).
+  for (const text of ["keep\u0000this, um, text", "a\u0001b um c"]) {
+    assert.strictEqual(stripFillers(text), text);
+  }
+});
+
 test("stripFillers removes um/uh fillers and the punctuation fencing them", () => {
   // The model's job, done unreliably by small models: what survives its output.
-  assert.strictEqual(
-    stripFillers("the connectors page is uh, for admins"),
-    "the connectors page is for admins"
-  );
+  assert.strictEqual(stripFillers("the connectors page is uh, for admins"), "the connectors page is for admins");
   // A comma before the filler belongs to the preceding clause and stays.
   assert.strictEqual(stripFillers("So, um, we should ship it."), "So, we should ship it.");
   // A sentence that loses its opening filler hands the capital to the next word.
@@ -349,18 +343,57 @@ test("stripFillers leaves real words, acronyms and text without fillers alone", 
   assert.strictEqual(stripFillers("Ich bin ermüdet."), "Ich bin ermüdet.");
 });
 
+test("stripFillers keeps 'um' where it is a German or Portuguese word", () => {
+  // Parakeet v3 is multilingual and nothing upstream says which language a
+  // transcript is in: "um" is "at/around/in order to" in German and "a/one" in
+  // Portuguese, so the text itself has to rule it out before it is cut.
+  const kept = [
+    // German: time, purpose clause (comma-fenced!), separable verb, sentence start.
+    "Wir treffen uns um fünf Uhr.",
+    "Wir treffen uns um acht.",
+    "Ich lerne Deutsch, um zu arbeiten.",
+    "Ich ziehe um.",
+    "Um fünf Uhr bin ich da.",
+    "Um zehn geht es los.",
+    // Portuguese: article and counting (comma-fenced too).
+    "tenho um carro",
+    "Tenho um carro novo.",
+    "Um carro e um café, por favor.",
+    "É um bom dia.",
+    "um, dois, três",
+    "Ela comprou um livro hoje.",
+  ];
+  for (const text of kept) assert.strictEqual(stripFillers(text), text, text);
+  // Code-switching: a German clause in the text keeps every "um" — losing the
+  // English filler is the cheap mistake, losing the German word is not.
+  const mixed = "Um, we meet um fünf Uhr.";
+  assert.strictEqual(stripFillers(mixed), mixed);
+  // Romanian has no word "um"; its text comes through untouched either way.
+  const ro = "Ne vedem mâine la ora cinci, bine?";
+  assert.strictEqual(stripFillers(ro), ro);
+  // "uh" / "erm" are not words in these languages, so they still go.
+  assert.strictEqual(stripFillers("Wir treffen uns, uh, um fünf Uhr."), "Wir treffen uns, um fünf Uhr.");
+  assert.strictEqual(stripFillers("Tenho, erm, um carro."), "Tenho, um carro.");
+  assert.strictEqual(stripFillers("Deci, uh, ne vedem mâine."), "Deci, ne vedem mâine.");
+  // English keeps the backstop, bare or fenced.
+  assert.strictEqual(stripFillers("So um we should ship it"), "So we should ship it");
+  assert.strictEqual(stripFillers("I think, um, the build is broken."), "I think, the build is broken.");
+  assert.strictEqual(stripFillers("Um, okay. Let's go."), "Okay. Let's go.");
+  // A curly quote or an elided "'em" is not foreign evidence.
+  assert.strictEqual(stripFillers("Tell ’em um it’s fine."), "Tell ’em it’s fine.");
+});
+
 test("stripFillers repairs the seam only, leaving the rest of the spacing alone", () => {
   // Cutting a filler used to reflow the whole transcript: indentation, aligned
   // columns and the trailing newline are the user's, not the filler's.
-  assert.strictEqual(
-    stripFillers("um, hello\n  step one\n  step two"),
-    "Hello\n  step one\n  step two"
-  );
+  assert.strictEqual(stripFillers("um, hello\n  step one\n  step two"), "Hello\n  step one\n  step two");
   assert.strictEqual(stripFillers("uh okay\nfoo    bar"), "Okay\nfoo    bar");
   assert.strictEqual(stripFillers("um, hello\n"), "Hello\n");
-  assert.strictEqual(stripFillers("a  b um c"), "a  b c");
+  // "uh", not "um": these placeholders show no language, and a bare "um" is
+  // kept in text that isn't shown to be English (stumble-strip.test.js).
+  assert.strictEqual(stripFillers("a  b uh c"), "a  b c");
   // A line break the filler did not own survives the comma that fenced it.
-  assert.strictEqual(stripFillers("foo\n, um bar"), "foo\nbar");
+  assert.strictEqual(stripFillers("foo\n, uh bar"), "foo\nbar");
   // A run of fillers is one cut, so the next word still takes the capital.
   assert.strictEqual(stripFillers("um um hello"), "Hello");
   assert.strictEqual(stripFillers("um, uh, hello"), "Hello");
@@ -368,10 +401,7 @@ test("stripFillers repairs the seam only, leaving the rest of the spacing alone"
 });
 
 test("collapseRepeats collapses a re-spoken word but not a deliberate one", () => {
-  assert.strictEqual(
-    collapseRepeats("The the admin will add it."),
-    "The admin will add it."
-  );
+  assert.strictEqual(collapseRepeats("The the admin will add it."), "The admin will add it.");
   assert.strictEqual(collapseRepeats("I I wanted to to send it"), "I wanted to send it");
   assert.strictEqual(collapseRepeats("the the the file"), "the file");
   // Deliberate doublings, numbers and proper names keep both words.
@@ -447,7 +477,10 @@ test("polished cleanup samples freely and asks for a real rewrite", () => {
   }
   // Each step along the slider samples at least as freely as the one before.
   const temps = ["verbatim", "clean", "polished"].map((id) => resolveCleanup({ style: id }).sampling.temperature);
-  assert.deepStrictEqual([...temps].sort((a, b) => a - b), temps);
+  assert.deepStrictEqual(
+    [...temps].sort((a, b) => a - b),
+    temps
+  );
 });
 
 // #290: the backstop runs after the model was told to reproduce commands,
@@ -466,7 +499,9 @@ test("stripStumbles leaves code, paths and quoted strings exactly as they are", 
   ];
   for (const text of kept) {
     const out = stripStumbles(text);
-    for (const literal of text.match(/`[^`]+`|```[\s\S]+```|"[^"]*"|“[^”]*”|'um'|‘um’|src\/um\/parser\.js|--um|uh_handler|\.\/um\/notes|fooBar fooBar/g) || []) {
+    for (const literal of text.match(
+      /`[^`]+`|```[\s\S]+```|"[^"]*"|“[^”]*”|'um'|‘um’|src\/um\/parser\.js|--um|uh_handler|\.\/um\/notes|fooBar fooBar/g
+    ) || []) {
       assert.ok(out.includes(literal), `${JSON.stringify(literal)} survives in ${JSON.stringify(out)}`);
     }
   }
@@ -474,7 +509,10 @@ test("stripStumbles leaves code, paths and quoted strings exactly as they are", 
 
 test("stripStumbles still tidies the prose around a literal", () => {
   // (The comma that only fenced the filler goes with it, as it does without a literal.)
-  assert.strictEqual(stripStumbles("So um, open src/um/parser.js and the the tests."), "So open src/um/parser.js and the tests.");
+  assert.strictEqual(
+    stripStumbles("So um, open src/um/parser.js and the the tests."),
+    "So open src/um/parser.js and the tests."
+  );
   assert.strictEqual(stripStumbles("Run `echo echo` um, then the the build."), "Run `echo echo` then the build.");
   // A path ending a sentence still ends it: the next filler-led one is capitalized.
   assert.strictEqual(stripStumbles("Open src/um/parser.js. Um, then run it."), "Open src/um/parser.js. Then run it.");
@@ -520,14 +558,8 @@ test("route.clean strips leftover stumbles for the styles that promise none", as
   const left = "So the the page is uh, for admins.";
   for (const engine of ["builtin", "remote"]) {
     const route = loadRouteWith(left);
-    assert.strictEqual(
-      await route.clean("raw", { engine, style: "polished" }),
-      "So the page is for admins."
-    );
-    assert.strictEqual(
-      await route.clean("raw", { engine, style: "clean" }),
-      "So the page is for admins."
-    );
+    assert.strictEqual(await route.clean("raw", { engine, style: "polished" }), "So the page is for admins.");
+    assert.strictEqual(await route.clean("raw", { engine, style: "clean" }), "So the page is for admins.");
     // Verbatim keeps every word, and custom runs the user's own prompt.
     assert.strictEqual(await route.clean("raw", { engine, style: "verbatim" }), left);
     assert.strictEqual(await route.clean("raw", { engine, style: "custom" }), left);
@@ -576,7 +608,10 @@ test("stripStumbles keeps every spoken symbol of the technical corpus and still 
     const out = stripStumbles(item.text);
     for (const k of item.keep) {
       if (k.any.some((re) => re.test(item.text))) {
-        assert.ok(k.any.some((re) => re.test(out)), `${k.name} lost from ${JSON.stringify(out)}`);
+        assert.ok(
+          k.any.some((re) => re.test(out)),
+          `${k.name} lost from ${JSON.stringify(out)}`
+        );
       }
     }
     assert.doesNotMatch(out, /(?<![\w-])(?:um|uh)(?![\w-])/i, out);
@@ -587,13 +622,23 @@ test("route.clean skips the backstop for catalog models measured not to need it"
   const left = "Run it with dash dash watch and the the tests.";
   const tidied = "Run it with dash dash watch and the tests.";
   const route = loadRouteWith(left);
-  for (const model of ["granite-4.0-micro", "qwen3-4b-2507", "gemma-4-12b"]) {
-    assert.strictEqual(await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }), left, model);
+  for (const model of ["qwen3-4b-2507", "gemma-4-12b"]) {
+    assert.strictEqual(
+      await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
+      left,
+      model
+    );
   }
   // The models that leave fillers in, a model the catalog doesn't know (a
-  // user-added one), and a remote server all keep the net.
-  for (const model of ["gemma-3-1b", "gemma-3-4b", "my-custom-model"]) {
-    assert.strictEqual(await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }), tidied, model);
+  // user-added one), and a remote server all keep the net. Granite 4.0 Micro,
+  // the default, is one of them since the transcript is fenced: it left
+  // FLUENT's fillers in on every Clean run (docs/cleanup-models.md).
+  for (const model of ["granite-4.0-micro", "gemma-3-1b", "gemma-3-4b", "my-custom-model"]) {
+    assert.strictEqual(
+      await route.clean("raw", { engine: "builtin", style: "clean", builtin: { model } }),
+      tidied,
+      model
+    );
   }
   assert.strictEqual(
     await route.clean("raw", { engine: "remote", style: "clean", builtin: { model: "granite-4.0-micro" } }),
@@ -606,10 +651,7 @@ test("route.clean skips the backstop for catalog models measured not to need it"
 test("dictionary defaults to empty and a stored list survives the merge", () => {
   assert.deepStrictEqual(DEFAULTS.cleanup.dictionary, []);
   const stored = ["Earheart", "sherpa-onnx"];
-  assert.deepStrictEqual(
-    deepMerge(DEFAULTS, { cleanup: { dictionary: stored } }).cleanup.dictionary,
-    stored
-  );
+  assert.deepStrictEqual(deepMerge(DEFAULTS, { cleanup: { dictionary: stored } }).cleanup.dictionary, stored);
 });
 
 test("resolveCleanup injects dictionary terms into the prompt for every style", () => {
@@ -638,16 +680,10 @@ test("resolveCleanup injects dictionary terms into the prompt for every style", 
 test("resolveCleanup leaves the prompt unchanged for an empty or blank dictionary", () => {
   const base = { systemPrompt: "Base prompt.", style: "custom", custom: {} };
   assert.strictEqual(resolveCleanup(base).systemPrompt, "Base prompt.");
-  assert.strictEqual(
-    resolveCleanup({ ...base, dictionary: [] }).systemPrompt,
-    "Base prompt."
-  );
+  assert.strictEqual(resolveCleanup({ ...base, dictionary: [] }).systemPrompt, "Base prompt.");
   // Whitespace-only entries (blank textarea lines) must not produce an empty
   // vocabulary block.
-  assert.strictEqual(
-    resolveCleanup({ ...base, dictionary: ["  ", ""] }).systemPrompt,
-    "Base prompt."
-  );
+  assert.strictEqual(resolveCleanup({ ...base, dictionary: ["  ", ""] }).systemPrompt, "Base prompt.");
 });
 
 test("resolveCleanup adds alias terms to the vocabulary once, beside the dictionary", () => {
@@ -655,7 +691,10 @@ test("resolveCleanup adds alias terms to the vocabulary once, beside the diction
   const prompt = resolveCleanup({
     ...base,
     dictionary: ["Earheart"],
-    aliases: [{ term: "Earheart", heard: ["air heart"] }, { term: "kubectl", heard: ["cube cuddle"] }],
+    aliases: [
+      { term: "Earheart", heard: ["air heart"] },
+      { term: "kubectl", heard: ["cube cuddle"] },
+    ],
   }).systemPrompt;
   assert.strictEqual(prompt.match(/^- Earheart$/gm).length, 1);
   assert.match(prompt, /^- kubectl$/m);
@@ -684,10 +723,7 @@ test("linux launch command starts hidden and prefers $APPIMAGE", () => {
   const saved = process.env.APPIMAGE;
   try {
     process.env.APPIMAGE = "/home/u/Earheart.AppImage";
-    assert.strictEqual(
-      autostart.linuxLaunchCommand(),
-      '"/home/u/Earheart.AppImage" --hidden'
-    );
+    assert.strictEqual(autostart.linuxLaunchCommand(), '"/home/u/Earheart.AppImage" --hidden');
     delete process.env.APPIMAGE;
     assert.ok(autostart.linuxLaunchCommand().endsWith(" --hidden"));
   } finally {
@@ -700,16 +736,10 @@ test("linux launch command quotes AppImage paths with spaces and field codes", (
   const saved = process.env.APPIMAGE;
   try {
     process.env.APPIMAGE = "/home/A User/Earheart 100%.AppImage";
-    assert.strictEqual(
-      autostart.linuxLaunchCommand(),
-      '"/home/A User/Earheart 100%%.AppImage" --hidden'
-    );
+    assert.strictEqual(autostart.linuxLaunchCommand(), '"/home/A User/Earheart 100%%.AppImage" --hidden');
     // Exec quoting (\") then key-file escaping (\\") — GLib unescapes the
     // key-file layer first, so a single backslash would be rejected.
-    assert.strictEqual(
-      autostart.desktopExecArg('/tmp/a"b\\c$`'),
-      '"/tmp/a\\\\"b\\\\\\\\c\\\\$\\\\`"'
-    );
+    assert.strictEqual(autostart.desktopExecArg('/tmp/a"b\\c$`'), '"/tmp/a\\\\"b\\\\\\\\c\\\\$\\\\`"');
   } finally {
     if (saved === undefined) delete process.env.APPIMAGE;
     else process.env.APPIMAGE = saved;
@@ -746,6 +776,42 @@ test("loginItemEnabled trusts Windows' run key even when openAtLogin lies", () =
   assert.strictEqual(autostart.loginItemEnabled({}), false);
 });
 
+test("wasOpenedAtLogin reads macOS's login-launch flag and nothing else", () => {
+  const settings = (item) => () => item;
+  // macOS ignores the login item's args, so --hidden never arrives there.
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: true }) }),
+    true
+  );
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({ wasOpenedAtLogin: false }) }),
+    false
+  );
+  assert.strictEqual(autostart.wasOpenedAtLogin({ platform: "darwin", getSettings: settings({}) }), false);
+  // A failing query is a visible launch, never a crash.
+  assert.strictEqual(
+    autostart.wasOpenedAtLogin({
+      platform: "darwin",
+      getSettings: () => {
+        throw new Error("no SMAppService");
+      },
+    }),
+    false
+  );
+  // Windows and Linux pass --hidden on the command line; the flag is not asked.
+  for (const platform of ["win32", "linux"]) {
+    assert.strictEqual(
+      autostart.wasOpenedAtLogin({
+        platform,
+        getSettings: () => {
+          throw new Error("must not be called");
+        },
+      }),
+      false
+    );
+  }
+});
+
 test("linux autostart path honours XDG_CONFIG_HOME", () => {
   const path = require("node:path");
   const saved = process.env.XDG_CONFIG_HOME;
@@ -755,12 +821,70 @@ test("linux autostart path honours XDG_CONFIG_HOME", () => {
     // OS — the test runs on Windows CI too, where join uses backslashes.
     assert.strictEqual(
       autostart.linuxAutostartPath(),
-      path.join("/tmp/cfg", "autostart", "earheart.desktop")
+      path.join("/tmp/cfg", "autostart", "dev.cleanunicorn.earheart.desktop")
     );
   } finally {
     if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = saved;
   }
+});
+
+// #427 L1: a launch used to write the login item from the saved setting every
+// time, undoing a user's "off" in Task Manager, System Settings or GNOME Tweaks.
+test("launch refreshes the login item only while it is on both in Settings and in the OS", () => {
+  const run = (wanted, osEnabled) => {
+    const writes = [];
+    const wrote = autostart.reconcile(wanted, { enabled: () => osEnabled, write: (v) => writes.push(v) });
+    return { wrote, writes };
+  };
+  assert.deepStrictEqual(run(true, true), { wrote: true, writes: [true] }, "refresh the path (a moved AppImage)");
+  assert.deepStrictEqual(run(true, false), { wrote: false, writes: [] }, "turned off in the OS: stays off");
+  assert.deepStrictEqual(run(false, true), { wrote: false, writes: [] }, "added in the OS: stays on");
+  assert.deepStrictEqual(run(false, false), { wrote: false, writes: [] });
+  // The OS is asked only when the setting is on.
+  assert.strictEqual(
+    autostart.reconcile(false, {
+      enabled: () => {
+        throw new Error("must not be asked");
+      },
+      write: () => {},
+    }),
+    false
+  );
+});
+
+test("linux autostart entry turned off by a desktop tool reads as off", () => {
+  const ours = autostart.linuxDesktopEntry('"/opt/Earheart.AppImage" --hidden');
+  assert.strictEqual(autostart.linuxEntryEnabled(ours), true);
+  // GNOME Tweaks flips the GNOME key; the XDG spec's own switch is Hidden.
+  assert.strictEqual(
+    autostart.linuxEntryEnabled(ours.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")),
+    false
+  );
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=true\n`), false);
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}Hidden=false\n`), true);
+  // Only the [Desktop Entry] group counts.
+  assert.strictEqual(autostart.linuxEntryEnabled(`${ours}[Desktop Action x]\nHidden=true\n`), true);
+
+  const missing = () => {
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  };
+  assert.strictEqual(autostart.linuxIsEnabled(missing), false);
+  assert.strictEqual(
+    autostart.linuxIsEnabled(() => `${ours}Hidden=true\n`),
+    false
+  );
+  assert.strictEqual(
+    autostart.linuxIsEnabled(() => ours),
+    true
+  );
+  assert.throws(
+    () =>
+      autostart.linuxIsEnabled(() => {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      }),
+    /EACCES/
+  );
 });
 
 /* ---------------- two-layer transcript reconcile ---------------- */
@@ -899,26 +1023,91 @@ test("wavSlice clamps its range and never returns a negative length", () => {
   assert.strictEqual(wavSampleFrames(wavSlice(wav, 0, Infinity)), 100);
 });
 
-// A Developer ID release must survive the self-update untouched: re-signing
-// it ad-hoc would change its designated requirement, void the user's macOS
-// permission grants and break its notarization. Only a bundle that fails
-// verification gets re-signed.
-test("ensureMacSignature leaves a valid signature alone and repairs a broken one", () => {
-  const { ensureMacSignature } = require("../main/util/mac-signature");
+// The self-update installs only a bundle signed by Earheart's own Developer ID
+// (team XTZB5CXLUQ, bundle id dev.cleanunicorn.earheart). Anything else (an
+// unsigned bundle, a broken seal, another team's certificate) aborts the
+// install; nothing is ever re-signed to make it launch.
+test("verifyMacSignature pins the designated requirement and runs codesign async", async () => {
+  const { verifyMacSignature, DESIGNATED_REQUIREMENT } = require("../main/util/mac-signature");
+  assert.strictEqual(
+    DESIGNATED_REQUIREMENT,
+    'anchor apple generic and identifier "dev.cleanunicorn.earheart" and certificate leaf[subject.OU] = "XTZB5CXLUQ"'
+  );
   const calls = [];
-  const runWith = (verifyStatus, signStatus = 0) => (cmd, args) => {
-    calls.push(args.includes("--verify") ? "verify" : "sign");
-    return { status: args.includes("--verify") ? verifyStatus : signStatus, stderr: "boom" };
+  const run = async (cmd, args, opts) => {
+    calls.push([cmd, args, opts]);
+    return "";
+  };
+  assert.strictEqual(await verifyMacSignature("/A.app", { run }), "verified");
+  assert.strictEqual(calls.length, 1);
+  const [cmd, args, opts] = calls[0];
+  assert.strictEqual(cmd, "/usr/bin/codesign");
+  // No shell: one argv entry, "=" marking inline requirement text (not a path).
+  assert.deepStrictEqual(args, ["--verify", "--deep", "--strict", `-R=${DESIGNATED_REQUIREMENT}`, "/A.app"]);
+  // A deep verify of a full Electron bundle can outlast execFileAsync's 10 s default.
+  assert.ok(opts.timeout >= 60_000, `timeout ${opts.timeout}`);
+});
+
+test("verifyMacSignature fails closed and never re-signs", async () => {
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const calls = [];
+  const failing = (err) => async (_cmd, args) => {
+    calls.push(args);
+    throw err;
   };
 
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(0) }), "verified");
-  assert.deepStrictEqual(calls, ["verify"]);
+  await assert.rejects(
+    verifyMacSignature("/A.app", {
+      run: failing(new Error("test-requirement: code failed to satisfy specified code requirement(s)")),
+    }),
+    (err) => {
+      assert.match(err.message, /isn't signed by Earheart's developer/);
+      assert.match(err.message, /failed to satisfy/);
+      return true;
+    }
+  );
+  const timedOut = Object.assign(new Error("Command failed"), { killed: true });
+  await assert.rejects(verifyMacSignature("/A.app", { run: failing(timedOut) }), /timed out/);
 
-  calls.length = 0;
-  assert.strictEqual(ensureMacSignature("/A.app", { run: runWith(1) }), "re-signed");
-  assert.deepStrictEqual(calls, ["verify", "sign"]);
+  // Only ever --verify: no --sign, no --force, on any path.
+  assert.strictEqual(calls.length, 2);
+  for (const args of calls) {
+    assert.ok(args.includes("--verify"));
+    assert.ok(!args.includes("--sign") && !args.includes("--force"), args.join(" "));
+  }
+});
 
-  assert.throws(() => ensureMacSignature("/A.app", { run: runWith(1, 1) }), /Could not sign the updated app: boom/);
+// A refused or timed-out signature check is shown as a coded, translated
+// sentence: codesign's own output names the staging path under userData and
+// can run to several lines, so it stays in the log (via err.cause).
+test("verifyMacSignature's refusals are coded, translated, and carry codesign's output only as the cause", async () => {
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const { describeError, codedText } = require("../main/error-text");
+  const catalogs = require("../renderer/locales");
+  const draftRo = require("../renderer/locales/ro.js");
+  const raw =
+    "/Users/someone/Library/Application Support/Earheart/updates/staging/Earheart.app: code object is not signed at all";
+  const failing = (err) => async () => {
+    throw err;
+  };
+  const cases = [
+    [new Error(raw), "UPDATE_SIGNATURE_REFUSED", "error.updateSignatureRefused"],
+    [Object.assign(new Error(raw), { killed: true }), "UPDATE_SIGNATURE_TIMEOUT", "error.updateSignatureTimeout"],
+  ];
+  for (const [cause, code, key] of cases) {
+    const err = await verifyMacSignature("/A.app", { run: failing(cause) }).catch((e) => e);
+    assert.strictEqual(err.code, code);
+    assert.strictEqual(err.cause, cause, "codesign's output is kept for the log");
+    for (const [tag, catalog] of Object.entries({ ...catalogs, ro: draftRo })) {
+      assert.ok(typeof catalog[key] === "string" && catalog[key], `${tag} is missing ${key}`);
+      assert.doesNotMatch(catalog[key], /\{\w+\}/, `${tag}:${key} takes no parameters`);
+    }
+    const shown = describeError(err);
+    assert.strictEqual(shown, catalogs.en[key]);
+    assert.strictEqual(codedText(err), shown);
+    assert.ok(!shown.includes("staging") && !shown.includes("codesign"), shown);
+  }
+  assert.strictEqual(codedText(new Error("Can't write to /Applications")), null, "uncoded errors are not ours");
 });
 
 test("route.clean keeps literals intact on both tidied styles and both engines (#290)", async () => {

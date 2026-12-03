@@ -21,7 +21,10 @@ const lock = JSON.parse(readText("package-lock.json"));
 function recipe(target) {
   const match = makefile.match(new RegExp(`^${target}:.*\\n((?:\\t.+\\n)+)`, "m"));
   assert.ok(match, `Makefile should define a ${target} target`);
-  return match[1].split("\n").map((line) => line.trim()).filter(Boolean);
+  return match[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 // Every `run:` command in ci.yml, in file order, trailing comments dropped.
@@ -53,17 +56,22 @@ test("each check target runs the same command as its CI step", () => {
   const targets = [
     "install",
     "test",
+    "typecheck",
+    "lint",
+    "coverage",
     "smoke",
     "engine-smoke",
     "overlay-smoke",
+    "overlay-crash-smoke",
     "settings-smoke",
     "test-stt",
+    "lint-stt",
   ];
   for (const target of targets) {
     const commands = recipe(target).map((line) => line.replace(/^cd stt-server && /, ""));
     assert.ok(
       hasConsecutive(ciRuns, commands),
-      `ci.yml should run ${JSON.stringify(commands)} as consecutive steps (make ${target})`,
+      `ci.yml should run ${JSON.stringify(commands)} as consecutive steps (make ${target})`
     );
   }
 });
@@ -97,7 +105,35 @@ test("engines.node is a floor every locked package accepts", () => {
   assert.deepStrictEqual(tooNew, [], `engines.node ${pkg.engines.node} is below locked packages`);
 });
 
+test("npm run typecheck checks both the main and the renderer configs", () => {
+  // make typecheck and CI both run `npm run typecheck`, so this script is the
+  // one place a config is wired in; dropping one would quietly stop checking it.
+  const configs = [...pkg.scripts.typecheck.matchAll(/tsc -p (\S+)/g)].map((m) => m[1]);
+  assert.deepStrictEqual(configs, [".", "tsconfig.renderer.json"]);
+  assert.ok(fs.existsSync(path.join(ROOT, "tsconfig.renderer.json")));
+});
+
 test("CI tests the engines.node floor, not only the .nvmrc version", () => {
   assert.match(ciWorkflow, /^\s+floor=\$\(jq -r '\.engines\.node' package\.json\)$/m);
   assert.match(ciWorkflow, /^\s+node-version: \$\{\{ steps\.floor\.outputs\.version \}\}$/m);
+});
+
+test("the app job runs the unit suite once per OS: with coverage on Linux, plain elsewhere", () => {
+  // The app job's steps, each as its `if:` condition and `run:` command.
+  const app = /^ {2}app:\n([\s\S]*?)(?=^ {2}[\w-]+:\n)/m.exec(ciWorkflow);
+  assert.ok(app, "ci.yml has an app job");
+  const steps = app[1]
+    .split(/^ {6}- /m)
+    .slice(1)
+    .map((step) => ({
+      when: /^\s*if: (.+)$/m.exec(step)?.[1] ?? "always",
+      run: /^\s*(?:- )?run: (.+?)(?:\s+#.*)?$/m.exec(step)?.[1] ?? "",
+    }));
+  const unit = steps.filter((s) => s.run === "npm test" || s.run === "npm run test:coverage");
+  assert.deepStrictEqual(unit, [
+    { when: "runner.os != 'Linux'", run: "npm test" },
+    { when: "runner.os == 'Linux'", run: "npm run test:coverage" },
+  ]);
+  // Coverage changes only the report: the same files, timeout and runner.
+  assert.ok(pkg.scripts["test:coverage"].startsWith(`${pkg.scripts.test} `));
 });
