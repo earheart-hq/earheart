@@ -69,7 +69,7 @@ const PACTL_NORM = 65536; // PA_VOLUME_NORM: 100%
 /**
  * Runs a platform tool (main/util/exec-file.js execFileAsync with the
  * backend's timeout) and resolves to its stdout.
- * @typedef {(cmd: string, args: string[], opts?: import("node:child_process").ExecFileOptions) => Promise<string>} DuckRun
+ * @typedef {(cmd: string, args: string[], opts?: Parameters<typeof import("../util/exec-file").execFileAsync>[2]) => Promise<string>} DuckRun
  */
 
 /** @typedef {[cmd: string, args: string[]]} ToolCommand */
