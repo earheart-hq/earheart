@@ -139,6 +139,54 @@ test("Windows copies with SendKeys ^c and fingerprints hwnd+pid; modifiers are p
   assert.ok(calls.some((c) => c.args.join(" ").includes("SendWait('^c')")));
 });
 
+// Review C4: the copy target carries the window it probed, and the send
+// checks that window still has the keyboard (on Windows in the same script,
+// right before SendWait), or types nothing.
+test("Windows: copyTarget reads the window class, and the guarded send checks focus and class first", async () => {
+  const { WIN_GUARDED_COPY_SCRIPT } = require("../main/commands/platform");
+  const probe = make({ platform: "win32", answers: { GetClassName: "394566|8120|notepad|Notepad\n" } });
+  assert.deepStrictEqual(await probe.p.copyTarget(), { ok: true, window: "394566" });
+  const unreadable = make({ platform: "win32", answers: { GetClassName: "394566|8120|notepad|\n" } });
+  assert.deepStrictEqual(await unreadable.p.copyTarget(), { ok: false, reason: "unknown" });
+
+  const script = WIN_GUARDED_COPY_SCRIPT("394566");
+  assert.match(script, /if \(\$h\.ToInt64\(\) -ne 394566\) \{ 'moved'; exit \}/);
+  assert.match(script, /'ConsoleWindowClass','CASCADIA_HOSTING_WINDOW_CLASS'/);
+  assert.ok(
+    script.indexOf("-contains") < script.indexOf("SendWait('^c')"),
+    "focus and class are checked before the keystroke"
+  );
+  for (const [answer, reason] of [
+    ["moved\n", "focus-moved"],
+    ["terminal\n", "terminal"],
+    ["", "unknown"],
+  ]) {
+    const { p, calls } = make({ platform: "win32", answers: { SendWait: answer } });
+    await assert.rejects(p.sendCopy(undefined, { window: "394566" }), (err) => err.notSent === reason);
+    assert.strictEqual(calls[0].args[2], "-EncodedCommand");
+    assert.strictEqual(decodeArgs(calls[0].args)[3], script);
+  }
+  const ok = make({ platform: "win32", answers: { SendWait: "sent\n" } });
+  await ok.p.sendCopy(undefined, { window: "394566" });
+  const odd = make({ platform: "win32" });
+  await assert.rejects(odd.p.sendCopy(undefined, { window: "1; Remove-Item x" }), (err) => err.notSent === "unknown");
+  assert.deepStrictEqual(odd.calls, [], "a window id that isn't digits never reaches PowerShell");
+});
+
+test("X11: the send re-reads the active window and types nothing if it changed", async () => {
+  const same = make({ answers: { getactivewindow: "94371847\n" } });
+  await same.p.sendCopy(undefined, { window: "94371847" });
+  assert.deepStrictEqual(
+    same.calls.map((c) => c.args.join(" ")),
+    ["getactivewindow", "key --clearmodifiers ctrl+c"]
+  );
+  const moved = make({ answers: { getactivewindow: "5151\n" } });
+  await assert.rejects(moved.p.sendCopy(undefined, { window: "94371847" }), (err) => err.notSent === "focus-moved");
+  assert.strictEqual(moved.calls.length, 1, "no key sent");
+  const broken = make({ answers: { getactivewindow: new Error("no display") } });
+  await assert.rejects(broken.p.sendCopy(undefined, { window: "1" }), (err) => err.notSent === "unknown");
+});
+
 test("held modifiers are reported when they never come up", async () => {
   for (const platform of ["win32", "darwin"]) {
     const { p } = make({ platform, answers: { GetAsyncKeyState: "held\n", modifierFlags: "held\n" } });

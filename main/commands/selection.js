@@ -2,7 +2,10 @@
 //
 // On Linux the PRIMARY selection is read first: no keystroke, no clipboard
 // loan. Only when it is empty is the app sent a copy, and only if the focused
-// window is known not to be a terminal, where Ctrl+C is SIGINT (#427). The
+// window can be identified and the platform's copy guard doesn't take it for
+// a terminal, where Ctrl+C is SIGINT (#427). That guard is a deny-list
+// (main/util/focus-target.js), and the send re-checks that the window probed
+// still has the keyboard (main/commands/platform.js). The
 // same path serves Apply's re-read, so Apply never adds a keystroke that
 // capture didn't need.
 //
@@ -51,6 +54,11 @@ const LATE_COPY_HOLD_MS = 2000;
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const TERMINAL_MESSAGE =
+  "A terminal has the keyboard and Copy there could stop the running program, so Earheart didn't send it";
+const UNKNOWN_WINDOW_MESSAGE =
+  "Earheart can't tell which app has the keyboard, so it didn't send Copy (it could stop a program running in a terminal)";
 
 /**
  * @param {object} deps
@@ -207,9 +215,11 @@ function createSelectionCapture({
     const support = platform.captureSupport();
     if (!support.ok) return fail("unavailable", support.reason);
 
-    // Never type a copy chord where it could interrupt a terminal.
+    // Never type a copy chord where the copy guard sees a terminal, or can't
+    // tell. `target` goes to sendCopy, which checks the same window still has
+    // the keyboard right before it types.
+    let target;
     if (platform.copyTarget) {
-      let target;
       try {
         target = await platform.copyTarget(signal);
       } catch (err) {
@@ -217,18 +227,8 @@ function createSelectionCapture({
         target = { ok: false, reason: "unknown" };
       }
       if (signal?.aborted) return fail("cancelled", "Cancelled");
-      if (!target.ok && target.reason === "terminal") {
-        return fail(
-          "terminal",
-          "A terminal has the keyboard and Copy there could stop the running program, so Earheart didn't send it"
-        );
-      }
-      if (!target.ok) {
-        return fail(
-          "unavailable",
-          "Earheart can't tell which app has the keyboard, so it didn't send Copy (it could stop a program running in a terminal)"
-        );
-      }
+      if (!target.ok && target.reason === "terminal") return fail("terminal", TERMINAL_MESSAGE);
+      if (!target.ok) return fail("unavailable", UNKNOWN_WINDOW_MESSAGE);
     }
 
     // A dictation pasted within the last second still owes the user their
@@ -262,9 +262,21 @@ function createSelectionCapture({
       await forgetPrimary(marker);
       try {
         copySent = true;
-        await platform.sendCopy(signal);
+        await platform.sendCopy(signal, target);
       } catch (err) {
         if (signal?.aborted || err.aborted) return fail("cancelled", "Cancelled");
+        // The send held the keystroke back: nothing was typed.
+        if (err.notSent) {
+          copySent = false;
+          if (err.notSent === "terminal") return fail("terminal", TERMINAL_MESSAGE);
+          if (err.notSent === "focus-moved") {
+            return fail(
+              "unavailable",
+              "The window with the keyboard changed before Copy was sent, so Earheart didn't send it"
+            );
+          }
+          return fail("unavailable", UNKNOWN_WINDOW_MESSAGE);
+        }
         if (err.killed) return fail("timeout", "The app didn't answer the copy in time");
         return fail("unavailable", "Couldn't copy the selection from this app");
       }

@@ -17,15 +17,27 @@
 //            copied, never applied
 //
 // Ctrl+C in a terminal is SIGINT: it would kill the agent or dev server the
-// user is talking to. So a copy keystroke is only sent where the focused
-// window is known NOT to be a terminal (copyTarget). Ctrl+Shift+C is no way
-// out: xterm, urxvt and st pass it through as ^C, and browsers open DevTools
-// on it. macOS is exempt: Cmd+C never reaches a terminal's program.
+// user is talking to. So a copy keystroke is only sent to a window that can
+// be identified and that the copy guard (isTerminal, main/util/focus-target.js)
+// does not take for a terminal (copyTarget). That guard is a deny-list (names,
+// Windows console window classes, name patterns), not proof: a terminal it
+// doesn't recognise still gets the keystroke. A window that can't be
+// identified gets none. The send then checks that the window probed still has
+// the keyboard (sendCopy with copyTarget's answer; on Windows inside the same
+// PowerShell, right before SendKeys), since the clipboard settle and the
+// modifier wait in between can take seconds. Ctrl+Shift+C is no way out:
+// xterm, urxvt and st pass it through as ^C, and browsers open DevTools on
+// it. macOS is exempt: Cmd+C never reaches a terminal's program.
 
 const fs = require("node:fs");
 const { execFileAsync } = require("../util/exec-file");
 const deliver = require("../output/deliver");
-const { isTerminal, x11Identity: readX11Identity, macSecureInputActive } = require("../util/focus-target");
+const {
+  isTerminal,
+  x11Window: readX11Window,
+  macSecureInputActive,
+  WINDOWS_TERMINAL_CLASSES,
+} = require("../util/focus-target");
 const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-tools");
 
 const MODIFIER_WAIT_MS = 1500;
@@ -67,8 +79,32 @@ while ((Number($.NSEvent.modifierFlags) & mask) !== 0 && left > 0) { $.NSThread.
 ((Number($.NSEvent.modifierFlags) & mask) === 0) ? 'released' : 'held';
 `;
 
-// Focused apps where a copy keystroke may land in a terminal: terminal
-// emulators, and editors with an integrated terminal (main/util/focus-target.js).
+// Windows: the foreground window as "hwnd|pid|process|class". The class
+// (GetClassName) is what tells a console apart: a conhost console reports the
+// program it launched as its process (ubuntu, python, ssh…).
+const WIN_COPY_TARGET_SCRIPT = `
+Add-Type -Namespace E -Name T -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);'
+$h = [E.T]::GetForegroundWindow(); $p = 0; [void][E.T]::GetWindowThreadProcessId($h, [ref]$p)
+$c = New-Object System.Text.StringBuilder 256; [void][E.T]::GetClassName($h, $c, 256)
+"$($h.ToInt64())|$p|$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName)|$($c.ToString())"`;
+
+// Windows: the copy, sent only if the window copyTarget probed (`hwnd`, digits
+// only) still has the keyboard and is not a console window, checked in the
+// same script right before SendKeys. Prints "sent", "moved" or "terminal".
+const WIN_GUARDED_COPY_SCRIPT = (hwnd) => `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace E -Name C -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);'
+$h = [E.C]::GetForegroundWindow()
+if ($h.ToInt64() -ne ${hwnd}) { 'moved'; exit }
+$c = New-Object System.Text.StringBuilder 256; [void][E.C]::GetClassName($h, $c, 256)
+if (@(${WINDOWS_TERMINAL_CLASSES.map((c) => `'${c}'`).join(",")}) -contains $c.ToString()) { 'terminal'; exit }
+[System.Windows.Forms.SendKeys]::SendWait('^c')
+'sent'
+`;
+
+// A copy keystroke the send itself held back: `notSent` is "terminal",
+// "focus-moved" (another window has the keyboard now) or "unknown".
+const notSent = (reason) => Object.assign(new Error(`Copy not sent (${reason})`), { notSent: reason });
 
 // Electron's PRIMARY selection, loaded lazily so plain-node tests never touch it.
 // Electron 44+ exposes it as clipboard.selection, with a Promise-returning
@@ -138,45 +174,91 @@ function createPlatform({
     }
   }
 
-  // The X11 focused window's WM_CLASS names and process name; [] if unreadable.
-  const x11Identity = (signal) => readX11Identity({ exec, hasCommand, readFile }, signal);
+  // The X11 focused window's id and its WM_CLASS names and process name.
+  const x11Window = (signal) => readX11Window({ exec, hasCommand, readFile }, signal);
+
+  // Windows: the foreground window's handle, process and class, or null.
+  async function winForeground(signal) {
+    const out = await powershell(exec, WIN_COPY_TARGET_SCRIPT, { timeout: 8000, signal });
+    const [hwnd = "", , processName = "", cls = ""] = String(out).trim().split("|");
+    return /^\d+$/.test(hwnd) && hwnd !== "0" ? { hwnd, processName, cls } : null;
+  }
 
   /**
-   * Whether a copy keystroke may be sent to the focused window: only where it
-   * is positively known not to be a terminal, or on macOS, where Cmd+C is
-   * never an interrupt. Otherwise `reason` is "terminal" or "unknown".
+   * Whether a copy keystroke may be sent to the focused window, and which
+   * window that is (`window`, for sendCopy's re-check). Sent only where the
+   * window can be identified and the copy guard (isTerminal, a deny-list)
+   * doesn't take it for a terminal, or on macOS, where Cmd+C is never an
+   * interrupt. On Windows the window class must be readable: it is what
+   * tells a console apart. Otherwise `reason` is "terminal" or "unknown".
+   * @returns {Promise<{ok: true, window?: string} | {ok: false, reason: "terminal" | "unknown"}>}
    */
   async function copyTarget(signal) {
     if (platform === "darwin") return { ok: true };
     let names = [];
+    let window = "";
     try {
       if (platform === "win32") {
-        const found = await fingerprint(signal);
-        if (found?.label) names = [found.label];
+        const found = await winForeground(signal);
+        if (found?.cls) {
+          names = [found.processName, found.cls];
+          window = found.hwnd;
+        }
       } else if (x11) {
-        names = await x11Identity(signal);
+        ({ id: window, names } = await x11Window(signal));
       }
     } catch (err) {
       if (signal?.aborted || err.aborted) throw err;
     }
-    if (!names.length) return { ok: false, reason: "unknown" };
+    if (!window || !names.some(Boolean)) return { ok: false, reason: "unknown" };
     if (isTerminal(names)) return { ok: false, reason: "terminal" };
-    return { ok: true };
+    return { ok: true, window };
   }
 
-  async function sendCopy(signal) {
+  /**
+   * Send the copy chord. With copyTarget's answer (`target.window`), on
+   * Windows and X11 it is sent only while that window still has the
+   * keyboard; otherwise it rejects with `notSent` set ("focus-moved",
+   * "terminal" or "unknown") and nothing was typed.
+   * @param {AbortSignal} [signal]
+   * @param {{window?: string}} [target]
+   */
+  async function sendCopy(signal, target) {
+    const window = target?.window;
     if (platform === "darwin") {
       await exec(OSASCRIPT, ["-e", 'tell application "System Events" to keystroke "c" using command down'], {
         timeout: 5000,
         signal,
       });
     } else if (platform === "win32") {
-      await powershell(
-        exec,
-        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')",
-        { timeout: 5000, signal }
-      );
+      if (window === undefined) {
+        await powershell(
+          exec,
+          "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')",
+          { timeout: 5000, signal }
+        );
+        return;
+      }
+      // Only digits reach the script.
+      if (!/^\d+$/.test(String(window))) throw notSent("unknown");
+      const out = String(
+        // As long as the probe: it compiles the same kind of P/Invoke type.
+        await powershell(exec, WIN_GUARDED_COPY_SCRIPT(String(window)), { timeout: 8000, signal })
+      ).trim();
+      if (out === "sent") return;
+      throw notSent(out === "moved" ? "focus-moved" : out === "terminal" ? "terminal" : "unknown");
     } else {
+      if (window !== undefined) {
+        if (!x11) throw notSent("unknown");
+        let now;
+        try {
+          now = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
+        } catch (err) {
+          if (signal?.aborted || err.aborted) throw err;
+          throw notSent("unknown");
+        }
+        if (now !== String(window)) throw notSent("focus-moved");
+      }
       let last = null;
       for (const [cmd, args] of linuxCopyCommands()) {
         try {
@@ -276,4 +358,11 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
   };
 }
 
-module.exports = { createPlatform, isTerminal, MODIFIER_WAIT_MS, MAC_FINGERPRINT_SCRIPT };
+module.exports = {
+  createPlatform,
+  isTerminal,
+  MODIFIER_WAIT_MS,
+  MAC_FINGERPRINT_SCRIPT,
+  WIN_COPY_TARGET_SCRIPT,
+  WIN_GUARDED_COPY_SCRIPT,
+};

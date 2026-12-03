@@ -27,8 +27,8 @@ out of scope: this mode only produces text.
    selection (the text you last selected) directly, with no keystroke and
    without touching the clipboard. Otherwise it sends Copy to the app that has
    the keyboard, reads the selection and puts your clipboard back exactly as it
-   was, then identifies the window. **Copy is never sent to a terminal** (see
-   below). Waiting for hotkey release, copying and window checks never hold up
+   was, then identifies the window. **Copy is not sent to a window it
+   recognises as a terminal, or can't identify** (see below). Waiting for hotkey release, copying and window checks never hold up
    recording. With nothing selected (or a selection it can't read), the command
    **drafts** from your spoken brief instead, and the card says why. If speech
    is transcribed first, the command waits for these checks before generating
@@ -100,15 +100,21 @@ verified.
 | | Read the selection | Hotkey modifiers | Identify the window | Secure field | Replace selection |
 | --- | --- | --- | --- | --- | --- |
 | **macOS** | Cmd+C via System Events (needs Accessibility); also in terminals, where Cmd+C is copy, never an interrupt | waits for release (AppKit, ≤1.5 s) | frontmost **app** only | detected (`IsSecureEventInputEnabled`) | yes, with the selection re-read at Apply to catch a different window in the same app |
-| **Windows** | Ctrl+C via SendKeys, **never** to a terminal process (Windows Terminal, conhost, cmd, PowerShell, mintty, VS Code, …) | waits for release (`GetAsyncKeyState`, ≤1.5 s) | foreground window handle + process | **not detectable** | yes (not in terminals: Copy only) |
-| **Linux X11** | PRIMARY selection first; else Ctrl+C via `xdotool` (`--clearmodifiers`), only to a window identified as **not** a terminal (WM_CLASS via `xprop`, or the window's process name) | cleared by xdotool, plus a 250 ms wait | active window id (`xdotool`) | **not detectable** | yes |
+| **Windows** | Ctrl+C via SendKeys, not to a window recognised as a terminal: by window class (console windows, Windows Terminal, mintty, ConEmu, PuTTY) or process (cmd, PowerShell, VS Code, …); re-checked in the same script right before the keystroke | waits for release (`GetAsyncKeyState`, ≤1.5 s) | foreground window handle + process | **not detectable** | yes (not in terminals: Copy only) |
+| **Linux X11** | PRIMARY selection first; else Ctrl+C via `xdotool` (`--clearmodifiers`), only to an identified window not recognised as a terminal (WM_CLASS via `xprop`, or the window's process name), and only if it still has the keyboard when the keystroke goes out | cleared by xdotool, plus a 250 ms wait | active window id (`xdotool`) | **not detectable** | yes |
 | **Linux Wayland** | PRIMARY selection only, where the compositor offers primary-selection; no keystroke, since the window can't be identified | none needed | **no** | **not detectable** | **no** (Copy only) |
 
 **Terminals.** Ctrl+C in a terminal is SIGINT: it would kill the agent or dev
 server you are dictating to. Ctrl+Shift+C is not a safe substitute either:
 xterm, urxvt and st pass it through as ^C, and browsers open DevTools on it.
-So on Linux and Windows Earheart sends no copy keystroke unless the focused
-window is positively known not to be a terminal. On Linux that costs nothing:
+So on Linux and Windows Earheart sends no copy keystroke to a window it
+can't identify, or that it recognises as a terminal. Recognition is a
+deny-list, not proof: known terminal names, Windows console window classes
+(which catch a console whatever program it runs: WSL, Python, ssh…), and
+names with a word like "term", "terminal", "console" or "…tty". A terminal
+none of these match still gets Ctrl+C. The keystroke is sent only if the
+window that was checked still has the keyboard at that moment (on Windows,
+checked in the same script that sends it). On Linux that costs nothing:
 every terminal puts a selection in PRIMARY, which Earheart reads directly. On
 Windows a selection in a terminal can't be read; the command drafts from the
 brief, Copy only. Apply's re-read of the selection takes the same path, so on

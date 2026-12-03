@@ -11,7 +11,9 @@ const { OSASCRIPT } = require("./system-tools");
 
 // Terminal emulators. Matched, lowercased and without ".exe", against the X11
 // WM_CLASS, the window's process name (/proc comm is cut to 15 characters,
-// hence "gnome-terminal-") or the Windows process name.
+// hence "gnome-terminal-" and "io.elementary.t") or the Windows process name.
+// A deny-list: what it doesn't name is not known to be a terminal, which is
+// why the copy guard (isTerminal) adds window classes and word patterns.
 const TERMINAL_EMULATORS = new Set([
   // Linux
   "gnome-terminal",
@@ -63,6 +65,22 @@ const TERMINAL_EMULATORS = new Set([
   "wave",
   "waveterm",
   "termite",
+  "io.elementary.terminal",
+  "io.elementary.t",
+  "roxterm",
+  "mlterm",
+  "kterm",
+  "lxterm",
+  "aterm",
+  "xvt",
+  "zutty",
+  "tym",
+  "pterm",
+  "putty",
+  "org.gnome.console",
+  "gnome-console",
+  "org.gnome.ptyxis",
+  "termius",
   // Windows
   "windowsterminal",
   "openconsole",
@@ -93,7 +111,35 @@ const TERMINAL_HOSTS = new Set([
   "windsurf",
   "zed",
   "zed-editor",
+  // Neovim GUIs, whose :terminal is a terminal.
+  "neovide",
+  "nvim-qt",
+  "goneovim",
+  "fvim",
 ]);
+// Windows window classes (GetClassName) of console and terminal windows. A
+// conhost console's window reports the program it launched as its process
+// (ubuntu, python, node, ssh…), so on Windows the class is the signal that
+// holds: ConsoleWindowClass (conhost), CASCADIA_HOSTING_WINDOW_CLASS
+// (Windows Terminal), PseudoConsoleWindow (ConPTY), mintty (Git Bash,
+// Cygwin, MSYS2), VirtualConsoleClass (ConEmu, Cmder), PuTTY and KiTTY.
+const WINDOWS_TERMINAL_CLASSES = [
+  "ConsoleWindowClass",
+  "CASCADIA_HOSTING_WINDOW_CLASS",
+  "PseudoConsoleWindow",
+  "mintty",
+  "VirtualConsoleClass",
+  "PuTTY",
+  "KiTTY",
+];
+const WINDOWS_TERMINAL_CLASS_SET = new Set(WINDOWS_TERMINAL_CLASSES.map((c) => c.toLowerCase()));
+// For the copy guard only (dictation's paste uses the lists above): a name
+// with a word that starts with "term" or "console", or ends with "term",
+// "terminal", "console" or "tty", is taken for a terminal too. That catches
+// terminals no list names (xfce's, distro forks, new ones) at the cost of
+// the odd non-terminal declining a copy keystroke, which is the safe side.
+// Words, not substrings: "Mattermost" is not a terminal.
+const terminalWord = (word) => /^(term|console)/.test(word) || /(term|terminal|console|tty)$/.test(word);
 // JetBrains IDEs: WM_CLASS "jetbrains-idea" on Linux, idea64.exe on Windows.
 const TERMINAL_HOST_PREFIXES = [
   "jetbrains-",
@@ -129,9 +175,19 @@ function terminalKind(names) {
   return null;
 }
 
-/** Whether any of the focused window's names is a terminal, or hosts one. */
+/**
+ * The copy guard (voice commands' Ctrl+C): whether any of the focused
+ * window's names (WM_CLASS, process name, Windows window class) is, hosts, or
+ * looks like a terminal. Still a deny-list: a terminal that matches none of
+ * the names, classes or word patterns above is not caught. Callers refuse the
+ * keystroke when the window has no readable names at all.
+ */
 function isTerminal(names) {
-  return terminalKind(names) !== null;
+  if (terminalKind(names) !== null) return true;
+  const list = names.map(normalize).filter(Boolean);
+  return list.some(
+    (name) => WINDOWS_TERMINAL_CLASS_SET.has(name) || name.split(/[^a-z0-9]+/).some((word) => terminalWord(word))
+  );
 }
 
 /**
@@ -140,9 +196,22 @@ function isTerminal(names) {
  * @param {{exec: Function, hasCommand: (cmd: string) => boolean, readFile: Function}} deps
  * @param {AbortSignal} [signal]
  */
-async function x11Identity({ exec, hasCommand, readFile }, signal) {
+async function x11Identity(deps, signal) {
+  return (await x11Window(deps, signal)).names;
+}
+
+/**
+ * The X11 focused window's id ("" if none) and its names as x11Identity
+ * reads them, so a caller can check later that the same window still has
+ * the keyboard. Rejects when `signal` aborts it or the active window can't
+ * be read at all.
+ * @param {{exec: Function, hasCommand: (cmd: string) => boolean, readFile: Function}} deps
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{id: string, names: string[]}>}
+ */
+async function x11Window({ exec, hasCommand, readFile }, signal) {
   const id = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
-  if (!id) return [];
+  if (!id) return { id: "", names: [] };
   const names = [];
   const attempt = async (fn) => {
     try {
@@ -164,7 +233,7 @@ async function x11Identity({ exec, hasCommand, readFile }, signal) {
     const pid = String(await exec("xdotool", ["getwindowpid", id], { timeout: 3000, signal })).trim();
     if (/^\d+$/.test(pid)) names.push(String(readFile(`/proc/${pid}/comm`, "utf8")).trim());
   });
-  return names.filter(Boolean);
+  return { id, names: names.filter(Boolean) };
 }
 
 /**
@@ -188,4 +257,11 @@ async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
   }
 }
 
-module.exports = { terminalKind, isTerminal, x11Identity, macSecureInputActive };
+module.exports = {
+  terminalKind,
+  isTerminal,
+  x11Identity,
+  x11Window,
+  macSecureInputActive,
+  WINDOWS_TERMINAL_CLASSES,
+};
