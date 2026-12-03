@@ -82,8 +82,11 @@ function residualTail(live, committed) {
 }
 
 /**
- * One send of a live-preview chunk from the overlay (see handleAudio).
- * @typedef {{ seq?: number, final?: boolean, fromSample?: number, hasSpeech?: boolean, wav?: IpcAudio }} PartialAudio
+ * One send of a live-preview chunk from the overlay (see handleAudio). The
+ * IPC guard requires `seq`, `final` and `wav` (main/ipc-payloads.js).
+ * `fromSample` and `hasSpeech` are still checked where they are read: a
+ * chunk without them must not count as contiguous, speech-free coverage.
+ * @typedef {{ seq: number, final: boolean, fromSample?: number, hasSpeech?: boolean, wav: IpcAudio }} PartialAudio
  */
 
 /** @typedef {{from: number, to: number, text: string}} CommittedChunk a committed chunk's text and the samples it covers */
@@ -220,9 +223,9 @@ function createLivePreview({
   // sample offset the chunk starts at — final assembly's contiguity check.
   /**
    * @param {number} sid
-   * @param {PartialAudio} [chunk]
+   * @param {PartialAudio} chunk
    */
-  async function handleAudio(sid, { seq, final, fromSample, hasSpeech, wav: wavArrayBuffer } = {}) {
+  async function handleAudio(sid, { seq, final, fromSample, hasSpeech, wav: wavArrayBuffer }) {
     if (!isCurrent(sid)) return;
     const cfg = getSettings();
     if (cfg.stt.engine !== "builtin") return;
@@ -241,17 +244,17 @@ function createLivePreview({
     sttInFlight++;
     let wav;
     try {
-      wav = wavBytes(/** @type {IpcAudio} */ (wavArrayBuffer));
+      wav = wavBytes(wavArrayBuffer);
       const raw = await runTranscribe(wav, cfg.stt, signal);
       if (stale(sid, signal)) return;
       lastErrorLogged = ""; // a decode succeeded; let the next failure surface
       const text = (raw || "").trim();
 
-      if (final && /** @type {number} */ (seq) > lastSeq) {
+      if (final && seq > lastSeq) {
         // Freeze this chunk into the committed transcript and start fresh —
         // keeping any painted words the chunk's boundary stopped short of, so
         // the preview only ever grows.
-        lastSeq = /** @type {number} */ (seq);
+        lastSeq = seq;
         committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
         liveRaw = residualTail(liveRaw, text);
         // Contiguous coverage only: the chunk must start exactly where decoded
@@ -306,7 +309,7 @@ function createLivePreview({
       } else {
         // In-progress chunk: replace the live tail. A stale in-progress result
         // for an already-committed seq must not resurrect its text.
-        if (/** @type {number} */ (seq) <= lastSeq) return;
+        if (seq <= lastSeq) return;
         if (text === liveRaw) return;
         liveRaw = text;
         if (display) pushRaw();
@@ -332,12 +335,12 @@ function createLivePreview({
         // for a later full decode, once per final sequence.
         if (
           text &&
-          /** @type {number} */ (seq) > lastSeq &&
+          seq > lastSeq &&
           Number.isInteger(fromSample) &&
           /** @type {number} */ (fromSample) >= 0 &&
           /** @type {number} */ (frames) > 0
         ) {
-          lastSeq = /** @type {number} */ (seq);
+          lastSeq = seq;
           committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
           committedChunks.push({
             from: /** @type {number} */ (fromSample),
