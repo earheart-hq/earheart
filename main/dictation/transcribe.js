@@ -18,6 +18,7 @@ const { sendProgress, retryNotice } = require("./overlay-bridge");
 // persisted in userData so calibration survives app restarts. The singleton is
 // created lazily because app.getPath needs the app ready; the first use is
 // inside processTake(). (Same deferred-getPath shape as history.js/settings.js.)
+/** @type {ReturnType<typeof createPersistedRtfEstimator> | null} */
 let sttRtf = null;
 
 // Cadence of the estimated transcribing bar. Faster than the worker's own
@@ -41,6 +42,15 @@ function getSttRtf() {
 // wholeTake), with a trusted snapshot's chunks as salvage too: decoded in one
 // go it keeps more of the words than a committed chunk plus its tail ("Short
 // takes: one decode or pieces" in docs/long-recordings.md).
+/**
+ * @typedef {ReturnType<ReturnType<typeof import("../live-preview").createLivePreview>["snapshotFinal"]>} Assembly
+ *   the live preview's committed chunk decodes (live-preview.js snapshotFinal)
+ */
+
+/**
+ * @param {Buffer} wav
+ * @param {Assembly | null} assembly
+ */
 function decodePlan(wav, assembly) {
   const plan = { decodeWav: wav, tailOnly: false, prefixText: "", salvageText: "", salvageChunks: [] };
   if (!assembly) return plan;
@@ -60,6 +70,13 @@ function decodePlan(wav, assembly) {
 // request gets its own retries, so a piece the service blinked on doesn't
 // re-send — and re-bill — the pieces already done. Resolves to
 // { text, partial: false, stale? }.
+/**
+ * @param {Buffer} wav
+ * @param {IpcServiceConfig} sttCfg the STT settings
+ * @param {AbortSignal} signal
+ * @param {() => boolean} stale
+ * @param {NonNullable<NonNullable<Parameters<typeof withRetry>[1]>["onRetry"]>} [onRetry] withRetry's
+ */
 function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
   return transcribeRemote(wav, {
     runTranscribe: (piece) => withRetry(() => route.transcribe(piece, sttCfg, signal), { stale, onRetry, signal }),
@@ -88,6 +105,15 @@ function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
 // comes back with `partial: true` instead of an error. `terms` is the user's
 // vocabulary, whose capitals a join between pieces keeps (util/join-text.js).
 // Resolves to { text, partial }.
+/**
+ * @param {Buffer} wav
+ * @param {IpcServiceConfig} sttCfg the STT settings
+ * @param {AbortSignal} signal
+ * @param {() => boolean} stale
+ * @param {Assembly | null} assembly
+ * @param {string[]} [terms]
+ * @returns {Promise<{ text: string, partial: boolean }>}
+ */
 async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, terms = []) {
   const rtf = sttCfg.engine === "builtin" ? getSttRtf() : null;
   const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, rtf ? assembly : null);
@@ -107,7 +133,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, term
     } catch (err) {
       const recovered = prefixText || salvageText;
       if (!recovered) throw err;
-      logger.error("STT model load failed; delivering the live-preview text:", err.message);
+      logger.error("STT model load failed; delivering the live-preview text:", /** @type {Error} */ (err).message);
       return { text: recovered, partial: true };
     }
     if (stale()) return { text: "", partial: false };
@@ -146,6 +172,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, term
     // estimate high on exactly the common case (live preview is on by
     // default). The bar's ticker above still runs on wall clock — that IS
     // what the user is waiting through. Pieces' timings add up to the whole.
+    /** @type {number | null} */
     let decodeMs = null;
     const result = await transcribeChunked(decodeWav, {
       runTranscribe: (piece, opts) => route.transcribe(piece, sttCfg, signal, opts),
@@ -183,6 +210,12 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, term
 // throws, so live-preview.js marks the snapshot broken and the final pass
 // decodes that audio again rather than committing a hole. Built-in only:
 // live-preview.js never decodes for remote STT.
+/**
+ * @param {Buffer} wav
+ * @param {IpcServiceConfig} sttCfg the STT settings
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<string>}
+ */
 async function transcribeLive(wav, sttCfg, signal) {
   const result = await transcribeChunked(wav, {
     runTranscribe: (piece, opts) => route.transcribe(piece, sttCfg, signal, opts),

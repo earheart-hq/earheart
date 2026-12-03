@@ -12,15 +12,21 @@ const WORKER_PREFIX = "earheart-";
 const IGNORED_REASONS = new Set(["clean-exit", "killed"]);
 
 // Hex as well as decimal: a Windows native crash is an NTSTATUS value.
+/** @param {number} code */
 function hexExitCode(code) {
   return Number.isInteger(code) ? `0x${(code >>> 0).toString(16).toUpperCase()}` : undefined;
 }
 
+/** @param {import("electron").Details | undefined} details */
 function isEngineWorker(details) {
   const names = [details?.serviceName, details?.name];
   return details?.type === "Utility" && names.some((n) => typeof n === "string" && n.startsWith(WORKER_PREFIX));
 }
 
+/**
+ * @param {{ error: (...args: any[]) => void }} logger
+ * @param {import("electron").Details} details
+ */
 function logChildGone(logger, details) {
   if (!isEngineWorker(details) || IGNORED_REASONS.has(details.reason)) return;
   logger.error("engine worker process gone:", {
@@ -31,6 +37,10 @@ function logChildGone(logger, details) {
   });
 }
 
+/**
+ * @param {import("electron").App} app
+ * @param {{ error: (...args: any[]) => void }} logger
+ */
 function install(app, logger) {
   app.on("child-process-gone", (_event, details) => logChildGone(logger, details));
 }

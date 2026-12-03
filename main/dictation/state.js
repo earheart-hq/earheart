@@ -71,9 +71,17 @@ const TRANSITIONS = Object.freeze({
   delivering: Object.freeze({ finish: "idle", cancel: "idle" }),
 });
 
+/** @typedef {"idle" | "recording" | "processing"} DictationPhase */
+/** @typedef {Readonly<Record<string, Readonly<Record<string, string>>>>} TransitionTable */
+/** @typedef {Readonly<Record<string, DictationPhase>>} PhaseTable */
+
 const EVENTS = Object.freeze([...new Set(Object.values(TRANSITIONS).flatMap((row) => Object.keys(row)))]);
 
 class InvalidTransition extends Error {
+  /**
+   * @param {string} state
+   * @param {string} event
+   */
   constructor(state, event) {
     super(`dictation: no transition for "${event}" in state "${state}"`);
     this.name = "InvalidTransition";
@@ -82,18 +90,32 @@ class InvalidTransition extends Error {
   }
 }
 
+/**
+ * @param {string} state
+ * @param {string} event
+ * @returns {boolean}
+ */
 function can(state, event) {
-  return Object.hasOwn(TRANSITIONS, state) && Object.hasOwn(TRANSITIONS[state], event);
+  return Object.hasOwn(TRANSITIONS, state) && Object.hasOwn(/** @type {TransitionTable} */ (TRANSITIONS)[state], event);
 }
 
 // The next state, or a throw: an unlisted pair is a bug in the caller.
+/**
+ * @param {string} state
+ * @param {string} event
+ * @returns {string}
+ */
 function transition(state, event) {
   if (!can(state, event)) throw new InvalidTransition(state, event);
-  return TRANSITIONS[state][event];
+  return /** @type {TransitionTable} */ (TRANSITIONS)[state][event];
 }
 
+/**
+ * @param {string} state
+ * @returns {DictationPhase}
+ */
 function phaseOf(state) {
-  return PHASE[state];
+  return /** @type {PhaseTable} */ (PHASE)[state];
 }
 
 // A tiny driver around the table. `dispatch` applies an event and reports
@@ -111,15 +133,18 @@ function createStateMachine({ initial = "idle", onTransition = () => {}, logger 
     get state() {
       return state;
     },
-    phase: () => PHASE[state],
+    phase: () => /** @type {PhaseTable} */ (PHASE)[state],
+    /** @param {...string} states */
     is: (...states) => states.includes(state),
+    /** @param {string} event */
     can: (event) => can(state, event),
+    /** @param {string} event */
     dispatch(event) {
       let next;
       try {
         next = transition(state, event);
       } catch (err) {
-        logger?.warn(err.message);
+        logger?.warn(/** @type {Error} */ (err).message);
         return false;
       }
       const prev = state;

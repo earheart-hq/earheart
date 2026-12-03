@@ -38,7 +38,8 @@ function createFailedTake({
   clearTimer = clearTimeout,
   onChange = () => {},
 } = {}) {
-  let held = null; // { wav, expiresAt, timer }
+  /** @type {{wav: Buffer, expiresAt: number, timer: any} | null} */
+  let held = null;
 
   function info() {
     if (!held) return null;
@@ -67,7 +68,10 @@ function createFailedTake({
   }
 
   return {
-    /** Hold `wav` (replacing any held take) and return its info. */
+    /**
+     * Hold `wav` (replacing any held take) and return its info.
+     * @param {Buffer} wav
+     */
     keep(wav) {
       drop();
       const timer = setTimer(() => {

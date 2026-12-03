@@ -9,14 +9,24 @@ const windows = require("../windows");
 const logger = require("../util/logger");
 const { prettyHotkey } = require("../util/hotkey-label");
 
+/**
+ * @template {IpcPipelineStatus["status"]} S
+ * @param {S} status
+ * @param {Extract<IpcPipelineStatus, { status: S }>["detail"]} [detail]
+ */
 function overlayStatus(status, detail) {
-  windows.sendToOverlay("pipeline:status", { status, detail });
+  windows.sendToOverlay("pipeline:status", /** @type {IpcPipelineStatus} */ ({ status, detail }));
 }
 
 // A stage about to try again: log why, and say so on the overlay, whose phase
 // title stays and whose detail line counts the tries — a bar starting over
 // with no explanation would read as a hang. Re-sending the status also
 // retires the failed attempt's progress bar.
+/**
+ * @param {"transcribing" | "cleaning"} phase
+ * @param {string} what names the stage in the log
+ * @returns {(info: { attempt: number, of: number, err?: Error }) => void} a withRetry onRetry
+ */
 function retryNotice(phase, what) {
   return ({ attempt, of, err }) => {
     logger.warn(`${what} failed, retrying (attempt ${attempt} of ${of}):`, err?.message);
@@ -28,6 +38,10 @@ function retryNotice(phase, what) {
 // pipeline:status: status means "the phase changed" (and resets the overlay's
 // transcript/layout), progress just advances the bar for the current phase.
 // The 0..1 field is named `fraction` to match the models:progress vocabulary.
+/**
+ * @param {string} phase
+ * @param {number} fraction
+ */
 function sendProgress(phase, fraction) {
   windows.sendToOverlay("pipeline:progress", { phase, fraction });
 }
@@ -43,6 +57,11 @@ function sendProgress(phase, fraction) {
 // a did-stop-loading with no fail before it also means ready. It is also all a
 // renderer that dies mid-load reports; render-process-gone follows at once
 // and ends the take in the pipeline.
+/**
+ * @param {import("electron").BrowserWindow} win
+ * @param {() => void} onReady
+ * @param {() => void} onFail
+ */
 function whenOverlayReady(win, onReady, onFail) {
   const contents = win.webContents;
   if (!contents.isLoading()) {
@@ -50,7 +69,7 @@ function whenOverlayReady(win, onReady, onFail) {
     return;
   }
   let settled = false;
-  const settle = (run) => () => {
+  const settle = (/** @type {() => void} */ run) => () => {
     contents.removeListener("did-finish-load", loaded);
     contents.removeListener("did-fail-load", failed);
     contents.removeListener("did-stop-loading", loaded);
@@ -69,6 +88,11 @@ function whenOverlayReady(win, onReady, onFail) {
 // Unref'd: a pending hide is no reason to keep the process alive (the app
 // does that anyway; under plain Node it held each test file open for up to
 // 20 s after its last test).
+/**
+ * @param {{ isCurrent: (sid: number) => boolean, phase: () => string }} session the dictation session (session.js)
+ * @param {number} sid
+ * @param {number} ms
+ */
 function hideOverlaySoon(session, sid, ms) {
   setTimeout(() => {
     if (session.isCurrent(sid) && session.phase() === "idle") windows.hideOverlay();
@@ -76,6 +100,11 @@ function hideOverlaySoon(session, sid, ms) {
 }
 
 // The record:start payload for take `sid`, from the settings as it starts.
+/**
+ * @param {IpcSettings} cfg the settings
+ * @param {number} sid
+ * @returns {IpcRecordStart}
+ */
 function recordStartPayload(cfg, sid) {
   const liveOn = cfg.stt.engine === "builtin" && cfg.stt.livePreview?.enabled;
   return {

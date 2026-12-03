@@ -11,7 +11,9 @@ const engines = require("../engines");
 // long-running job.
 const IDLE_UNLOAD_RETRY_MS = 15000;
 
+/** @param {{ isIdle: () => boolean }} deps */
 function createIdleEviction({ isIdle }) {
+  /** @type {NodeJS.Timeout | null} */
   let timer = null;
   // True while the armed timer is a short retry rather than the full window, so
   // an unrelated re-arm can keep the short delay instead of throwing it away.
@@ -27,6 +29,7 @@ function createIdleEviction({ isIdle }) {
 
   // Arm the eviction timer. `delayMs` overrides the configured window for the
   // retry below; the setting still gates whether we arm at all.
+  /** @param {number} [delayMs] */
   function arm(delayMs) {
     cancel();
     const minutes = settings.peek().engines?.idleUnloadMinutes ?? 0;

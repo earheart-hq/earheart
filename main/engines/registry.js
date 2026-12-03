@@ -32,6 +32,43 @@
 // the same directory for the loader to find them.
 const logger = require("../util/logger");
 
+/**
+ * One file of a model, fetched over https into the model's directory.
+ * @typedef {object} ModelFile
+ * @property {string} name - the filename on disk (a single path segment)
+ * @property {string} url - pinned https download URL
+ * @property {number} [bytes] - exact size; a custom file may omit it
+ * @property {string} [sha256] - verified checksum, when published
+ * @property {string} [gitBlobSha1] - git blob id, for a custom file kept in git rather than LFS
+ */
+
+/**
+ * The sherpa-onnx file map of an STT model: filenames inside its directory.
+ * @typedef {object} SherpaFiles
+ * @property {string} encoder
+ * @property {string} decoder
+ * @property {string} [joiner] - transducer models only
+ * @property {string} tokens
+ * @property {string} [modelType]
+ */
+
+/**
+ * A downloadable model: a built-in MODELS entry or a user-added custom one.
+ * @typedef {object} ModelDef
+ * @property {string} id
+ * @property {string} kind - "stt" | "cleanup"
+ * @property {string} label
+ * @property {string} [note]
+ * @property {boolean} [default]
+ * @property {boolean} [custom] - user-added from Hugging Face
+ * @property {Record<string, string>} [source] - custom models: the repo and variant they came from
+ * @property {boolean} [stumbleBackstop] - false turns off the deterministic filler/repeat pass
+ * @property {ModelFile[]} files
+ * @property {SherpaFiles} [sherpa] - STT models
+ * @property {{ file: string }} [gguf] - cleanup models
+ */
+
+/** @param {string} repo @param {string} commit @param {string} file */
 const sttUrl = (repo, commit, file) => `https://huggingface.co/csukuangfj/${repo}/resolve/${commit}/${file}`;
 
 // Cleanup models are single-file GGUF builds, which is exactly what
@@ -40,8 +77,10 @@ const sttUrl = (repo, commit, file) => `https://huggingface.co/csukuangfj/${repo
 // (llama.cpp) org for Gemma 3, because google/* repos are gated and return
 // HTTP 401 to anonymous downloads; IBM's own ibm-granite org for Granite; and
 // unsloth for Qwen3.
+/** @param {string} repo @param {string} commit @param {string} file */
 const ggufUrl = (repo, commit, file) => `https://huggingface.co/${repo}/resolve/${commit}/${file}`;
 
+/** @type {Record<string, Record<string, ModelDef>>} */
 const MODELS = {
   stt: {
     // Official sherpa-onnx export; keep each external .data file beside its graph.
@@ -504,6 +543,7 @@ const DEFAULT_CLEANUP_MODEL = "granite-4.0-micro";
 // shape as a MODELS entry; files include sha256 when Hugging Face publishes an
 // LFS checksum, `gitBlobSha1` (the git blob id) for a file kept in git rather
 // than LFS, and otherwise rely on their pinned URL and size.
+/** @type {ModelDef[]} */
 let customModels = [];
 
 // A model id or filename becomes one path component under the managed models
@@ -513,6 +553,10 @@ let customModels = [];
 // path checked and the path written would differ).
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
+/**
+ * @param {unknown} value
+ * @returns {value is string}
+ */
 function isPathSegment(value) {
   return (
     typeof value === "string" &&
@@ -525,6 +569,11 @@ function isPathSegment(value) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {string}
+ */
 function assertPathSegment(value, label) {
   if (!isPathSegment(value)) throw new Error(`Invalid model ${label}`);
   return value;
@@ -533,11 +582,12 @@ function assertPathSegment(value, label) {
 // Every string a custom model contributes to a filesystem path. The load
 // paths (gguf.file, sherpa.*) are joined onto the model dir by the engines
 // without going through the download validation, so they are checked here.
+/** @param {any} m - an unvalidated custom model row from settings.json */
 function customModelPathSegments(m) {
   const sherpa = m.sherpa || {};
   return [
     m.id,
-    ...(Array.isArray(m.files) ? m.files.map((f) => f?.name) : []),
+    ...(Array.isArray(m.files) ? m.files.map((/** @type {any} */ f) => f?.name) : []),
     // Not m.gguf?.file: a falsy non-object gguf (false, "") must stay a
     // segment, so isPathSegment rejects the row instead of the filter
     // dropping an undefined.
@@ -551,6 +601,7 @@ function customModelPathSegments(m) {
 }
 
 // Every file named and fetched over https (what Hugging Face discovery saves).
+/** @param {any} files - an unvalidated custom model row's file list */
 function downloadableFiles(files) {
   return (
     Array.isArray(files) &&
@@ -559,6 +610,7 @@ function downloadableFiles(files) {
   );
 }
 
+/** @param {any} list - custom model rows from settings.json (hand-editable), validated here */
 function setCustomModels(list) {
   customModels = [];
   if (!Array.isArray(list)) return;
@@ -583,17 +635,31 @@ function setCustomModels(list) {
   }
 }
 
-/** Look up a model by kind ("stt" | "cleanup") and id. */
+/**
+ * Look up a model by kind ("stt" | "cleanup") and id.
+ * @param {string} kind
+ * @param {string | undefined} id - an unset id finds nothing
+ * @returns {ModelDef | null}
+ */
 function getModel(kind, id) {
-  return MODELS[kind]?.[id] || customModels.find((m) => m.kind === kind && m.id === id) || null;
+  // An undefined id reads the "undefined" key, which no model has.
+  return MODELS[kind]?.[/** @type {string} */ (id)] || customModels.find((m) => m.kind === kind && m.id === id) || null;
 }
 
-/** All models of a kind, as an array (built-ins first, then custom). */
+/**
+ * All models of a kind, as an array (built-ins first, then custom).
+ * @param {string} kind
+ * @returns {ModelDef[]}
+ */
 function listModels(kind) {
   return Object.values(MODELS[kind] || {}).concat(customModels.filter((m) => m.kind === kind));
 }
 
-/** Total download size of a model in bytes. */
+/**
+ * Total download size of a model in bytes.
+ * @param {{ files: ModelFile[] }} model
+ * @returns {number}
+ */
 function totalBytes(model) {
   return model.files.reduce((sum, f) => sum + (f.bytes || 0), 0);
 }

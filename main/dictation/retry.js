@@ -14,9 +14,22 @@ const { emit } = require("../util/emit");
 // `blocked()`: the Commands palette asked to be dismissed first.
 // `beforeRun()`: called as a retry starts (a History retranscription yields).
 // `runTake(sid, wav, opts)`: the take processor.
+/** @typedef {import("./take-context").Formatting} Formatting */
+/** @typedef {ReturnType<ReturnType<typeof createFailedTake>["info"]>} FailedTakeInfo */
+
+/**
+ * @param {{
+ *   session: ReturnType<typeof import("./session").createSession>,
+ *   blocked: () => boolean,
+ *   beforeRun: () => void,
+ *   runTake: (sid: number, wav: Buffer, opts: { retry: boolean, formatting: Formatting | null }) => unknown,
+ * }} deps
+ */
 function createFailedTakeRetry({ session, blocked, beforeRun, runTake }) {
+  /** @type {Set<(info: FailedTakeInfo) => void>} */
   const listeners = new Set();
   // The frozen formatting decision (take-context.js) of the held take.
+  /** @type {Formatting | null} */
   let heldFormatting = null;
   const failedTake = createFailedTake({
     onChange: (info) => {
@@ -75,12 +88,14 @@ function createFailedTakeRetry({ session, blocked, beforeRun, runTake }) {
 
   return {
     failedTake,
+    /** @param {Formatting} formatting */
     setFormatting: (formatting) => {
       heldFormatting = formatting;
     },
     retry,
     discard,
     info: () => failedTake.info(),
+    /** @param {(info: FailedTakeInfo) => void} listener */
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -59,14 +59,43 @@ const MIN_PAUSE_SEC = 0.2;
 // consonant is never mistaken for a click.
 const NOISE_FLANK_SEC = 0.1;
 
+/** @typedef {Float32Array | Int16Array} Samples */
+/** @typedef {[number, number]} Pair a [from, to) frame range */
+/**
+ * One run of the sliding window: quiet or loud, spanning [from, to), made of
+ * `windows` windows; `sec` is its sound measured in hops.
+ * @typedef {{quiet: boolean, from: number, to: number, windows: number, sec: number}} Run
+ */
+/**
+ * A run after absorbNoise: quiet runs carry `parts`, the truly quiet runs they
+ * are made of.
+ * @typedef {Run & {parts?: Pair[]}} MergedRun
+ */
+/** @typedef {{runs: MergedRun[], hop: number}} Merged */
+/**
+ * A pause: [from, to) plus, when it came from merged runs, its quiet `parts`.
+ * @typedef {Pair & {parts?: Pair[]}} PauseSpan
+ */
+/**
+ * Stretches `first`..`last` between pauses grouped into one piece.
+ * @typedef {{first: number, last: number, from: number, to: number, speech: number, squeezed: number}} Group
+ */
+
 // The buffer as alternating quiet and loud runs of the sliding window, in
 // order. A quiet run spans the windows it is made of; a loud run spans its
 // windows too, and `sec` is its sound measured in hops — what a click lights
 // is about one window plus the click, while a word lights its whole length.
+/**
+ * @param {Samples} samples
+ * @param {number} sampleRate
+ * @param {number} quietRms
+ * @returns {{runs: Run[], hop: number}}
+ */
 function scanRuns(samples, sampleRate, quietRms) {
   const win = Math.max(1, Math.round(WINDOW_SEC * sampleRate));
   const hop = Math.max(1, Math.round(HOP_SEC * sampleRate));
   const quietSum = quietRms * quietRms * win; // compare sums, not roots
+  /** @type {Run[]} */
   const runs = [];
   let sum = 0;
   for (let i = 0; i < Math.min(win, samples.length); i++) sum += samples[i] * samples[i];
@@ -82,7 +111,8 @@ function scanRuns(samples, sampleRate, quietRms) {
       last.to = start + win;
       last.windows++;
     } else {
-      runs.push({ quiet, from: start, to: start + win, windows: 1 });
+      // `sec` is filled in below, once the run is complete.
+      runs.push(/** @type {Run} */ ({ quiet, from: start, to: start + win, windows: 1 }));
     }
   }
   for (const r of runs) r.sec = (r.windows * hop) / sampleRate;
@@ -95,22 +125,33 @@ function scanRuns(samples, sampleRate, quietRms) {
 // quiet runs it is made of, so the sound it absorbed is never cut through or
 // squeezed away (see pauseCut, pauseDrops): what was taken for a click might
 // be a very short word, and only the decoder can tell.
+/**
+ * @param {Run[]} runs
+ * @param {number} sampleRate
+ * @param {number} minSoundSec
+ * @returns {MergedRun[]}
+ */
 function absorbNoise(runs, sampleRate, minSoundSec) {
+  /** @type {(r: Run) => MergedRun} */
   const withParts = (r) => (r.quiet ? { ...r, parts: [[r.from, r.to]] } : r);
   if (!(minSoundSec > 0)) return runs.map(withParts);
   const flank = NOISE_FLANK_SEC * sampleRate;
+  /** @type {(r: Run | undefined) => boolean} */
   const quietEnough = (r) => !r || (r.quiet && r.to - r.from >= flank);
+  /** @type {MergedRun[]} */
   const out = [];
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     const noise = !r.quiet && r.sec < minSoundSec && quietEnough(runs[i - 1]) && quietEnough(runs[i + 1]);
+    /** @type {MergedRun} */
     const run = noise ? { ...r, quiet: true, parts: [] } : withParts(r);
     const last = out.at(-1);
     if (last?.quiet && run.quiet) {
       last.to = run.to;
       last.windows += run.windows;
       last.sec += run.sec;
-      for (const p of run.parts) last.parts.push(p);
+      // Both are quiet, and every quiet run carries `parts` (withParts above).
+      for (const p of /** @type {Pair[]} */ (run.parts)) /** @type {Pair[]} */ (last.parts).push(p);
     } else {
       out.push(run);
     }
@@ -118,17 +159,32 @@ function absorbNoise(runs, sampleRate, minSoundSec) {
   return out;
 }
 
+/**
+ * @param {Samples} samples
+ * @param {number} sampleRate
+ * @param {{quietRms?: number, minSoundSec?: number}} [opts]
+ * @returns {Merged}
+ */
 function mergedRuns(samples, sampleRate, { quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
   const { runs, hop } = scanRuns(samples, sampleRate, quietRms);
   return { runs: absorbNoise(runs, sampleRate, minSoundSec), hop };
 }
 
+/**
+ * @param {MergedRun[]} merged
+ * @param {number} sampleRate
+ * @param {number} hop
+ * @param {number} [minPauseSec]
+ * @returns {PauseSpan[]}
+ */
 function pauseSpansFromMerged(merged, sampleRate, hop, minPauseSec = MIN_PAUSE_SEC) {
   const minSpan = minPauseSec * sampleRate - hop;
+  /** @type {PauseSpan[]} */
   const spans = [];
   for (let i = 1; i < merged.length - 1; i++) {
     const r = merged[i];
-    if (r.quiet && r.to - r.from >= minSpan) spans.push(Object.assign([r.from, r.to], { parts: r.parts }));
+    if (r.quiet && r.to - r.from >= minSpan)
+      spans.push(/** @type {PauseSpan} */ (Object.assign([r.from, r.to], { parts: r.parts })));
   }
   return spans;
 }
@@ -138,6 +194,12 @@ function pauseSpansFromMerged(merged, sampleRate, hop, minPauseSec = MIN_PAUSE_S
 // silence on each side). A quiet run touching the start or end of the buffer
 // separates nothing: not a pause. Each span also carries `parts`: its truly
 // quiet runs, more than one when it absorbed noise.
+/**
+ * @param {Samples} samples
+ * @param {number} sampleRate
+ * @param {{minPauseSec?: number, quietRms?: number, minSoundSec?: number}} [opts]
+ * @returns {PauseSpan[]}
+ */
 function pauseSpans(samples, sampleRate, { minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
   const { runs, hop } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
   return pauseSpansFromMerged(runs, sampleRate, hop, minPauseSec);
@@ -145,6 +207,10 @@ function pauseSpans(samples, sampleRate, { minPauseSec = MIN_PAUSE_SEC, quietRms
 
 // Where a pause is cut: the middle of its longest truly quiet part — the
 // middle of the pause itself unless it absorbed noise, and never inside that.
+/**
+ * @param {PauseSpan} span
+ * @returns {number}
+ */
 function pauseCut(span) {
   const parts = span.parts || [span];
   const [a, b] = parts.reduce((best, p) => (p[1] - p[0] > best[1] - best[0] ? p : best));
@@ -155,6 +221,11 @@ function pauseCut(span) {
 // middle of every quiet part longer than that, leaving keep/2 on either side
 // of it. Absorbed sound sits between parts, so it is never dropped. Shared by
 // the squeeze and by utteranceGroups' estimate of it.
+/**
+ * @param {PauseSpan} span
+ * @param {number} keep
+ * @returns {Pair[]}
+ */
 function pauseDrops(span, keep) {
   if (!Number.isFinite(keep)) return [];
   const half = Math.floor(keep / 2);
@@ -162,10 +233,19 @@ function pauseDrops(span, keep) {
 }
 
 // Cut points: the buffer's ends with every pause's cut between them.
+/**
+ * @param {PauseSpan[]} pauses
+ * @param {number} length
+ * @returns {number[]}
+ */
 function pauseEdges(pauses, length) {
   return [0, ...pauses.map(pauseCut), length];
 }
 
+/**
+ * @param {MergedRun[]} merged
+ * @returns {number}
+ */
 function soundSecondsFromMerged(merged) {
   let total = 0;
   for (const r of merged) {
@@ -177,12 +257,28 @@ function soundSecondsFromMerged(merged) {
 // Seconds of sound in the buffer — loud runs only, noise excluded the same
 // way pauseSpans excludes it. What chunked-decode.js weighs before sending a
 // piece to the decoder at all.
+/**
+ * @param {Samples} samples
+ * @param {number} sampleRate
+ * @param {{quietRms?: number, minSoundSec?: number}} [opts]
+ * @returns {number}
+ */
 function soundSeconds(samples, sampleRate, { quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
   const { runs } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
   return soundSecondsFromMerged(runs);
 }
 
 // Cut points inside one stretch [from, to) so no piece exceeds `max` samples.
+/**
+ * @param {Samples} samples
+ * @param {number} from
+ * @param {number} to
+ * @param {number} max
+ * @param {number} lookback
+ * @param {number} windowSamples
+ * @param {number} hopSamples
+ * @returns {number[]}
+ */
 function capCuts(samples, from, to, max, lookback, windowSamples, hopSamples) {
   const cuts = [];
   while (to - from > max) {
@@ -206,6 +302,12 @@ function capCuts(samples, from, to, max, lookback, windowSamples, hopSamples) {
 // fitCap checks the real squeeze afterwards). Returns the
 // groups in order, each spanning stretches `first`..`last`; the pause after a
 // group's `last` stretch stays a cut.
+/**
+ * @param {Samples} samples
+ * @param {PauseSpan[]} pauses
+ * @param {{minUtterance: number, max: number, keep: number}} opts
+ * @returns {Group[]}
+ */
 function utteranceGroups(samples, pauses, { minUtterance, max, keep }) {
   const edges = pauseEdges(pauses, samples.length);
   const groups = edges.slice(1).map((to, i) => {
@@ -216,7 +318,9 @@ function utteranceGroups(samples, pauses, { minUtterance, max, keep }) {
     const speechTo = i === pauses.length ? samples.length : pauses[i][0];
     return { first: i, last: i, from: edges[i], to, speech: Math.max(0, speechTo - speechFrom), squeezed: 0 };
   });
+  /** @type {(p: PauseSpan) => number} */
   const excess = (p) => pauseDrops(p, keep).reduce((n, [a, b]) => n + (b - a), 0);
+  /** @type {Set<Group>} */
   const done = new Set();
   for (;;) {
     let gi = -1;
@@ -354,6 +458,14 @@ function fitCap(
   return capCuts(samples, from, to, max, lookback, windowSamples, hopSamples);
 }
 
+/**
+ * squeezePauses over runs already scanned by mergedRuns.
+ * @param {Float32Array} samples
+ * @param {number} sampleRate
+ * @param {Merged} merged
+ * @param {{keepPauseSec: number, minPauseSec?: number}} opts
+ * @returns {Float32Array}
+ */
 function squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPauseSec = MIN_PAUSE_SEC }) {
   if (!Number.isFinite(keepPauseSec)) return samples;
   const keep = Math.round(keepPauseSec * sampleRate);

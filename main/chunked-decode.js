@@ -55,6 +55,20 @@ const {
   SAMPLE_RATE,
 } = require("./util/wav");
 
+/** @import { PauseSpan, Samples } from "./util/split-silence" */
+/** @typedef {{from: number, to: number, text: string}} SalvageChunk a committed live-preview chunk, in take frames */
+/**
+ * The dictation options planPieces passes on to util/split-silence.js.
+ * @typedef {{minSoundSec: number, minUtteranceSec: number, keepPauseSec: number, quietRms?: number}} PieceShape
+ */
+/**
+ * A caught error as the decode reads it: whatever the worker or route threw.
+ * @typedef {{message?: string, code?: string, exitCode?: number} | null | undefined} CaughtError
+ */
+/**
+ * @typedef {{text: string, partial: boolean, stale?: boolean, pieces: Piece[], chose?: "whole" | "pieces"}} ChunkedResult
+ */
+
 // Longest audio one worker decode may receive when the speech has no pause to
 // cut at. Pauses do the real work; this is the backstop — a cap alone, even at
 // 20 s, still loses words ("Why pauses, not just a shorter buffer" in
@@ -88,6 +102,10 @@ const MAX_CONSECUTIVE_FAILURES = 2;
 // The worker itself died or wedged — worth one more try on a fresh process.
 // Anything else is an error the worker replied with, and would just repeat.
 // Takes the caught error or a failed piece, which keeps that error's code.
+/**
+ * @param {CaughtError | Piece} failure
+ * @returns {boolean}
+ */
 function retryable(failure) {
   return failure?.code === "ENGINE_EXITED" || failure?.code === "ENGINE_TIMEOUT";
 }
@@ -103,6 +121,14 @@ function retryable(failure) {
 //
 // `floats(from, to)` is a range's samples as floats in [-1, 1], made when
 // that piece is decoded (see takeSamples).
+/**
+ * @param {Buffer} wav
+ * @param {number} maxSec
+ * @param {number | undefined} minPauseSec
+ * @param {SalvageChunk[]} salvageChunks
+ * @param {PieceShape} shape
+ * @returns {{ranges: [number, number, number][], floats: (from: number, to: number) => Float32Array, sampleRate: number, chunks: SalvageChunk[]}}
+ */
 function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
   if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE, chunks: [] };
@@ -122,6 +148,7 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
     }
   }
   const edges = [0, ...[...cuts].sort((a, b) => a - b), frames];
+  /** @type {[number, number, number][]} */
   const ranges = [];
   let group = 0;
   for (let i = 1; i < edges.length; i++) {
@@ -149,6 +176,14 @@ const SALVAGE_SNAP_SEC = 0.3;
 // sides. A chunk that lies inside one pause would shrink to nothing, so it
 // keeps its edges: it holds only silence, which is never decoded anyway.
 // Chunks are returned in order without overlaps (orderedChunks).
+/**
+ * @param {SalvageChunk[]} salvageChunks
+ * @param {Samples} samples
+ * @param {number} sampleRate
+ * @param {number} frames
+ * @param {{minPauseSec?: number, quietRms?: number, minSoundSec?: number}} opts
+ * @returns {SalvageChunk[]}
+ */
 function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, quietRms, minSoundSec }) {
   const chunks = orderedChunks(salvageChunks);
   if (!chunks.length) return chunks;
@@ -158,8 +193,10 @@ function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, q
     minSoundSec,
   });
   const reach = SALVAGE_SNAP_SEC * sampleRate;
+  /** @type {(edge: number) => number} */
   const snap = (edge) => {
     if (edge <= 0 || edge >= frames) return edge;
+    /** @type {PauseSpan | null} */
     let best = null;
     let bestDistance = Infinity;
     for (const span of pauses) {
@@ -171,12 +208,13 @@ function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, q
     }
     return best ? pauseCut(best) : edge;
   };
+  /** @type {SalvageChunk[]} */
   const out = [];
   for (const c of chunks) {
     let from = snap(c.from);
     let to = snap(c.to);
     if (to <= from) [from, to] = [c.from, c.to];
-    if (!out.length || from >= out.at(-1).to) out.push({ ...c, from, to });
+    if (!out.length || from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push({ ...c, from, to });
   }
   return out;
 }
@@ -193,6 +231,10 @@ const PCM16_SCALE = 32768;
 // floats, and so do the cuts (pinned by test/chunked-decode.test.js). A piece
 // becomes floats only when it is decoded. Anything else (more than one
 // channel, mixed down) keeps the float copy.
+/**
+ * @param {Buffer} wav
+ * @returns {{samples: Samples, sampleRate: number, quietRms: number, floats: (from: number, to: number) => Float32Array}}
+ */
 function takeSamples(wav) {
   const { pcm, channels, sampleRate } = wavPcm16(wav);
   if (channels === 1) {
@@ -223,6 +265,12 @@ const EMPTY_SPEECH_MAX_SEC = 2;
 // Up to EMPTY_RETRY_PAD_SEC a side, but never past maxSec in total: the
 // padded retry is a worker input like any other. Null when there is no room —
 // then the retry would be the same audio, and decode the same.
+/**
+ * @param {Float32Array} samples
+ * @param {number} maxSec
+ * @param {number} rate
+ * @returns {Buffer | null}
+ */
 function padded(samples, maxSec, rate) {
   const room = Math.floor((maxSec * rate - samples.length) / 2);
   const pad = Math.min(Math.round(EMPTY_RETRY_PAD_SEC * rate), room);
@@ -236,14 +284,20 @@ function emptySpeechError() {
 
 // A piece whose words are missing: failed, or unconfirmed (speech heard,
 // nothing decoded even padded).
+/** @type {(p: Piece) => boolean | undefined} */
 const isGap = (p) => !p.ok || p.unconfirmed;
 
 // Salvage chunks in recording order, without overlaps: an overlapping chunk
 // (only possible from out-of-order commits) is dropped rather than repeated.
+/**
+ * @param {SalvageChunk[]} salvageChunks
+ * @returns {SalvageChunk[]}
+ */
 function orderedChunks(salvageChunks) {
+  /** @type {SalvageChunk[]} */
   const out = [];
   for (const c of [...salvageChunks].sort((a, b) => a.from - b.from)) {
-    if (!out.length || c.from >= out.at(-1).to) out.push(c);
+    if (!out.length || c.from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push(c);
   }
   return out;
 }
@@ -253,9 +307,15 @@ function orderedChunks(salvageChunks) {
 // boundaries, so those pieces lie inside it — its words replace theirs,
 // nothing lost, nothing repeated. Filling an unconfirmed gap doesn't make the
 // result partial — those words are delivered; a failed piece still does.
+/**
+ * @param {Piece[]} pieces
+ * @param {SalvageChunk[]} salvageChunks
+ * @returns {(SalvageChunk | null)[]}
+ */
 function salvageOwners(pieces, salvageChunks) {
   if (!salvageChunks.length) return pieces.map(() => null);
   const chunks = orderedChunks(salvageChunks);
+  /** @type {(SalvageChunk | null)[]} */
   const owners = new Array(pieces.length);
   let ci = 0;
   for (let pi = 0; pi < pieces.length; pi++) {
@@ -269,6 +329,10 @@ function salvageOwners(pieces, salvageChunks) {
 
 // Words, for comparing two decodes of the same speech: whatever holds a
 // letter or a digit (a lone dash or ellipsis is not a word).
+/**
+ * @param {string | undefined} text
+ * @returns {number}
+ */
 function wordCount(text) {
   let n = 0;
   for (const w of String(text || "").split(/\s+/)) if (/[\p{L}\p{N}]/u.test(w)) n++;
@@ -294,6 +358,11 @@ const SHORTFALL_MIN_WORDS = 2;
 const SHORTFALL_WORDS_PER_SEC = 0.5;
 const SHORTFALL_MAX_WORDS_PER_SEC = 4.5;
 
+/**
+ * @param {string} chunkText
+ * @param {Piece[]} under
+ * @returns {boolean}
+ */
 function shortfall(chunkText, under) {
   if (under.some(isGap)) return false;
   const heard = wordCount(chunkText);
@@ -308,15 +377,22 @@ function shortfall(chunkText, under) {
 }
 
 // The texts to join, in recording order (see joinAll).
+/**
+ * @param {Piece[]} pieces
+ * @param {(SalvageChunk | null)[]} owners
+ * @returns {(string | undefined)[]}
+ */
 function assemble(pieces, owners) {
+  /** @type {Set<SalvageChunk>} */
   const standsIn = new Set();
+  /** @type {Map<SalvageChunk, Piece[]>} */
   const under = new Map();
   pieces.forEach((p, i) => {
     const c = owners[i];
     if (!c) return;
     if (isGap(p)) standsIn.add(c);
     if (!under.has(c)) under.set(c, []);
-    under.get(c).push(p);
+    /** @type {Piece[]} */ (under.get(c)).push(p); // set just above
   });
   for (const [c, list] of under) {
     if (!standsIn.has(c) && shortfall(c.text, list)) {
@@ -324,6 +400,7 @@ function assemble(pieces, owners) {
       for (const p of list) p.salvaged = true;
     }
   }
+  /** @type {(string | undefined)[]} */
   const parts = [];
   pieces.forEach((p, i) => {
     const c = owners[i];
@@ -395,7 +472,7 @@ function assemble(pieces, owners) {
  * @param {boolean} [deps.wholeTake] a take within the cap is also decoded
  *   whole, and that decode kept unless the pieces hold far more words (see
  *   wholeOrPieces). The final pass's; off for live-preview chunks.
- * @returns {Promise<{text: string, partial: boolean, stale?: boolean, pieces: object[], chose?: "whole" | "pieces"}>}
+ * @returns {Promise<ChunkedResult>}
  */
 async function transcribeChunked(wav, deps) {
   if (deps.wholeTake && wavDurationSec(wav) <= (deps.maxSec ?? MAX_DECODE_SECONDS)) return wholeOrPieces(wav, deps);
@@ -417,10 +494,18 @@ async function transcribeChunked(wav, deps) {
 // nothing). A take that is one piece anyway is decoded once. The whole
 // decode reports no decode time, so the transcribing bar's realtime estimate
 // keeps learning the piecewise decode it was calibrated on.
+/**
+ * @param {Buffer} wav
+ * @param {Parameters<typeof transcribeChunked>[1]} deps
+ * @returns {Promise<ChunkedResult>}
+ */
 async function wholeOrPieces(wav, deps) {
   const { prefixText = "", terms = [], stale = () => false, log } = deps;
+  /** @type {(r: ChunkedResult, chose: "whole" | "pieces") => ChunkedResult} */
   const withPrefix = (r, chose) => ({ ...r, text: joinAll([prefixText, r.text], { terms }), chose });
+  /** @type {ChunkedResult | null} */
   let pieces = null;
+  /** @type {unknown} */
   let piecesError = null;
   try {
     pieces = await transcribePieces(wav, { ...deps, prefixText: "" });
@@ -428,6 +513,7 @@ async function wholeOrPieces(wav, deps) {
     piecesError = err;
   }
   if (pieces && (pieces.stale || pieces.pieces.length < 2)) return withPrefix(pieces, "pieces");
+  /** @type {ChunkedResult | null} */
   let whole = null;
   try {
     whole = await transcribePieces(wav, {
@@ -439,20 +525,24 @@ async function wholeOrPieces(wav, deps) {
       onDecodeMs: undefined,
     });
   } catch (err) {
-    log?.warn("STT decode: the whole-take decode failed; keeping the pieces:", err?.message);
+    log?.warn(
+      "STT decode: the whole-take decode failed; keeping the pieces:",
+      /** @type {CaughtError} */ (err)?.message
+    );
   }
   if (stale()) return { text: "", partial: false, stale: true, pieces: pieces?.pieces || [] };
+  // `usable` is only true when `whole` is set: the casts below rely on it.
   const usable = !!whole && !whole.partial && !whole.stale && !!whole.text;
   if (!pieces) {
-    if (usable) return withPrefix(whole, "whole");
+    if (usable) return withPrefix(/** @type {ChunkedResult} */ (whole), "whole");
     // Nothing from either: the committed prefix, or the pieces' error.
     if (prefixText) return { text: prefixText, partial: true, pieces: [], chose: "pieces" };
     throw piecesError;
   }
   const sound = pieces.pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
-  const missing = usable ? wordCount(pieces.text) - wordCount(whole.text) : 0;
+  const missing = usable ? wordCount(pieces.text) - wordCount(/** @type {ChunkedResult} */ (whole).text) : 0;
   const useWhole = usable && !(missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC);
-  return useWhole ? withPrefix(whole, "whole") : withPrefix(pieces, "pieces");
+  return useWhole ? withPrefix(/** @type {ChunkedResult} */ (whole), "whole") : withPrefix(pieces, "pieces");
 }
 
 /**
@@ -493,11 +583,17 @@ async function transcribePieces(
   // Every producer in the app writes SAMPLE_RATE, but a piece is cut, squeezed
   // and re-encoded at the take's own rate, which the worker passes on too.
   const rate = plan.sampleRate;
+  /** @type {unknown} */
   let firstError = null;
   let consecutiveFailures = 0;
+  /** @type {number | null} */
   let lastFailedGroup = null; // the group the budget last counted
 
   // Decode `list` in order; false once the session went stale.
+  /**
+   * @param {Piece[]} list
+   * @returns {Promise<boolean>}
+   */
   async function decodePass(list) {
     consecutiveFailures = 0;
     lastFailedGroup = null;
@@ -587,19 +683,21 @@ async function transcribePieces(
           const toSec = (piece.toFrame / rate).toFixed(1);
           log?.warn(
             `STT decode: piece ${fromSec}-${toSec}s attempt ${piece.attempts} failed:`,
-            err?.message,
-            err?.code ? `(${err.code}${err.exitCode !== undefined ? `, exit code ${err.exitCode}` : ""})` : ""
+            /** @type {CaughtError} */ (err)?.message,
+            /** @type {CaughtError} */ (err)?.code
+              ? `(${/** @type {NonNullable<CaughtError>} */ (err).code}${/** @type {NonNullable<CaughtError>} */ (err).exitCode !== undefined ? `, exit code ${/** @type {NonNullable<CaughtError>} */ (err).exitCode}` : ""})`
+              : ""
           );
           // A timed-out worker is still stuck in the native decode: it must be
           // retired every time, or the retry — and on a last attempt, the next
           // piece or dictation — queues behind it. The host already retires it
           // on the timeout (host.js); this keeps the intent explicit here. An
           // exited one is already gone (the host re-forks on the next request).
-          if (err?.code === "ENGINE_TIMEOUT") restartStt();
-          if (tries < 2 && retryable(err)) continue;
-          piece.error = err?.message || String(err);
-          piece.code = err?.code;
-          piece.exitCode = err?.exitCode;
+          if (/** @type {CaughtError} */ (err)?.code === "ENGINE_TIMEOUT") restartStt();
+          if (tries < 2 && retryable(/** @type {CaughtError} */ (err))) continue;
+          piece.error = /** @type {CaughtError} */ (err)?.message || String(err);
+          piece.code = /** @type {CaughtError} */ (err)?.code;
+          piece.exitCode = /** @type {CaughtError} */ (err)?.exitCode;
           firstError = firstError || err;
           break;
         }
@@ -629,7 +727,7 @@ async function transcribePieces(
   if (missed.length) {
     log?.warn(`STT decode: ${missed.length} piece(s) missing after the first pass; trying them again`);
     for (const p of missed) {
-      for (const key of ["skipped", "error", "code", "exitCode"]) delete p[key];
+      for (const key of /** @type {const} */ (["skipped", "error", "code", "exitCode"])) delete p[key];
     }
     if (!(await decodePass(missed))) return STALE;
   }
@@ -686,7 +784,9 @@ const REMOTE_MIN_PIECE_SEC = 2;
  * @returns {Promise<{text: string, partial: false, stale?: true}>}
  */
 async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECONDS, stale = () => false }) {
+  /** @type {(piece: Buffer) => Promise<string>} */
   const send = async (piece) => ((await runTranscribe(piece)) || "").trim();
+  /** @type {ReturnType<typeof wavPcm16> | null} */
   let take = null;
   if (wavDurationSec(wav) > maxSec) {
     try {
@@ -707,7 +807,8 @@ async function transcribeRemote(wav, { runTranscribe, maxSec = REMOTE_MAX_SECOND
   // refuse as too short (failing the take the same way on every retry) or
   // hear a word in. It rides with the piece before instead: the cap is far
   // enough under the services' limits to take REMOTE_MIN_PIECE_SEC more.
-  if (cuts.length && take.frameCount - cuts.at(-1) < REMOTE_MIN_PIECE_SEC * take.sampleRate) cuts.pop();
+  if (cuts.length && take.frameCount - /** @type {number} */ (cuts.at(-1)) < REMOTE_MIN_PIECE_SEC * take.sampleRate)
+    cuts.pop();
   if (!cuts.length) return { text: await send(wav), partial: false };
   const edges = [0, ...cuts, take.frameCount];
   const texts = [];
