@@ -3290,6 +3290,60 @@ app.whenReady().then(async () => {
               savedJson().audio.maxRecordingSeconds === savedBefore,
             JSON.stringify({ refused, requests: requests.length })
           );
+          // A shared field saved elsewhere meanwhile (the correction window
+          // adding a word, twice in a row): each note joins the refusal
+          // instead of replacing it, Retry stays, and the line is the refusal
+          // alone again once the notes pass. The broadcasts don't count the
+          // refused value as saved.
+          {
+            const bare = "Could not save: Couldn't write the settings file (smoke)";
+            const note = "Dictionary updated with saved spellings.";
+            const addWord = (word) => {
+              const disk = settings.get();
+              settings.save({
+                ...disk,
+                cleanup: { ...disk.cleanup, dictionary: [...(disk.cleanup.dictionary || []), word] },
+              });
+            };
+            const clean = () => run(`import("./settings.js").then((m) => m.cleanSettings?.audio?.maxRecordingSeconds)`);
+            const inForm = (word) =>
+              run(`document.getElementById("cleanup-dictionary").value.includes(${JSON.stringify(word)})`);
+            addWord("refusalsmokeword");
+            const noted = await waitFor(
+              () => Promise.all([inForm("refusalsmokeword"), header()]).then(([merged, h]) => merged && h),
+              "a shared field saved elsewhere after a refusal never reached the form"
+            );
+            const cleanAfterFirst = await clean();
+            addWord("refusalsmoketwo");
+            const second = await waitFor(
+              () => Promise.all([inForm("refusalsmoketwo"), header()]).then(([merged, h]) => merged && h),
+              "a second word saved elsewhere after a refusal never reached the form"
+            );
+            // The note lasts four seconds: poll well past that.
+            const later = await waitFor(
+              () => header().then((h) => h.text === bare && h),
+              "the refusal never came back alone after the notes passed",
+              1500
+            );
+            const cleanMax = await clean();
+            check(
+              "changes saved elsewhere after a refusal keep the refusal and its Retry, and the refused value unsaved",
+              noted.err &&
+                noted.retry &&
+                noted.text === `${bare} ${note}` &&
+                second.err &&
+                second.retry &&
+                second.text === `${bare} ${note}` &&
+                later.err &&
+                later.retry &&
+                later.maxSeconds === refusedValue &&
+                cleanAfterFirst !== refusedValue &&
+                cleanMax !== refusedValue &&
+                requests.length === 1 &&
+                savedJson().audio.maxRecordingSeconds === savedBefore,
+              JSON.stringify({ noted, second, later, cleanAfterFirst, cleanMax, requests: requests.length })
+            );
+          }
           // A later change: the next request carries the refused value too.
           const idleValue = await change("idle-unload");
           await waitFor(() => Promise.resolve(requests.length >= 2), "a change after a refused save sent nothing");
