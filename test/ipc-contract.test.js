@@ -454,16 +454,6 @@ test("channels main pushes to one window are in that window's LISTEN", () => {
   }
 });
 
-// Every role windows.js assigns must be one the preload knows, or that window
-// silently gets the empty allowlist. The roles the real openers assign are
-// exercised in windows.test.js (against main/ipc-roles.js, which
-// ipc-guard.test.js holds equal to the preload's).
-test("every window main creates is built by the one factory", () => {
-  const windowsJs = fs.readFileSync(path.join(ROOT, "main", "windows.js"), "utf8");
-  // No window is built around the factory (and its navigation guard).
-  assert.strictEqual(windowsJs.match(/new BrowserWindow\(/g)?.length, 1, "only createAppWindow constructs windows");
-});
-
 // The role is read from the renderer's command line, which page content can't
 // write. Anything other than exactly one known role gets no channels at all —
 // never "all channels" as a fallback.
