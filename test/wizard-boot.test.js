@@ -7,6 +7,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { i18nClient } = require("./helpers/i18n-client");
@@ -88,11 +89,19 @@ async function loadWizard(invoke) {
   globalThis.i18n = i18nClient();
   globalThis.wireHotkeyCapture = () => {};
   globalThis.followSettingsChanges = () => () => {};
-  const url = pathToFileURL(path.join(__dirname, "..", "renderer", "wizard.js"));
-  url.searchParams.set("load", String(++loads));
-  const wizard = await import(url.href);
+  const wizard = await import(wizardModuleUrl(++loads));
   return { wizard, el: byId, main, radios, created };
 }
+
+// wizard.js as an ES module of its own each time: a data: URL is one without
+// a package.json to consult (renderer/ has none marking ES modules), its
+// relative imports pointed at the real files, and `load` makes it fresh.
+const RENDERER = path.join(__dirname, "..", "renderer");
+const WIZARD_SOURCE = fs
+  .readFileSync(path.join(RENDERER, "wizard.js"), "utf8")
+  .replace(/from "(\.\/[^"]+)"/g, (_, rel) => `from "${pathToFileURL(path.join(RENDERER, rel)).href}"`);
+/** @param {number} load */
+const wizardModuleUrl = (load) => `data:text/javascript,${encodeURIComponent(`${WIZARD_SOURCE}\n// load ${load}\n`)}`;
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const pending = () => new Promise(() => {});
