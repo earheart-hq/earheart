@@ -42,16 +42,10 @@ const port = process.parentPort;
 
 /** @import { Llama, LlamaModel, LlamaContext, LlamaChatSession } from "node-llama-cpp" */
 /** @typedef {typeof import("node-llama-cpp")} LlamaModule */
-// sherpa-onnx-node ships no typings: the slice of its API this file uses.
-/** @typedef {{ acceptWaveform(input: { sampleRate: number, samples: Float32Array }): void }} SherpaStream */
-/**
- * @typedef {{
- *   createStream(): SherpaStream,
- *   decode(stream: SherpaStream): void,
- *   getResult(stream: SherpaStream): { text?: string } | undefined,
- * }} SherpaRecognizer
- */
-/** @typedef {{ OfflineRecognizer: new (config: object) => SherpaRecognizer }} SherpaModule */
+// sherpa-onnx-node's API as declared in types/sherpa-onnx-node.d.ts.
+/** @typedef {import("sherpa-onnx-node").OfflineStream} SherpaStream */
+/** @typedef {import("sherpa-onnx-node").OfflineRecognizer} SherpaRecognizer */
+/** @typedef {typeof import("sherpa-onnx-node")} SherpaModule */
 // A model's `sherpa` map (registry.js): its files, relative to its directory.
 /** @typedef {{ encoder: string, decoder: string, joiner?: string, tokens: string, modelType?: string }} SherpaConfig */
 /** @typedef {{ numThreads: number, provider: string }} SttRuntime */
@@ -227,7 +221,7 @@ async function loadStt({ dir, sherpa, modelId }) {
   /** @type {SherpaModule} */
   let sherpaOnnx;
   try {
-    sherpaOnnx = /** @type {SherpaModule} */ (require("sherpa-onnx-node"));
+    sherpaOnnx = require("sherpa-onnx-node");
   } catch (err) {
     throw new Error(`sherpa-onnx-node not available: ${/** @type {Error} */ (err).message}`);
   }
@@ -466,7 +460,8 @@ function freshSession(mod) {
   if (!llamaSession) {
     llamaSession = new mod.LlamaChatSession({
       contextSequence: /** @type {LlamaContext} */ (llamaContext).getSequence(),
-      chatWrapper: cleanupChatWrapper(mod, llamaModel),
+      // loadCleanup has set the model before any session is made.
+      chatWrapper: cleanupChatWrapper(mod, /** @type {LlamaModel} */ (llamaModel)),
     });
   } else {
     llamaSession.resetChatHistory();
@@ -606,7 +601,8 @@ async function clean({ model, operationId, transcript, systemPrompt, sampling, o
     // Re-prompting with the same leading text re-uses the context's evaluated
     // state (llama.cpp skips the shared token prefix), which is what makes the
     // prefill-ahead of "prime-cleanup" pay off here.
-    const userTurn = cleanupUserTurn(systemPrompt, transcript);
+    // main always sends the resolved prompt (resolveCleanup in engines/index.js).
+    const userTurn = cleanupUserTurn(/** @type {string} */ (systemPrompt), transcript);
     assertCleanBudget(userTurn, transcript, systemPrompt, outputRatio);
     // Cleaned output tracks the input's length closely (punctuation in, fillers
     // out), so generated-chars / transcript-chars is an honest progress ratio.
