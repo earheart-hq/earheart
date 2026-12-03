@@ -183,7 +183,7 @@ interface IpcModelStatus {
   id: string;
   kind: string;
   label: string;
-  note: string;
+  note?: string;
   custom: boolean;
   installed: boolean;
   bytes: number | null;

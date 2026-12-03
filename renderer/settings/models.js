@@ -123,7 +123,9 @@ export function renderManage(kind) {
 
   const note = document.createElement("p");
   note.className = "hint";
-  note.textContent = info.note;
+  // A model without a note leaves the paragraph empty (textContent treats
+  // undefined as "").
+  note.textContent = /** @type {string} */ (info.note);
 
   const bar = document.createElement("div");
   bar.className = "dl-bar";

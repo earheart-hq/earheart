@@ -222,7 +222,7 @@ function syncCleanupNote() {
   $("cleanup-builtin-note").textContent = m
     ? m.installed
       ? i18n.t("wizard.modelNoteDownloaded", { note: m.note })
-      : m.note
+      : /** @type {string} */ (m.note) // undefined shows as ""
     : "";
 }
 // Bound after the select exists.

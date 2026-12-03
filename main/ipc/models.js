@@ -14,7 +14,7 @@ const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 /**
  * A model definition: a registry entry, or one in settings.customModels.
  *
- * @typedef {IpcCustomModels[number] & {kind: string, id: string}} ModelDef
+ * @typedef {import("../engines/registry").ModelDef} ModelDef
  */
 
 /**
@@ -51,7 +51,7 @@ function createModelsIpc(deps) {
 
   // One model's key in `downloads` and `busyModels` (the renderer's
   // modelDownloadKey uses the same shape).
-  /** @type {(kind: string, modelId: string) => string} */
+  /** @type {(kind: string, modelId: string | undefined) => string} */
   const modelKey = (kind, modelId) => `${kind}:${modelId}`;
 
   // In-flight model downloads, so the UI can cancel them and a removal can wait
@@ -61,7 +61,7 @@ function createModelsIpc(deps) {
   const downloads = new Map();
   /** @type {(modelId: string) => void} */
   let onCleanupDownloaded = () => {};
-  /** @type {(kind: string, modelId: string) => boolean} */
+  /** @type {(kind: string, modelId: string | undefined) => boolean} */
   const isDownloading = (kind, modelId) => downloads.has(modelKey(kind, modelId));
   // Models whose files are being deleted or replaced. A download for one of
   // these keys is refused until that finishes, so no new writer can start
@@ -396,7 +396,7 @@ function createModelsIpc(deps) {
           bytes:
             Array.isArray(m.files) &&
             m.files.length &&
-            m.files.every((/** @type {{bytes: number}} */ f) => Number.isFinite(f.bytes) && f.bytes > 0)
+            m.files.every((f) => Number.isFinite(f.bytes) && /** @type {number} */ (f.bytes) > 0)
               ? engines.registry.totalBytes(m)
               : null,
           ...(downloads.has(modelKey(kind, m.id))

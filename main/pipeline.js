@@ -206,6 +206,7 @@ function discard() {
 // `command` (a voice command's { onTranscript, onEnd }) makes this take a
 // command take; without it the take is an ordinary dictation. Returns the
 // session id, or false when nothing started.
+/** @param {import("./commands/session").CommandHandlers | null} [command] */
 function startRecording(command = null) {
   // Selection capture is asynchronous: a dictation may have started since
   // the command checked availability. Never replace a live take here (a retry
