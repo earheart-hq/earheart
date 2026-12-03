@@ -580,6 +580,22 @@ test("a settings file that can be neither read nor moved aside is never written 
   assert.strictEqual(readRaw(dir), "{ not json");
 });
 
+// The stamp written at first launch carries what sanitize made of a
+// hand-edited file, so it must not persist a 5 s timeout for 0 or a History
+// limit clamped below the user's.
+test("stamping a hand-edited unversioned file keeps timeout 0 as the default and the History limit", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, fs.readFileSync(path.join(__dirname, "fixtures", "settings", "v0.43.0-hand-edited.json"), "utf8"));
+  const { settings } = await loadSettings(t, dir);
+  const disk = readFile(dir);
+  assert.strictEqual(disk.schemaVersion, SCHEMA_VERSION);
+  for (const cfg of [settings.get(), disk]) {
+    assert.strictEqual(cfg.stt.timeoutMs, 120000);
+    assert.strictEqual(cfg.cleanup.timeoutMs, 120000);
+    assert.strictEqual(cfg.history.limit, 50000);
+  }
+});
+
 // M3: an older file is migrated once and written back at the current schema
 // version; from then on a deliberate value that happens to equal an old
 // default (60 s cleanup timeout) is the user's, not a leftover to lift.

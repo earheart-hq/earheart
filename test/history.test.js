@@ -105,6 +105,27 @@ test("history copies a file with bad rows aside once, not on every launch", asyn
   assert.strictEqual(fs.readdirSync(dir).filter((name) => name.startsWith("history.json.corrupt-")).length, 1);
 });
 
+// A History limit set by hand above 10000 (no release capped it) must not be
+// clamped by the settings schema and then trim History on the next take.
+test("a hand-edited History limit above 10000 keeps every entry through an add", async (t) => {
+  const { sanitize } = require("../main/settings-schema");
+  const { DEFAULTS, deepMerge } = require("../main/settings");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const at = "2026-09-10T00:00:00.000Z";
+  const old = Array.from({ length: 12000 }, (_, i) => ({ text: `entry ${i}`, at }));
+  fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify(old));
+  const cfg = sanitize(deepMerge(DEFAULTS, { history: { enabled: true, limit: 50000 } }), DEFAULTS).history;
+  const history = loadHistory(dir);
+
+  history.add({ text: "new" }, cfg);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, "history.json"), "utf8"));
+  assert.strictEqual(saved.length, 12001);
+  assert.strictEqual(saved.at(-1).text, "entry 11999");
+});
+
 test("history.list() hands out a copy, so a caller can't reorder History", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
