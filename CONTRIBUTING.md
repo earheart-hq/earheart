@@ -131,8 +131,8 @@ npm run test:coverage          # unit tests plus a coverage table for main/ and 
 ```
 
 The code stays plain JavaScript: `tsconfig.json` sets `checkJs`, so JSDoc
-annotations are what `tsc` checks. It covers all of `main/` and `preload.js`
-(non-strict), plus the shared renderer modules main requires;
+annotations are what `tsc` checks, in `strict` mode. It covers all of `main/`
+and `preload.js`, plus the shared renderer modules main requires;
 `main/renderer-globals.d.ts` names the window globals those test for.
 `tsconfig.renderer.json` checks all of `renderer/` against the DOM library,
 with the shared declarations in `renderer/types/`: the preload bridge's
@@ -140,7 +140,12 @@ channels per window (`bridge.d.ts`, held equal to `preload.js` by a test), the
 classic-script globals the pages share (`globals.d.ts`), and each page's
 element ids by tag (`page-ids.d.ts`, generated: after changing an id in a
 page's HTML, run `node scripts/gen-page-ids.js`). `npm run typecheck` runs both
-configs. Biome's
+configs. Under `strict`, give every parameter its real type; keep `any` for
+values that really are arbitrary (parsed JSON before validation, a payload not
+yet checked). Where tsc can't see that a value is set, cast it, e.g.
+`/** @type {BrowserWindow} */ (win)`. Where null can actually reach the code,
+handle it rather than cast it away. `@ts-ignore` and `@ts-expect-error` aren't
+used. Biome's
 formatter is off until one dedicated reformat commit, and each rule switched off
 in `biome.jsonc` is debt to pay down, not a style choice. `.editorconfig` sets
 the basics (2-space indent, LF, final newline). Coverage has no threshold. CI
