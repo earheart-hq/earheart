@@ -615,8 +615,8 @@ $("history-clear").addEventListener("click", async () => {
   status.textContent = "";
   status.hidden = res?.ok !== false;
   // Shown only for ok: false, which carries the error code.
-  if (!status.hidden) status.textContent = historyClearError(/** @type {string} */ (res.error));
-  else if (res?.audioError) {
+  if (res.ok === false) status.textContent = historyClearError(res.error);
+  else if (res.audioError) {
     status.hidden = false;
     status.textContent = i18n.t("rt.clearedTheTranscriptionsButSome", { audioError: res.audioError });
   }

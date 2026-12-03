@@ -228,14 +228,15 @@ interface IpcRecordingsStatus {
   lastError: { code: string; at: string } | null;
 }
 
-/** A History change result (main/history.js remove/clear). */
-interface IpcHistoryChange {
-  ok: boolean;
-  removed?: boolean;
-  error?: string;
-  /** The kept recording could not be deleted. */
-  audioError?: string;
-}
+/** A History change result (main/history.js remove/clear). A failure always
+ * carries its error code. */
+type IpcHistoryChange =
+  | (IpcOk & {
+      removed?: boolean;
+      /** The kept recording could not be deleted. */
+      audioError?: string;
+    })
+  | IpcFailure;
 
 /** main/recordings.js createRetranscriber run(). */
 interface IpcRetranscribeResult {

@@ -325,7 +325,7 @@ function setRetry(id, retry) {
 // An id that isn't in History returns { ok: true, removed: false }.
 /**
  * @param {string} id
- * @returns {{ok: boolean, removed?: boolean, error?: string}}
+ * @returns {IpcHistoryChange}
  */
 function remove(id) {
   const items = load();
@@ -350,7 +350,7 @@ function remove(id) {
 // the list, and any pending write of it, stay as they were, for a retry.
 // Returns { ok: true } or { ok: false, error } — error is the short code
 // (EBUSY, EPERM, …): the full message carries the path to the user's home.
-/** @returns {{ok: boolean, error?: string}} */
+/** @returns {IpcHistoryChange} */
 function clear() {
   try {
     fs.unlinkSync(historyPath());
