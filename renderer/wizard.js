@@ -806,6 +806,9 @@ async function bootWizard() {
   showForPlatform(document, { platform, wayland: data.wayland });
   cleanupStyles = data.cleanupStyles || [];
   baseline = sharedBaseline(current);
+  // What the steps' handlers read is set. The rest of this function runs
+  // before any of them can (nothing below awaits).
+  setLoaded(true);
 
   hotkeyInput.value = displayHotkey(current.hotkey);
   $("cleanup-enabled").checked = current.cleanup.enabled;
@@ -829,7 +832,6 @@ async function bootWizard() {
   for (const n of neededModels()) transfer(n.kind, n.modelId);
 
   if (platform === "darwin") $("demo-mod").textContent = "⌘";
-  setLoaded(true);
   showStep(0);
   settingsChangesReady();
 }
