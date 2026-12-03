@@ -33,7 +33,10 @@ function rootTokens(source, file) {
 const htmlIds = new Set([...html.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
 
 test("every id overlay.js references exists in overlay.html", () => {
-  const referenced = new Set([...js.matchAll(/getElementById\(\s*"([a-z0-9-]+)"\s*\)/g)].map((m) => m[1]));
+  // Lookups go through the page's typed `$` helper (or getElementById).
+  const referenced = new Set(
+    [...js.matchAll(/(?:\$|getElementById)\(\s*"([a-z0-9-]+)"\s*\)/g)].map((m) => m[1]),
+  );
   // The scan going silently empty must fail too: overlay.js binds ~23 ids.
   assert.ok(referenced.size > 20, `expected >20 referenced ids, got ${referenced.size}`);
 
