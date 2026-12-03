@@ -240,8 +240,7 @@ const matchesAll = (/** @type {string} */ haystack, /** @type {string[]} */ word
 function groupRows(group) {
   return [.../** @type {NodeListOf<HTMLElement>} */ (group.querySelectorAll(ROW_SELECTOR))].filter(
     // A row found inside `group` has a parent.
-    // biome-ignore format: no parentheses around the negated call, as before the cast
-    (row) => !/** @type {HTMLElement} */ (row.parentElement).closest(ROW_SELECTOR)
+    (row) => !(/** @type {HTMLElement} */ (row.parentElement).closest(ROW_SELECTOR))
   );
 }
 
@@ -1166,8 +1165,12 @@ let pendingSaveSnapshot = null;
 /** @param {Element} el */
 function unchangedSinceSave(el) {
   if (!pendingSaveSnapshot) return true;
-  // biome-ignore format: one line, as before the casts
-  return JSON.stringify({ value: /** @type {HTMLInputElement} */ (el).value, checked: /** @type {HTMLInputElement} */ (el).checked }) === JSON.stringify(pendingSaveSnapshot.get(/** @type {HTMLInputElement} */ (el)));
+  return (
+    JSON.stringify({
+      value: /** @type {HTMLInputElement} */ (el).value,
+      checked: /** @type {HTMLInputElement} */ (el).checked,
+    }) === JSON.stringify(pendingSaveSnapshot.get(/** @type {HTMLInputElement} */ (el)))
+  );
 }
 
 /** @param {SettingsChange} change */
@@ -1227,8 +1230,11 @@ function applySettingsChange({ previous, current: saved }) {
     // clash, instead of silently dropping either side.
     try {
       current.snippets = SnippetsLib.mergeSnippets(baseline.snippets, snippetsList(), saved.snippets);
-      // biome-ignore format: one line, as before the cast
-      baseline.snippets = /** @type {Snippet[]} */ (saved.snippets).map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
+      baseline.snippets = /** @type {Snippet[]} */ (saved.snippets).map((r) => ({
+        id: r.id,
+        triggers: [...r.triggers],
+        content: r.content,
+      }));
       renderSnippets();
       flipped.push(i18n.t("rt.snippetsUpdatedElsewhere"));
     } catch {

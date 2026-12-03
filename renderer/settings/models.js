@@ -330,8 +330,10 @@ async function removeModel(kind, modelId) {
 /** @param {string} modelId */
 async function removeCustomModel(modelId) {
   // Only a row renderManage drew calls this, and it draws none before models:status loads.
-  // biome-ignore format: one line, as before the casts
-  const info = [.../** @type {ModelStatusReply} */ (modelStatus).stt, .../** @type {ModelStatusReply} */ (modelStatus).cleanup].find((m) => m.id === modelId);
+  const info = [
+    .../** @type {ModelStatusReply} */ (modelStatus).stt,
+    .../** @type {ModelStatusReply} */ (modelStatus).cleanup,
+  ].find((m) => m.id === modelId);
   const label = info ? info.label : modelId;
   // An installed custom model loses its download too; say so, like the
   // curated models' confirm does.
