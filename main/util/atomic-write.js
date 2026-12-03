@@ -9,18 +9,30 @@
 // usage, the RTF estimate, retained audio and the ducking marker all write
 // through here.
 //
+// On Windows the rename fails with EPERM, EBUSY or EACCES while another
+// process (an antivirus scan, the search indexer, a sync client, an editor)
+// holds the destination open; that usually passes in a moment, so the rename
+// alone is retried there with a short bounded backoff (util/retry-sync.js).
+//
 // `fs` is looked up per call (and can be injected), so a caller's own fs —
 // or a test that stubs one function — is used for every step.
 
 const nodeFs = require("node:fs");
 const path = require("node:path");
+const { retrySync, sleepSync } = require("./retry-sync");
+
+const WINDOWS_RENAME_REFUSALS = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 /**
  * @param {string} file
  * @param {string | Buffer} data
- * @param {{ fs?: typeof import("node:fs"), mode?: number }} [opts]
+ * @param {{ fs?: typeof import("node:fs"), mode?: number, platform?: string, sleep?: (ms: number) => void }} [opts]
  */
-function writeFileAtomic(file, data, { fs = nodeFs, mode = 0o600 } = {}) {
+function writeFileAtomic(
+  file,
+  data,
+  { fs = nodeFs, mode = 0o600, platform = process.platform, sleep = sleepSync } = {}
+) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     // A temp file left by a crashed process with this pid would keep its old
@@ -28,7 +40,9 @@ function writeFileAtomic(file, data, { fs = nodeFs, mode = 0o600 } = {}) {
     fs.rmSync(tmp, { force: true });
     fs.writeFileSync(tmp, data, { mode });
     flush(fs, tmp, "r+");
-    fs.renameSync(tmp, file);
+    const rename = () => fs.renameSync(tmp, file);
+    if (platform === "win32") retrySync(rename, { codes: WINDOWS_RENAME_REFUSALS, sleep });
+    else rename();
   } catch (err) {
     try {
       fs.unlinkSync(tmp);
@@ -39,7 +53,7 @@ function writeFileAtomic(file, data, { fs = nodeFs, mode = 0o600 } = {}) {
   }
   // Best effort: Windows can't open a directory to flush it (NTFS journals
   // the rename itself), and the new file is already in place either way.
-  if (process.platform !== "win32") {
+  if (platform !== "win32") {
     try {
       flush(fs, path.dirname(file), "r");
     } catch {
