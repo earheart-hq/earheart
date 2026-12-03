@@ -112,6 +112,9 @@ interface IpcCommitRequest {
   clearKeys?: string[];
 }
 
+/** The wizard's save: it shows no API key, so it can't name keys to clear. */
+type IpcWizardCommitRequest = Omit<IpcCommitRequest, "clearKeys"> & { clearKeys?: never };
+
 /** What a form save answers. */
 interface IpcCommitResponse {
   settings: IpcSettings;
@@ -344,7 +347,7 @@ interface IpcInvokeContract {
   "settings:get": { reply: IpcSettingsSnapshot };
   "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "wizard:open": IpcNone;
-  "wizard:complete": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
+  "wizard:complete": { payload: IpcWizardCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } | IpcFailure };
   "permissions:accessibility-check": { reply: IpcPastePermissions };
   "permissions:accessibility-fix": { reply: IpcPastePermissions };

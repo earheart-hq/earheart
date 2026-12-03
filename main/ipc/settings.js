@@ -10,7 +10,8 @@ const isPlainObject = (value) => value !== null && typeof value === "object" && 
 // A form save (Settings window or wizard) sends `{ settings, baseline,
 // clearKeys }`: the settings it spread from the snapshot it opened with, the
 // values of the shared fields below as it last saw them from main, and the
-// sections whose saved API key the user chose to remove.
+// sections whose saved API key the user chose to remove (Settings only: the
+// wizard never shows a key, so commitSettings ignores it there).
 function parseCommitRequest(request) {
   if (!isPlainObject(request) || !isPlainObject(request.settings)) {
     throw new Error("invalid settings request");
@@ -327,7 +328,11 @@ function registerSettingsIpc(deps, hooks) {
   // (withMainOwned), then hotkeys are applied before persisting so a rejected
   // shortcut never reaches disk.
   const commitSettings = (request, { wizard = false } = {}) => {
-    const { next, baseline, clearKeys } = parseCommitRequest(request);
+    const parsed = parseCommitRequest(request);
+    const { next, baseline } = parsed;
+    // The wizard manages no API key, so it can't remove one (ipc-payloads.js
+    // also refuses a wizard:complete that names any).
+    const clearKeys = wizard ? [] : parsed.clearKeys;
     const previous = settings.get();
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.

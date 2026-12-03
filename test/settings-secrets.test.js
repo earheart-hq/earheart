@@ -786,6 +786,45 @@ test("a form save leaves an undecryptable stored key on disk", async (t) => {
   assert.strictEqual(readFile(dir).hotkey, "Other");
 });
 
+// The wizard shows no API keys and has no way to remove one, so its save
+// can't name keys to clear; only Settings removes a key it couldn't decrypt.
+test("the wizard's save can't remove a saved key; Settings' can", async (t) => {
+  const dir = makeDir(t);
+  const blob = ciphertextOf("sk-locked");
+  writeFile(dir, {
+    stt: { engine: "remote", apiKey: "", apiKeyEncrypted: blob },
+    cleanup: { engine: "remote", apiKey: "", apiKeyEncrypted: blob },
+  });
+  const { handlers } = await loadIpc(t, dir, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+  const { settings: form } = handlers["settings:get"]();
+
+  let refused;
+  try {
+    refused = await handlers["wizard:complete"](
+      {},
+      { settings: { ...form, hotkey: "F9" }, baseline: {}, clearKeys: ["stt", "cleanup"] }
+    );
+  } catch (err) {
+    refused = err;
+  }
+  assert.ok(!refused?.settings, "a wizard save naming keys to clear is refused");
+  assert.strictEqual(readFile(dir).stt.apiKeyEncrypted, blob);
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+
+  const wizard = await handlers["wizard:complete"]({}, { settings: { ...form, hotkey: "F9" }, baseline: {} });
+  assert.ok(wizard.settings);
+  assert.strictEqual(readFile(dir).stt.apiKeyEncrypted, blob);
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+
+  const cleared = await handlers["settings:save"](
+    {},
+    { settings: { ...form, hotkey: "F9" }, baseline: {}, clearKeys: ["stt"] }
+  );
+  assert.ok(cleared.settings);
+  assert.ok(!("apiKeyEncrypted" in readFile(dir).stt), "Settings still removes a key the user cleared");
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+});
+
 // Retained audio (#343) is fail closed: "keep recordings" can only be saved
 // on where the same OS-backed storage that protects API keys is available.
 test("keeping recordings can't be turned on without secure storage", async (t) => {
