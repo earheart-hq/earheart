@@ -53,6 +53,16 @@ const LATE_COPY_HOLD_MS = 2000;
  * @typedef {{ok: boolean, text?: string, reason?: string, message?: string}} CaptureResult
  */
 
+/**
+ * deliver.snapshotClipboard's result: the clipboard's data by MIME type.
+ *
+ * @typedef {Record<string, Blob>} ClipboardSnapshot
+ */
+
+/** @typedef {import("./platform").ExecError} ExecError
+ */
+
+/** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const TERMINAL_MESSAGE =
@@ -63,13 +73,13 @@ const UNKNOWN_WINDOW_MESSAGE =
 /**
  * @param {object} deps
  * @param {{readText(): Promise<string>, writeText(t: string): Promise<void>, clear(): void}} deps.clipboard
- * @param {() => Promise<object|null>} deps.snapshot   deliver.snapshotClipboard
- * @param {(snap: object) => Promise<void>} deps.restore deliver.restoreSnapshot
+ * @param {() => Promise<ClipboardSnapshot|null>} deps.snapshot   deliver.snapshotClipboard
+ * @param {(snap: ClipboardSnapshot) => Promise<void>} deps.restore deliver.restoreSnapshot
  * @param {ReturnType<typeof import("./platform").createPlatform>} deps.platform
  * @param {number} [deps.copyTimeoutMs]
  * @param {number} [deps.lateCopyMs] how long a copy that missed copyTimeoutMs is still undone (0: not at all)
  * @param {number} [deps.lateCopyHoldMs] how long the next capture waits after such a miss (at least lateCopyMs)
- * @param {() => {x: number, y: number}} [deps.cursorPoint] the pointer's position (screen.getCursorScreenPoint):
+ * @param {(() => {x: number, y: number}) | null} [deps.cursorPoint] the pointer's position (screen.getCursorScreenPoint):
  *   once it moves, the user is active and a clipboard change is theirs
  * @param {number} [deps.modifierWaitMs] how long to wait for the hotkey's modifiers to come up
  * @param {(text: string) => Promise<void>|void} [deps.forgetPrimary] deliver.forgetOwnPrimary: keep the marker out of PRIMARY
@@ -100,6 +110,7 @@ function createSelectionCapture({
   // a restarted command never snapshots the preceding capture's sentinel and
   // never reads its late copy as its own selection. Recording is independent
   // of this queue and still starts immediately.
+  /** @param {AbortSignal} [signal] */
   function capture(signal) {
     /** @type {{done: Promise<unknown>}} */
     const loan = { done: Promise.resolve() };
@@ -122,6 +133,10 @@ function createSelectionCapture({
   // Put the user's clipboard back, but only if it still holds one of our own
   // values. Never throws: a failed restore must not hide the capture result.
   // → whether it put the snapshot back.
+  /**
+   * @param {ClipboardSnapshot | null | undefined} snap
+   * @param {string[]} ours
+   */
   async function restoreIfOurs(snap, ours) {
     try {
       const current = await clipboard.readText();
@@ -149,6 +164,7 @@ function createSelectionCapture({
   // since the user is then busy elsewhere. A user who copies by keyboard
   // alone within that half second still loses that copy; a slow app's copy
   // arriving after it, or after the pointer moved, replaces the clipboard.
+  /** @param {ClipboardSnapshot | null | undefined} snap */
   async function watchLateCopy(snap) {
     const self = { stopped: false };
     watch = self;
@@ -213,17 +229,19 @@ function createSelectionCapture({
     if (primary !== null && primary.trim() !== "") return checked(primary);
 
     const support = platform.captureSupport();
-    if (!support.ok) return fail("unavailable", support.reason);
+    // A refusal always says why (platform.js captureSupport).
+    if (!support.ok) return fail("unavailable", /** @type {string} */ (support.reason));
 
     // Never type a copy chord where the copy guard sees a terminal, or can't
     // tell. `target` goes to sendCopy, which checks the same window still has
     // the keyboard right before it types.
+    /** @type {import("./platform").CopyTarget | undefined} */
     let target;
     if (platform.copyTarget) {
       try {
         target = await platform.copyTarget(signal);
       } catch (err) {
-        if (signal?.aborted || err.aborted) return fail("cancelled", "Cancelled");
+        if (signal?.aborted || /** @type {ExecError} */ (err).aborted) return fail("cancelled", "Cancelled");
         target = { ok: false, reason: "unknown" };
       }
       if (signal?.aborted) return fail("cancelled", "Cancelled");
@@ -264,12 +282,12 @@ function createSelectionCapture({
         copySent = true;
         await platform.sendCopy(signal, target);
       } catch (err) {
-        if (signal?.aborted || err.aborted) return fail("cancelled", "Cancelled");
+        if (signal?.aborted || /** @type {ExecError} */ (err).aborted) return fail("cancelled", "Cancelled");
         // The send held the keystroke back: nothing was typed.
-        if (err.notSent) {
+        if (/** @type {ExecError} */ (err).notSent) {
           copySent = false;
-          if (err.notSent === "terminal") return fail("terminal", TERMINAL_MESSAGE);
-          if (err.notSent === "focus-moved") {
+          if (/** @type {ExecError} */ (err).notSent === "terminal") return fail("terminal", TERMINAL_MESSAGE);
+          if (/** @type {ExecError} */ (err).notSent === "focus-moved") {
             return fail(
               "unavailable",
               "The window with the keyboard changed before Copy was sent, so Earheart didn't send it"
@@ -277,7 +295,8 @@ function createSelectionCapture({
           }
           return fail("unavailable", UNKNOWN_WINDOW_MESSAGE);
         }
-        if (err.killed) return fail("timeout", "The app didn't answer the copy in time");
+        if (/** @type {ExecError} */ (err).killed) return fail("timeout", "The app didn't answer the copy in time");
+
         return fail("unavailable", "Couldn't copy the selection from this app");
       }
       const deadline = Date.now() + copyTimeoutMs;

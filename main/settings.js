@@ -29,7 +29,11 @@ function loadElectron() {
   try {
     return require("electron");
   } catch (err) {
-    if (err?.code !== "MODULE_NOT_FOUND" || !/'electron'/.test(err.message)) throw err;
+    if (
+      /** @type {NodeJS.ErrnoException} */ (err)?.code !== "MODULE_NOT_FOUND" ||
+      !/'electron'/.test(/** @type {NodeJS.ErrnoException} */ (err).message)
+    )
+      throw err;
     return {};
   }
 }
@@ -199,7 +203,8 @@ const DEFAULTS = {
     style: DEFAULT_STYLE,
     // Raw sampling values for the "custom" style. Seeded with the default
     // style's profile so Custom values shows sensible starting numbers.
-    custom: { ...styleById(DEFAULT_STYLE).sampling },
+    // DEFAULT_STYLE is one of STYLES.
+    custom: { .../** @type {NonNullable<ReturnType<typeof styleById>>} */ (styleById(DEFAULT_STYLE)).sampling },
     // A whole request, not a silence window: a full-length dictation's cleaned
     // output (~2,000 tokens at the 600 s default) has to stream back inside it.
     timeoutMs: 120000,
@@ -326,7 +331,9 @@ const DEFAULTS = {
   customModels: [],
 };
 
+/** @type {IpcSettings | null} */
 let cached = null;
+/** @type {string | null} */
 let filePath = null;
 
 function settingsPath() {
@@ -342,14 +349,20 @@ const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 // A deep copy of plain JSON-shaped data (what settings.json holds), so no two
 // holders ever share a nested object: callers can edit what they are handed
 // without touching the cache or DEFAULTS.
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
 function clone(value) {
-  if (Array.isArray(value)) return value.map(clone);
+  if (Array.isArray(value)) return /** @type {T} */ (value.map(clone));
   if (value === null || typeof value !== "object") return value;
+  /** @type {Record<string, unknown>} */
   const out = {};
   for (const key of Object.keys(value)) {
-    if (!UNSAFE_KEYS.has(key)) out[key] = clone(value[key]);
+    if (!UNSAFE_KEYS.has(key)) out[key] = clone(/** @type {Record<string, unknown>} */ (value)[key]);
   }
-  return out;
+  return /** @type {T} */ (out);
 }
 
 // Merge `override` onto `base`, returning a fresh object that shares nothing
@@ -358,17 +371,30 @@ function clone(value) {
 // belongs, falls back to the default. That check is by type alone, so an empty
 // string still replaces a non-empty default (see #191). Arrays are replaced
 // wholesale, never merged element by element.
+// The result has `base`'s shape: override only replaces a value of the same
+// type (arrays by arrays), plus any keys of its own.
+/**
+ * @template T
+ * @param {T} base
+ * @param {unknown} override
+ * @returns {T}
+ */
 function deepMerge(base, override) {
   if (override === null || override === undefined) return clone(base);
-  if (Array.isArray(base)) return clone(Array.isArray(override) ? override : base);
+  if (Array.isArray(base)) return clone(/** @type {T} */ (Array.isArray(override) ? override : base));
   if (base === null || typeof base !== "object") {
-    return clone(typeof override === typeof base ? override : base);
+    return clone(/** @type {T} */ (typeof override === typeof base ? override : base));
   }
   if (Array.isArray(override) || typeof override !== "object") return clone(base);
   const out = clone(base);
   for (const key of Object.keys(override)) {
     if (UNSAFE_KEYS.has(key)) continue;
-    out[key] = Object.hasOwn(base, key) ? deepMerge(base[key], override[key]) : clone(override[key]);
+    /** @type {Record<string, unknown>} */ (out)[key] = Object.hasOwn(base, key)
+      ? deepMerge(
+          /** @type {Record<string, unknown>} */ (base)[key],
+          /** @type {Record<string, unknown>} */ (override)[key]
+        )
+      : clone(/** @type {Record<string, unknown>} */ (override)[key]);
   }
   return out;
 }
@@ -387,6 +413,7 @@ const PREVIOUS_DEFAULT_PROMPTS = new Set([
   "1a439fcf98ed8f88fa25fa8d48751ff6a1206e716072d0e832dd7a239208fa69", // 2026-08-04 (coding agent) to v0.43
 ]);
 
+/** @param {string} text */
 function promptFingerprint(text) {
   return crypto
     .createHash("sha256")
@@ -399,19 +426,27 @@ function promptFingerprint(text) {
 // otherwise { id, kind } — "previous-default" (an untouched earlier default:
 // ask to switch) or "custom" (their own edits: show what changed). `id` names
 // the current default, so the next default change offers again by itself.
+/**
+ * @param {IpcSettings | null | undefined} cfg
+ * @returns {{id: string, kind: "previous-default" | "custom"} | null}
+ */
 function cleanupPromptOffer(cfg) {
   const stored = cfg?.cleanup?.systemPrompt;
   if (typeof stored !== "string") return null;
   const current = promptFingerprint(DEFAULT_CLEANUP_PROMPT);
   const id = current.slice(0, 16);
   const mine = promptFingerprint(stored);
-  if (mine === current || cfg.cleanup.promptOfferDecided === id) return null;
+  // A string prompt above means cfg.cleanup is there.
+  if (mine === current || /** @type {IpcSettings} */ (cfg).cleanup.promptOfferDecided === id) return null;
   return { id, kind: PREVIOUS_DEFAULT_PROMPTS.has(mine) ? "previous-default" : "custom" };
 }
 
 // Every migration (main/settings-schema.js), as for a file with no schema
 // version: what load() does to a file written before versions existed. Kept
 // for callers and tests that hold a pre-version object.
+/**
+ * @param {import("./settings-schema").StoredSettings | null | undefined} stored
+ */
 function migrateLegacy(stored) {
   if (!stored) return stored;
   return schema.runMigrations(stored, 0, { defaultPrompt: DEFAULT_CLEANUP_PROMPT }).settings;
@@ -422,6 +457,10 @@ function migrateLegacy(stored) {
 // types back to the default, lists normalized. Used by load and by every
 // save, so a hand-edited file, another version's file and a renderer payload
 // are held to the same rules. Logs what it changed, never a key.
+/**
+ * @param {IpcSettings} merged
+ * @returns {IpcSettings}
+ */
 function normalize(merged) {
   return schema.sanitize(merged, DEFAULTS, { onInvalid: (_field, message) => logger.warn(message) });
 }
@@ -438,23 +477,31 @@ function appReady() {
 // instead of encrypting. All settled by init(), which decrypts the keys once:
 // Electron's safeStorage is async-only from Electron 46, and get()/save()
 // stay synchronous for their many callers.
+/** @type {Record<string, string>} section → its stored ciphertext */
 let unreadableSecrets = {};
 // Sections whose key the last write had to leave plaintext although storage
 // is secure (encrypting it failed, or it was never sealed): reported to
 // Settings until a later write encrypts it.
+/** @type {string[]} */
 let unencryptedSecrets = [];
+/** @type {Map<string, string>} key → its ciphertext */
 let sealedSecrets = new Map();
+/** @type {{secure: boolean, backend: string | null}} */
 let keyStorageStatus = { secure: false, backend: null };
 let initialized = false;
+/** @type {Promise<void> | null} */
 let initializing = null;
 
 // What went wrong reading settings.json, for a startup notice: null, or
 // { reason: "corrupt" | "unreadable", backup } with `backup` the path the file
 // was moved to (null when it could not be moved). Taken once (takeLoadProblem).
+/** @typedef {{reason: "corrupt" | "unreadable", backup: string | null}} LoadProblem */
+/** @type {LoadProblem | null} */
 let loadProblem = null;
 // A settings.json that could neither be read nor moved aside, or that stayed
 // locked through every retry. Writing over it would destroy the user's only
 // copy, so save() refuses while it is there.
+/** @type {string | null} */
 let unpreservedFile = null;
 
 // Read errors that are expected to pass (another process holding the file on
@@ -468,6 +515,11 @@ const TRANSIENT_READ = new Set(["EBUSY", "EPERM", "EAGAIN", "EMFILE", "ENFILE", 
 // at all) aside, so starting from defaults never destroys the user's only copy
 // (custom models, prompts, keys). Same naming as history.js. If the move fails
 // the file stays where it is, and nothing writes over it.
+/**
+ * @param {string} file
+ * @param {"corrupt" | "unreadable"} reason
+ * @param {NodeJS.ErrnoException} [readError]
+ */
 function preserveUnusable(file, reason, readError) {
   let backup = `${file}.corrupt-${Date.now()}`;
   let suffix = 0;
@@ -485,7 +537,9 @@ function preserveUnusable(file, reason, readError) {
     logger.warn(`settings file ${what}; preserved it at ${backup} and started from defaults`);
     loadProblem = { reason, backup };
   } catch (err) {
-    logger.warn(`settings file ${what} and could not be preserved (${err.message}); it will not be overwritten`);
+    logger.warn(
+      `settings file ${what} and could not be preserved (${/** @type {Error} */ (err).message}); it will not be overwritten`
+    );
     loadProblem = { reason, backup: null };
     unpreservedFile = file;
   }
@@ -493,6 +547,10 @@ function preserveUnusable(file, reason, readError) {
 
 // A file still locked after the retries: left exactly as it is, and this
 // session runs on defaults without writing over it (save() refuses).
+/**
+ * @param {string} file
+ * @param {NodeJS.ErrnoException} readError
+ */
 function keepLocked(file, readError) {
   logger.warn(
     `settings file could not be read (${readError.code}); left it in place, unchanged, and started from defaults`
@@ -506,6 +564,7 @@ function keepLocked(file, readError) {
 // read at all (permissions, a directory in its place), is moved aside first.
 // A read that fails for a passing reason is retried first, and left alone if
 // it keeps failing.
+/** @returns {import("./settings-schema").StoredSettings} */
 function readStored() {
   const file = settingsPath();
   let text;
@@ -514,9 +573,10 @@ function readStored() {
     const read = () => fs.readFileSync(file, "utf8");
     text = file === unpreservedFile ? read() : retrySync(read, { codes: TRANSIENT_READ });
   } catch (err) {
-    if (err?.code === "ENOENT" || file === unpreservedFile) return {};
-    if (TRANSIENT_READ.has(err?.code)) keepLocked(file, err);
-    else preserveUnusable(file, "unreadable", err);
+    if (/** @type {NodeJS.ErrnoException} */ (err)?.code === "ENOENT" || file === unpreservedFile) return {};
+    if (TRANSIENT_READ.has(/** @type {string} */ (/** @type {NodeJS.ErrnoException} */ (err)?.code)))
+      keepLocked(file, /** @type {NodeJS.ErrnoException} */ (err));
+    else preserveUnusable(file, "unreadable", /** @type {NodeJS.ErrnoException} */ (err));
     return {};
   }
   try {
@@ -547,6 +607,7 @@ function takeLoadProblem() {
 // A stored object as the app uses it: migrated to the current schema
 // (settings-schema.js), merged onto the defaults and sanitized. `from` is
 // the schema version the file claimed.
+/** @param {unknown} stored */
 function mergeStored(stored) {
   const result = schema.migrate(stored, { defaultPrompt: DEFAULT_CLEANUP_PROMPT });
   if (result.from > schema.SCHEMA_VERSION) {
@@ -560,6 +621,7 @@ function mergeStored(stored) {
 // Whether a file just loaded from schema version `from` must be written back
 // at the current one, so its migrations (value guesses, for unversioned files)
 // never run again. Not for a first run, or a file that was moved aside.
+/** @param {number} from */
 function needsStamp(from) {
   return from < schema.SCHEMA_VERSION && fs.existsSync(settingsPath());
 }
@@ -568,10 +630,12 @@ function needsStamp(from) {
 // to encrypt (`migrate`), keys to re-encrypt, or an older schema version to
 // stamp (`stamp`, the version it had). Listeners are not told: nothing they
 // see changed. A failure is logged; the next save tries again.
+/** @param {{migrate?: boolean, reEncrypt?: string[], stamp?: number | null}} what */
 function writeLoaded({ migrate = false, reEncrypt = [], stamp = null }) {
   if (unpreservedFile) return;
   try {
-    writeFile(cached);
+    // Called once init has loaded `cached`.
+    writeFile(/** @type {IpcSettings} */ (cached));
     if (stamp !== null) logger.info(`settings file migrated from format ${stamp} to ${schema.SCHEMA_VERSION}`);
     // A key that failed to encrypt was logged and stays plaintext.
     if (migrate && !unencryptedSecrets.length)
@@ -579,7 +643,7 @@ function writeLoaded({ migrate = false, reEncrypt = [], stamp = null }) {
     if (reEncrypt.length)
       logger.info(`re-encrypted the saved API keys (${reEncrypt.join(", ")}) as secure storage asked`);
   } catch (err) {
-    logger.warn(`could not write the loaded settings back: ${err.message}`);
+    logger.warn(`could not write the loaded settings back: ${/** @type {Error} */ (err).message}`);
   }
 }
 
@@ -647,6 +711,10 @@ function init() {
 // the saved keys and those in `next` (about to be saved) is kept: pruning
 // here rather than on write, so a save landing while this awaits can't drop
 // the ciphertext `next` is about to need.
+/**
+ * @param {IpcSettings} next
+ * @param {string[]} [force] sections to re-encrypt even if sealed
+ */
 async function sealKeysNow(next, force = []) {
   const fresh = await secretStore.sealSecrets(next, {
     status: keyStorageStatus,
@@ -668,6 +736,7 @@ async function sealKeysNow(next, force = []) {
 // user just entered awaits this first; a key saved without it is written
 // plaintext and reported as unencrypted. Also retries a key that failed to
 // encrypt earlier. A no-op before init() or without secure storage.
+/** @param {IpcSettings} next */
 async function sealKeys(next) {
   if (!initialized) return;
   await sealKeysNow(next);
@@ -675,11 +744,13 @@ async function sealKeys(next) {
 
 // Before init() nothing is decrypted: encrypted keys read as "" and the
 // result is not cached (save() refuses until then).
+/** @returns {IpcSettings} */
 function load() {
   if (cached) return cached;
   if (canInitWithoutStorage()) {
     initWithoutStorage();
-    return cached;
+    // Set by initWithoutStorage (tsc still sees the null tested above).
+    return /** @type {IpcSettings} */ (/** @type {unknown} */ (cached));
   }
   return mergeStored(secretStore.lockedSecrets(readStored()).stored).settings;
 }
@@ -688,6 +759,10 @@ function load() {
 // possible, a complete replacement written and fsynced beside the destination,
 // then renamed over it. A crash leaves the previous settings or a stray temp
 // file, never a truncated settings.json. Both files are owner-only (0600).
+/**
+ * @param {IpcSettings} merged
+ * @param {Record<string, string>} [unreadable] section → ciphertext that could not be decrypted
+ */
 function writeFile(merged, unreadable = unreadableSecrets) {
   const { disk, unencrypted } = secretStore.encodeSecrets(merged, {
     status: keyStorageStatus,
@@ -703,6 +778,11 @@ function writeFile(merged, unreadable = unreadableSecrets) {
   unencryptedSecrets = unencrypted;
 }
 
+/**
+ * @param {string} code
+ * @param {string} message
+ * @param {unknown} [cause]
+ */
 function saveError(code, message, cause) {
   return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code });
 }
@@ -720,6 +800,11 @@ function saveError(code, message, cause) {
 // replaces it): the user removed it, or moved the section to another server.
 // A failure carries a code (main/error-text.js words it for a window); the
 // English message, which may quote the path or the OS error, is for the log.
+/**
+ * @param {IpcSettings} next
+ * @param {{forgetKeys?: string[]}} [options]
+ * @returns {IpcSettings}
+ */
 function save(next, { forgetKeys = [] } = {}) {
   if (!appReady()) throw saveError("SETTINGS_NOT_READY", "settings cannot be saved before the app is ready");
   if (canInitWithoutStorage()) initWithoutStorage();
@@ -748,7 +833,11 @@ function save(next, { forgetKeys = [] } = {}) {
     writeFile(merged, unreadable);
   } catch (err) {
     // The OS error (EACCES, ENOSPC, …) stays as the cause, its code intact.
-    throw saveError("SETTINGS_WRITE_FAILED", `settings could not be written: ${err?.message ?? err}`, err);
+    throw saveError(
+      "SETTINGS_WRITE_FAILED",
+      `settings could not be written: ${/** @type {Error | undefined} */ (err)?.message ?? err}`,
+      err
+    );
   }
   // Only now does the in-memory copy change: a failed save must leave get()
   // agreeing with the file, not handing out values that were never persisted.
@@ -791,17 +880,25 @@ function get() {
 // save(), and no main-process file runs in strict mode, so a write to a frozen
 // object would be silently dropped there rather than throw. A caller that only
 // reads, on a path that runs often, uses peek(); anything that edits uses get().
+/** @type {IpcSettings | null} */
 let snapshot = null;
+/** @type {IpcSettings | null} */
 let snapshotOf = null;
 
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
 function deepFreeze(value) {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const key of Object.keys(value)) deepFreeze(value[key]);
+    for (const key of Object.keys(value)) deepFreeze(/** @type {Record<string, unknown>} */ (value)[key]);
     Object.freeze(value);
   }
   return value;
 }
 
+/** @returns {Readonly<IpcSettings>} */
 function peek() {
   const current = load();
   // Before init() load() merges afresh on every call, so nothing is reused.
@@ -809,7 +906,8 @@ function peek() {
     snapshot = deepFreeze(clone(current));
     snapshotOf = current;
   }
-  return snapshot;
+  // Made with snapshotOf, from a load() that is never null.
+  return /** @type {IpcSettings} */ (snapshot);
 }
 
 // Listeners told after every successful save, with detached `previous` and
@@ -817,8 +915,11 @@ function peek() {
 // updater, overlay drag, model handlers), so a new writer can't forget to tell
 // the open windows. A throwing listener is logged (util/emit.js): the save
 // already reached disk, so it must not be reported as failed.
+/** @typedef {(change: {previous: IpcSettings, current: IpcSettings}) => void} ChangeListener */
+/** @type {Set<ChangeListener>} */
 const changeListeners = new Set();
 
+/** @param {ChangeListener} fn */
 function onChanged(fn) {
   changeListeners.add(fn);
   return () => changeListeners.delete(fn);
@@ -826,8 +927,10 @@ function onChanged(fn) {
 
 // Each listener gets snapshots of its own, so one editing them can't change
 // what the next one sees.
+/** @param {IpcSettings} previous */
 function notifyChanged(previous) {
-  const current = cached;
+  // Called right after save() set it.
+  const current = /** @type {IpcSettings} */ (cached);
   const tellers = [...changeListeners].map((fn) => () => fn({ previous: clone(previous), current: clone(current) }));
   emit(tellers, [], logger, "settings change");
 }
@@ -837,6 +940,10 @@ function notifyChanged(previous) {
 // as paste-copy (main/output/deliver.js restores only for paste + restore).
 // The tray, the forms (renderer/settings-sync.js displayedOutputMode, kept in
 // step by test/settings-sync.test.js) and the commit path all compare this.
+/**
+ * @param {{mode: string, restoreClipboard?: boolean}} output settings.output
+ * @returns {string}
+ */
 function effectiveOutputMode(output) {
   return output.mode === "paste" && !output.restoreClipboard ? "paste-copy" : output.mode;
 }

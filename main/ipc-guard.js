@@ -26,13 +26,19 @@ const NOT_ALLOWED = { ok: false, error: "Not available from this window" };
 const INVALID = { ok: false, error: "Invalid request" };
 
 // webContents → role, for the windows main created.
+/** @type {WeakMap<Electron.WebContents, string>} */
 const windowRoles = new WeakMap();
 
+/**
+ * @param {Electron.WebContents} contents
+ * @param {string} role
+ */
 function registerWindow(contents, role) {
   if (!Object.hasOwn(PAGES, role)) throw new Error(`unknown window role: ${role}`);
   windowRoles.set(contents, role);
 }
 
+/** @param {string} message */
 function warn(message) {
   try {
     require("./util/logger").warn(message);
@@ -41,10 +47,15 @@ function warn(message) {
   }
 }
 
+/** @type {(a: string, b: string) => boolean} */
 const samePath = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 // Whether `url` is `role`'s own page: a file:// URL of renderer/<page>, with
 // any query or fragment (Settings opens on ?section=…).
+/**
+ * @param {string} url
+ * @param {string} role
+ */
 function isRolePage(url, role) {
   let parsed;
   try {
@@ -65,6 +76,10 @@ function isRolePage(url, role) {
 // The role of the window that sent `event`, or a reason it has none: the
 // sender must be a live window main registered, the frame its top frame, and
 // the frame's document that role's page.
+/**
+ * @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} event
+ * @returns {{ role?: string, reason?: string }}
+ */
 function senderRole(event) {
   const contents = event?.sender;
   if (!contents || typeof contents !== "object") return { reason: "no sender" };
@@ -83,23 +98,37 @@ function senderRole(event) {
 }
 
 // Why `event` may not use `channel` (a "SEND" or "INVOKE" channel), or null.
+/**
+ * @param {import("./ipc-roles").ChannelKind} kind
+ * @param {string} channel
+ * @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} event
+ * @param {unknown} payload the page's, unvalidated
+ * @returns {string | null}
+ */
 function refusal(kind, channel, event, payload) {
   const { role, reason } = senderRole(event);
   if (reason) return `${reason}${role ? ` (${role})` : ""}`;
-  if (!rolesFor(kind, channel).includes(role)) return `not allowed for ${role}`;
+  // No reason: senderRole found the window's role.
+  if (!rolesFor(kind, channel).includes(/** @type {string} */ (role))) return `not allowed for ${role}`;
   if (!validPayload(channel, payload)) return `malformed payload from ${role}`;
   return null;
 }
 
 // A registration-time check: every guarded channel must be in the role table,
 // or it could never be used and its preload entry (if any) is out of sync.
+/**
+ * @param {import("./ipc-roles").ChannelKind} kind
+ * @param {string} channel
+ */
 function requireKnown(kind, channel) {
   if (!rolesFor(kind, channel).length) {
     throw new Error(`${channel} is not an allowed ${kind} channel for any window (main/ipc-roles.js)`);
   }
 }
 
+/** @type {WeakMap<Electron.IpcMain | GuardedIpcMain, GuardedIpcMain>} */
 const guarded = new WeakMap();
+
 const GUARD = Symbol("ipc-guard");
 
 // The guarded ipcMain is typed from the IPC contract (types/ipc-contract.d.ts),
@@ -159,6 +188,12 @@ const GUARD = Symbol("ipc-guard");
  *
  * @typedef {{
  *   ipcMain: Electron.IpcMain | GuardedIpcMain,
+ *   app: Electron.App,
+ *   shell: Electron.Shell,
+ *   dialog: Electron.Dialog,
+ *   BrowserWindow: typeof Electron.BrowserWindow,
+ *   CLEANUP_STYLES: typeof import("./cleanup-styles").STYLES,
+ *   FORMATTING_STYLES: typeof import("./formatting-profiles").FORMATTING_STYLES,
  *   wrap: IpcWrap,
  *   windows: typeof import("./windows"),
  *   engines: typeof import("./engines"),
@@ -179,13 +214,17 @@ const GUARD = Symbol("ipc-guard");
  * @returns {GuardedIpcMain}
  */
 function guardIpc(ipcMain) {
-  if (ipcMain?.[GUARD]) return ipcMain;
-  if (guarded.has(ipcMain)) return guarded.get(ipcMain);
+  if (/** @type {{ [GUARD]?: boolean }} */ (ipcMain)?.[GUARD]) return /** @type {GuardedIpcMain} */ (ipcMain);
+  if (guarded.has(ipcMain)) return /** @type {GuardedIpcMain} */ (guarded.get(ipcMain));
   const facade = {
     [GUARD]: true,
+    /**
+     * @param {IpcInvokeChannel} channel
+     * @param {(event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown} fn
+     */
     handle(channel, fn) {
       requireKnown("INVOKE", channel);
-      return ipcMain.handle(channel, (event, ...args) => {
+      return /** @type {Electron.IpcMain} */ (ipcMain).handle(channel, (event, ...args) => {
         const why = refusal("INVOKE", channel, event, args[0]);
         if (why) {
           warn(`ipc: refused ${channel}: ${why}`);
@@ -194,9 +233,13 @@ function guardIpc(ipcMain) {
         return fn(event, ...args);
       });
     },
+    /**
+     * @param {IpcSendChannel} channel
+     * @param {(event: Electron.IpcMainEvent, ...args: any[]) => void} fn
+     */
     on(channel, fn) {
       requireKnown("SEND", channel);
-      return ipcMain.on(channel, (event, ...args) => {
+      return /** @type {Electron.IpcMain} */ (ipcMain).on(channel, (event, ...args) => {
         const why = refusal("SEND", channel, event, args[0]);
         if (why) {
           warn(`ipc: dropped ${channel}: ${why}`);
@@ -205,7 +248,8 @@ function guardIpc(ipcMain) {
         fn(event, ...args);
       });
     },
-    removeHandler: (channel) => ipcMain.removeHandler?.(channel),
+    /** @param {string} channel */
+    removeHandler: (channel) => /** @type {Electron.IpcMain} */ (ipcMain).removeHandler?.(channel),
   };
   guarded.set(ipcMain, facade);
   return facade;

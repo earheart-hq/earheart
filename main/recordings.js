@@ -19,6 +19,7 @@ const history = require("./history");
 const logger = require("./util/logger");
 const { cancelledError } = require("./util/cancelled");
 
+/** @type {ReturnType<typeof createAudioStore> | null} */
 let store = null;
 
 // Electron's members are read only when the store is first used, so the
@@ -35,6 +36,10 @@ function getStore() {
   return store;
 }
 
+/**
+ * @param {IpcSettings} cfg
+ * @returns {import("./audio-store").Limits}
+ */
 function limitsOf(cfg) {
   return { maxAgeDays: cfg.recordings.maxAgeDays, maxMegabytes: cfg.recordings.maxMegabytes };
 }
@@ -52,20 +57,27 @@ const LIMIT_SETTLE_MS = 2 * 60 * 1000;
 /** @type {{ limits: { maxAgeDays: number, maxMegabytes: number }, timer: ReturnType<typeof setTimeout> } | null} */
 let held = null;
 // startPruning's config and redraw, for the prune a settled limit runs.
+/** @type {{getCfg: () => IpcSettings, onPruned: () => void} | null} */
 let pruning = null;
 
+/** @type {(a: import("./audio-store").Limits, b: import("./audio-store").Limits) => import("./audio-store").Limits} */
 const looser = (a, b) => ({
   maxAgeDays: Math.max(a.maxAgeDays, b.maxAgeDays),
   maxMegabytes: Math.max(a.maxMegabytes, b.maxMegabytes),
 });
 
 // The limits pruning applies under `cfg` now.
+/** @param {IpcSettings} cfg */
 function limitsInForce(cfg) {
   const limits = limitsOf(cfg);
   return held ? looser(held.limits, limits) : limits;
 }
 
 // The limits went from `before` to `after` (a settings save).
+/**
+ * @param {import("./audio-store").Limits} before
+ * @param {import("./audio-store").Limits} after
+ */
 function noteLimitsChange(before, after) {
   const limits = looser(held ? looser(held.limits, before) : before, after);
   if (held) clearTimeout(held.timer);
@@ -84,6 +96,7 @@ function historyIds() {
 }
 
 // Whether a finished dictation's audio should be kept under `cfg`.
+/** @param {IpcSettings} cfg */
 function shouldKeep(cfg) {
   return cfg.recordings?.keep === true && cfg.history?.enabled === true;
 }
@@ -94,6 +107,11 @@ function shouldKeep(cfg) {
  * after a recording is kept (Settings redraws the entry). Never throws; a
  * failure is logged and shown in Settings (status().lastError), and the
  * transcript is unaffected.
+ *
+ * @param {string | null | undefined} id the History entry's (none when History is off)
+ * @param {Uint8Array} wav
+ * @param {IpcSettings} cfg
+ * @param {() => void} [onSaved]
  */
 function keepLater(id, wav, cfg, onSaved = () => {}) {
   if (!id || !shouldKeep(cfg)) return;
@@ -103,7 +121,7 @@ function keepLater(id, wav, cfg, onSaved = () => {}) {
       if (result.ok) onSaved();
       else if (result.error !== "deleted") logger.warn("recording not kept:", result.error);
     } catch (err) {
-      logger.warn("recording not kept:", err.message);
+      logger.warn("recording not kept:", /** @type {Error} */ (err).message);
     }
   });
 }
@@ -112,23 +130,32 @@ function keepLater(id, wav, cfg, onSaved = () => {}) {
  * Apply the limits now (age, size, recordings whose entry is gone). With
  * `previous` (a settings save), a limit it lowers waits to settle first (see
  * LIMIT_SETTLE_MS).
+ *
+ * @param {IpcSettings} cfg
+ * @param {IpcSettings | null} [previous]
+ * @returns {string[]} the ids removed
  */
 function prune(cfg, previous = null) {
   if (previous?.recordings) noteLimitsChange(limitsOf(previous), limitsOf(cfg));
   try {
     return getStore().prune({ ...limitsInForce(cfg), keepIds: historyIds() });
   } catch (err) {
-    logger.warn("pruning kept recordings failed:", err.message);
+    logger.warn("pruning kept recordings failed:", /** @type {Error} */ (err).message);
     return [];
   }
 }
 
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
+/** @type {ReturnType<typeof setInterval> | null} */
 let pruneTimer = null;
 
 // Prune at startup and hourly, whether or not keeping is on: turning it off
 // never strands recordings past their limits. `onPruned` runs when something
 // was removed (Settings redraws).
+/**
+ * @param {() => IpcSettings} getCfg
+ * @param {() => void} [onPruned]
+ */
 function startPruning(getCfg, onPruned = () => {}) {
   pruning = { getCfg, onPruned };
   const run = () => {
@@ -150,6 +177,10 @@ function startPruning(getCfg, onPruned = () => {}) {
  * name and is created exclusively ("wx"): a file or symlink already at that
  * path fails the export instead of being written through. Only a temp file
  * this call created is removed on failure.
+ *
+ * @param {Uint8Array} wav
+ * @param {string} dest
+ * @returns {IpcOk | IpcFailure}
  */
 function exportWav(wav, dest, fsImpl = fs) {
   const tmp = path.join(path.dirname(dest), `.${path.basename(dest)}.${crypto.randomBytes(8).toString("hex")}.tmp`);
@@ -172,7 +203,7 @@ function exportWav(wav, dest, fsImpl = fs) {
         // Already gone.
       }
     }
-    return { ok: false, error: err.code || "unknown error" };
+    return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
   }
 }
 
@@ -192,17 +223,22 @@ function exportWav(wav, dest, fsImpl = fs) {
  *   read: (id: string) => Promise<{ ok: boolean, wav?: Buffer, error?: string }>,
  *   transcribe: (wav: Buffer, signal: AbortSignal) => Promise<{ text: string, partial?: boolean }>,
  *   clean: (raw: string, signal: AbortSignal) => Promise<{ text: string, cleaned: boolean }>,
- *   setRetry: (id: string, retry: object) => { ok: boolean, stored?: boolean, error?: string },
+ *   setRetry: (id: string, retry: import("./history").Retry) => { ok: boolean, stored?: boolean, error?: string },
  *   canStart: () => boolean,
  *   now?: () => number,
  *   onSettled?: () => void,
  * }} deps
  */
 function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now = Date.now, onSettled = () => {} }) {
-  let running = null; // { id, controller }
+  /** @type {{id: string, controller: AbortController} | null} */
+  let running = null;
   let lastSeq = 0;
 
   return {
+    /**
+     * @param {string} id
+     * @returns {Promise<IpcRetranscribeResult>}
+     */
     async run(id) {
       if (running) return { ok: false, error: "busy" };
       if (!canStart()) return { ok: false, error: "dictating" };
@@ -214,7 +250,7 @@ function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now 
       try {
         audio = await read(id);
       } catch (err) {
-        audio = { ok: false, error: err?.code || "unreadable" };
+        audio = { ok: false, error: /** @type {NodeJS.ErrnoException | undefined} */ (err)?.code || "unreadable" };
       }
       if (!audio.ok) {
         running = null;
@@ -222,11 +258,13 @@ function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now 
       }
       const seq = Math.max(now(), lastSeq + 1);
       lastSeq = seq;
-      const retry = { seq, at: new Date(now()).toISOString() };
+      // `status` is set below on every path, before the retry leaves here.
+      const retry = /** @type {import("./history").Retry} */ ({ seq, at: new Date(now()).toISOString() });
       try {
         // A dictation that started during the read cancelled this already.
         if (controller.signal.aborted) throw cancelledError("cancelled");
-        const { text: raw, partial } = await transcribe(audio.wav, controller.signal);
+        // A read that is ok carries the audio.
+        const { text: raw, partial } = await transcribe(/** @type {Buffer} */ (audio.wav), controller.signal);
         if (controller.signal.aborted) throw cancelledError("cancelled");
         Object.assign(retry, { raw, text: raw, cleaned: false });
         if (raw) Object.assign(retry, await clean(raw, controller.signal));
@@ -234,9 +272,11 @@ function createRetranscriber({ read, transcribe, clean, setRetry, canStart, now 
         retry.status = "done";
         if (partial) retry.incomplete = true;
       } catch (err) {
-        for (const field of ["raw", "text", "cleaned"]) delete retry[field];
+        for (const field of /** @type {("raw" | "text" | "cleaned")[]} */ (["raw", "text", "cleaned"]))
+          delete retry[field];
         retry.status = controller.signal.aborted ? "cancelled" : "failed";
-        if (retry.status === "failed") retry.error = String(err?.message || err).slice(0, 300);
+        if (retry.status === "failed")
+          retry.error = String(/** @type {Error | undefined} */ (err)?.message || err).slice(0, 300);
       } finally {
         running = null;
         try {

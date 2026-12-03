@@ -5,6 +5,10 @@ const { guardIpc } = require("../ipc-guard");
 const { serviceOrigin } = require("../services/service-url");
 const { enqueueCommit } = require("./commit-queue");
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, any>} a page's object, its fields not checked yet
+ */
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 // A form save (Settings window or wizard) sends `{ settings, baseline,
@@ -12,6 +16,10 @@ const isPlainObject = (value) => value !== null && typeof value === "object" && 
 // values of the shared fields below as it last saw them from main, and the
 // sections whose saved API key the user chose to remove (Settings only: the
 // wizard never shows a key, so commitSettings ignores it there).
+/**
+ * @param {unknown} request the page's, unvalidated
+ * @returns {{next: IpcSettings, baseline: IpcSettings, clearKeys: string[]}}
+ */
 function parseCommitRequest(request) {
   if (!isPlainObject(request) || !isPlainObject(request.settings)) {
     throw new Error("invalid settings request");
@@ -33,8 +41,16 @@ function parseCommitRequest(request) {
 // names those sections (that had a key, readable or not), for Settings to
 // ask for the key again. `unreadable` is the sections whose stored key could
 // not be decrypted (settings.keyStorage).
+/**
+ * @param {IpcSettings} candidate
+ * @param {IpcSettings} previous
+ * @param {string[]} clearKeys
+ * @param {string[]} [unreadable]
+ * @returns {{settings: IpcSettings, dropped: string[]}}
+ */
 function withResolvedKeys(candidate, previous, clearKeys, unreadable = []) {
   const out = { ...candidate };
+  /** @type {string[]} */
   const dropped = [];
   for (const section of SECRET_SECTIONS) {
     if (!isPlainObject(out[section])) continue;
@@ -58,7 +74,23 @@ function withResolvedKeys(candidate, previous, clearKeys, unreadable = []) {
 // that change wins, otherwise the form's value (edited or not) is saved. Once
 // the form has applied the settings:changed broadcast its baseline moves on,
 // so the user can change the field again.
+/**
+ * A field both a form and main write: `read` its value from settings, `write`
+ * the live one (merged with what the form last saw, `seen`) into a save.
+ *
+ * @typedef {object} SharedField
+ * @property {string} name
+ * @property {"array" | "string" | "boolean"} type
+ * @property {(cfg: IpcSettings) => unknown} read
+ * @property {(cfg: IpcSettings, live: IpcSettings, seen: unknown) => IpcSettings} write
+ */
+
+/**
+ * @param {Pick<import("../ipc-guard").IpcDeps, "settings" | "mergeVocabulary" | "mergeAliases" | "mergeSnippets">} deps
+ * @returns {SharedField[]}
+ */
 function buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets }) {
+  /** @type {SharedField[]} */
   const SHARED_FIELDS = [
     {
       name: "dictionary",
@@ -154,12 +186,19 @@ const WIZARD_FIELDS = [
   ["audio", "duckLevelPercent"],
 ];
 
+/**
+ * @param {IpcSettings} next
+ * @param {IpcSettings} live
+ * @returns {IpcSettings}
+ */
 function withWizardOwned(next, live) {
   const out = { ...live };
   for (const path of WIZARD_FIELDS) {
+    /** @type {unknown} */
     let source = next;
     for (const key of path.slice(0, -1)) source = isPlainObject(source) ? source[key] : undefined;
-    const leaf = path.at(-1);
+    // Every path names at least its leaf.
+    const leaf = /** @type {string} */ (path.at(-1));
     if (!isPlainObject(source) || !Object.hasOwn(source, leaf) || source[leaf] === undefined) continue;
     let target = out;
     for (const key of path.slice(0, -1)) {
@@ -177,6 +216,10 @@ function withWizardOwned(next, live) {
 // saved key (see withoutSecrets).
 const FORM_SYNC_KEYS = ["output", "updates", "overlay", "customModels"];
 
+/**
+ * @param {IpcSettings} cfg
+ * @returns {IpcFormSync}
+ */
 function formSyncFields(cfg) {
   return {
     ...Object.fromEntries(FORM_SYNC_KEYS.map((key) => [key, cfg[key]])),
@@ -190,6 +233,12 @@ function formSyncFields(cfg) {
 // not saved: disk keeps the working value, the form keeps the attempt.
 const HOTKEY_FIELDS = ["hotkey", "pauseHotkey", "discardHotkey", "correctHotkey", "paletteHotkey"];
 
+/**
+ * @param {IpcSettings} base
+ * @param {IpcSettings} source
+ * @param {string[]} fields
+ * @returns {IpcSettings}
+ */
 function withFields(base, source, fields) {
   const result = { ...base };
   for (const field of fields) {
@@ -198,7 +247,20 @@ function withFields(base, source, fields) {
   return result;
 }
 
-/** @param {import("../ipc-guard").IpcDeps} deps */
+/**
+ * What the settings handlers ask the rest of the app (main/main.js).
+ *
+ * @typedef {object} SettingsHooks
+ * @property {(cfg: IpcSettings) => IpcHotkeyStatus} applyHotkeys register the hotkeys `cfg` names
+ * @property {(on: boolean) => void} [suspendHotkeys] while a hotkey field captures a combination
+ * @property {() => IpcHotkeyStatus | null} [getHotkeyStatus] the last registration
+ * @property {() => IpcCommandCapabilities} [getCommandCapabilities]
+ */
+
+/**
+ * @param {import("../ipc-guard").IpcDeps} deps
+ * @param {SettingsHooks} hooks
+ */
 function registerSettingsIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain,
@@ -230,7 +292,14 @@ function registerSettingsIpc(deps, hooks) {
   // (main/windows.js), custom model definitions (models:add/remove-custom) and
   // the updater's bookkeeping. A form's copy of them can only be stale, so the
   // live value always wins.
+  /**
+   * @param {IpcSettings} next
+   * @param {IpcSettings} live
+   * @param {IpcSettings} baseline the shared fields as the form last saw them
+   * @returns {IpcSettings}
+   */
   function withMainOwned(next, live, baseline) {
+    /** @type {IpcSettings} */
     let out = { ...next, overlay: live.overlay, customModels: live.customModels };
     if (live.updates) {
       out.updates = {
@@ -250,11 +319,12 @@ function registerSettingsIpc(deps, hooks) {
 
   // Push the start-on-boot choice to the OS, swallowing failures (e.g. a
   // read-only autostart dir) so a save never fails over a login-item glitch.
+  /** @param {IpcSettings} cfg */
   function applyAutostart(cfg) {
     try {
       autostart.apply(cfg.startOnBoot);
     } catch (err) {
-      logger.warn(`could not apply start-on-boot: ${err.message}`);
+      logger.warn(`could not apply start-on-boot: ${/** @type {Error} */ (err).message}`);
     }
   }
 
@@ -327,6 +397,10 @@ function registerSettingsIpc(deps, hooks) {
   // is open, so the form's payload is merged with the live settings first
   // (withMainOwned), then hotkeys are applied before persisting so a rejected
   // shortcut never reaches disk.
+  /**
+   * @param {unknown} request the page's form save
+   * @param {{wizard?: boolean}} [options]
+   */
   const commitSettings = (request, { wizard = false } = {}) => {
     const parsed = parseCommitRequest(request);
     const { next, baseline } = parsed;
@@ -375,7 +449,9 @@ function registerSettingsIpc(deps, hooks) {
           logger.warn(`could not restore hotkeys after settings save failed: ${failures.join("; ")}`);
         }
       } catch (rollbackError) {
-        logger.warn(`could not restore hotkeys after settings save failed: ${rollbackError.message}`);
+        logger.warn(
+          `could not restore hotkeys after settings save failed: ${/** @type {Error} */ (rollbackError).message}`
+        );
       }
       throw err;
     }
@@ -412,8 +488,11 @@ function registerSettingsIpc(deps, hooks) {
   // the keys reach the field instead of starting a dictation. A window whose
   // page goes away mid-capture (closed, crashed, reloaded) never sends the
   // end, so that counts as done too, or the hotkeys would stay released.
+  /** @type {Set<Electron.WebContents>} */
   const capturing = new Set();
+  /** @type {WeakSet<Electron.WebContents>} */
   const watched = new WeakSet();
+  /** @param {Electron.WebContents} contents */
   const endCapture = (contents) => {
     if (capturing.delete(contents)) suspendHotkeys?.(capturing.size > 0);
   };
@@ -438,6 +517,7 @@ function registerSettingsIpc(deps, hooks) {
   // queued commit (enqueueCommit), so a later request never commits ahead of
   // one still waiting on the keyring. Also retries a saved key that failed to
   // encrypt earlier.
+  /** @param {unknown} request the page's form save */
   const sealCommitKeys = async (request) => {
     const { next, clearKeys } = parseCommitRequest(request);
     await settings.sealKeys(withResolvedKeys(next, settings.get(), clearKeys).settings);
@@ -446,6 +526,7 @@ function registerSettingsIpc(deps, hooks) {
   // A failed save is answered { ok: false, error }, worded for the form (a
   // coded refusal or write failure, else the generic text); the raw message,
   // which can quote the settings path, goes to the log.
+  /** @param {unknown} err */
   const describeSaveFailure = (err) => describeFailure(err, "settings save failed");
 
   ipcMain.handle(
@@ -533,7 +614,11 @@ function registerSettingsIpc(deps, hooks) {
       return enqueueCommit(() => {
         const cfg = settings.get();
         const offer = settings.cleanupPromptOffer(cfg);
-        /** @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}} */
+        /**
+         * @param {{systemPrompt: string, promptOfferDecided: string}} c settings.cleanup
+         * @returns {IpcOk & {systemPrompt: string, promptOfferDecided: string}}
+         */
+
         const answer = (c) => ({ ok: true, systemPrompt: c.systemPrompt, promptOfferDecided: c.promptOfferDecided });
         if (!offer) return answer(cfg.cleanup);
         const cleanupCfg = { ...cfg.cleanup, promptOfferDecided: offer.id };

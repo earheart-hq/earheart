@@ -12,7 +12,21 @@ const { userError } = require("../error-text");
 /** @param {string} key */
 const refused = (key) => userError("REQUEST_REFUSED", key);
 
-/** @param {import("../ipc-guard").IpcDeps} deps */
+/**
+ * What the History handlers ask the rest of the app (main/main.js).
+ *
+ * @typedef {object} HistoryHooks
+ * @property {() => boolean} [canCorrect] no dictation is running
+ * @property {() => boolean} [canCopy] no dictation is being processed
+ * @property {() => void} [onHistoryCleared]
+ * @property {(id: string) => void} [onHistoryEntryDeleted]
+ * @property {(id: string) => Promise<IpcRetranscribeResult>} [retranscribe]
+ */
+
+/**
+ * @param {import("../ipc-guard").IpcDeps} deps
+ * @param {HistoryHooks} hooks
+ */
 function registerHistoryIpc(deps, hooks) {
   const {
     ipcMain: rawIpcMain,
@@ -82,7 +96,7 @@ function registerHistoryIpc(deps, hooks) {
           dictionary = rememberVocabulary(terms, spelling);
           aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
         } catch (err) {
-          throw Object.assign(new Error(err.message), { code: "SETTINGS_REFUSED" });
+          throw Object.assign(new Error(/** @type {Error} */ (err).message), { code: "SETTINGS_REFUSED" });
         }
         settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
         return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
@@ -116,13 +130,17 @@ function registerHistoryIpc(deps, hooks) {
         throw new TypeError("The History search request is malformed.");
       }
       const page = history.search(request);
+      /** @type {Record<string, "kept" | "unreadable" | null>} */
       let audio = {};
       try {
         audio = await recordings.getStore().availability(page.entries.map((entry) => entry.id));
       } catch (err) {
-        logger.warn("could not check kept recordings:", err.message);
+        logger.warn("could not check kept recordings:", /** @type {Error} */ (err).message);
       }
-      const entries = page.entries.map((entry) => (audio[entry.id] ? { ...entry, audio: audio[entry.id] } : entry));
+      // A truthy state is "kept" or "unreadable".
+      const entries = page.entries.map((entry) =>
+        audio[entry.id] ? { ...entry, audio: /** @type {string} */ (audio[entry.id]) } : entry
+      );
       return { ok: true, ...page, entries };
     })
   );
@@ -166,11 +184,15 @@ function registerHistoryIpc(deps, hooks) {
     const stamp = String(entry.at || new Date().toISOString())
       .slice(0, 19)
       .replace(/[:T]/g, "-");
-    const choice = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
-      title: i18n.t("export.title"),
-      defaultPath: path.join(app.getPath("downloads"), `earheart-${stamp}.wav`),
-      filters: [{ name: i18n.t("export.filter"), extensions: ["wav"] }],
-    });
+    // The guard let only a live window of ours through, so it has a BrowserWindow.
+    const choice = await dialog.showSaveDialog(
+      /** @type {Electron.BrowserWindow} */ (BrowserWindow.fromWebContents(event.sender)),
+      {
+        title: i18n.t("export.title"),
+        defaultPath: path.join(app.getPath("downloads"), `earheart-${stamp}.wav`),
+        filters: [{ name: i18n.t("export.filter"), extensions: ["wav"] }],
+      }
+    );
     if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true };
     return recordings.exportWav(audio.wav, choice.filePath);
   });
@@ -180,7 +202,11 @@ function registerHistoryIpc(deps, hooks) {
     return retranscribe(id);
   });
 
-  ipcMain.handle("recordings:status", () => recordings.getStore().status());
+  // `reason` is null while storage is secure, which the contract's string leaves out.
+  ipcMain.handle(
+    "recordings:status",
+    () => /** @type {Promise<IpcRecordingsStatus>} */ (recordings.getStore().status())
+  );
 
   ipcMain.handle("recordings:clear", () => {
     const result = recordings.getStore().clear();

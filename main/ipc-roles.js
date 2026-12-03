@@ -6,6 +6,9 @@
 // its SEND and INVOKE lists for every role equal to these. LISTEN (main → page
 // pushes) is the senders' business in main/windows.js and isn't repeated here.
 
+/** @typedef {"SEND" | "INVOKE"} ChannelKind */
+
+/** @type {{ [role: string]: Record<ChannelKind, string[]> }} */
 const ROLES = {
   overlay: {
     SEND: [
@@ -119,6 +122,7 @@ const ROLES = {
 };
 
 // The page each role's window loads (main/windows.js), under renderer/.
+/** @type {{ [role: string]: string }} */
 const PAGES = {
   overlay: "overlay.html",
   palette: "palette.html",
@@ -130,6 +134,11 @@ const PAGES = {
 
 // Channel → the roles allowed to use it, for `kind` "SEND" (ipcMain.on) or
 // "INVOKE" (ipcMain.handle).
+/**
+ * @param {ChannelKind} kind
+ * @param {string} channel
+ * @returns {string[]}
+ */
 function rolesFor(kind, channel) {
   return Object.keys(ROLES).filter((role) => ROLES[role][kind].includes(channel));
 }

@@ -50,16 +50,21 @@ const { registerRuntimeIpc } = require("./ipc/runtime");
 // which covers every refusal written for the user), anything else the
 // generic text. The raw message, which can quote a path, a response body or
 // a key, goes to the log instead.
+/**
+ * @param {unknown} err what a handler threw
+ * @param {string} [what]
+ */
 function describeFailure(err, what = "request failed") {
   const text = describeError(err);
-  if (text !== err?.message) logger.warn(`${what}: ${err?.message ?? err}`);
+  if (text !== /** @type {Error | undefined} */ (err)?.message)
+    logger.warn(`${what}: ${/** @type {Error | undefined} */ (err)?.message ?? err}`);
   return text;
 }
 
 // Wrap a handler whose failures are answers, not exceptions: whatever it
 // throws reaches the renderer as { ok: false, error }, worded by `describe`.
 /** @type {import("./ipc-guard").IpcWrap} */
-function wrap(fn, describe = (err) => describeFailure(err)) {
+function wrap(fn, describe = (/** @type {unknown} */ err) => describeFailure(err)) {
   return async (...args) => {
     try {
       return await fn(...args);
@@ -135,7 +140,15 @@ const deps = {
 
 const modelsIpc = createModelsIpc(deps);
 
-function init(hooks = {}) {
+/**
+ * Everything the handler modules ask the rest of the app (main/main.js).
+ *
+ * @typedef {import("./ipc/settings").SettingsHooks & import("./ipc/history").HistoryHooks
+ *   & {canUnloadModels?: () => boolean, onCleanupDownloaded?: (modelId: string) => void}} IpcHooks
+ */
+
+/** @param {IpcHooks} [hooks] main.js always passes them; without, a save has no hotkeys to apply */
+function init(hooks = /** @type {IpcHooks} */ ({})) {
   registerSettingsIpc(deps, hooks);
   // Settings → Advanced → About: open the error log in the OS default handler.
   ipcMain.handle("logs:open", openLog);
