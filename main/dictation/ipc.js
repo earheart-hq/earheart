@@ -12,13 +12,24 @@ const { overlayStatus, hideOverlaySoon } = require("./overlay-bridge");
 
 // Every event carrying a session id is dropped unless it is the current one:
 // a late answer from a torn-down take must not touch the next.
+/**
+ * @param {{
+ *   session: ReturnType<typeof import("./session").createSession>,
+ *   livePreview: ReturnType<typeof import("../live-preview").createLivePreview>,
+ *   takes: ReturnType<typeof import("./take-context").createTakeContexts>,
+ *   processTake: (sid: number, wav: ArrayBuffer | Buffer, opts: { purpose: string }) => unknown,
+ *   retry: ReturnType<typeof import("./retry").createFailedTakeRetry>,
+ *   cancel: () => void,
+ * }} deps
+ */
 function registerPipelineIpc({ session, livePreview, takes, processTake, retry, cancel }) {
   const ipcMain = guardIpc(electron.ipcMain);
   ipcMain.on(
     "audio:captured",
     (_event, { sid, wav } = /** @type {IpcSendContract["audio:captured"]["payload"]} */ ({})) => {
       if (!session.isCurrent(sid) || !session.can("captured")) return;
-      processTake(sid, wav, { purpose: session.purpose });
+      // The overlay sends an ArrayBuffer; the guard also lets other views through.
+      processTake(sid, /** @type {ArrayBuffer} */ (wav), { purpose: session.purpose });
     }
   );
 
@@ -34,7 +45,8 @@ function registerPipelineIpc({ session, livePreview, takes, processTake, retry, 
       _event,
       { sid, seq, final, fromSample, hasSpeech, wav } = /** @type {IpcSendContract["audio:partial"]["payload"]} */ ({})
     ) => {
-      livePreview.handleAudio(sid, { seq, final, fromSample, hasSpeech, wav });
+      // The overlay sends an ArrayBuffer; the guard also lets other views through.
+      livePreview.handleAudio(sid, /** @type {PartialAudio} */ ({ seq, final, fromSample, hasSpeech, wav }));
     }
   );
 

@@ -46,6 +46,8 @@ const { createIdleEviction } = require("./dictation/idle-eviction");
 const { registerPipelineIpc } = require("./dictation/ipc");
 const { createNotices } = require("./dictation/notices");
 
+/** @import { Formatting, TakeContext } from "./dictation/take-context" */
+
 const isIdle = () => session.phase() === "idle";
 
 const idleEviction = createIdleEviction({ isIdle });
@@ -73,7 +75,8 @@ const cleanup = createCleanupReadiness({ session, isIdle });
 
 // Known missing optional files bypass cleanup; this says which are on their
 // way (set by init).
-/** @type {(kind: string, modelId: string) => boolean} */
+// modelId is undefined for a model the settings name none of (see process-take.js).
+/** @type {(kind: string, modelId: string | undefined) => boolean} */
 let isModelDownloading = () => false;
 
 // Live preview (the streaming partial transcript shown while recording) lives in
@@ -95,7 +98,7 @@ const livePreview = createLivePreview({
   // Partials are best-effort and must never disturb the dictation, but silently
   // swallowing their errors hid real breakage (STT model still loading or not
   // downloaded) — so surface them here for diagnosis without interrupting.
-  onError: (err) => logger.warn("live preview partial failed:", err.message),
+  onError: (err) => logger.warn("live preview partial failed:", /** @type {Error} */ (err).message),
   onCleanupError: (err) => logger.warn("live preview cleanup failed; retrying with backoff:", err),
 });
 
@@ -108,6 +111,7 @@ const retranscription = createRetranscription({
 });
 
 let dismissPalette = () => false;
+/** @param {() => boolean} guard */
 function setPaletteGuard(guard) {
   dismissPalette = guard;
 }
@@ -129,8 +133,8 @@ function paletteBlocksDictation() {
 // overlay error would end it: left alone, it would ignore every later press.
 /**
  * @param {number} sid
- * @param {ArrayBuffer} wav
- * @param {{ retry?: boolean, purpose?: string, formatting?: object }} [opts]
+ * @param {ArrayBuffer | Buffer} wav the overlay's capture, or a retry's held Buffer
+ * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
  */
 function runTake(sid, wav, opts) {
   return processor.processTake(sid, wav, opts).catch((err) => {
@@ -232,7 +236,8 @@ function startRecording(command = null) {
   session.purpose = command ? "command" : "dictation";
   session.commandHandlers = command;
   session.dispatch("start");
-  const take = takes.begin(sid, cfg.formatting);
+  // takes.begin sets `promise` on every path (take-context.js), so it is never null here.
+  const take = /** @type {TakeContext & { promise: Promise<Formatting> }} */ (takes.begin(sid, cfg.formatting));
   // Warm the built-in models as recording begins, so their load time is hidden
   // under the time the user spends speaking instead of being paid after stop.
   // STT: with live preview on this also keeps the first partials from all being
@@ -253,6 +258,7 @@ function startRecording(command = null) {
   if (cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cleanupReady.ok) {
     // Waits for the destination (bounded), not for the recording: the prompt
     // prefix includes the take's formatting block.
+    /** @param {Formatting} formatting */
     const prime = (formatting) => {
       if (session.isCurrent(sid) && session.phase() === "recording")
         cleanup.primeLogged(withFormatting(cfg.cleanup, formatting), sid);
@@ -302,6 +308,7 @@ function stopFromEnter() {
 // the renderer is taken to be hung (busy, or stalled in getUserMedia) and the
 // take is abandoned rather than holding the hotkeys and ducking forever.
 const STOP_WATCHDOG_MS = 15000;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let stopWatchdog = null;
 
 function clearStopWatchdog() {
@@ -372,7 +379,7 @@ function cancel() {
   windows.hideOverlay();
 }
 
-/** @param {{ isDownloading?: (kind: string, modelId: string) => boolean }} [deps] */
+/** @param {{ isDownloading?: (kind: string, modelId: string | undefined) => boolean }} [deps] */
 function init({ isDownloading = () => false } = {}) {
   isModelDownloading = isDownloading;
   registerPipelineIpc({
@@ -405,18 +412,24 @@ module.exports = {
   startCommandRecording: startRecording,
   stopRecording,
   retryFailedTake: () => failedTakes.retry(),
+  /** @param {string} id a History entry's */
   retranscribe: (id) => retranscription.retranscribe(id),
   discardFailedTake: () => failedTakes.discard(),
   getFailedTake: () => failedTakes.info(),
+  /** @param {Parameters<typeof failedTakes.onChange>[0]} listener */
   onFailedTakeChange: (listener) => failedTakes.onChange(listener),
   cancel,
   onOverlayRendererGone,
   // The public phase: "idle", "recording" or "processing".
   getState: () => session.phase(),
   getUndelivered: () => processor.getUndelivered(),
+  /** @param {string | null} [historyId] */
   clearUndelivered: (historyId) => processor.clearUndelivered(historyId),
+  /** @param {(phase: string) => void} listener */
   onStateChange: (listener) => session.onStateChange(listener),
+  /** @param {(live: boolean) => void} listener */
   onCaptureChange: (listener) => session.onCaptureChange(listener),
   onSettingsChanged,
+  /** @param {string} id the cleanup model's */
   onCleanupDownloaded: (id) => cleanup.onDownloaded(id),
 };

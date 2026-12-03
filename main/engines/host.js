@@ -49,6 +49,11 @@ const LOADCHECK_TIMEOUT_MS = 120000;
 // Failures that mean the worker itself is gone or wedged — as opposed to an
 // error the worker replied with. Callers branch on these codes (the final
 // transcription retries a piece on a fresh worker), never on message text.
+/**
+ * @param {string} message
+ * @param {string} code
+ * @param {{ exitCode?: number, outlivedBudget?: boolean }} [extra]
+ */
 function engineError(message, code, extra) {
   return Object.assign(new Error(message), { code }, extra);
 }
@@ -56,6 +61,7 @@ function engineError(message, code, extra) {
 // The error a worker reported, rebuilt with the `code` and `name` it sent
 // (engine-worker.js reply); anything that isn't a string is left out. Of its
 // `params`, only finite numbers are kept (the numbers a coded error shows).
+/** @param {{ error?: string, code?: unknown, name?: unknown, params?: unknown }} msg */
 function workerError(msg) {
   /** @type {Error & { code?: string, params?: Record<string, number> }} */
   const err = new Error(msg.error || "engine error");
@@ -77,6 +83,7 @@ const STDERR_TAIL_BYTES = 4096;
 
 // A native crash on Windows exits with an NTSTATUS value (0xC0000005 is an
 // access violation), which reads as a meaningless 3221225477 in decimal.
+/** @param {number} code */
 function hexExitCode(code) {
   return Number.isInteger(code) ? `0x${(code >>> 0).toString(16).toUpperCase()}` : undefined;
 }
@@ -86,22 +93,38 @@ function hexExitCode(code) {
 // when the worker dies, so it must not throw or touch the worker.
 /** @param {{ serviceName?: string, describe?: () => object }} [opts] */
 function createHost({ serviceName = "earheart-engines", describe } = {}) {
+  /** @type {import("electron").UtilityProcess | null} */
   let child = null;
+  /** @type {string | null} */
   let loadedModel = null;
   let startedAt = 0;
   // The most recent request, kept for the exit log only: a worker that dies
   // between requests is usually dying from the last one it ran.
+  /** @type {{ type: string, at: number } | null} */
   let lastRequest = null;
   let stderrTail = "";
   let nextId = 1;
+  /**
+   * @type {Map<number, {
+   *   type: string,
+   *   onProgress?: (progress: number) => void,
+   *   progressed: () => void,
+   *   keepAlive: () => void,
+   *   resolve: (value: unknown) => void,
+   *   reject: (err: unknown) => void,
+   * }>}
+   */
   const pending = new Map();
   // Status reads in flight (peek): id -> settle(result | null). Kept apart
   // from `pending` so they never make the worker look busy or time it out.
+  /** @type {Map<number, (result: unknown) => void>} */
   const peeks = new Map();
   // Notified whenever the worker process goes away, so callers can drop any
   // state they were caching about what the (now gone) worker had loaded.
+  /** @type {Set<() => void>} */
   const exitListeners = new Set();
 
+  /** @param {() => void} fn */
   function onExit(fn) {
     exitListeners.add(fn);
   }
@@ -112,6 +135,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
   // by which time a new request may already have forked a successor.
   // `exitCode` is the process's own (undefined for a deliberate stop()): the
   // only trace a native abort leaves, so it rides along on the error.
+  /** @param {number} [exitCode] */
   function handleGone(exitCode) {
     loadedModel = null;
     // Fail anything still in flight so callers fall back instead of hanging.
@@ -242,6 +266,7 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
    * @param {string} type
    * @param {object} [args]
    * @param {{timeoutMs?: number, heartbeatCeilingMs?: number, onProgress?: (progress: number) => void}} [opts]
+   * @returns {Promise<any>} the worker's reply, an unvalidated IPC payload
    */
   function request(type, args = {}, opts = {}) {
     const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, heartbeatCeilingMs = HEARTBEAT_CEILING_MS, onProgress } = opts;
@@ -249,7 +274,9 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
     const id = nextId++;
     lastRequest = { type, at: Date.now() };
     return new Promise((resolve, reject) => {
-      let timer = null;
+      // null until arm() runs below; clearTimeout(null) is a no-op.
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer = /** @type {any} */ (null);
       // Set once a heartbeat arrives past the ceiling: the worker was alive
       // and silent for the request's whole budget (see retry.js).
       let outlivedBudget = false;
@@ -327,7 +354,8 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
         resolve(result);
       });
       try {
-        child.postMessage({ id, type, ...args });
+        // Runs synchronously in the executor, right after the `!child` check.
+        /** @type {import("electron").UtilityProcess} */ (child).postMessage({ id, type, ...args });
       } catch {
         peeks.delete(id);
         clearTimeout(timer);

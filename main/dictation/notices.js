@@ -35,6 +35,7 @@ function createNotices() {
 
   // Bodies are clipped to the shared limit, so a long native error can't push
   // the rest of the notice out of view.
+  /** @param {{ title: string, body?: string }} notice */
   function notify({ title, body }) {
     failure.show({ title, body: String(body).slice(0, BODY_MAX) });
   }

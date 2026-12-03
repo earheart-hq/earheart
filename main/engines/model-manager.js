@@ -27,18 +27,64 @@ const { totalBytes, assertPathSegment } = require("./registry");
 const { httpFetch } = require("../util/http-fetch");
 const guard = require("../util/download-guard");
 
+/** @import { ModelDef, ModelFile } from "./registry" */
+
+/**
+ * Where a file's partial download and its resume metadata live.
+ * @typedef {{ part: string, meta: string }} PartialPaths
+ */
+
+/**
+ * A partial's resume metadata, as read back from untrusted on-disk JSON.
+ * @typedef {object} PartialMetadata
+ * @property {unknown} [url]
+ * @property {unknown} [expectedBytes]
+ * @property {unknown} [etag]
+ * @property {unknown} [lastModified]
+ * @property {unknown} [totalBytes]
+ */
+
+/**
+ * A partial download that is worth resuming.
+ * @typedef {PartialPaths & { size: number, metadata: PartialMetadata }} PartialDownload
+ */
+
+/** @typedef {(dir: string) => Promise<{ bavail: number|bigint, bsize: number|bigint }>} StatfsProbe */
+
+/**
+ * @typedef {object} DownloadOptions
+ * @property {(p: { received: number, total: number, fraction: number, file: string | null }) => void} [onProgress]
+ *   - `file` is null on the final event and when no file is left to fetch
+ * @property {AbortSignal} [signal]
+ * @property {number} [idleTimeoutMs] - fail a transfer that receives nothing for this long
+ * @property {StatfsProbe} [statfs] - free-space probe, for tests
+ */
+
 const MARKER = ".complete";
 
+/**
+ * @param {string} baseDir
+ * @param {ModelDef} model
+ */
 function modelDir(baseDir, model) {
   const kind = assertPathSegment(model.kind, "kind");
   const id = assertPathSegment(model.id, "id");
   return path.join(baseDir, kind, id);
 }
 
+/**
+ * @param {string} baseDir
+ * @param {ModelDef} model
+ * @param {ModelFile} file
+ */
 function filePath(baseDir, model, file) {
   return path.join(modelDir(baseDir, model), assertPathSegment(file.name, "filename"));
 }
 
+/**
+ * @param {string} dest
+ * @returns {PartialPaths}
+ */
 function partialPaths(dest) {
   const part = `${dest}.part`;
   return { part, meta: `${part}.json` };
@@ -53,6 +99,7 @@ function partialPaths(dest) {
 // Labels and notes are left out so a copy edit never invalidates a multi-GB
 // install, and files are taken in name order because a re-listing may return
 // the same files in another order.
+/** @param {ModelDef} model */
 function definitionFingerprint(model) {
   const files = (model.files || [])
     .map((f) =>
@@ -66,6 +113,10 @@ function definitionFingerprint(model) {
 // {name: size} map (empty for a legacy pre-size marker) and the definition
 // fingerprint (undefined for a marker written before fingerprints), or null
 // when no marker is present.
+/**
+ * @param {string} dir
+ * @returns {{ sizes: Record<string, number>, fingerprint?: string } | null}
+ */
 function readMarker(dir) {
   let raw;
   try {
@@ -92,6 +143,9 @@ function readMarker(dir) {
  * A marker that records a definition fingerprint must match the current
  * definition; one written before
  * fingerprints existed is trusted, so upgrading never forces a re-download.
+ * @param {string} baseDir
+ * @param {ModelDef} model
+ * @returns {boolean}
  */
 function isInstalled(baseDir, model) {
   // A model whose id or filenames can't name a path inside the managed
@@ -130,7 +184,11 @@ function isInstalled(baseDir, model) {
 // still locked on Windows) then leaves a model that reads "not installed" and
 // re-downloads, never a marker over missing files. Retries ride out the
 // moment a just-exited worker's handles take to close on Windows.
-/** Free a model's disk space. */
+/**
+ * Free a model's disk space.
+ * @param {string} baseDir
+ * @param {ModelDef} model
+ */
 async function remove(baseDir, model) {
   const dir = modelDir(baseDir, model);
   await fsp.rm(path.join(dir, MARKER), { force: true });
@@ -141,6 +199,11 @@ async function remove(baseDir, model) {
 // a `limit`, the stream fails as soon as more than that many bytes arrive (the
 // error has `oversize` set): a host that never stops sending must not fill the
 // disk before the size check after the stream can run.
+/**
+ * @param {(bytes: number) => void} onChunk
+ * @param {crypto.Hash | null} hash
+ * @param {number | null} [limit]
+ */
 function makeMeter(onChunk, hash, limit = null) {
   let seen = 0;
   return new Transform({
@@ -157,6 +220,11 @@ function makeMeter(onChunk, hash, limit = null) {
   });
 }
 
+/**
+ * @param {string} filename
+ * @param {crypto.Hash} hash
+ * @param {AbortSignal} [signal]
+ */
 async function updateHashFromFile(filename, hash, signal) {
   signal?.throwIfAborted();
   for await (const chunk of fs.createReadStream(filename)) {
@@ -166,6 +234,7 @@ async function updateHashFromFile(filename, hash, signal) {
   signal?.throwIfAborted();
 }
 
+/** @param {string} filename @param {AbortSignal} [signal] */
 async function hashFile(filename, signal) {
   const hash = crypto.createHash("sha256");
   await updateHashFromFile(filename, hash, signal);
@@ -175,6 +244,7 @@ async function hashFile(filename, signal) {
 // A file's git blob id, sha1("blob <size>\0" + bytes): what the Hugging Face
 // tree API reports as `oid` for a file kept in git rather than LFS (small
 // files such as tokens.txt), which have no published sha256.
+/** @param {string} filename @param {AbortSignal} [signal] */
 async function gitBlobSha1Of(filename, signal) {
   const { size } = await fsp.stat(filename);
   const hash = crypto.createHash("sha1").update(`blob ${size}\0`);
@@ -182,6 +252,11 @@ async function gitBlobSha1Of(filename, signal) {
   return hash.digest("hex");
 }
 
+/**
+ * @param {string} filename
+ * @param {ModelFile} file
+ * @param {AbortSignal} [signal]
+ */
 async function verifyFile(filename, file, signal) {
   let stat;
   try {
@@ -195,13 +270,20 @@ async function verifyFile(filename, file, signal) {
   return true;
 }
 
+/** @param {PartialPaths} paths */
 async function discardPartial(paths) {
   await Promise.all([fsp.rm(paths.part, { force: true }), fsp.rm(paths.meta, { force: true })]);
 }
 
+/**
+ * @param {string} dest
+ * @param {ModelFile} file
+ * @returns {Promise<PartialDownload | null>}
+ */
 async function readPartial(dest, file) {
   const paths = partialPaths(dest);
   let stat;
+  /** @type {PartialMetadata | null} */
   let meta;
   try {
     [stat, meta] = await Promise.all([fsp.stat(paths.part), fsp.readFile(paths.meta, "utf8").then(JSON.parse)]);
@@ -224,6 +306,11 @@ async function readPartial(dest, file) {
   return { ...paths, size: stat.size, metadata: meta };
 }
 
+/**
+ * @param {Response} res
+ * @param {ModelFile} file
+ * @param {number | null} totalBytesHint
+ */
 function responseMetadata(res, file, totalBytesHint) {
   return {
     url: file.url,
@@ -236,6 +323,7 @@ function responseMetadata(res, file, totalBytesHint) {
 
 // The validators recorded in a partial's metadata, or null where absent or
 // not a string (the metadata file is untrusted on-disk JSON).
+/** @param {PartialMetadata} metadata */
 function validators(metadata) {
   return {
     etag: typeof metadata.etag === "string" ? metadata.etag : null,
@@ -243,6 +331,7 @@ function validators(metadata) {
   };
 }
 
+/** @param {PartialMetadata} metadata */
 function ifRangeValue(metadata) {
   // RFC 9110 forbids weak entity tags in If-Range. Last-Modified is the next
   // best validator; with neither, the final SHA-256 still prevents installation
@@ -252,12 +341,18 @@ function ifRangeValue(metadata) {
   return lastModified;
 }
 
+/** @param {string | null} value - a Content-Range header */
 function parseContentRange(value) {
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(value || "");
   if (!match) return null;
   return { start: Number(match[1]), end: Number(match[2]), total: Number(match[3]) };
 }
 
+/**
+ * @param {Response} res
+ * @param {PartialDownload} partial
+ * @param {ModelFile} file
+ */
 function resumedResponseIsCompatible(res, partial, file) {
   const range = parseContentRange(res.headers.get("content-range"));
   if (!range || range.start !== partial.size || range.end < range.start) return false;
@@ -278,6 +373,7 @@ function resumedResponseIsCompatible(res, partial, file) {
   return true;
 }
 
+/** @param {ModelFile} file @param {Response} res */
 function httpError(file, res) {
   return guard.downloadError("DOWNLOAD_HTTP", `Download failed for ${file.name}: HTTP ${res.status}`, {
     status: res.status,
@@ -287,20 +383,31 @@ function httpError(file, res) {
 // The request for a file. A rejection before any response (offline, DNS, a
 // refused connection) is DOWNLOAD_UNREACHABLE; a cancel or the idle
 // watchdog's abort is passed through untouched, for the caller to tell apart.
+/**
+ * @param {ModelFile} file
+ * @param {RequestInit} init
+ */
 async function request(file, init) {
   try {
     return await httpFetch(file.url, init);
   } catch (err) {
     if (init.signal?.aborted) throw err;
-    throw guard.downloadError("DOWNLOAD_UNREACHABLE", `Download failed for ${file.name}: ${err?.message}`, {}, err);
+    throw guard.downloadError(
+      "DOWNLOAD_UNREACHABLE",
+      `Download failed for ${file.name}: ${/** @type {Error} */ (err)?.message}`,
+      {},
+      err
+    );
   }
 }
 
+/** @param {PartialPaths} paths @param {string} dest */
 async function installPart(paths, dest) {
   await fsp.rename(paths.part, dest); // atomic: only a verified file lands in place
   await fsp.rm(paths.meta, { force: true });
 }
 
+/** @param {ModelFile} file @param {AbortSignal} [signal] */
 async function fetchFull(file, signal) {
   const res = await request(file, { signal });
   if (res.status !== 200 || !res.body) throw httpError(file, res);
@@ -311,6 +418,14 @@ async function fetchFull(file, signal) {
 // rename. Finish that work locally instead of issuing an unsatisfiable range.
 // Returns { installed } when the partial was the whole verified file, else the
 // partial still worth resuming (null once a corrupted one is discarded).
+/**
+ * @param {PartialPaths} paths
+ * @param {string} dest
+ * @param {ModelFile} file
+ * @param {PartialDownload | null} partial
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{ installed: true, partial?: undefined } | { installed?: undefined, partial: PartialDownload | null }>}
+ */
 async function finalizePartial(paths, dest, file, partial, signal) {
   if (!(partial && file.bytes && partial.size === file.bytes)) return { partial };
   if (await verifyFile(paths.part, file, signal)) {
@@ -325,9 +440,17 @@ async function finalizePartial(paths, dest, file, partial, signal) {
 // Request the rest of a partial (Range + If-Range), or the whole file when
 // there is none or the server cannot honour the range. Returns the response
 // and the byte offset its body starts at (0 means it replaces the partial).
+/**
+ * @param {PartialPaths} paths
+ * @param {ModelFile} file
+ * @param {PartialDownload | null} partial
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{ res: Response, offset: number }>}
+ */
 async function openResumableFetch(paths, file, partial, signal) {
   if (!partial) return { res: await fetchFull(file, signal), offset: 0 };
 
+  /** @type {Record<string, string>} */
   const headers = { Range: `bytes=${partial.size}-` };
   const validator = ifRangeValue(partial.metadata);
   if (validator) headers["If-Range"] = validator;
@@ -358,6 +481,11 @@ async function openResumableFetch(paths, file, partial, signal) {
 // total of a resumed body, or the Content-Length of a full one. A
 // Content-Length counts encoded bytes, so it says nothing once fetch has
 // decoded a compressed body.
+/**
+ * @param {Response} res
+ * @param {number} offset
+ * @returns {number | null}
+ */
 function announcedTotal(res, offset) {
   if (offset) return parseContentRange(res.headers.get("content-range"))?.total || null;
   const encoding = (res.headers.get("content-encoding") || "identity").toLowerCase();
@@ -370,12 +498,22 @@ function announcedTotal(res, offset) {
 // mid-transfer) coded DOWNLOAD_UNREACHABLE. Only the read side: a write
 // failure (ENOSPC) or an oversize body keeps its own error, and a cancel or
 // the idle watchdog's abort passes through.
+/**
+ * @param {ModelFile} file
+ * @param {NonNullable<Response["body"]>} body
+ * @param {AbortSignal} [signal]
+ */
 async function* bodyChunks(file, body, signal) {
   try {
     for await (const chunk of Readable.fromWeb(body)) yield chunk;
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw guard.downloadError("DOWNLOAD_UNREACHABLE", `Download failed for ${file.name}: ${err?.message}`, {}, err);
+    throw guard.downloadError(
+      "DOWNLOAD_UNREACHABLE",
+      `Download failed for ${file.name}: ${/** @type {Error} */ (err)?.message}`,
+      {},
+      err
+    );
   }
 }
 
@@ -385,6 +523,12 @@ async function* bodyChunks(file, body, signal) {
 // A custom file without a configured size is held to the size the server
 // announces; one whose size nobody states could never be verified, so it is
 // refused rather than streamed without a cap.
+/**
+ * @param {PartialPaths} paths
+ * @param {ModelFile} file
+ * @param {{ res: Response, offset: number, hash: crypto.Hash | null, onSize: (bytes: number) => void,
+ *   onChunk: () => void, signal?: AbortSignal, statfs?: StatfsProbe }} opts
+ */
 async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk, signal, statfs }) {
   if (!res.body) throw httpError(file, res);
   // A full response replaces, rather than extends, any previously hashed prefix.
@@ -422,7 +566,7 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
       { signal }
     );
   } catch (err) {
-    if (!err?.oversize) throw err;
+    if (!(/** @type {{ oversize?: boolean } | undefined} */ (err)?.oversize)) throw err;
     await discardPartial(paths);
     throw guard.downloadError("DOWNLOAD_CHECKSUM", `Size mismatch for ${file.name}`);
   }
@@ -443,6 +587,13 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   signal?.throwIfAborted();
 }
 
+/**
+ * @param {string} baseDir
+ * @param {ModelDef} model
+ * @param {ModelFile} file
+ * @param {{ partial: PartialDownload | null, onSize: (bytes: number) => void, signal?: AbortSignal,
+ *   idleTimeoutMs: number, statfs?: StatfsProbe }} opts
+ */
 async function downloadFile(baseDir, model, file, { partial, onSize, signal, idleTimeoutMs, statfs }) {
   const dir = modelDir(baseDir, model);
   await fsp.mkdir(dir, { recursive: true });
@@ -490,12 +641,8 @@ async function downloadFile(baseDir, model, file, { partial, onSize, signal, idl
  * disk is refused before any request.
  *
  * @param {string} baseDir
- * @param {{ files: { name: string, url?: string, bytes?: number, sha256?: string, gitBlobSha1?: string }[] }} model - a registry entry
- * @param {object} [opts]
- * @param {(p: {received:number,total:number,fraction:number,file:string}) => void} [opts.onProgress]
- * @param {AbortSignal} [opts.signal]
- * @param {number} [opts.idleTimeoutMs] - fail a transfer that receives nothing for this long
- * @param {(dir: string) => Promise<{ bavail: number|bigint, bsize: number|bigint }>} [opts.statfs] - free-space probe, for tests
+ * @param {ModelDef} model - a registry entry
+ * @param {DownloadOptions} [opts]
  */
 async function download(baseDir, model, opts = {}) {
   try {
@@ -505,7 +652,7 @@ async function download(baseDir, model, opts = {}) {
   }
 }
 
-/** @param {string} baseDir @param {any} model @param {any} opts */
+/** @param {string} baseDir @param {ModelDef} model @param {DownloadOptions} opts */
 async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs = guard.DOWNLOAD_IDLE_MS, statfs }) {
   // Every file lands in one flat directory: two with the same name (from
   // different folders of a repo) would overwrite each other — case-blind,
@@ -523,7 +670,7 @@ async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs
   // 100% until every file has been verified and the completion marker written.
   const total = totalBytes(model) || 1;
   let received = 0;
-  const report = (file) =>
+  const report = (/** @type {string | null} */ file) =>
     onProgress?.({
       received,
       total,
@@ -535,6 +682,7 @@ async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs
   // This makes a resumed setup open at its real on-disk byte count rather than
   // briefly flashing zero. Credits are high-water marks: if a server forces a
   // safe restart, fresh bytes do not make aggregate progress move backward.
+  /** @type {{ complete: boolean, partial: PartialDownload | null, credit: number }[]} */
   const reusable = [];
   for (const file of model.files) {
     const dest = filePath(baseDir, model, file);
@@ -579,6 +727,7 @@ async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs
   }
 
   // Save verified sizes and definition identity for isInstalled().
+  /** @type {Record<string, number>} */
   const sizes = {};
   for (const file of model.files) {
     sizes[file.name] = fs.statSync(filePath(baseDir, model, file)).size;

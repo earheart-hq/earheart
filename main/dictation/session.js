@@ -9,6 +9,15 @@
 const { createStateMachine, phaseOf } = require("./state");
 const { emit } = require("../util/emit");
 
+/**
+ * A voice command's handlers for its take (#344): exactly one runs.
+ * @typedef {{
+ *   onTranscript: (sid: number, text: string) => void,
+ *   onEnd: (sid: number, reason: string, message?: string) => void,
+ * }} CommandHandlers
+ */
+/** @typedef {ReturnType<typeof createStateMachine>} StateMachine */
+
 // `onTransition(prev, next)` runs for every applied move, before anything
 // else; `onPhase(phase)` runs when the public phase changes, before the
 // state listeners hear of it.
@@ -20,7 +29,9 @@ const { emit } = require("../util/emit");
  * }} options
  */
 function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) {
+  /** @type {Set<(phase: string) => void>} */
   const stateListeners = new Set();
+  /** @type {Set<(live: boolean) => void>} */
   const captureListeners = new Set();
 
   const session = {
@@ -33,10 +44,11 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
     // words. The handlers are the command session's { onTranscript, onEnd };
     // each take reports exactly one of them (endCommand).
     purpose: "dictation",
-    commandHandlers: null,
-    abortController: null,
+    commandHandlers: /** @type {CommandHandlers | null} */ (null),
+    abortController: /** @type {AbortController | null} */ (null),
     capturing: false,
-    machine: null,
+    // Set just below, before anything can read it.
+    machine: /** @type {StateMachine} */ (/** @type {unknown} */ (null)),
   };
 
   // Every applied transition lands here. Everything but `onTransition`
@@ -64,6 +76,7 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
   // recording phase is left (stop, cancel, error, renderer gone). Audio
   // ducking (main/ducking/) follows it. Listeners run synchronously and must
   // not throw into the state machine.
+  /** @param {boolean} live */
   function setCapturing(live) {
     if (session.capturing === live) return;
     session.capturing = live;
@@ -72,6 +85,11 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
 
   // Report the end of a command take that produced no transcript (cancelled,
   // failed, heard nothing). Once only: the handlers are released as they fire.
+  /**
+   * @param {number} sid
+   * @param {string} reason
+   * @param {string} [message]
+   */
   function endCommand(sid, reason, message) {
     if (session.purpose !== "command" || !session.commandHandlers) return;
     const handlers = session.commandHandlers;
@@ -81,22 +99,33 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
 
   // The fine-grained state (state.js), read live.
   Object.defineProperty(session, "state", { get: () => session.machine.state });
-  return Object.assign(session, {
+  return Object.assign(/** @type {typeof session & { readonly state: string }} */ (session), {
     // The public phase: "idle", "recording" or "processing".
     phase: () => session.machine.phase(),
+    /** @param {string} event */
     dispatch: (event) => session.machine.dispatch(event),
+    /** @param {string} event */
     can: (event) => session.machine.can(event),
     // A new session id: the old one's late events become stale.
     next: () => ++session.sid,
+    /** @param {number} sid */
     isCurrent: (sid) => sid === session.sid,
     setCapturing,
     endCommand,
     // Each returns its unsubscribe, like settings.onChanged.
+    /** @param {(phase: string) => void} listener */
     onStateChange: (listener) => subscribe(stateListeners, listener),
+    /** @param {(live: boolean) => void} listener */
     onCaptureChange: (listener) => subscribe(captureListeners, listener),
   });
 }
 
+/**
+ * @template T
+ * @param {Set<T>} set
+ * @param {T} listener
+ * @returns {() => boolean} unsubscribes
+ */
 function subscribe(set, listener) {
   set.add(listener);
   return () => set.delete(listener);

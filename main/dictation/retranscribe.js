@@ -20,6 +20,13 @@ const { withAliases, snippetContext } = require("./process-take");
 
 // STT for a History retranscription: the configured engine, whole take, no
 // overlay — this isn't a dictation, so it shows no card and no progress bar.
+/**
+ * @param {Buffer} wav
+ * @param {IpcServiceConfig} sttCfg the STT settings
+ * @param {AbortSignal} signal
+ * @param {string[]} [terms]
+ * @returns {Promise<{ text: string, partial: boolean }>}
+ */
 async function transcribeKept(wav, sttCfg, signal, terms = []) {
   const stale = () => signal.aborted;
   if (sttCfg.engine !== "builtin") {
@@ -43,13 +50,19 @@ async function transcribeKept(wav, sttCfg, signal, terms = []) {
 // Cleanup for a retranscription: like a dictation's (the raw transcript when
 // cleanup is off, unavailable or fails, then the explicit aliases on whichever
 // text results), but quiet — the result is shown in History, not announced.
+/**
+ * @param {string} raw
+ * @param {IpcSettings} settingsCfg the settings
+ * @param {AbortSignal} signal
+ * @returns {Promise<{ text: string, cleaned: boolean }>}
+ */
 async function cleanKept(raw, settingsCfg, signal) {
   const cleanupCfg = settingsCfg.cleanup;
   const ready = cleanupCfg.enabled && cleanupAvailability(cleanupCfg).ok;
-  const finish = (words) => withAliases(words, cleanupCfg.aliases);
+  const finish = (/** @type {string} */ words) => withAliases(words, cleanupCfg.aliases);
   // One piece of text through cleanup: { text, cleaned }, the text itself when
   // cleanup is off, unavailable or fails.
-  const cleanOne = async (words) => {
+  const cleanOne = async (/** @type {string} */ words) => {
     if (!ready) return { text: words, cleaned: false };
     try {
       const text = await withRetry(() => route.clean(words, cleanupCfg, signal, cleanupLimits()), {
@@ -59,7 +72,7 @@ async function cleanKept(raw, settingsCfg, signal) {
       return { text, cleaned: true };
     } catch (err) {
       if (signal.aborted) throw err;
-      logger.warn("retranscription cleanup failed, kept the raw transcript:", err.message);
+      logger.warn("retranscription cleanup failed, kept the raw transcript:", /** @type {Error} */ (err).message);
       return { text: words, cleaned: false };
     }
   };
@@ -78,6 +91,7 @@ async function cleanKept(raw, settingsCfg, signal) {
 
 // `isIdle()`: no dictation is live (the dictation wins the engines).
 // `onSettled()`: a run finished and the engines just ran.
+/** @param {{ isIdle: () => boolean, onSettled: () => void }} deps */
 function createRetranscription({ isIdle, onSettled }) {
   const retranscriber = recordings.createRetranscriber({
     read: (id) => recordings.getStore().read(id),
@@ -96,6 +110,7 @@ function createRetranscription({ isIdle, onSettled }) {
    * they are now. Never delivers. Resolves to { ok: true, stored, retry } or
    * { ok: false, error } — "busy", "dictating", "missing", "unreadable",
    * "insecure" or a file-system code.
+   * @param {string} id
    */
   async function retranscribe(id) {
     const result = await retranscriber.run(id);

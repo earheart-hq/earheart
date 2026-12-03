@@ -33,8 +33,15 @@ const { withFormatting, DEFAULT_FORMATTING } = require("./take-context");
 // reach for it, then the tray and `earheart --retry` carry on.
 const FAILED_TAKE_CARD_MS = 20000;
 
+/** @typedef {import("./take-context").Formatting} Formatting */
+
 // Apply the user's aliases to `text`. Never throws: a failure is logged and
 // the text goes out as it was (golden rule 8).
+/**
+ * @param {string} text
+ * @param {unknown} aliases the dictionary's alias records (applyAliases takes any value)
+ * @returns {string}
+ */
 function withAliases(text, aliases) {
   try {
     return applyAliases(text, aliases);
@@ -47,13 +54,14 @@ function withAliases(text, aliases) {
 // The values for a snippet's tags (#334), fixed once per dictation: the
 // clipboard is read here, before delivery can replace it, and only when a
 // saved snippet asks for it. Never throws; an unreadable clipboard is empty.
+/** @param {unknown} snippets the saved snippets (settings) */
 async function snippetContext(snippets) {
   let text = "";
   if (usesClipboard(snippets)) {
     try {
       text = (await clipboard?.readText()) ?? "";
     } catch (err) {
-      logger.warn("could not read the clipboard for a snippet:", err?.message);
+      logger.warn("could not read the clipboard for a snippet:", /** @type {Error | undefined} */ (err)?.message);
     }
   }
   return { clipboard: text, now: new Date() };
@@ -62,6 +70,17 @@ async function snippetContext(snippets) {
 // `session` (session.js), `livePreview`, `takes` (take-context.js),
 // `cleanup` (cleanup-readiness.js), `hold` (retry.js: the failed-take hold),
 // `notify` (notices.js) and `isModelDownloading(kind, id)`.
+/**
+ * @param {{
+ *   session: ReturnType<typeof import("./session").createSession>,
+ *   livePreview: ReturnType<typeof import("../live-preview").createLivePreview>,
+ *   takes: ReturnType<typeof import("./take-context").createTakeContexts>,
+ *   cleanup: ReturnType<typeof import("./cleanup-readiness").createCleanupReadiness>,
+ *   hold: ReturnType<typeof import("./retry").createFailedTakeRetry>,
+ *   notify: (notice: { title: string, body?: string }) => void,
+ *   isModelDownloading: (kind: string, modelId: string) => boolean,
+ * }} deps
+ */
 function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notify, isModelDownloading }) {
   // The last transcript delivery held back because another app took over the
   // clipboard first (#291): not pasted, not on the clipboard, and with History
@@ -69,11 +88,13 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   // transcription" — `{ text, at, historyId }`, so a newer History entry wins —
   // until a later delivery lands, History is cleared, or the History entry it
   // was saved as (`historyId`; null with History off) is deleted.
+  /** @type {{ text: string, at: string, historyId: string | null } | null} */
   let undelivered = null;
 
   // With `historyId`, only the held-back transcript saved as that History entry
   // goes (the entry was deleted) — not one with the same words from another
   // dictation, nor one History never saved; without it, any (History cleared).
+  /** @param {string | null} [historyId] */
   function clearUndelivered(historyId) {
     if (historyId === undefined || (historyId && undelivered?.historyId === historyId)) undelivered = null;
   }
@@ -84,13 +105,20 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   // the explicit final 1; the remote path never showed a bar, so a completion
   // flash there would be noise. The raw-transcript fallback lives one level up,
   // in cleanWithFallback — that's dictation policy, not progress plumbing.
+  /**
+   * @param {string} raw
+   * @param {IpcServiceConfig} cleanupCfg the take's cleanup settings (withFormatting)
+   * @param {AbortSignal} signal
+   * @param {() => boolean} stale
+   * @returns {Promise<string>}
+   */
   async function cleanWithProgress(raw, cleanupCfg, signal, stale) {
     const text = guardCleaned(
       cleanupCfg.formattingStyle,
       raw,
       await route.clean(raw, cleanupCfg, signal, {
         ...cleanupLimits(),
-        onProgress: (fraction) => {
+        onProgress: (/** @type {number} */ fraction) => {
           if (!stale()) sendProgress("cleaning", fraction);
         },
       })
@@ -109,6 +137,13 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   // caused by a cancel (or a newer session) says nothing — the dictation is
   // over, and the caller re-checks stale() before using the result. Resolves to
   // { text, cleaned }.
+  /**
+   * @param {string} raw
+   * @param {IpcServiceConfig} cleanupCfg the take's cleanup settings (withFormatting)
+   * @param {AbortSignal} signal
+   * @param {() => boolean} stale
+   * @returns {Promise<{ text: string, cleaned: boolean }>}
+   */
   async function cleanWithFallback(raw, cleanupCfg, signal, stale) {
     let attempts = 1;
     try {
@@ -138,8 +173,8 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
 
   /**
    * @param {number} sid the session the take belongs to
-   * @param {ArrayBuffer} wavArrayBuffer the take's WAV
-   * @param {{ retry?: boolean, purpose?: string, formatting?: object }} [opts]
+   * @param {ArrayBuffer | Buffer} wavArrayBuffer the take's WAV (a retry's is the held Buffer)
+   * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
    *   `formatting`: a retried take's frozen formatting decision (take-context.js)
    */
   async function processTake(
@@ -319,7 +354,8 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       // A cancelled delivery landed nothing, so it supersedes nothing either.
       // Saved to History but deleted (or cleared) while the paste ran: the user
       // removed these words on purpose, so nothing holds them back either.
-      const deletedMeanwhile = historyId !== null && !history.list().some((entry) => entry.id === historyId);
+      const deletedMeanwhile =
+        historyId !== null && !history.list().some((/** @type {IpcHistoryEntry} */ entry) => entry.id === historyId);
       if (result.method === "clipboard-changed") {
         undelivered = deletedMeanwhile ? null : { text, at: new Date().toISOString(), historyId };
       } else if (result.method !== "cancelled") undelivered = null;
@@ -331,7 +367,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         try {
           usage.record({ takeId: sid, words: usage.countWords(text), speechMs: wavDurationSec(wav) * 1000 }, cfg.usage);
         } catch (err) {
-          logger.warn("usage record failed:", err?.message);
+          logger.warn("usage record failed:", /** @type {Error | undefined} */ (err)?.message);
         }
       }
       if (stale()) return;
@@ -386,8 +422,9 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       // No audio (it failed before the take's buffer existed): nothing to hold.
       const holdable = !transcribed && !!wav;
       const held = holdable ? hold.failedTake.info() : null;
-      const earlier = !!held && held.bytes > wav.length;
-      const kept = !holdable ? null : earlier ? held : hold.failedTake.keep(wav);
+      // `held` and `keep` are only reached when holdable, so `wav` is set.
+      const earlier = !!held && held.bytes > /** @type {Buffer} */ (wav).length;
+      const kept = !holdable ? null : earlier ? held : hold.failedTake.keep(/** @type {Buffer} */ (wav));
       if (kept && !earlier) hold.setFormatting(formatting);
       overlayStatus("error", {
         message: describeError(err),

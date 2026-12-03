@@ -17,6 +17,19 @@ const { cancelledError } = require("../util/cancelled");
 const { unsupportedSttFamily } = require("../services/hf-models");
 const { userError } = require("../error-text");
 
+/** @import { ModelDef } from "./registry" */
+/** @typedef {ReturnType<typeof hostModule.createHost>} EngineHost */
+/** @typedef {Parameters<EngineHost["request"]>[1]} EngineRequestArgs */
+/** @typedef {Parameters<EngineHost["request"]>[2]} EngineRequestOpts */
+/**
+ * One shared in-flight worker load (see sharedLoad).
+ * @typedef {{ inflight: { key: string, promise: Promise<unknown> } | null }} LoadSlot
+ */
+/**
+ * The slice of an `stt` / `cleanup` settings section the readiness checks read.
+ * @typedef {{ engine?: string, enabled?: boolean, builtin?: { model?: string } }} ReadinessConfig
+ */
+
 // STT and cleanup each get their own worker process so they run in parallel and
 // a crash in one engine can't take down the other (see host.js). Each lazily
 // forks on the first request, so a transcribe-only user never spawns the cleanup
@@ -36,6 +49,11 @@ function modelsDir() {
   return path.join(app.getPath("userData"), "models");
 }
 
+/**
+ * @param {string} kind
+ * @param {string} modelId
+ * @returns {ModelDef}
+ */
 function resolve(kind, modelId) {
   const model = registry.getModel(kind, modelId);
   if (!model) throw new Error(`Unknown ${kind} model: ${modelId}`);
@@ -44,6 +62,7 @@ function resolve(kind, modelId) {
 
 /* ---------------- model files ---------------- */
 
+/** @param {string} kind @param {string} modelId */
 function isInstalled(kind, modelId) {
   return manager.isInstalled(modelsDir(), resolve(kind, modelId));
 }
@@ -57,6 +76,10 @@ function isInstalled(kind, modelId) {
 //   { ok: false, reason: "unknown", modelId }         id not in the registry
 // It proves the files are there, not that the native engine will load them;
 // the final pass still surfaces a load failure.
+/**
+ * @param {string} kind
+ * @param {ReadinessConfig | undefined} sttCfg
+ */
 function getModelReadiness(kind, sttCfg) {
   if (sttCfg?.engine !== "builtin") return { ok: true };
   const modelId = sttCfg.builtin?.model;
@@ -74,10 +97,12 @@ function getModelReadiness(kind, sttCfg) {
   return { ok: false, reason: "missing", modelId, label: model.label || modelId };
 }
 
+/** @param {ReadinessConfig | undefined} cfg - the `stt` settings section */
 function getSttReadiness(cfg) {
   return getModelReadiness("stt", cfg);
 }
 
+/** @param {ReadinessConfig | undefined} cfg - the `cleanup` settings section */
 function getCleanupReadiness(cfg) {
   if (!cfg?.enabled) return { ok: true };
   return getModelReadiness("cleanup", cfg);
@@ -92,13 +117,14 @@ function getCleanupReadiness(cfg) {
 /**
  * @param {string} kind
  * @param {string} modelId
- * @param {{ onProgress?: (p: { received: number, total: number, fraction: number, file: string }) => void,
+ * @param {{ onProgress?: (p: { received: number, total: number, fraction: number, file: string | null }) => void,
  *   signal?: AbortSignal }} [opts]
  */
 function download(kind, modelId, { onProgress, signal } = {}) {
   return manager.download(modelsDir(), resolve(kind, modelId), { onProgress, signal });
 }
 
+/** @param {string} kind @param {string} modelId */
 async function remove(kind, modelId) {
   const model = resolve(kind, modelId);
   await releaseModel(model);
@@ -107,6 +133,7 @@ async function remove(kind, modelId) {
 
 // Delete the files of a definition the registry may not hold (an orphaned
 // custom download, or the previous revision of a custom model being replaced).
+/** @param {ModelDef} model */
 async function removeFiles(model) {
   await releaseModel(model);
   return manager.remove(modelsDir(), model);
@@ -120,6 +147,7 @@ async function removeFiles(model) {
 // model yet — is not killed under a dictation or a Settings test: the removal
 // is refused and can be retried once it finishes. A worker busy on another
 // model holds none of these files and is left alone.
+/** @param {ModelDef} model */
 async function releaseModel(model) {
   const host = model.kind === "stt" ? sttHost : cleanupHost;
   const loaded = host.getLoadedModel() ?? (model.kind === "stt" ? loadedStt : null);
@@ -130,13 +158,16 @@ async function releaseModel(model) {
   if (loaded === model.id) await host.stop();
 }
 
+/** @param {ModelDef} model */
 function definitionFingerprint(model) {
   return manager.definitionFingerprint(model);
 }
 
 /* ---------------- speech-to-text ---------------- */
 
+/** @type {string | null} */
 let loadedStt = null;
+/** @type {LoadSlot} */
 const sttLoad = { inflight: null };
 
 // Share one in-flight load between concurrent callers asking for the same
@@ -147,6 +178,12 @@ const sttLoad = { inflight: null };
 // residency itself, so there the memo only saves a redundant round trip. Only
 // the in-flight promise is shared: once it settles (either way) the slot is
 // cleared, so a failed load is retried rather than replayed.
+/**
+ * @param {LoadSlot} slot
+ * @param {string} key
+ * @param {() => Promise<unknown>} start
+ * @returns {Promise<unknown>}
+ */
 function sharedLoad(slot, key, start) {
   if (slot.inflight?.key === key) return slot.inflight.promise;
   const entry = { key, promise: start() };
@@ -166,6 +203,7 @@ function sharedLoad(slot, key, start) {
 // Load the STT model into the worker if it isn't already. Throws if the model
 // isn't downloaded yet — the pipeline surfaces the error and preserves any
 // text already recovered; routing does not retry through HTTP.
+/** @param {string} modelId */
 async function ensureStt(modelId) {
   const model = resolve("stt", modelId);
   // Hugging Face discovery used to save any joiner-less bundle as Whisper, so
@@ -213,7 +251,7 @@ async function ensureStt(modelId) {
  */
 async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
-  await ensureStt(cfg.builtin.model);
+  await ensureStt(/** @type {{ model: string }} */ (cfg.builtin).model);
   const bytes = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   // Copy out an exact-length ArrayBuffer for the worker. Electron's
   // utilityProcess.postMessage only accepts MessagePortMain objects in its
@@ -222,7 +260,7 @@ async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   // is structured-cloned across. A few seconds of PCM16 is small enough that
   // the one extra copy is negligible.
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const modelId = cfg.builtin.model;
+  const modelId = /** @type {{ model: string }} */ (cfg.builtin).model;
   const send = () => sttHost.request("transcribe", { wav: ab, language: cfg.language || "", modelId });
   let reply;
   try {
@@ -230,7 +268,7 @@ async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   } catch (err) {
     // Another caller's load replaced the model between our load and this
     // request (see the worker's transcribe): load ours again and retry once.
-    if (err?.code !== "STT_MODEL_MISMATCH") throw err;
+    if (/** @type {NodeJS.ErrnoException} */ (err)?.code !== "STT_MODEL_MISMATCH") throw err;
     if (loadedStt === modelId) loadedStt = null;
     await ensureStt(modelId);
     reply = await send();
@@ -294,14 +332,20 @@ function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   }
   return {
     modelId,
-    modelPath: path.join(manager.modelDir(modelsDir(), model), model.gguf.file),
-    contextSize: cleanContextFor(maxRecordingSeconds),
-    transcriptTokens: cleanTranscriptBudget(maxRecordingSeconds),
+    modelPath: path.join(manager.modelDir(modelsDir(), model), /** @type {{ file: string }} */ (model.gguf).file),
+    // Both treat a missing limit as 0 seconds (Number.isFinite), as documented above.
+    contextSize: cleanContextFor(/** @type {number} */ (maxRecordingSeconds)),
+    transcriptTokens: cleanTranscriptBudget(/** @type {number} */ (maxRecordingSeconds)),
     // Avoid the native GPU probe under Windows-on-ARM / Rosetta emulation.
     cpuOnly: runningEmulated(),
   };
 }
 
+/**
+ * @param {string} type
+ * @param {EngineRequestArgs} [args]
+ * @param {EngineRequestOpts} [opts]
+ */
 function cleanupRequest(type, args, opts) {
   // Set before submission: a cold load is cancellable and must prevent idle
   // eviction. Worker exit clears this marker; never restore it after an await.
@@ -309,12 +353,17 @@ function cleanupRequest(type, args, opts) {
   return cleanupHost.request(type, args, opts);
 }
 
+/** @type {LoadSlot} */
 const cleanupLoad = { inflight: null };
 
 // Load the cleanup model ahead of use. The pipeline doesn't call this: it warms
 // with primeCleanup() and every clean() carries its model to the worker, which
 // loads it on demand. The key includes the context size: a changed size is a
 // different load. `opts.maxRecordingSeconds` sizes the context (cleanupModel).
+/**
+ * @param {string} modelId
+ * @param {{ maxRecordingSeconds?: number }} [opts]
+ */
 async function ensureCleanup(modelId, opts) {
   const model = cleanupModel(modelId, opts);
   return sharedLoad(cleanupLoad, `${modelId}:${model.contextSize}`, () => cleanupRequest("load-cleanup", model));
@@ -328,8 +377,13 @@ async function ensureCleanup(modelId, opts) {
 // builds both), which is what lets the KV reuse hit. Best effort: callers
 // fire-and-forget it. `opts.maxRecordingSeconds` sizes the context
 // (cleanupModel); a prime and the clean it serves must pass the same value.
+/**
+ * @param {EngineConfig} cfg
+ * @param {string} [transcriptPrefix]
+ * @param {{ maxRecordingSeconds?: number }} [opts]
+ */
 async function primeCleanup(cfg, transcriptPrefix = "", opts) {
-  const model = cleanupModel(cfg.builtin.model, opts);
+  const model = cleanupModel(/** @type {{ model: string }} */ (cfg.builtin).model, opts);
   const { systemPrompt, outputRatio } = resolveCleanup(cfg);
   return cleanupRequest("prime-cleanup", {
     model,
@@ -359,7 +413,7 @@ function cancelClean() {
  */
 async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
-  const model = cleanupModel(cfg.builtin.model, { maxRecordingSeconds });
+  const model = cleanupModel(/** @type {{ model: string }} */ (cfg.builtin).model, { maxRecordingSeconds });
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
   const operationId = ++cleanupOperationId;
   // A caller's signal cancels its own turn. Pipeline cancelClean() still
@@ -385,7 +439,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
         promptChars: systemPrompt?.length,
         transcriptChars: transcript.length,
         outputRatio,
-        cold: cleanupHost.getLoadedModel() !== cfg.builtin.model,
+        cold: cleanupHost.getLoadedModel() !== /** @type {{ model: string }} */ (cfg.builtin).model,
       }),
     }
   );
@@ -421,7 +475,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
  */
 async function transform({ instruction, selection = "" }, cfg, signal, { cleanupModelId, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
-  const model = cleanupModel(cleanupModelId, { maxRecordingSeconds });
+  const model = cleanupModel(/** @type {string} */ (cleanupModelId), { maxRecordingSeconds });
   const operationId = ++cleanupOperationId;
   const abort = () => {
     if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});
@@ -478,6 +532,7 @@ function restartStt() {
 
 // Stop one worker unless it has a request in flight. Reports whether that
 // worker is now gone.
+/** @param {EngineHost} host */
 function stopIfIdle(host) {
   if (host.busy()) return false;
   host.stop();
@@ -535,6 +590,7 @@ cleanupHost.onExit(forgetCleanup);
 
 // Reading status never starts a worker or waits behind inference.
 function loadedModels() {
+  /** @param {string} kind @param {EngineHost} host */
   function label(kind, host) {
     const id = host.getLoadedModel();
     return id ? registry.getModel(kind, id)?.label || id : null;

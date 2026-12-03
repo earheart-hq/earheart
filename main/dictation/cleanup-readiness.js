@@ -20,12 +20,27 @@ function cleanupLimits() {
   return { maxRecordingSeconds: settings.peek().audio?.maxRecordingSeconds };
 }
 
+/**
+ * A built-in cleanup model that is not on disk (engines getModelReadiness).
+ * @typedef {{ ok: false, reason: "missing", modelId: string, label: string }} MissingCleanup
+ */
+
+/**
+ * @param {IpcServiceConfig} cfg the cleanup settings
+ * @returns {{ ok: true, reason?: undefined, modelId?: undefined, label?: undefined } | MissingCleanup}
+ */
 function cleanupAvailability(cfg) {
   const readiness = engines.getCleanupReadiness(cfg);
-  return readiness.reason === "missing" ? readiness : { ok: true };
+  return readiness.reason === "missing" ? /** @type {MissingCleanup} */ (readiness) : { ok: true };
 }
 
 // `isIdle()`: no dictation is live, so a background warm-up may use the worker.
+/**
+ * @param {{
+ *   session: { isCurrent: (sid: number) => boolean, phase: () => string },
+ *   isIdle: () => boolean,
+ * }} deps
+ */
 function createCleanupReadiness({ session, isIdle }) {
   let missingCleanupNotified = false;
   const completedCleanup = new Set();
@@ -40,6 +55,7 @@ function createCleanupReadiness({ session, isIdle }) {
     openSettings: () => windows.openSettings({ section: "cleanup", model: true }),
   });
 
+  /** @param {{ modelId?: string, label?: string }} readiness */
   function missingNotice(readiness) {
     if (missingCleanupNotified) return;
     missingCleanupNotified = true;
@@ -75,6 +91,7 @@ function createCleanupReadiness({ session, isIdle }) {
       });
   }
 
+  /** @param {string} id the cleanup model's */
   function onDownloaded(id) {
     completedCleanup.add(id);
     reconcile();
@@ -89,6 +106,11 @@ function createCleanupReadiness({ session, isIdle }) {
 
   // Priming is best-effort, but a failed model startup must leave a diagnostic.
   // Cancellation while stopping a recording is expected and stays quiet.
+  /**
+   * @param {IpcServiceConfig} cfg the take's cleanup settings
+   * @param {number} sid
+   * @param {string} [prefix] the committed transcript so far
+   */
   function primeLogged(cfg, sid, prefix) {
     engines.primeCleanup(cfg, prefix, cleanupLimits()).catch((err) => {
       if (!session.isCurrent(sid) || session.phase() === "idle" || isCancelled(err)) return;
