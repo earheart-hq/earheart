@@ -4,8 +4,19 @@ import { $ } from "../forms/dom.js";
 import { baseline, current, formattingStyles } from "./state.js";
 import { formChanged, renderSaveLine, whenSaved } from "../settings.js";
 
+/** One saved formatting rule (settings.formatting.rules[]); a saved one may lack fields.
+ * @typedef {{ id?: string, scope?: { type?: string, value?: string }, style?: string }} FormatRule */
+/** settings.formatting.
+ * @typedef {{ defaultStyle?: string, rules?: FormatRule[] }} FormattingSettings */
+/** One spoken snippet (settings.snippets[]).
+ * @typedef {{ id: string, triggers: string[], content: string }} Snippet */
+
 /* ---------- formatting by destination (#336) ---------- */
 
+/**
+ * @param {string | undefined} value
+ * @param {string} label
+ */
 function formatStyleSelect(value, label) {
   const select = document.createElement("select");
   select.setAttribute("aria-label", label);
@@ -16,10 +27,12 @@ function formatStyleSelect(value, label) {
     option.title = style.hint;
     select.append(option);
   }
-  select.value = formattingStyles.some((s) => s.id === value) ? value : "standard";
+  // A style id matched it, so `value` is a string there.
+  select.value = formattingStyles.some((s) => s.id === value) ? /** @type {string} */ (value) : "standard";
   return select;
 }
 
+/** @param {FormatRule} rule */
 function addFormatRow(rule) {
   const row = document.createElement("div");
   row.className = "row format-rule";
@@ -58,8 +71,13 @@ function addFormatRow(rule) {
 
 // A rule row's words, set in place (its controls are tracked for unsaved
 // edits, so a language change must not rebuild them).
+/** @param {Element} row a .format-rule row, as addFormatRow builds it */
 function labelFormatRow(row) {
-  const [type, value, style, remove] = row.children;
+  // Its four controls, in the order addFormatRow appends them.
+  const [type, value, style, remove] =
+    /** @type {[HTMLSelectElement, HTMLInputElement, HTMLSelectElement, HTMLButtonElement]} */ (
+      /** @type {unknown} */ (row.children)
+    );
   type.setAttribute("aria-label", i18n.t("rt.ruleAppliesTo"));
   type.options[0].textContent = i18n.t("rt.ruleWebsite");
   type.options[1].textContent = i18n.t("rt.ruleApplication");
@@ -72,10 +90,14 @@ i18n.onChange(() => {
   for (const row of document.querySelectorAll("#format-rules .format-rule")) labelFormatRow(row);
 });
 
+/** @param {FormattingSettings | undefined} formatting */
 export function renderFormatting(formatting) {
   const select = $("format-default");
   select.replaceChildren(...formatStyleSelect(formatting?.defaultStyle, "").children);
-  select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle) ? formatting.defaultStyle : "standard";
+  // A style id matched it, so `formatting.defaultStyle` is there.
+  select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle)
+    ? /** @type {string} */ (/** @type {FormattingSettings} */ (formatting).defaultStyle)
+    : "standard";
   $("format-rules").replaceChildren();
   (formatting?.rules || []).forEach((rule) => {
     addFormatRow(rule);
@@ -116,6 +138,7 @@ let snippetQuery = "";
 /** @type {{ id: string | null, newId: string } | null} */
 let snippetEditing = null;
 
+/** @type {() => Snippet[]} */
 export const snippetsList = () => (Array.isArray(current?.snippets) ? current.snippets : []);
 
 function snippetDraft() {
@@ -132,11 +155,16 @@ function snippetDraft() {
 export function snippetEditorDirty() {
   if (!snippetEditing) return false;
   const draft = snippetDraft();
-  const saved = snippetsList().find((r) => r.id === snippetEditing.id);
+  // Checked just above; find() runs before anything can close the editor.
+  const saved = snippetsList().find((r) => r.id === /** @type {{ id: string | null }} */ (snippetEditing).id);
   if (!saved) return draft.triggers.length > 0 || draft.content !== "";
   return JSON.stringify(draft.triggers) !== JSON.stringify(saved.triggers) || draft.content !== saved.content;
 }
 
+/**
+ * @param {Snippet} record
+ * @param {string} query
+ */
 function snippetMatches(record, query) {
   const needle = query.normalize("NFC").trim().toLowerCase();
   if (!needle) return true;
@@ -189,12 +217,14 @@ function renderSnippetPreview() {
   });
 }
 
+/** @param {string} message */
 function showSnippetError(message) {
   const el = $("snippet-error");
   el.textContent = message;
   el.hidden = !message;
 }
 
+/** @param {Snippet | null} record null: a new snippet */
 function openSnippetEditor(record) {
   snippetEditing = { id: record ? record.id : null, newId: SnippetsLib.newSnippetId() };
   $("snippet-triggers").value = record ? record.triggers.join("\n") : "";
@@ -233,12 +263,12 @@ function closeSnippetEditor() {
 }
 
 // The list with the open draft applied, validated as Add/Update does: throws
-// the refusal when the draft can't be saved.
+// the refusal when the draft can't be saved. Only called with the editor open.
 function listWithDraft() {
   const list = snippetsList();
   const draft = snippetDraft();
-  const existing = list.find((r) => r.id === snippetEditing.id);
-  const record = { id: existing ? existing.id : snippetEditing.newId, ...draft };
+  const existing = list.find((r) => r.id === /** @type {{ id: string | null }} */ (snippetEditing).id);
+  const record = { id: existing ? existing.id : /** @type {{ newId: string }} */ (snippetEditing).newId, ...draft };
   const next = existing ? list.map((r) => (r.id === existing.id ? record : r)) : [...list, record];
   return SnippetsLib.validateSnippets(next, { trusted: baseline?.snippets });
 }
@@ -290,7 +320,7 @@ $("snippet-apply").addEventListener("click", () =>
     try {
       current.snippets = listWithDraft();
     } catch (err) {
-      showSnippetError(err.message);
+      showSnippetError(/** @type {Error} */ (err).message);
       return;
     }
     closeSnippetEditor();
@@ -301,7 +331,8 @@ $("snippet-apply").addEventListener("click", () =>
 $("snippet-delete").addEventListener("click", () =>
   whenSaved(() => {
     if (!snippetEditing?.id) return;
-    current.snippets = snippetsList().filter((r) => r.id !== snippetEditing.id);
+    // Checked just above; the filter runs before anything can close the editor.
+    current.snippets = snippetsList().filter((r) => r.id !== /** @type {{ id: string }} */ (snippetEditing).id);
     closeSnippetEditor();
     formChanged();
   })

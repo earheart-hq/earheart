@@ -12,11 +12,18 @@
  * @type {ById<SettingsPageIds & WizardPageIds>} */
 export const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
+/** @typedef {{ error?: string } | null | undefined} Refusal */
+
 /** A reply that should carry `field`, or a throw with why it doesn't: the IPC
  * guard's { ok: false, error } refusal, or nothing at all. `t` is the window's
  * translator. The throw is worded already, so i18n.errorText shows it as it
- * is (i18n-client.js). */
+ * is (i18n-client.js).
+ * @template T
+ * @param {T} reply
+ * @param {string} field
+ * @param {(key: string) => string} t
+ * @returns {T} */
 export function loadedReply(reply, field, t) {
-  if (reply && typeof reply === "object" && reply[field]) return reply;
-  throw Object.assign(new Error(reply?.error || t("rt.noReply")), { refusal: true });
+  if (reply && typeof reply === "object" && /** @type {Record<string, unknown>} */ (reply)[field]) return reply;
+  throw Object.assign(new Error(/** @type {Refusal} */ (reply)?.error || t("rt.noReply")), { refusal: true });
 }

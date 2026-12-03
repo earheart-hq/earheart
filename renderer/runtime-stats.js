@@ -1,45 +1,62 @@
 // Sample only while the resource figures are on screen. Closing Settings or
 // scrolling away leaves the tray app with no background monitoring work.
 (() => {
-  const card = document.getElementById("runtime-card");
+  // The ids below are in settings.html, which loads this script.
+  const card = /** @type {HTMLElement} */ (document.getElementById("runtime-card"));
   const unloadButton = /** @type {HTMLButtonElement} */ (document.getElementById("runtime-unload"));
-  const unloadStatus = document.getElementById("runtime-unload-status");
+  const unloadStatus = /** @type {HTMLElement} */ (document.getElementById("runtime-unload-status"));
+  /** @type {ReturnType<typeof setInterval> | null} */
   let interval = null;
   let inView = false;
   let revision = 0;
   let unloading = false;
   let anyLoaded = false;
 
+  // IpcRuntimeStats.cleanupPlacement, read with its unknown (null) layer counts
+  // as numbers: null compares false, which is the "no figure" wording.
+  /** @typedef {{ backend: string | null, gpuLayers: number, totalLayers: number }} RuntimePlacement */
+
+  /** @type {Record<string, string>} */
   const BACKENDS = { cuda: "CUDA", vulkan: "Vulkan", metal: "Metal" };
 
+  /** @param {number} bytes */
   function formatBytes(bytes) {
     const gib = bytes >= 1024 ** 3;
     const value = bytes / (gib ? 1024 ** 3 : 1024 ** 2);
     return value.toLocaleString(i18n.locale, { maximumFractionDigits: gib ? 2 : 0 }) + (gib ? " GiB" : " MiB");
   }
 
+  /**
+   * @param {string} id one of the runtime figures, each with its `${id}-detail` node
+   * @param {string} text
+   * @param {string} [detail]
+   */
   function show(id, text, detail) {
-    const main = document.getElementById(id);
+    const main = /** @type {HTMLElement} */ (document.getElementById(id));
     main.textContent = text;
     main.title = text;
-    const node = document.getElementById(`${id}-detail`);
+    const node = /** @type {HTMLElement} */ (document.getElementById(`${id}-detail`));
     node.textContent = detail || "";
     node.hidden = !detail;
   }
 
   // Speech always runs on the CPU, so its weights sit in its worker's RAM.
+  /** @param {IpcRuntimeStats} stats */
   function sttDetail(stats) {
     if (!stats.stt) return "";
-    const kib = stats.sttMemoryKiB;
+    // null (not measured) compares false, the "no size" wording.
+    const kib = /** @type {number} */ (stats.sttMemoryKiB);
     return kib > 0 ? i18n.t("runtime.inRam", { size: formatBytes(kib * 1024) }) : i18n.t("runtime.inRamNoSize");
   }
 
   // Layers offloaded against the model's total is what says VRAM or RAM:
   // llama.cpp quietly falls back to the CPU when the GPU can't fit it.
+  /** @param {IpcRuntimeStats} stats */
   function cleanupDetail(stats) {
     if (!stats.cleanup) return "";
-    const kib = stats.cleanupMemoryKiB;
-    const place = stats.cleanupPlacement;
+    // null (not measured) compares false, the "no size" / "no total" wording.
+    const kib = /** @type {number} */ (stats.cleanupMemoryKiB);
+    const place = /** @type {RuntimePlacement | null} */ (stats.cleanupPlacement);
     if (place?.backend && place.gpuLayers > 0) {
       const params = {
         backend: BACKENDS[place.backend] || place.backend,
@@ -54,6 +71,10 @@
     return kib > 0 ? i18n.t("runtime.workerRam", { size: formatBytes(kib * 1024) }) : "";
   }
 
+  /**
+   * @param {IpcRuntimeStats} stats
+   * @returns {[string, string]}
+   */
   function gpuFigures(stats) {
     const gpu = stats.gpu;
     if (gpu && gpu.total > 0) {
@@ -76,8 +97,10 @@
     const stats = await earheart.invoke("usage:runtime").catch(() => null);
     if (ticket !== revision) return;
     const unavailable = i18n.t("runtime.unavailable");
-    const kib = stats?.memoryKiB;
-    document.getElementById("runtime-memory").textContent = kib > 0 ? formatBytes(kib * 1024) : unavailable;
+    // null or undefined (no figure, no reply) compares false: "unavailable".
+    const kib = /** @type {number} */ (stats?.memoryKiB);
+    /** @type {HTMLElement} */ (document.getElementById("runtime-memory")).textContent =
+      kib > 0 ? formatBytes(kib * 1024) : unavailable;
     if (!stats) {
       show("runtime-stt", unavailable);
       show("runtime-cleanup", unavailable);
@@ -116,7 +139,8 @@
       refresh();
       interval = setInterval(refresh, 5000);
     } else {
-      clearInterval(interval);
+      // clearInterval(null) is a no-op, as when nothing was running.
+      clearInterval(/** @type {ReturnType<typeof setInterval> | undefined} */ (interval));
       interval = null;
       revision++;
     }

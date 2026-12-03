@@ -63,11 +63,22 @@ import {
 } from "./settings/automation.js";
 import { formSnapshot } from "./settings/system.js";
 import { bootSettings } from "./settings/init.js";
+/** @import { ModelKind } from "./settings/models.js" */
+/** @import { FormField, FormSnapshot } from "./settings/state.js" */
+/** @import { HotkeySlotKey } from "./forms/settings-form.js" */
+/** @import { Snippet } from "./settings/automation.js" */
+
+/** One "Always replace" rule (settings.cleanup.aliases[]).
+ * @typedef {{ term: string, heard: string[] }} AliasRule */
+/** What settings:changed carries.
+ * @typedef {IpcPayloadOf<IpcEventContract["settings:changed"]>} SettingsChange */
 
 // Section → the server (URL origin) its saved key was saved for, and the
 // sections whose saved key the last save removed because their server
 // changed (main/ipc/settings.js withResolvedKeys).
+/** @type {Record<string, string | null>} */
 let keyServers = {};
+/** @type {Set<string>} */
 let droppedKeys = new Set();
 
 /* ---------- pages ---------- */
@@ -77,11 +88,13 @@ let droppedKeys = new Set();
 // it and switch pages as they go.
 const tabButtons = [.../** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll(".tab"))];
 const panels = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".panel"))];
-const panelHost = document.querySelector("main");
+// settings.html always has its <main>.
+const panelHost = /** @type {HTMLElement} */ (document.querySelector("main"));
 let activePage = "dictation";
 
 // Which rail entry is lit. aria-current="page": each entry is navigation to
 // a page, not a tab of a tablist.
+/** @param {string} name */
 function markActiveTab(name) {
   for (const t of tabButtons) {
     const on = t.dataset.tab === name;
@@ -96,8 +109,9 @@ function markActiveTab(name) {
 // A short compact window scrolls the icon rail (its scrollbar is hidden), so
 // the active entry is brought into view. Only the rail scrolls: scrollIntoView
 // would move the page too.
+/** @param {HTMLElement} tab a rail entry, always inside the rail */
 function keepInRail(tab) {
-  const rail = tab.parentElement;
+  const rail = /** @type {HTMLElement} */ (tab.parentElement);
   if (rail.scrollHeight <= rail.clientHeight) return;
   const box = rail.getBoundingClientRect();
   const r = tab.getBoundingClientRect();
@@ -123,6 +137,7 @@ syncRailTooltips();
 
 // Open every fold an element sits in, so a jump to it lands on something
 // visible.
+/** @param {Element | null} el */
 function revealFolds(el) {
   for (let d = el?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
 }
@@ -175,7 +190,8 @@ tabButtons.forEach((tab, i) => {
   // Click covers Enter/Space on the focused button too (native semantics).
   tab.addEventListener("click", () => {
     nextNavigation();
-    activateTab(tab.dataset.tab, { focusSection: true });
+    // Every rail entry names its page (data-tab in settings.html).
+    activateTab(/** @type {string} */ (tab.dataset.tab), { focusSection: true });
   });
   tab.addEventListener("keydown", (event) => {
     const step =
@@ -188,7 +204,7 @@ tabButtons.forEach((tab, i) => {
     event.preventDefault();
     const next = tabButtons[(i + step + tabButtons.length) % tabButtons.length];
     nextNavigation();
-    activateTab(next.dataset.tab, { focus: true });
+    activateTab(/** @type {string} */ (next.dataset.tab), { focus: true });
   });
 });
 
@@ -223,7 +239,9 @@ const matchesAll = (/** @type {string} */ haystack, /** @type {string[]} */ word
 /** @param {Element} group @returns {HTMLElement[]} */
 function groupRows(group) {
   return [.../** @type {NodeListOf<HTMLElement>} */ (group.querySelectorAll(ROW_SELECTOR))].filter(
-    (row) => !row.parentElement.closest(ROW_SELECTOR)
+    // A row found inside `group` has a parent.
+    // biome-ignore format: no parentheses around the negated call, as before the cast
+    (row) => !/** @type {HTMLElement} */ (row.parentElement).closest(ROW_SELECTOR)
   );
 }
 
@@ -233,7 +251,8 @@ function clearSearchMarks() {
   searchOpened = [];
   for (const tab of tabButtons) {
     tab.classList.remove("no-match");
-    tab.querySelector(".tab-count").textContent = "";
+    // Every rail entry has its count badge (settings.html).
+    /** @type {HTMLElement} */ (tab.querySelector(".tab-count")).textContent = "";
   }
 }
 
@@ -275,7 +294,8 @@ function runSearch() {
   }
   for (const page of panels) {
     const name = page.id.replace(/^tab-/, "");
-    const pageMatches = matchesAll(searchText(page.querySelector(".page-head")), words);
+    // Every page has its .page-head (settings.html).
+    const pageMatches = matchesAll(searchText(/** @type {Element} */ (page.querySelector(".page-head"))), words);
     let count = 0;
     for (const group of /** @type {NodeListOf<HTMLElement>} */ (page.querySelectorAll(".group"))) {
       // Rows a state rule hides (a remote endpoint's fields with the
@@ -307,7 +327,13 @@ function runSearch() {
       group.classList.toggle("search-miss", !shown);
       if (shown) {
         count += Math.max(hits, groupMatches && !rows.length ? 1 : 0);
-        for (let d = group.closest("details"); d; d = d.parentElement?.closest("details")) openForSearch(d);
+        // undefined (no parent) ends the walk like null.
+        for (
+          let d = group.closest("details");
+          d;
+          d = /** @type {HTMLDetailsElement | null} */ (d.parentElement?.closest("details"))
+        )
+          openForSearch(d);
         for (const row of rows) {
           if (row instanceof HTMLDetailsElement && row.matches(".fold") && !row.classList.contains("search-miss")) {
             if (!groupMatches) openForSearch(row);
@@ -324,9 +350,10 @@ function runSearch() {
       more.classList.toggle("search-miss", !more.querySelector(".group:not(.search-miss)"));
     }
     page.hidden = count === 0;
-    const tab = tabButtons.find((t) => t.dataset.tab === name);
+    // Every page has its rail entry, with its count badge (settings.html).
+    const tab = /** @type {HTMLButtonElement} */ (tabButtons.find((t) => t.dataset.tab === name));
     tab.classList.toggle("no-match", count === 0);
-    tab.querySelector(".tab-count").textContent = count ? String(count) : "";
+    /** @type {HTMLElement} */ (tab.querySelector(".tab-count")).textContent = count ? String(count) : "";
     searchTotal += count;
   }
   $("wizard-banner").classList.add("search-miss");
@@ -492,7 +519,9 @@ i18n.onChange(renderCommandsEngine);
 
 // What this OS can do, from main (settings:get commandCapabilities).
 // The reasons are main's own text; only the framing here is translated.
+/** @type {IpcCommandCapabilities | null} */
 let lastCommandCapabilities = null;
+/** @param {IpcCommandCapabilities | null} caps */
 export function renderCommandCapabilities(caps) {
   if (!caps) return;
   lastCommandCapabilities = caps;
@@ -527,6 +556,7 @@ i18n.onChange(() => refreshDuckStatus());
 // preview — any failure just stays silent.
 const RECORD_SOUND_PREVIEW_GAP_MS = 300;
 $("record-sound-test").addEventListener("click", () => {
+  /** @type {AudioContext | null} */
   let ctx = null;
   try {
     const percent = numInRange($("record-sound-volume"), defaults?.audio?.recordSoundVolumePercent ?? 60);
@@ -536,8 +566,9 @@ $("record-sound-test").addEventListener("click", () => {
     const first = playCue(ctx, "start", volume);
     setTimeout(
       () => {
-        const second = playCue(ctx, "stop", volume);
-        setTimeout(() => ctx.close().catch(() => {}), (second?.ms || 0) + 200);
+        // Set above, before this timer was started.
+        const second = playCue(/** @type {AudioContext} */ (ctx), "stop", volume);
+        setTimeout(() => /** @type {AudioContext} */ (ctx).close().catch(() => {}), (second?.ms || 0) + 200);
       },
       (first?.ms || 0) + RECORD_SOUND_PREVIEW_GAP_MS
     );
@@ -574,11 +605,15 @@ async function loadMicrophones() {
 // what it found through onMicrophonesListed(), and renderMicPolicy() reads the
 // controls to draw the preview. So a choice made while enumeration runs can't
 // be overwritten by it.
+/** @type {MediaDeviceInfo[]} */
 let micDevices = [];
 // The discovery the first focus started (settings-smoke awaits it).
+/** @type {Promise<void> | null} */
 export let micDiscovery = null;
+/** @type {IpcReplyOf<"mics:classes"> | null} */
 let micClasses = null; // { records, available } once the probe answered
 
+/** @param {{ micMode?: string, micIncludeBluetooth?: boolean, micIncludeVirtual?: boolean }} audio settings.audio */
 function showMicPolicy(audio) {
   $("mic-mode").value = audio.micMode === "auto" ? "auto" : "manual";
   $("mic-bluetooth").checked = audio.micIncludeBluetooth !== false;
@@ -586,6 +621,7 @@ function showMicPolicy(audio) {
   renderMicPolicy();
 }
 
+/** @param {MediaDeviceInfo[]} devices */
 function onMicrophonesListed(devices) {
   micDevices = devices.filter((d) => d.kind === "audioinput");
   renderMicPolicy();
@@ -644,6 +680,7 @@ export async function initMicrophonePolicy() {
 
 /* ---------- populate / collect ---------- */
 
+/** @param {{ mode: string, restoreClipboard?: boolean }} output settings.output */
 function showOutputMode(output) {
   checkOutputMode(document, displayedOutputMode(output));
 }
@@ -740,6 +777,7 @@ $("activation-mode").addEventListener("change", () => {
   $("double-tap-window-field").hidden = $("activation-mode").value !== "double-tap";
 });
 
+/** The form as settings: what a save sends. @returns {IpcSettings} */
 export function collect() {
   return {
     ...current,
@@ -901,6 +939,7 @@ function styleMode() {
   return el ? el.value : "preset";
 }
 
+/** @param {string} mode */
 function setStyleMode(mode) {
   const el = /** @type {HTMLInputElement | null} */ (
     document.querySelector(`input[name="cleanup-style-mode"][value="${mode}"]`)
@@ -1011,18 +1050,23 @@ export function renderPromptOffer() {
   diff.hidden = !custom;
   diff.replaceChildren();
   if (custom) {
+    /** @type {Record<string, string>} */
     const marks = { same: "  ", del: "− ", add: "+ " };
     for (const d of foldUnchanged(diffLines($("cleanup-prompt").value, defaults.cleanup.systemPrompt))) {
       const row = document.createElement("span");
       row.className = d.op;
       row.textContent =
-        d.op === "skip" ? `  … ${i18n.t("rt.unchangedLines", { count: d.count })}` : marks[d.op] + d.line;
+        // A "skip" counts folded lines; every other op carries its line.
+        d.op === "skip"
+          ? `  … ${i18n.t("rt.unchangedLines", { count: /** @type {{ count: number }} */ (d).count })}`
+          : marks[d.op] + /** @type {{ line: string }} */ (d).line;
       diff.append(row);
     }
   }
 }
 i18n.onChange(renderPromptOffer);
 
+/** @param {"use" | "keep"} decision */
 async function answerPromptOffer(decision) {
   $("prompt-offer-status").textContent = "";
   const result = await earheart.invoke("cleanup:prompt-offer", { decision });
@@ -1053,6 +1097,7 @@ $("prompt-offer-keep").addEventListener("click", () => answerPromptOffer("keep")
 
 // ---- Dictionary: starter packs and "Learn from a folder…" (#72) ----
 
+/** @param {string[] | undefined} enabled settings.cleanup.vocabPacks */
 function renderVocabPacks(enabled) {
   const box = $("vocab-packs");
   const on = new Set(enabled || []);
@@ -1071,6 +1116,7 @@ function renderVocabPacks(enabled) {
   updateVocabCount();
 }
 
+/** @param {(typeof VOCAB_PACKS)[number]} pack */
 function vocabPackText(pack) {
   return ` ${i18n.t("rt.vocabPackLabel", { label: pack.label, count: Math.min(pack.terms.length, PACK_TERMS_MAX) })}`;
 }
@@ -1114,12 +1160,17 @@ $("cleanup-dictionary").addEventListener("input", updateVocabCount);
 // models, or this window's own save). Take the values only main writes, and
 // show a shared field only when this save changed it — never repopulate the
 // whole form, which would throw away edits the user hasn't saved yet.
+/** @type {FormSnapshot | null} */
 let pendingSaveSnapshot = null;
+// `el` is a form control (an output radio, the reminders switch).
+/** @param {Element} el */
 function unchangedSinceSave(el) {
   if (!pendingSaveSnapshot) return true;
-  return JSON.stringify({ value: el.value, checked: el.checked }) === JSON.stringify(pendingSaveSnapshot.get(el));
+  // biome-ignore format: one line, as before the casts
+  return JSON.stringify({ value: /** @type {HTMLInputElement} */ (el).value, checked: /** @type {HTMLInputElement} */ (el).checked }) === JSON.stringify(pendingSaveSnapshot.get(/** @type {HTMLInputElement} */ (el)));
 }
 
+/** @param {SettingsChange} change */
 function applySettingsChange({ previous, current: saved }) {
   // Main already saved this change (the tray, the correction window, an
   // overlay drag). A form that matched what was last sent still matches disk
@@ -1153,8 +1204,8 @@ function applySettingsChange({ previous, current: saved }) {
       const heardPart = line.split(/->|→/)[0];
       for (const heard of heardPart.split(",")) if (heard.trim()) shown.add(aliasKey(heard));
     }
-    const before = new Set((baseline.aliases || []).flatMap((r) => r.heard.map(aliasKey)));
-    const added = saved.aliases
+    const before = new Set((baseline.aliases || []).flatMap(/** @param {AliasRule} r */ (r) => r.heard.map(aliasKey)));
+    const added = /** @type {AliasRule[]} */ (saved.aliases)
       .map((r) => ({ term: r.term, heard: r.heard.filter((h) => !before.has(aliasKey(h)) && !shown.has(aliasKey(h))) }))
       .filter((r) => r.heard.length);
     if (added.length) {
@@ -1167,7 +1218,7 @@ function applySettingsChange({ previous, current: saved }) {
     current.cleanup.aliases = Array.isArray(parsed)
       ? mergeAliases(baseline.aliases, parsed, saved.aliases)
       : saved.aliases;
-    baseline.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
+    baseline.aliases = /** @type {AliasRule[]} */ (saved.aliases).map((r) => ({ term: r.term, heard: [...r.heard] }));
   }
   if (Array.isArray(saved.snippets) && JSON.stringify(previous.snippets) !== JSON.stringify(saved.snippets)) {
     // Saved elsewhere (another Settings or wizard window). Merge by snippet id
@@ -1176,7 +1227,8 @@ function applySettingsChange({ previous, current: saved }) {
     // clash, instead of silently dropping either side.
     try {
       current.snippets = SnippetsLib.mergeSnippets(baseline.snippets, snippetsList(), saved.snippets);
-      baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
+      // biome-ignore format: one line, as before the cast
+      baseline.snippets = /** @type {Snippet[]} */ (saved.snippets).map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
       renderSnippets();
       flipped.push(i18n.t("rt.snippetsUpdatedElsewhere"));
     } catch {
@@ -1225,7 +1277,9 @@ function applySettingsChange({ previous, current: saved }) {
 // Main broadcasts a save before replying to it, but the broadcast can still be
 // handled after the reply (seen under load). Announced then, its "Snippets
 // updated…" replaced the save's own "Saved".
+/** @type {string | null} */
 let ownSaveEcho = null;
+/** @param {IpcSettings} fields */
 function echoKey(fields) {
   return JSON.stringify([
     fields.dictionary,
@@ -1244,6 +1298,7 @@ function echoKey(fields) {
 // the note joins it for a while, then the line is the error alone again.
 /** @type {{ shown: string, error: { text: string, retry: boolean } | null } | null} */
 let announcement = null;
+/** @param {string} message */
 function announceSettingsChange(message) {
   if (!message || saving) return;
   // The error under the line, without a note an earlier announcement joined.
@@ -1275,6 +1330,10 @@ export const settingsChangesReady = followSettingsChanges(applySettingsChange);
 // unencrypted and the note says so plainly. A stored key that couldn't be
 // decrypted reads as not set, so ask for it again until the field holds
 // something. `value` is a key typed in the field, if any.
+/**
+ * @param {KeySection} section
+ * @param {string} value
+ */
 function keyStorageNote(section, value) {
   if (!keyStorage) return "";
   if (keyStorage.unreadable?.includes(section) && !value) {
@@ -1307,6 +1366,7 @@ export function clearedKeys() {
 
 // The origin a base URL sends to, or null when it names none. Must agree with
 // serviceOrigin in main/services/service-url.js.
+/** @param {string | null | undefined} url */
 function urlOrigin(url) {
   try {
     return new URL(String(url ?? "").trim()).origin;
@@ -1317,6 +1377,7 @@ function urlOrigin(url) {
 
 // Take main's answer on which keys are saved (settings:get, or a save's reply
 // with its `settings`), and which server each was saved for.
+/** @param {{ keys?: IpcKeyFlags, settings?: IpcSettings, droppedKeys?: string[] }} data settings:get, or a save's reply */
 export function adoptKeys(data) {
   setKeys(data.keys || {});
   keyServers = Object.fromEntries(
@@ -1423,11 +1484,18 @@ for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (document.queryS
   trackEdits(field);
 }
 
-/** What a save sends for `field`: `saved` while it is being edited, else `read()`. */
+/** What a save sends for `field`: `saved` while it is being edited, else `read()`.
+ * @template T
+ * @param {HTMLInputElement} field
+ * @param {T} saved
+ * @param {() => T} read
+ * @returns {T} */
 function whenEdited(field, saved, read) {
   return editing.has(field) ? saved : read();
 }
-/** A number field clamped to its own range, or `saved` while it is being edited. */
+/** A number field clamped to its own range, or `saved` while it is being edited.
+ * @param {HTMLInputElement} field
+ * @param {number} saved */
 function savedOrTyped(field, saved) {
   return whenEdited(field, saved, () => Math.round(numInRange(field, saved)));
 }
@@ -1483,6 +1551,7 @@ i18n.onChange(renderKeyStorage);
 // rejected one would describe a combination that is no longer there. Two kinds
 // are shown regardless: a result without an accelerator (an older main), and an
 // `unbound` one — a failed restore left the saved hotkey itself unregistered.
+/** @param {Partial<Record<HotkeySlotKey, IpcHotkeyResult>> | null | undefined} status */
 export function renderHotkeyStatus(status) {
   const rows = [
     [$("commands-hotkey-status"), status?.commandsHotkey, current.commands?.hotkey],
@@ -1505,6 +1574,11 @@ export function renderHotkeyStatus(status) {
 // What Save stored differently from what was typed in the Performance limits
 // (collect() and main both clamp to the fields' ranges), one phrase each.
 // Without this a typed 9999 would quietly become 240.
+/**
+ * @param {IpcSettings} saved
+ * @param {FormSnapshot} sent
+ * @param {Set<HTMLInputElement>} [held]
+ */
 function limitAdjustments(saved, sent, held = new Set()) {
   const fields = /** @type {const} */ ([
     { id: "max-seconds", labelKey: "rt.limitMaxSeconds", value: saved.audio?.maxRecordingSeconds },
@@ -1518,7 +1592,8 @@ function limitAdjustments(saved, sent, held = new Set()) {
       .filter(({ id, value }) => {
         // A field mid-edit was sent as saved: nothing was adjusted.
         if (held.has($(id))) return false;
-        const typed = sent.get($(id)).value.trim();
+        // Every control is in the snapshot.
+        const typed = /** @type {{ value: string }} */ (sent.get($(id))).value.trim();
         return typed !== "" && Number(typed) !== value;
       })
       // Values as typed into the fields: no digit grouping.
@@ -1571,6 +1646,7 @@ export const formSent = () => formSignature() === lastSent;
 // The form as it was last loaded or saved, for the wizard hand-off: the edits
 // held only in `current` (the hotkeys) that a reload must carry over
 // (navigateSettings). The controls' side of it is formBaseline.
+/** @type {IpcSettings | null} */
 export let cleanSettings = null;
 // The form now matches disk: after the first load, a save that stored all of
 // it, or a change main saved into a form that had nothing pending.
@@ -1595,6 +1671,7 @@ export function keepSent() {
 
 // The timer that clears a passing message ("Saved"); errors stay until the
 // next save settles them.
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let saveStatusTimer;
 /** @type {{ text: string, kind: "" | "ok" | "err", retry: boolean }} */
 let saveStatus = { text: "", kind: "", retry: false };
@@ -1653,14 +1730,16 @@ function reportPending() {
   earheart.send("settings:dirty", pending);
 }
 
+/** @param {number} delay */
 function scheduleSave(delay) {
-  clearTimeout(saveTimer);
+  // clearTimeout(null) is a no-op, as when no save is waiting.
+  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
   saveTimer = setTimeout(requestSave, delay);
   reportPending();
 }
 
 function requestSave() {
-  clearTimeout(saveTimer);
+  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
   saveTimer = null;
   if (!formReady) return reportPending();
   if (saving) {
@@ -1726,7 +1805,8 @@ export function formChanged() {
   // Download) switches in now, though the form itself didn't move.
   const landed = [...failedSwitches].some((key) => {
     const [kind, ...id] = key.split(":");
-    return modelStatus?.[kind]?.find((m) => m.id === id.join(":"))?.installed;
+    // Keys are modelDownloadKey(kind, id), and switches are only for the built-in kinds.
+    return modelStatus?.[/** @type {ModelKind} */ (kind)]?.find((m) => m.id === id.join(":"))?.installed;
   });
   if (landed) lastSent = null;
   if (formReady && formSignature() !== lastSent) scheduleSave(SAVE_DELAY_MS);
@@ -1776,7 +1856,7 @@ document.addEventListener(
 );
 // Closing the window with a change not yet sent sends it now (sendBeforeClosing).
 window.addEventListener("beforeunload", () => {
-  clearTimeout(saveTimer);
+  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
   saveTimer = null;
   if (saving) saveQueued = false;
   sendBeforeClosing();
@@ -1797,6 +1877,7 @@ earheart.on("settings:close-request", async () => {
 // Download click uses, and resolve with its outcome.
 /**
  * @param {import("./settings/models.js").ModelKind} kind
+ * @param {string} modelId
  * @returns {Promise<IpcDownloadResult>}
  */
 async function saveDownload(kind, modelId) {
@@ -1856,17 +1937,29 @@ function downloadThenSwitch({ kind, modelId, label }) {
 // Only a model this change starts to use counts: one the saved settings
 // already run (a download deferred from the wizard) waits for its own
 // Download button rather than starting with an unrelated toggle.
-/** @returns {Promise<MissingModel[]>} */
+// A save runs only once the form loaded, after models:status (bootSettings).
+/**
+ * @param {IpcSettings} next
+ * @returns {Promise<MissingModel[]>}
+ */
 async function missingModels(next) {
   const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
+  /** @type {(list: MissingModel[]) => MissingModel[]} */
   const fresh = (list) => list.filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`));
-  if (!fresh(ModelSave.missing(next, modelStatus)).length) return [];
+  if (
+    !fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus))).length
+  )
+    return [];
   // Without fresh status nothing can tell what is missing: apply nothing.
   if (!(await refreshModels())) throw i18n.refusal(i18n.t("rt.modelStatusUnavailable"));
-  return fresh(ModelSave.missing(next, modelStatus));
+  return fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)));
 }
 
 // One field's own error line, under the text that caused it.
+/**
+ * @param {string} id
+ * @param {string} message "" clears it
+ */
 function showFieldError(id, message) {
   const line = $(id);
   line.textContent = message || "";
@@ -1875,13 +1968,14 @@ function showFieldError(id, message) {
 
 // Lists that don't parse go to main as their last good value. Returns the
 // names held back and each field's reason.
+/** @param {IpcSettings} next */
 function holdUnparsedLists(next) {
   const held = [];
   let aliasError = "";
   try {
     parseAliases($("cleanup-aliases").value);
   } catch (err) {
-    aliasError = err.message;
+    aliasError = /** @type {Error} */ (err).message;
   }
   const dictionaryError = dictionaryProblem(vocabularyTerms($("cleanup-dictionary").value.split("\n"))) || "";
   if (aliasError) {
@@ -1896,7 +1990,10 @@ function holdUnparsedLists(next) {
 }
 
 // Models still to download go to main as the model in use.
-/** @param {MissingModel[]} missing */
+/**
+ * @param {IpcSettings} next
+ * @param {MissingModel[]} missing
+ */
 function holdMissingModels(next, missing) {
   for (const model of missing) {
     next[model.kind].builtin = { ...next[model.kind].builtin, model: current[model.kind].builtin.model };
@@ -1922,7 +2019,10 @@ function sendBeforeClosing() {
     const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
     holdMissingModels(
       next,
-      ModelSave.missing(next, modelStatus).filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`))
+      // Only once the form loaded (formReady, checked above), after models:status.
+      ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)).filter(
+        (m) => !savedUses.has(`${m.kind}:${m.modelId}`)
+      )
     );
   } catch {
     return; // an unknown model: nothing safe to send
@@ -1960,6 +2060,9 @@ async function saveSettings() {
   for (const key of failedSwitches) if (!heldKeys.has(key)) failedSwitches.delete(key);
   const starting = downloads.filter((m) => !failedSwitches.has(modelDownloadKey(m.kind, m.modelId)));
   setSaveStatus(i18n.t("rt.saving"));
+  // settings:save answers IpcCommitResponse, or IpcFailure (a refusal): read
+  // as either until the check below throws on the failure.
+  /** @type {Partial<IpcCommitResponse> & { error?: string }} */
   let result;
   try {
     // The controls stay live during the round-trip: remember what was sent,
@@ -1990,9 +2093,14 @@ async function saveSettings() {
     lastSent = sentSignature;
     lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
     const returned = formSnapshot();
-    const unchanged = (el) => JSON.stringify(returned.get(el)) === JSON.stringify(sent.get(el));
+    // `el` is a form control (one of the snapshot's keys).
+    /** @type {(el: Element) => boolean} */
+    const unchanged = (el) =>
+      JSON.stringify(returned.get(/** @type {FormField} */ (el))) ===
+      JSON.stringify(sent.get(/** @type {FormField} */ (el)));
     // A control main's answer may rewrite: unchanged while waiting, and not
     // one being edited, or whose edit this save held back.
+    /** @type {(el: HTMLInputElement) => boolean} */
     const settled = (el) => unchanged(el) && !editing.has(el) && !heldAtSend.has(el);
     setCurrent(withEdits(result.settings, capturedMeanwhile));
     setBaseline(sharedBaseline(current));

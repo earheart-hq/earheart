@@ -3,23 +3,37 @@
 import { $ } from "../forms/dom.js";
 import { invokeSafe } from "./models.js";
 
+/** Which control in which card held focus before a redraw (historyFocus).
+ * @typedef {{ id: string | null | undefined, index: number, tag?: string, className?: string, nth?: number }} HistoryFocus */
+/** Shows a message on an entry's card ("" clears it).
+ * @typedef {(message: string) => void} HistoryReport */
+
 /* ---------- history ---------- */
 
 export const HISTORY_PAGE_SIZE = 5;
 let historyPage = 0; // 0 = the newest page
 export let historyQuery = ""; // what the search field filters by; "" = everything
 // A jump to an entry (settings/system.js navigateSettings) sets both.
+/** @param {number} page */
 export function setHistoryPage(page) {
   historyPage = page;
 }
+/** @param {string} query */
 export function setHistoryQuery(query) {
   historyQuery = query;
 }
 // Each render asks main for one page; only the newest request may draw it, so
 // a slow answer for an older query or page can't land under the current one.
 let historyRequest = 0;
+/** The latest render, until it settles; undefined before the first.
+ * @type {Promise<void> | undefined} */
 export let historyRender;
 
+/**
+ * @param {string} label
+ * @param {string} value
+ * @param {HistoryReport} report
+ */
 function historyCopyButton(label, value, report) {
   const button = document.createElement("button");
   button.className = "copy";
@@ -40,6 +54,7 @@ function historyCopyButton(label, value, report) {
 
 // The single line shown in place of cards: nothing saved, nothing matching,
 // or the search itself failing. Always text — the query is the user's.
+/** @param {string} message */
 function historyNotice(message) {
   const li = document.createElement("li");
   const span = document.createElement("span");
@@ -61,7 +76,12 @@ export function renderHistory() {
 // is left alone: a dictation landing must not pull it into History.
 // A delete disables its button (which drops focus) before the redraw, so it
 // hands the spot over here first.
+/** @type {HistoryFocus | null} */
 let historyHeldFocus = null;
+/**
+ * @param {HTMLElement} list
+ * @returns {HistoryFocus | null}
+ */
 function historyFocus(list) {
   const active = document.activeElement;
   if (!active || active === list || !list.contains(active)) return null;
@@ -76,22 +96,32 @@ function historyFocus(list) {
     nth: peers.indexOf(active),
   };
 }
+/**
+ * @param {HTMLElement} list
+ * @param {HistoryFocus | null} focus
+ */
 function restoreHistoryFocus(list, focus) {
   if (!focus) return;
-  const cards = [...list.children].filter((li) => li.dataset.id);
+  const cards = /** @type {HTMLElement[]} */ ([...list.children]).filter((li) => li.dataset.id);
   const same = cards.find((li) => li.dataset.id === focus.id);
+  // A card matched by id is one historyFocus read a control in, so tag and nth are set.
+  /** @type {(HTMLElement & { disabled?: boolean }) | null | undefined} */
   let target = same
-    ? [...same.querySelectorAll(focus.tag)].filter((el) => el.className === focus.className)[focus.nth]
+    ? [.../** @type {NodeListOf<HTMLElement>} */ (same.querySelectorAll(/** @type {string} */ (focus.tag)))].filter(
+        (el) => el.className === focus.className
+      )[/** @type {number} */ (focus.nth)]
     : null;
   if (!target || target.disabled) {
     const card = same || cards[Math.min(focus.index, cards.length - 1)];
-    target = card?.querySelector("button:not(:disabled)");
+    target = /** @type {HTMLButtonElement | null | undefined} */ (card?.querySelector("button:not(:disabled)"));
   }
   (target || $("history-search")).focus({ preventScroll: true });
 }
 
+/** @param {number} request */
 async function renderHistoryPage(request) {
   const query = historyQuery;
+  /** @type {IpcReplyOf<"history:search">} */
   let res;
   try {
     res = await earheart.invoke("history:search", {
@@ -107,7 +137,13 @@ async function renderHistoryPage(request) {
   // it and let go of its audio.
   if (
     activePlayer &&
-    !(res?.ok && res.entries.some((entry) => entry.id === activePlayer.id && entry.audio === "kept"))
+    // activePlayer is checked just above; some() runs before anything can release it.
+    !(
+      res?.ok &&
+      res.entries.some(
+        (entry) => entry.id === /** @type {{ id: string }} */ (activePlayer).id && entry.audio === "kept"
+      )
+    )
   ) {
     releasePlayer();
   }
@@ -163,6 +199,7 @@ async function renderHistoryPage(request) {
     const feedback = document.createElement("span");
     feedback.className = "status err";
     feedback.setAttribute("role", "status");
+    /** @type {HistoryReport} */
     const report = (message) => {
       feedback.textContent = message;
     };
@@ -220,6 +257,7 @@ async function renderHistoryPage(request) {
 // The one recording playing (or loaded) in History: { id, audio, url }.
 // Released — paused, detached, its blob URL revoked — whenever its entry
 // leaves the page, is deleted, or another recording starts.
+/** @type {{ id: string, audio: HTMLAudioElement, url: string } | null} */
 let activePlayer = null;
 // Bumped by every Play and every release: a recording that finishes loading
 // after a newer Play, a delete or a clear belongs to nobody and is dropped,
@@ -239,6 +277,7 @@ function releasePlayer() {
 }
 
 // What a failed recording action tells the user, by the error main returned.
+/** @param {string} code */
 function recordingError(code) {
   switch (code) {
     case "missing":
@@ -256,6 +295,11 @@ function recordingError(code) {
   }
 }
 
+/**
+ * @param {IpcHistoryEntry} item
+ * @param {HTMLLIElement} li
+ * @param {HistoryReport} report
+ */
 function recordingButtons(item, li, report) {
   const play = document.createElement("button");
   play.className = "play";
@@ -271,6 +315,7 @@ function recordingButtons(item, li, report) {
     releasePlayer();
     const ticket = playGeneration;
     play.disabled = true;
+    /** @type {IpcReplyOf<"history:audio-get">} */
     let res;
     try {
       res = await earheart.invoke("history:audio-get", item.id);
@@ -282,7 +327,10 @@ function recordingButtons(item, li, report) {
     // away while this loaded: it isn't wanted any more.
     if (ticket !== playGeneration || !li.isConnected) return;
     if (!res?.ok) return report(recordingError(res?.error || i18n.t("rt.unknownError")));
-    const url = URL.createObjectURL(new Blob([res.wav], { type: "audio/wav" }));
+    // IPC delivers the bytes in a plain ArrayBuffer, never a shared one.
+    const url = URL.createObjectURL(
+      new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (res.wav)], { type: "audio/wav" })
+    );
     const audio = document.createElement("audio");
     audio.className = "player";
     audio.controls = true; // play, pause and seek
@@ -308,6 +356,8 @@ function recordingButtons(item, li, report) {
   exportButton.addEventListener("click", async () => {
     report("");
     exportButton.disabled = true;
+    // Any of the reply's shapes: a success, a failure, or a cancelled save dialog.
+    /** @type {{ ok: boolean, error?: string, cancelled?: boolean }} */
     let res;
     try {
       res = await earheart.invoke("history:audio-export", item.id);
@@ -332,6 +382,7 @@ function recordingButtons(item, li, report) {
     report("");
     again.disabled = true;
     again.textContent = i18n.t("rt.retranscribing");
+    /** @type {IpcRetranscribeResult} */
     let res;
     try {
       res = await earheart.invoke("history:retranscribe", item.id);
@@ -354,6 +405,10 @@ function recordingButtons(item, li, report) {
 
 // The latest retranscription of an entry, under its original: what it said,
 // or why there is nothing (failed, or cancelled by a new dictation).
+/**
+ * @param {IpcHistoryEntry} item
+ * @param {HistoryReport} report
+ */
 function retryBlock(item, report) {
   const retry = item.retry;
   if (!retry || typeof retry !== "object") return null;
@@ -383,6 +438,7 @@ function retryBlock(item, report) {
   return box;
 }
 
+/** @param {string} message */
 function historyNoticeAfterDelete(message) {
   const status = $("history-clear-status");
   status.textContent = "";
@@ -390,6 +446,7 @@ function historyNoticeAfterDelete(message) {
   status.textContent = message;
 }
 
+/** @param {number} bytes */
 function formatMegabytes(bytes) {
   const mb = bytes / (1024 * 1024);
   return mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
@@ -444,6 +501,7 @@ $("recordings-clear").addEventListener("click", async () => {
   const question = i18n.t("history.clearRecordingsQuestion");
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
   releasePlayer();
+  /** @type {IpcReplyOf<"recordings:clear">} */
   let res;
   try {
     res = await earheart.invoke("recordings:clear");
@@ -464,6 +522,10 @@ $("history-enabled").addEventListener("change", () => renderRecordingsStatus());
 // Deletes one entry, gated like Clear history: it is gone for good. A failed
 // delete keeps the card and says why on it; a successful one redraws the
 // current page (main keeps the pager in range), not the newest.
+/**
+ * @param {IpcHistoryEntry} item
+ * @param {HistoryReport} report
+ */
 function historyDeleteButton(item, report) {
   const button = document.createElement("button");
   button.className = "delete danger";
@@ -478,6 +540,7 @@ function historyDeleteButton(item, report) {
     if (activePlayer?.id === item.id) releasePlayer();
     historyHeldFocus = historyFocus($("history-list"));
     button.disabled = true;
+    /** @type {IpcHistoryChange} */
     let res;
     try {
       res = await earheart.invoke("history:delete", item.id);
@@ -502,12 +565,14 @@ function historyDeleteButton(item, report) {
 
 // Typing filters as you go; each keystroke cancels any answer still on its
 // way, and the request itself waits for a pause.
+/** @type {ReturnType<typeof setTimeout> | null} */
 let historySearchTimer = null;
 $("history-search").addEventListener("input", (event) => {
   historyQuery = /** @type {HTMLInputElement} */ (event.target).value;
   historyPage = 0;
   historyRequest += 1;
-  clearTimeout(historySearchTimer);
+  // clearTimeout(null) is a no-op, as before the first keystroke.
+  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (historySearchTimer));
   historySearchTimer = setTimeout(renderHistory, 150);
 });
 
@@ -526,10 +591,12 @@ $("history-older").addEventListener("click", () => {
 // backup) can be changed once it's let go; a refused write (permissions, a
 // locked file attribute) can't until that's fixed.
 // Whole sentences per reason, so a translation never splices fragments.
+/** @param {string} code */
 function historyClearError(code) {
   return code === "EBUSY" ? i18n.t("history.clearFailedBusy", { code }) : i18n.t("history.clearFailed", { code });
 }
 
+/** @param {string} code */
 function historyEntryDeleteError(code) {
   return code === "EBUSY" ? i18n.t("history.deleteFailedBusy", { code }) : i18n.t("history.deleteFailed", { code });
 }
@@ -547,7 +614,8 @@ $("history-clear").addEventListener("click", async () => {
   // Emptied first, so a second failure in a row is announced again.
   status.textContent = "";
   status.hidden = res?.ok !== false;
-  if (!status.hidden) status.textContent = historyClearError(res.error);
+  // Shown only for ok: false, which carries the error code.
+  if (!status.hidden) status.textContent = historyClearError(/** @type {string} */ (res.error));
   else if (res?.audioError) {
     status.hidden = false;
     status.textContent = i18n.t("rt.clearedTheTranscriptionsButSome", { audioError: res.audioError });

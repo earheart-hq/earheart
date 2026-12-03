@@ -8,6 +8,7 @@ function permissionI18n() {
   return typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator();
 }
 
+/** @param {IpcPastePermissions} result */
 function permissionFixStatus(result) {
   const tr = permissionI18n();
   if (result.granted) {
@@ -51,6 +52,7 @@ function permissionFixStatus(result) {
 // still stands. Once Accessibility is on, Automation may be the next blocker —
 // the Fix flow reset it alongside — so point at that instead of the toggle the
 // user just fixed.
+/** @param {IpcPastePermissions} check */
 function permissionCheckStatus(check) {
   const tr = permissionI18n();
   if (check.granted) return { text: tr.t("permission.on"), cls: "status ok" };

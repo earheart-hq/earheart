@@ -90,6 +90,7 @@ $("open-logs").addEventListener("click", async () => {
 
 /* ---------- macOS auto-paste (Accessibility + Automation) permissions ---------- */
 
+/** @param {string} text @param {string} [cls] */
 function setAccessibilityStatus(text, cls = "status") {
   const el = $("accessibility-status");
   el.textContent = text;
@@ -125,8 +126,13 @@ window.addEventListener("focus", async () => {
   if (status) setAccessibilityStatus(status.text, status.cls);
 });
 
+/** Where a settings:navigate (or the window's own URL, at load) points.
+ * @typedef {{ fromWizard: boolean, section: string | null | undefined, model: boolean, query?: string | null, entryId?: string | null }} SettingsDestination */
+
 // A jump asked for before the form loaded, taken once it has.
+/** @type {SettingsDestination | null} */
 export let pendingNavigation = null;
+/** @returns {import("./state.js").FormSnapshot} */
 export function formSnapshot() {
   const fields = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>} */ (
     document.querySelectorAll("input, select, textarea")
@@ -136,7 +142,8 @@ export function formSnapshot() {
 }
 export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
-  const speech = modelStatus.stt.find((m) => m.id === savedSetup.stt.builtin?.model);
+  // savedSetup was checked just above; the callback runs before this returns.
+  const speech = modelStatus.stt.find((m) => m.id === /** @type {IpcSettings} */ (savedSetup).stt.builtin?.model);
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
   $("wizard-banner-title").textContent = unavailable ? i18n.t("rt.setupSavedTitle") : i18n.t("rt.setupDoneTitle");
   $("wizard-saved-message").textContent = unavailable
@@ -158,6 +165,7 @@ export function renderSetupBanner() {
       : "";
 }
 i18n.onChange(renderSetupBanner);
+/** @param {SettingsDestination} destination */
 export async function navigateSettings(destination) {
   const navigationVersion = nextNavigation();
   if (!formReady) {
@@ -174,13 +182,15 @@ export async function navigateSettings(destination) {
     const dirty = new Map(
       [...before].filter(([id, value]) => JSON.stringify(value) !== JSON.stringify(formBaseline.get(id)))
     );
-    const heldEdits = unsavedEdits(cleanSettings, collect());
+    // Set by markClean at the first load, which formReady (checked above) follows.
+    const heldEdits = unsavedEdits(/** @type {IpcSettings} */ (cleanSettings), collect());
     const snippetBase = baseline.snippets;
     const editedSnippets = snippetsList();
     let data;
     try {
       data = await earheart.invoke("settings:get");
-      if (!data?.settings) throw i18n.refusal(data?.error || i18n.t("rt.noReply"));
+      // The IPC guard's refusal is { ok: false, error }, which the reply type leaves out.
+      if (!data?.settings) throw i18n.refusal(/** @type {Partial<IpcFailure>} */ (data)?.error || i18n.t("rt.noReply"));
     } catch (err) {
       // The form keeps what it had; Save still merges with disk in main.
       setSaveStatus(i18n.t("rt.setupReloadFailed", { message: i18n.errorText(err) }), "err");
@@ -207,7 +217,8 @@ export async function navigateSettings(destination) {
     }
     for (const [el, value] of dirty) {
       el.value = value.value;
-      if ("checked" in el) el.checked = value.checked;
+      // An <input>'s snapshot always has `checked`.
+      if ("checked" in el) el.checked = /** @type {boolean} */ (value.checked);
     }
     showHotkeys();
     renderSnippets();
@@ -228,9 +239,10 @@ export async function navigateSettings(destination) {
     formChanged();
   }
   renderSetupBanner();
+  // A missing section (null, undefined) is in no list: includes() says false.
   if (
     !["general", "live", "sound", "stt", "cleanup", "words", "snippets", "history", "usage", "advanced"].includes(
-      destination.section
+      /** @type {string} */ (destination.section)
     )
   )
     return;
@@ -245,7 +257,8 @@ export async function navigateSettings(destination) {
   }
   // A pending new default prompt is what a Cleanup notification points at.
   const promptAnchor = destination.section === "cleanup" && promptOffer && !destination.model ? "group-prompt" : null;
-  openSection(destination.section, {
+  // One of the sections listed above.
+  openSection(/** @type {string} */ (destination.section), {
     focusSection: true,
     ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}),
   });
@@ -276,7 +289,7 @@ export async function navigateSettings(destination) {
       }
     }
   }
-  if (destination.model && ["stt", "cleanup"].includes(destination.section)) {
+  if (destination.model && ["stt", "cleanup"].includes(/** @type {string} */ (destination.section))) {
     const target = $(`${destination.section}-model-manage`);
     target?.scrollIntoView({ block: "center" });
     target?.querySelector("button")?.focus({ preventScroll: true });
@@ -290,6 +303,7 @@ $("wizard-banner-dismiss").addEventListener("click", () => {
 /* ---------- updates ---------- */
 
 // Last state pushed from main; drives what the action button does on click.
+/** @type {IpcUpdateState | null} */
 let updateState = null;
 
 // The changes waiting in the update, version by version, so the decision is
@@ -297,6 +311,7 @@ let updateState = null;
 // release and fetched over the network, so they never become markup. Kept up
 // until the update is gone (unlike the overlay's summary, which steps aside
 // once the download starts) — this is the page you come to to read them.
+/** @param {IpcUpdateState["notes"]} entries */
 function renderUpdateNotes(entries) {
   const box = $("update-notes");
   const blocks = (entries || []).flatMap((entry) => {
@@ -316,6 +331,7 @@ function renderUpdateNotes(entries) {
   box.hidden = !blocks.length;
 }
 
+/** @param {IpcUpdateState} u */
 export function renderUpdateState(u) {
   updateState = u;
   const action = $("update-action");
@@ -372,7 +388,7 @@ export function renderUpdateState(u) {
 }
 
 $("update-action").addEventListener("click", async () => {
-  const u = updateState || { status: "idle" };
+  const u = /** @type {Partial<IpcUpdateState>} */ (updateState || { status: "idle" });
   if (u.status === "downloading") {
     earheart.invoke("updates:cancel");
   } else if (u.status === "ready") {

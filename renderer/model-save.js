@@ -5,10 +5,15 @@ const ModelSave = (() => {
   // The window's i18n client; under node (unit tests) an English translator.
   const saveI18n = () => (typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator());
   // [kind, modelId] for each built-in engine the settings would run.
+  /** @typedef {[kind: "stt" | "cleanup", modelId: string]} ModelUse */
+  /** @type {(cfg: IpcSettings) => ModelUse[]} */
   const used = (cfg) => [
-    ...(cfg.stt.engine === "builtin" ? [["stt", cfg.stt.builtin.model]] : []),
-    ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? [["cleanup", cfg.cleanup.builtin.model]] : []),
+    ...(cfg.stt.engine === "builtin" ? [/** @type {ModelUse} */ (["stt", cfg.stt.builtin.model])] : []),
+    ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin"
+      ? [/** @type {ModelUse} */ (["cleanup", cfg.cleanup.builtin.model])]
+      : []),
   ];
+  /** @type {(cfg: IpcSettings, status: IpcReplyOf<"models:status">) => { kind: "stt" | "cleanup", modelId: string, label: string }[]} */
   const missing = (cfg, status) =>
     used(cfg).flatMap(([kind, modelId]) => {
       const info = status[kind].find((m) => m.id === modelId);
