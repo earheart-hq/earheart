@@ -11,6 +11,7 @@
 // false. It is a window property, not a const, so the smoke scripts can stub
 // it the way they used to stub window.confirm.
 ((root) => {
+  /** @type {(key: string, fallback: string) => string} */
   const label = (key, fallback) => (typeof i18n !== "undefined" && i18n.t ? i18n.t(key) : fallback);
 
   root.confirmDialog = function confirmDialog(message, { confirmLabel, danger = false } = {}) {

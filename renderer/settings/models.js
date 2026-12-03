@@ -4,11 +4,31 @@ import { $ } from "../forms/dom.js";
 import { current, defaults, modelStatus, setModelStatus } from "./state.js";
 import { clearedKeys, collect, formChanged, formSent, keepSent } from "../settings.js";
 import { renderSetupBanner } from "./system.js";
+/** @import { ModelStatusReply } from "./state.js" */
+/** @import { KeySection } from "../settings.js" */
+/** earheart.invoke, for one channel C.
+ * @template {SettingsChannel} C
+ * @typedef {(channel: C, payload?: IpcPayloadOf<IpcInvokeContract[C]>) => Promise<IpcReplyOf<C>>} SafeInvoke */
 
 /* ---------- built-in engines + model management ---------- */
 
 /** The two engines with built-in models: their element ids start with it.
  * @typedef {"stt" | "cleanup"} ModelKind */
+/** A kind's model row as renderManage built it; only `modelId` when the
+ * selected model isn't in the status list (no row drawn).
+ * @typedef {{ modelId: string, bar?: HTMLDivElement, fill?: HTMLDivElement, status?: HTMLSpanElement, btn?: HTMLButtonElement }} ManageRow */
+/** A download this window shows: its 0..1 progress and the line beside the bar.
+ * @typedef {{ fraction: number, message: string }} ModelDownload */
+/** Every key of any member of the union R.
+ * @template R
+ * @typedef {R extends unknown ? keyof R : never} ReplyKeys */
+/** What invokeSafe resolves to: the channel's reply, or { ok: false, error }.
+ * A reply with no `ok` of its own reads as `ok` absent (a success); the
+ * failure has none of the reply's other fields.
+ * @template R
+ * @typedef {(R extends { ok: unknown } ? R : R & { ok?: true, error?: undefined }) | (IpcFailure & { [K in Exclude<ReplyKeys<R>, "ok" | "error">]?: undefined })} SafeReply */
+/** A channel this window may invoke.
+ * @typedef {IpcInvokeChannel & EarheartRoles["settings"]["invoke"]} SettingsChannel */
 
 // The settings UI offers a simple Built-in / External choice; anything that
 // isn't the in-process engine routes through the "remote" OpenAI-compatible
@@ -19,6 +39,10 @@ export function engineValue(kind) {
   return v === "builtin" ? "builtin" : "remote";
 }
 
+/**
+ * @param {ModelKind} kind
+ * @param {string} engine settings.<kind>.engine
+ */
 export function selectEngine(kind, engine) {
   const v = engine === "builtin" ? "builtin" : "external";
   const radio = /** @type {HTMLInputElement | null} */ (
@@ -41,7 +65,8 @@ export function syncEngine(kind) {
 export function populateModelSelect(kind) {
   const select = $(`${kind}-builtin-model`);
   select.replaceChildren();
-  for (const m of modelStatus[kind]) {
+  // Every caller runs once models:status has loaded (bootSettings, refreshModels).
+  for (const m of /** @type {ModelStatusReply} */ (modelStatus)[kind]) {
     const option = document.createElement("option");
     option.value = m.id;
     option.textContent = m.label;
@@ -51,22 +76,35 @@ export function populateModelSelect(kind) {
 
 // Per-kind handles to the live progress bar / status so download progress
 // events can find their row.
+/** @type {Record<ModelKind, ManageRow | Record<never, never>>} */
 const manage = { stt: {}, cleanup: {} };
+/** @type {Map<string, ModelDownload>} */
 export const modelDownloads = new Map();
 
+/**
+ * @param {string} kind
+ * @param {string} modelId
+ */
 export function modelDownloadKey(kind, modelId) {
   return `${kind}:${modelId}`;
 }
 
+/**
+ * @param {string} modelId
+ * @param {string} error
+ */
 function showModelError(modelId, error) {
-  for (const kind of ["stt", "cleanup"]) {
-    const ui = manage[kind];
+  for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
+    const ui = /** @type {Partial<ManageRow>} */ (manage[kind]);
     if (ui && ui.modelId === modelId) {
-      ui.status.textContent = error;
-      ui.status.className = "status err";
+      // A row whose model wasn't in the status list has no status span.
+      /** @type {HTMLSpanElement} */ (ui.status).textContent = error;
+      /** @type {HTMLSpanElement} */ (ui.status).className = "status err";
     }
   }
-  const kind = ["stt", "cleanup"].find((candidate) => modelStatus?.[candidate]?.some((model) => model.id === modelId));
+  const kind = /** @type {const} */ (["stt", "cleanup"]).find((candidate) =>
+    modelStatus?.[candidate]?.some((model) => model.id === modelId)
+  );
   if (kind) announceModelStatus(kind, modelId, error);
 }
 
@@ -75,7 +113,9 @@ export function renderManage(kind) {
   const container = $(`${kind}-model-manage`);
   if (!container || !modelStatus) return;
   const modelId = $(`${kind}-builtin-model`).value;
-  const restoreDownloadFocus = manage[kind]?.modelId === modelId && manage[kind].btn === document.activeElement;
+  const restoreDownloadFocus =
+    /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId === modelId &&
+    /** @type {Partial<ManageRow>} */ (manage[kind]).btn === document.activeElement;
   const info = modelStatus[kind].find((m) => m.id === modelId);
   container.replaceChildren();
   manage[kind] = { modelId };
@@ -142,11 +182,20 @@ export function renderManage(kind) {
 
 // Model outcomes announce through one persistent sr-only live region: the
 // visible per-row span is rebuilt by renderManage and cannot speak reliably.
+/**
+ * @param {ModelKind} kind
+ * @param {string} modelId
+ * @param {string} message
+ */
 function announceModelStatus(kind, modelId, message) {
   const info = modelStatus?.[kind]?.find((m) => m.id === modelId);
   $("model-dl-announce").textContent = `${info ? info.label : modelId}: ${message}`;
 }
 
+/**
+ * @param {ModelKind} kind
+ * @param {string} modelId
+ */
 async function downloadModel(kind, modelId) {
   const key = modelDownloadKey(kind, modelId);
   if (modelDownloads.has(key)) return;
@@ -168,13 +217,17 @@ async function downloadModel(kind, modelId) {
   }
 }
 
+/** @param {IpcModelRef & IpcDownloadResult} result models:done, or this window's own failed request */
 export async function finishModelDownload(result) {
-  const { kind, modelId, ok, cancelled, error } = result;
+  // Main only downloads the two built-in kinds.
+  const { kind, modelId, ok, cancelled, error } =
+    /** @type {IpcDownloadResult & { kind: ModelKind, modelId: string }} */ (result);
   modelDownloads.delete(modelDownloadKey(kind, modelId));
-  const selectedModelId = manage[kind]?.modelId;
+  const selectedModelId = /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId;
   await refreshModels({ [kind]: selectedModelId });
-  if (!ok && manage[kind]?.modelId === modelId) {
-    const ui = manage[kind];
+  if (!ok && /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId === modelId) {
+    // A row whose model wasn't in the status list has only `modelId`.
+    const ui = /** @type {Required<ManageRow>} */ (manage[kind]);
     ui.bar.hidden = true;
     ui.btn.textContent = cancelled ? i18n.t("models.download") : i18n.t("models.retryDownload");
     ui.btn.className = "ghost";
@@ -200,21 +253,36 @@ i18n.onChange(() => {
 // earheart.invoke that never rejects: a throw in the handler, a channel the
 // bridge refuses, or no reply at all all come back as { ok: false, error },
 // the same shape as a handler's own failure (and the IPC guard's refusal).
+/**
+ * @template {SettingsChannel} C
+ * @param {C} channel
+ * @param {IpcPayloadOf<IpcInvokeContract[C]>} [payload]
+ * @returns {Promise<SafeReply<IpcReplyOf<C>>>}
+ */
 export async function invokeSafe(channel, payload) {
   try {
-    const res = await (payload === undefined ? earheart.invoke(channel) : earheart.invoke(channel, payload));
-    return res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") };
+    // The bridge's argument list, for a channel known here only as C.
+    const res = await (payload === undefined
+      ? /** @type {SafeInvoke<C>} */ (earheart.invoke)(channel)
+      : /** @type {SafeInvoke<C>} */ (earheart.invoke)(channel, payload));
+    return /** @type {SafeReply<IpcReplyOf<C>>} */ (
+      res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") }
+    );
   } catch (err) {
-    return { ok: false, error: i18n.errorText(err) };
+    return /** @type {SafeReply<IpcReplyOf<C>>} */ ({ ok: false, error: i18n.errorText(err) });
   }
 }
 
 // While a removal runs (main first stops any download of the model, which can
 // take a moment) the row says so and its buttons are disabled, so a second
 // click can't send the same removal again.
+/**
+ * @param {string} modelId
+ * @param {boolean} removing
+ */
 function setRowRemoving(modelId, removing) {
-  for (const kind of ["stt", "cleanup"]) {
-    const ui = manage[kind];
+  for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
+    const ui = /** @type {Partial<ManageRow>} */ (manage[kind]);
     if (!ui || ui.modelId !== modelId) continue;
     for (const button of $(`${kind}-model-manage`).querySelectorAll("button")) {
       button.disabled = removing;
@@ -226,8 +294,13 @@ function setRowRemoving(modelId, removing) {
   }
 }
 
+/**
+ * @param {ModelKind} kind
+ * @param {string} modelId
+ */
 async function removeModel(kind, modelId) {
-  const info = modelStatus[kind].find((m) => m.id === modelId);
+  // Only a row renderManage drew calls this, and it draws none before models:status loads.
+  const info = /** @type {ModelStatusReply} */ (modelStatus)[kind].find((m) => m.id === modelId);
   const label = info ? info.label : modelId;
   const question = i18n.t("models.removeQuestion", { label });
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.remove"), danger: true }))) {
@@ -248,8 +321,11 @@ async function removeModel(kind, modelId) {
 }
 
 // Remove a custom model entirely: its files (if downloaded) and its definition.
+/** @param {string} modelId */
 async function removeCustomModel(modelId) {
-  const info = [...modelStatus.stt, ...modelStatus.cleanup].find((m) => m.id === modelId);
+  // Only a row renderManage drew calls this, and it draws none before models:status loads.
+  // biome-ignore format: one line, as before the casts
+  const info = [.../** @type {ModelStatusReply} */ (modelStatus).stt, .../** @type {ModelStatusReply} */ (modelStatus).cleanup].find((m) => m.id === modelId);
   const label = info ? info.label : modelId;
   // An installed custom model loses its download too; say so, like the
   // curated models' confirm does.
@@ -268,7 +344,7 @@ async function removeCustomModel(modelId) {
     // Main saved that fallback itself, so a form with nothing pending stays so.
     const wasSent = formSent();
     if (res.kind && res.model) current[res.kind].builtin.model = res.model;
-    announceModelStatus(res.kind || info?.kind, modelId, i18n.t("models.removed"));
+    announceModelStatus(/** @type {ModelKind} */ (res.kind || info?.kind), modelId, i18n.t("models.removed"));
     await refreshModels();
     if (wasSent) keepSent();
   } else {
@@ -280,17 +356,19 @@ async function removeCustomModel(modelId) {
 // Re-pull model status and rebuild the dropdowns (custom models may have been
 // added or removed), keeping the current selection — or a `preferred` id per
 // kind, e.g. to select a model that was just added.
+/** @param {Partial<Record<ModelKind, string>>} [preferred] */
 export async function refreshModels(preferred = {}) {
   // A failed status read keeps the last one: the rows and selects stay as
   // they were rather than breaking on a refusal.
-  const status = await invokeSafe("models:status");
+  const status = /** @type {Partial<ModelStatusReply> & Partial<IpcFailure>} */ (await invokeSafe("models:status"));
   if (!Array.isArray(status.stt) || !Array.isArray(status.cleanup)) {
     console.warn("models:status failed:", status.error);
     return false;
   }
-  setModelStatus(status);
-  for (const kind of ["stt", "cleanup"])
-    for (const info of modelStatus[kind]) {
+  // Both lists checked just above: a models:status reply, not a refusal.
+  setModelStatus(/** @type {ModelStatusReply} */ (status));
+  for (const kind of /** @type {const} */ (["stt", "cleanup"]))
+    for (const info of /** @type {ModelStatusReply} */ (modelStatus)[kind]) {
       if (info.download)
         modelDownloads.set(modelDownloadKey(kind, info.id), {
           fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
@@ -302,7 +380,9 @@ export async function refreshModels(preferred = {}) {
     const select = $(`${kind}-builtin-model`);
     const want = preferred[kind] || select.value || current[kind].builtin.model;
     populateModelSelect(kind);
-    select.value = modelStatus[kind].some((m) => m.id === want) ? want : current[kind].builtin.model;
+    select.value = /** @type {ModelStatusReply} */ (modelStatus)[kind].some((m) => m.id === want)
+      ? want
+      : current[kind].builtin.model;
   }
   renderManage("stt");
   renderManage("cleanup");
@@ -323,14 +403,16 @@ earheart.on("models:progress", (p) => {
     download = { fraction: 0, message: i18n.t("download.downloading") };
     modelDownloads.set(key, download);
   }
-  download.fraction = p.fraction;
+  // Main's progress events always carry it (main/engines/model-manager.js).
+  download.fraction = /** @type {number} */ (p.fraction);
   download.message = progressLabel(p);
   renderSetupBanner();
-  const m = manage[p.kind];
+  const m = /** @type {Partial<ManageRow>} */ (manage[/** @type {ModelKind} */ (p.kind)]);
   if (m && m.modelId === p.modelId && m.fill) {
-    m.fill.style.width = `${Math.round(p.fraction * 100)}%`;
-    m.status.textContent = download.message;
-    m.status.className = "status";
+    // A row with a bar is a full one (renderManage), so it has its status too.
+    m.fill.style.width = `${Math.round(/** @type {number} */ (p.fraction) * 100)}%`;
+    /** @type {HTMLSpanElement} */ (m.status).textContent = download.message;
+    /** @type {HTMLSpanElement} */ (m.status).className = "status";
   }
 });
 
@@ -349,6 +431,12 @@ $("cleanup-prompt-reset").addEventListener("click", () => {
 
 /* ---------- connection tests ---------- */
 
+/**
+ * @param {"stt-test" | "cleanup-test"} buttonId
+ * @param {"stt-test-result" | "cleanup-test-result"} resultId
+ * @param {"stt:test" | "cleanup:test"} channel
+ * @param {() => IpcServiceConfig} getCfg
+ */
 function bindTest(buttonId, resultId, channel, getCfg) {
   const btn = $(buttonId);
   btn.addEventListener("click", async () => {
@@ -361,8 +449,9 @@ function bindTest(buttonId, resultId, channel, getCfg) {
     try {
       const result = await invokeSafe(channel, getCfg());
       if (result.ok) {
-        el.textContent = result.sample
-          ? i18n.t("models.testOkSample", { sample: result.sample })
+        // Only cleanup:test answers a sample.
+        el.textContent = /** @type {{ sample?: string }} */ (result).sample
+          ? i18n.t("models.testOkSample", { sample: /** @type {{ sample?: string }} */ (result).sample })
           : i18n.t("models.testOk");
         el.className = "status ok";
       } else {
@@ -382,6 +471,7 @@ function bindTest(buttonId, resultId, channel, getCfg) {
 // The form never holds the saved key: with the key field empty, main tests
 // with the saved one (for the saved server only), and "Remove saved key"
 // tests without a key (main/ipc/models.js withSavedKey).
+/** @type {(section: KeySection) => { clearKey?: boolean }} */
 const keyChoice = (section) => (clearedKeys().includes(section) ? { clearKey: true } : {});
 bindTest("stt-test", "stt-test-result", "stt:test", () => ({ ...collect().stt, ...keyChoice("stt") }));
 bindTest("cleanup-test", "cleanup-test-result", "cleanup:test", () => ({
@@ -393,6 +483,12 @@ bindTest("cleanup-test", "cleanup-test-result", "cleanup:test", () => ({
 // Fetch the model list from an external OpenAI-compatible service and offer it
 // as autocomplete on the model input (a <datalist>). The input stays editable
 // so a user can still type a model the server doesn't advertise.
+/**
+ * @param {"stt-fetch-models" | "cleanup-fetch-models"} buttonId
+ * @param {"stt-fetch-result" | "cleanup-fetch-result"} resultId
+ * @param {"stt-model-list" | "cleanup-model-list"} datalistId
+ * @param {() => IpcServiceConfig & { section?: string }} getCfg
+ */
 function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
   const btn = $(buttonId);
   btn.addEventListener("click", async () => {
@@ -441,6 +537,7 @@ bindFetchModels("cleanup-fetch-models", "cleanup-fetch-result", "cleanup-model-l
 
 /* ---------- add a custom model from a Hugging Face repo ---------- */
 
+/** @param {number} bytes */
 function humanSize(bytes) {
   if (!bytes) return "";
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
@@ -463,6 +560,7 @@ function bindAddCustomModel(kind) {
   // Opens the hub in the browser, pre-filtered to this kind; the user copies
   // a repo from there into the field above. Disabled while the browser is
   // being asked, so a double-click doesn't open two tabs.
+  /** @type {string | null} */
   let browseError = null;
   browseBtn.addEventListener("click", async () => {
     browseBtn.disabled = true;

@@ -6,6 +6,7 @@
 const DuckingStatus = (() => {
   // The window's i18n client; under node (unit tests) an English translator.
   const duckingI18n = () => (typeof i18n !== "undefined" ? i18n : require("./i18n").createTranslator());
+  /** @param {IpcDuckingStatus | null} status */
   function text(status) {
     if (!status) return "";
     const tr = duckingI18n();
@@ -22,7 +23,9 @@ const DuckingStatus = (() => {
 
   // Ask main and say what it answered; an older main without the handler (or
   // a failed call) says nothing rather than guess.
+  /** @param {HTMLElement} element */
   async function show(element) {
+    /** @type {IpcDuckingStatus | null} */
     let status = null;
     try {
       status = await earheart.invoke("ducking:status");

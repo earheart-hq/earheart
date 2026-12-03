@@ -7,6 +7,10 @@
 
 // The picker's option for a device id. Found by value, not a selector: a
 // device id is arbitrary text.
+/**
+ * @param {HTMLSelectElement} select
+ * @param {string} value
+ */
 function optionFor(select, value) {
   return [...select.options].find((option) => option.value === value);
 }

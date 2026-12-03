@@ -12,10 +12,12 @@ const hotkeyNames = typeof EarheartHotkeyNames !== "undefined" ? EarheartHotkeyN
 
 // A process.platform value, from settings:get.
 let hotkeyPlatform = "linux";
+/** @param {string} platform */
 function setHotkeyPlatform(platform) {
   hotkeyPlatform = platform;
 }
 
+/** @param {string} accelerator */
 function displayHotkey(accelerator) {
   return hotkeyNames.formatHotkey(accelerator, hotkeyPlatform);
 }
@@ -88,6 +90,10 @@ const PRINTABLE_KEY_CODES = Object.assign(Object.create(null), {
   Equal: "=",
 });
 
+/**
+ * @param {KeyboardEvent} event
+ * @returns {string | null}
+ */
 function acceleratorFromEvent(event) {
   if (MODIFIER_KEYS.has(event.key)) return null;
   const parts = [];
@@ -115,6 +121,10 @@ function acceleratorFromEvent(event) {
 // While capturing, main releases the global hotkeys (hotkeys:capture):
 // otherwise the OS swallows a press of the current record hotkey — the
 // field never sees it, and a dictation starts instead.
+/**
+ * @param {HTMLInputElement} input
+ * @param {{ apply(accelerator: string): void, restore(): string }} handlers
+ */
 // biome-ignore lint/correctness/noUnusedVariables: a classic-script global the pages call
 function wireHotkeyCapture(input, { apply, restore }) {
   function startCapture() {

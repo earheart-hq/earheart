@@ -11,6 +11,7 @@ function usageI18n() {
 }
 
 // "2 h 41 min", "12 min", "45 s" — whole units, never "0 h".
+/** @param {number} ms */
 function usageFormatDuration(ms) {
   const tr = usageI18n();
   const totalSec = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) : 0;
@@ -22,11 +23,13 @@ function usageFormatDuration(ms) {
   return m ? tr.t("usage.hoursMinutes", { h, m }) : tr.t("usage.hours", { h });
 }
 
+/** @param {number} n */
 function usageFormatCount(n) {
   return (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString();
 }
 
 // A YYYY-MM-DD day key as a local date (never parsed as UTC midnight).
+/** @param {string} key */
 function usageDate(key) {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -34,6 +37,7 @@ function usageDate(key) {
 
 // The text of every figure in the section, from a summary (main/usage.js
 // summarize). Pure, so the unit tests can pin the wording.
+/** @param {IpcUsageSummary} summary */
 function usageView(summary) {
   const tr = usageI18n();
   const t = summary.totals;
@@ -71,6 +75,7 @@ function usageView(summary) {
 }
 
 // What the section says when main couldn't hand over the counts.
+/** @param {boolean} hadFigures */
 function usageLoadError(hadFigures) {
   return hadFigures ? usageI18n().t("usage.refreshFailed") : usageI18n().t("usage.loadFailed");
 }
@@ -83,6 +88,7 @@ function usageLoadError(hadFigures) {
   const el = (id) => /** @type {any} */ (document.getElementById(id));
   if (!el("usage-card")) return;
 
+  /** @param {IpcUsageSummary["days"]} days */
   function renderDays(days) {
     const list = el("usage-days");
     const most = Math.max(1, ...days.map((d) => d.words));
@@ -108,7 +114,9 @@ function usageLoadError(hadFigures) {
     list.replaceChildren(...rows);
   }
 
+  /** @type {IpcUsageSummary | null} */
   let lastSummary = null;
+  /** @param {IpcUsageSummary} summary */
   function render(summary) {
     lastSummary = summary;
     const view = usageView(summary);

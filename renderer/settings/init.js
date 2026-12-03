@@ -42,10 +42,11 @@ import { navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateSta
 // the pages go inert, nothing applies (formReady stays false), and the
 // header status line says why with a Retry. Closing the window keeps
 // working: an unloaded form has nothing to send.
+/** @param {unknown} err */
 function showLoadFailure(err) {
   console.error("Settings failed to load:", err);
   setFormReady(false);
-  document.querySelector("main").inert = true;
+  /** @type {HTMLElement} */ (document.querySelector("main")).inert = true;
   setSaveStatus(i18n.t("rt.settingsLoadFailed", { message: i18n.errorText(err) }), "err");
   if (!document.querySelector("header .load-retry")) {
     const retry = document.createElement("button");
@@ -56,7 +57,7 @@ function showLoadFailure(err) {
     // the window guard refuses (main/window-guard.js).
     retry.addEventListener("click", () => {
       retry.remove();
-      document.querySelector("main").inert = false;
+      /** @type {HTMLElement} */ (document.querySelector("main")).inert = false;
       setSaveStatus("");
       bootSettings();
     });
@@ -92,8 +93,9 @@ export async function bootSettings() {
       console.warn("update state unavailable:", err);
     }
     setModelStatus(loadedReply(await earheart.invoke("models:status"), "stt", i18n.t));
-    for (const kind of ["stt", "cleanup"])
-      for (const info of modelStatus[kind]) {
+    // modelStatus was set on the line above.
+    for (const kind of /** @type {const} */ (["stt", "cleanup"]))
+      for (const info of /** @type {import("./state.js").ModelStatusReply} */ (modelStatus)[kind]) {
         if (info.download)
           modelDownloads.set(modelDownloadKey(kind, info.id), {
             fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
