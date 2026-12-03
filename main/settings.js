@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { writeFileAtomic } = require("./util/atomic-write");
 const { retrySync } = require("./util/retry-sync");
+const { emit } = require("./util/emit");
 const path = require("node:path");
 const registry = require("./engines/registry");
 const logger = require("./util/logger");
@@ -814,8 +815,8 @@ function peek() {
 // Listeners told after every successful save, with detached `previous` and
 // `current` snapshots. One registration covers every writer (forms, tray,
 // updater, overlay drag, model handlers), so a new writer can't forget to tell
-// the open windows. A throwing listener is logged: the save already reached
-// disk, so it must not be reported as failed.
+// the open windows. A throwing listener is logged (util/emit.js): the save
+// already reached disk, so it must not be reported as failed.
 const changeListeners = new Set();
 
 function onChanged(fn) {
@@ -823,14 +824,12 @@ function onChanged(fn) {
   return () => changeListeners.delete(fn);
 }
 
+// Each listener gets snapshots of its own, so one editing them can't change
+// what the next one sees.
 function notifyChanged(previous) {
-  for (const fn of changeListeners) {
-    try {
-      fn({ previous: clone(previous), current: clone(cached) });
-    } catch (err) {
-      logger.warn(`settings change listener failed: ${err.message}`);
-    }
-  }
+  const current = cached;
+  const tellers = [...changeListeners].map((fn) => () => fn({ previous: clone(previous), current: clone(current) }));
+  emit(tellers, [], logger, "settings change");
 }
 
 // The output mode delivery actually performs. Legacy files expressed "paste &
