@@ -10,6 +10,11 @@
 const SAMPLE_RATE = 16000;
 
 // Write the canonical 44-byte mono PCM16 RIFF header.
+/**
+ * @param {Buffer} buf
+ * @param {number} dataSize
+ * @param {number} sampleRate
+ */
 function writeWavHeader(buf, dataSize, sampleRate) {
   buf.write("RIFF", 0);
   buf.writeUInt32LE(36 + dataSize, 4);
@@ -123,6 +128,12 @@ function wavToFloat32(buf) {
 // Int16Array view over a buffer's PCM16 bytes. Typed arrays need 2-byte
 // alignment; Buffer pool slices can start at an odd byte, so that rare case
 // gets an aligned copy — still one memcpy, not a per-sample loop.
+/**
+ * @param {Buffer} buf
+ * @param {number} offset
+ * @param {number} count
+ * @returns {Int16Array}
+ */
 function pcm16View(buf, offset, count) {
   const byteOffset = buf.byteOffset + offset;
   if ((byteOffset & 1) === 0) {
@@ -137,6 +148,7 @@ function pcm16View(buf, offset, count) {
 // need. Tolerant by design: absent chunks leave the canonical defaults (16 kHz
 // mono PCM16, no data) for the caller to judge — wavToFloat32 validates and
 // throws, wavDurationSec floors.
+/** @param {Buffer} buf */
 function parseRiffChunks(buf) {
   let sampleRate = SAMPLE_RATE;
   let format = 1;
@@ -237,6 +249,7 @@ function wavSliceFromFrame(buf, fromFrame) {
 
 // One PCM16 sample from a float in [-1, 1]: the inverse of wavToFloat32's
 // /32768, clamped so a sum or a full-scale peak can't wrap around.
+/** @param {number} x */
 function toPcm16Sample(x) {
   return Math.max(-32768, Math.min(32767, Math.round(x * 32768)));
 }

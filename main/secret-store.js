@@ -21,13 +21,26 @@ const ENCRYPTED_FIELD = "apiKeyEncrypted";
 
 // Linux backends that are not OS-backed secret storage. "unknown" is what
 // Electron reports before `ready` or when it couldn't pick one.
+/** @type {Set<string>} */
 const INSECURE_LINUX_BACKENDS = new Set(["basic_text", "unknown"]);
+
+/**
+ * The parts of Electron's safeStorage the status check uses (tests pass a fake).
+ * @typedef {Pick<Electron.SafeStorage, "isAsyncEncryptionAvailable" | "encryptStringAsync">
+ *   & Partial<Pick<Electron.SafeStorage, "getSelectedStorageBackend">>} StatusSafeStorage
+ */
 
 // Whether keys can be encrypted at rest: `{ secure, backend }`. `backend` is
 // the Linux storage backend name (null elsewhere); a reason for the UI is
 // derived from it (see renderer/settings.js renderKeyStorage). Async: Electron
 // 45 deprecated the synchronous safeStorage methods (removed in 46), and
 // isAsyncEncryptionAvailable() settles once the async encryptor is up.
+/**
+ * @param {any} safeStorage - a StatusSafeStorage, or null before app `ready`. `any`: audio-store.js passes it typed
+ *   as `object|null`; narrow to `StatusSafeStorage | null | undefined` once that caller is typed.
+ * @param {string} platform - process.platform
+ * @returns {Promise<{ secure: boolean, backend: string | null }>}
+ */
 async function storageStatus(safeStorage, platform) {
   let available = false;
   try {
@@ -36,6 +49,7 @@ async function storageStatus(safeStorage, platform) {
     // An exception means the same as "no": keep keys usable in plaintext.
   }
   if (platform !== "linux") return { secure: available, backend: null };
+  /** @type {string | null} */
   let backend = null;
   try {
     // Not deprecated, and settled by the availability check above.
@@ -44,7 +58,10 @@ async function storageStatus(safeStorage, platform) {
     // Treated like "unknown" below.
   }
   const secure =
-    available && Boolean(backend) && !INSECURE_LINUX_BACKENDS.has(backend) && !(await usesHardcodedKey(safeStorage));
+    available &&
+    Boolean(backend) &&
+    !INSECURE_LINUX_BACKENDS.has(/** @type {string} */ (backend)) &&
+    !(await usesHardcodedKey(/** @type {StatusSafeStorage} */ (safeStorage)));
   return { secure, backend };
 }
 
@@ -58,10 +75,15 @@ async function storageStatus(safeStorage, platform) {
 // the answer holds. A probe that fails proves nothing either way (saving
 // reports a key it can't encrypt) and isn't kept.
 const HARDCODED_KEY_PREFIX = Buffer.from("v10", "latin1");
+/** @type {WeakMap<object, Promise<boolean>>} */
 const hardcodedKeyProbes = new WeakMap();
 
+/**
+ * @param {Pick<Electron.SafeStorage, "encryptStringAsync">} safeStorage
+ * @returns {Promise<boolean>}
+ */
 function usesHardcodedKey(safeStorage) {
-  if (hardcodedKeyProbes.has(safeStorage)) return hardcodedKeyProbes.get(safeStorage);
+  if (hardcodedKeyProbes.has(safeStorage)) return /** @type {Promise<boolean>} */ (hardcodedKeyProbes.get(safeStorage));
   const probe = (async () => {
     try {
       const blob = await safeStorage.encryptStringAsync("earheart key storage probe");
@@ -75,6 +97,11 @@ function usesHardcodedKey(safeStorage) {
   return probe;
 }
 
+/**
+ * A parsed settings object (JSON from the file or a renderer: unvalidated).
+ * @param {unknown} value
+ * @returns {value is Record<string, any>}
+ */
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -86,7 +113,12 @@ function isObject(value) {
 // encodeSecrets() writes its ciphertext back until the user enters a new key,
 // so a temporarily locked keyring never costs them the stored key. What
 // settings use before secure storage has answered.
+/**
+ * @param {unknown} stored - the parsed settings file
+ * @returns {{ stored: any, unreadable: Record<string, string> }}
+ */
 function lockedSecrets(stored) {
+  /** @type {Record<string, string>} */
   const unreadable = {};
   if (!isObject(stored)) return { stored, unreadable };
   const out = { ...stored };
@@ -108,9 +140,17 @@ function lockedSecrets(stored) {
 // ciphertext it came from, so writes can reuse it without encrypting again;
 // `reEncrypt` lists the sections safeStorage asked to re-encrypt
 // (`shouldReEncrypt`: the key was rotated, or a stronger one is available).
+/**
+ * @param {unknown} stored - the parsed settings file
+ * @param {Pick<Electron.SafeStorage, "decryptStringAsync"> | null | undefined} safeStorage - null before app `ready`
+ * @returns {Promise<{ stored: any, unreadable: Record<string, string>, sealed: Map<string, string>,
+ *   reEncrypt: string[] }>}
+ */
 async function decodeSecrets(stored, safeStorage) {
   const { stored: out, unreadable } = lockedSecrets(stored);
+  /** @type {Map<string, string>} */
   const sealed = new Map();
+  /** @type {string[]} */
   const reEncrypt = [];
   if (!safeStorage) return { stored: out, unreadable, sealed, reEncrypt };
   for (const [section, blob] of Object.entries(unreadable)) {
@@ -154,7 +194,7 @@ async function sealSecrets(settings, { status, safeStorage, sealed = new Map(), 
     try {
       fresh.set(key, (await safeStorage.encryptStringAsync(key)).toString("base64"));
     } catch (err) {
-      onError?.(section, err);
+      onError?.(section, /** @type {Error} */ (err));
     }
   }
   return fresh;
@@ -179,7 +219,9 @@ async function sealSecrets(settings, { status, safeStorage, sealed = new Map(), 
  */
 function encodeSecrets(settings, { status, sealed = new Map(), unreadable = {} } = {}) {
   const disk = { ...settings };
+  /** @type {string[]} */
   const encrypted = [];
+  /** @type {string[]} */
   const unencrypted = [];
   for (const section of SECRET_SECTIONS) {
     if (!isObject(disk[section])) continue;
@@ -209,6 +251,7 @@ function encodeSecrets(settings, { status, sealed = new Map(), unreadable = {} }
 
 // True when the stored file holds a key in plaintext — what a load with secure
 // storage available migrates to ciphertext.
+/** @param {unknown} stored - the parsed settings file */
 function hasPlaintextSecrets(stored) {
   if (!isObject(stored)) return false;
   return SECRET_SECTIONS.some(
@@ -220,7 +263,12 @@ function hasPlaintextSecrets(stored) {
 // plus `keys`, section → whether a key is set. Keys stay in main: the forms
 // show "a key is saved", send a new key only when one is typed, and the Test
 // buttons use the saved key in main (main/ipc/models.js).
+/**
+ * @param {IpcSettings} settings
+ * @returns {{ settings: IpcSettings, keys: IpcKeyFlags }}
+ */
 function withoutSecrets(settings) {
+  /** @type {IpcKeyFlags} */
   const keys = {};
   if (!isObject(settings)) return { settings, keys };
   const out = { ...settings };

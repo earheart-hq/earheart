@@ -15,6 +15,9 @@ const RELEASES_PAGE = `https://github.com/${REPO_SLUG}/releases/latest`;
 /**
  * Platform feed. macOS ships Apple Silicon only (Intel builds stopped after
  * v0.33.9), so any other Mac architecture throws and check() reports it.
+ * @param {string} platform - process.platform
+ * @param {string} [arch] - process.arch
+ * @returns {string}
  */
 function feedFileFor(platform, arch = process.arch) {
   if (platform === "darwin") {
@@ -34,11 +37,15 @@ function feedFileFor(platform, arch = process.arch) {
  *
  * @param {string} text
  * @param {{ platform?: string, arch?: string }} [target]
+ * @returns {{ version: string, path: string, sha512: string, size: number }}
  */
 function parseLatestYml(text, { platform, arch } = {}) {
   const lines = String(text).split(/\r?\n/);
+  /** @type {Record<string, string>} */
   const top = {};
+  /** @type {Array<Record<string, string>>} */
   const files = [];
+  /** @type {Record<string, string> | null} */
   let current = null;
   for (const line of lines) {
     const item = line.match(/^\s+-\s+url:\s*(.+?)\s*$/);
@@ -73,6 +80,10 @@ function parseLatestYml(text, { platform, arch } = {}) {
   return { version, path, sha512, size };
 }
 
+/**
+ * @param {string} value
+ * @returns {string}
+ */
 function unquote(value) {
   const m = value.match(/^'(.*)'$/) || value.match(/^"(.*)"$/);
   return m ? m[1] : value;
@@ -82,8 +93,12 @@ function unquote(value) {
  * Compare two versions: -1, 0 or 1. Strips a leading "v", compares numeric
  * dot-segments (missing segments count as 0), and sorts any prerelease
  * suffix ("0.13.0-beta.1") below the bare release.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
  */
 function compareVersions(a, b) {
+  /** @param {string} v */
   const split = (v) => {
     const withoutBuild = String(v).trim().replace(/^v/i, "").split("+")[0];
     const [core, ...pre] = withoutBuild.split("-");
@@ -129,6 +144,11 @@ function compareVersions(a, b) {
  * encodeURIComponent and the URL parser would resolve them, and an empty
  * segment means an absolute or scheme-relative path. Anything that doesn't
  * resolve inside the base throws.
+ * @param {string} feedBase
+ * @param {string} version
+ * @param {string} filePath
+ * @param {{ overridden?: boolean }} [opts]
+ * @returns {string}
  */
 function assetUrl(feedBase, version, filePath, { overridden = false } = {}) {
   const segments = String(filePath).split("/");
@@ -154,9 +174,12 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * A packaged build always reads the release feed — an environment variable
  * must not be able to redirect what an installed app downloads and runs.
  * `ignored` explains a set-but-unused override, for the log.
+ * @param {{ env: NodeJS.ProcessEnv, isPackaged: boolean }} facts
+ * @returns {{ base: string, overridden: boolean, ignored: string | null }}
  */
 function resolveFeedBase({ env, isPackaged }) {
   const value = env.EARHEART_UPDATE_FEED;
+  /** @param {string | null} ignored */
   const fallback = (ignored) => ({ base: DEFAULT_FEED_BASE, overridden: false, ignored });
   if (!value) return fallback(null);
   if (isPackaged) return fallback("EARHEART_UPDATE_FEED is ignored in packaged builds");
@@ -189,6 +212,8 @@ function resolveFeedBase({ env, isPackaged }) {
  *   "appimage"         replace the AppImage file in place
  *   "linux-pkg"        deb install — upgrading needs sudo, open releases page
  *   "dev"              unpackaged — dry-run only
+ * @param {{ platform: string, isPackaged: boolean, execPath: string, env: NodeJS.ProcessEnv }} facts
+ * @returns {string}
  */
 function detectInstallKind({ platform, isPackaged, execPath, env }) {
   if (!isPackaged) return "dev";
@@ -213,6 +238,8 @@ const MIN_MACOS = "13.0";
  * Whether this Mac is too old for the builds on the feed — offering one would
  * download an update that macOS then refuses to open. `systemVersion` is
  * process.getSystemVersion() ("12.7.4"); without one there's nothing to go on.
+ * @param {{ platform: string, systemVersion?: string, minimum?: string }} facts
+ * @returns {boolean}
  */
 function macosTooOld({ platform, systemVersion, minimum = MIN_MACOS }) {
   if (platform !== "darwin" || !systemVersion) return false;

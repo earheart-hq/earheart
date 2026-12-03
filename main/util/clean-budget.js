@@ -301,8 +301,8 @@ const CLEAN_WAIT_MAX_MS = 20 * 60 * 1000;
  * @returns {number} milliseconds, at most CLEAN_WAIT_MAX_MS
  */
 function cleanWaitBudgetMs({ promptChars, transcriptChars, outputRatio = 1, cold = false } = {}) {
-  const chars = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
-  const tokens = (n) => Math.ceil(chars(n) / CLEAN_WAIT_CHARS_PER_TOKEN);
+  const chars = (/** @type {any} */ n) => (Number.isFinite(n) && n > 0 ? n : 0);
+  const tokens = (/** @type {number | undefined} */ n) => Math.ceil(chars(n) / CLEAN_WAIT_CHARS_PER_TOKEN);
   const prefill = tokens(promptChars) + tokens(transcriptChars);
   const output = cleanMaxTokens(tokens(transcriptChars), outputRatio);
   const ms =

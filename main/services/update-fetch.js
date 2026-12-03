@@ -6,7 +6,12 @@ const { fileURLToPath } = require("node:url");
 const { HTTP_TIMEOUT_MS } = require("./service-url");
 const { httpFetch } = require("../util/http-fetch");
 
-/** Fetch a URL as text; supports file:// so local update feeds keep working. */
+/**
+ * Fetch a URL as text; supports file:// so local update feeds keep working.
+ * @param {string} url
+ * @param {{ timeoutMs?: number, fetchImpl?: typeof httpFetch }} [opts]
+ * @returns {Promise<string>}
+ */
 async function fetchUpdateText(url, { timeoutMs = HTTP_TIMEOUT_MS, fetchImpl = httpFetch } = {}) {
   if (url.startsWith("file://")) {
     return fsp.readFile(fileURLToPath(url), "utf8");
@@ -26,8 +31,8 @@ async function fetchUpdateText(url, { timeoutMs = HTTP_TIMEOUT_MS, fetchImpl = h
     if (signal.aborted) {
       throw new Error("Update server timed out");
     }
-    if (/^(No release feed|Update server returned)/.test(err.message)) throw err;
-    throw new Error(`Could not reach the update server: ${err.message}`);
+    if (/^(No release feed|Update server returned)/.test(/** @type {Error} */ (err).message)) throw err;
+    throw new Error(`Could not reach the update server: ${/** @type {Error} */ (err).message}`);
   }
 }
 

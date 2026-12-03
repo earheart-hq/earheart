@@ -18,6 +18,14 @@ const { aliasTerms } = require("../renderer/aliases");
 const { formattingDirective } = require("./formatting-profiles");
 const { mergePromptTerms } = require("../renderer/vocab-packs");
 
+/** @typedef {{ temperature?: number, topP?: number, topK?: number, minP?: number }} Sampling */
+/**
+ * The slice of the `cleanup` settings section that shapes the prompt and
+ * sampling. `dictionary` and `aliases` are the user's lists as stored.
+ * @typedef {{ systemPrompt?: string, dictionary?: unknown[], aliases?: unknown, vocabPacks?: string[],
+ *   formattingStyle?: string, style?: string, custom?: Sampling }} CleanupStyleConfig
+ */
+
 const STYLES = [
   {
     id: "verbatim",
@@ -84,8 +92,12 @@ const DEFAULT_STYLE = "clean";
 // reaches the model, exactly as before.
 const NEUTRAL_SAMPLING = { topP: 1, topK: 0, minP: 0 };
 
+/** @param {string | undefined} id */
 function styleById(id) {
-  return STYLES.find((s) => s.id === id) || STYLES.find((s) => s.id === DEFAULT_STYLE);
+  // DEFAULT_STYLE is one of STYLES, so the fallback always finds an entry.
+  return /** @type {(typeof STYLES)[number]} */ (
+    STYLES.find((s) => s.id === id) || STYLES.find((s) => s.id === DEFAULT_STYLE)
+  );
 }
 
 // User dictionary: names, jargon and product terms STT tends to mishear
@@ -93,6 +105,7 @@ function styleById(id) {
 // cleanup model corrects near-miss transcriptions to the exact spellings
 // listed. Empty (or all-blank) lists add nothing, so the prompt is unchanged
 // for anyone who never filled the dictionary in.
+/** @param {unknown[] | undefined} terms @returns {string} */
 function dictionaryDirective(terms) {
   const list = (terms || []).map((t) => String(t).trim()).filter(Boolean);
   if (list.length === 0) return "";
@@ -110,6 +123,7 @@ function dictionaryDirective(terms) {
 // each, then the enabled starter packs' terms (cleanup.vocabPacks): an alias's spelling is vocabulary the model should prefer too, and
 // the deterministic replacement after cleanup only catches the exact heard
 // forms.
+/** @param {CleanupStyleConfig} cfg @returns {string[]} */
 function promptTerms(cfg) {
   const terms = (cfg.dictionary || []).map((t) => String(t).trim()).filter(Boolean);
   // Enabled starter packs (#72) go last and only while the prompt stays under
@@ -124,6 +138,10 @@ function promptTerms(cfg) {
 // the chosen preset's sampling plus its directive appended to the base prompt.
 // The dictionary applies in every mode — preferring the user's spellings is
 // orthogonal to how aggressively the model is allowed to edit.
+/**
+ * @param {CleanupStyleConfig} cfg
+ * @returns {{ systemPrompt: string, sampling: Sampling, outputRatio: number }}
+ */
 function resolveCleanup(cfg) {
   // Formatting (#336) is its own block, independent of the intensity style —
   // it applies under custom too. `formattingStyle` is the take's frozen
@@ -145,7 +163,9 @@ function resolveCleanup(cfg) {
 // which work on any server) and leaves top-k / min-p to the built-in engine.
 // top_p at its no-op value (>= 1) is omitted so existing remote calls are
 // unchanged for anyone who never tuned it.
+/** @param {Sampling} sampling */
 function remoteSamplingBody(sampling) {
+  /** @type {{ temperature?: number, top_p?: number }} */
   const body = {};
   if (sampling.temperature != null) body.temperature = sampling.temperature;
   if (sampling.topP != null && sampling.topP < 1) body.top_p = sampling.topP;

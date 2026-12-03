@@ -36,10 +36,21 @@ changed right after it updates.
 const FEED_VERSIONS = 12;
 
 /**
+ * One version's notes as CHANGELOG.md holds them.
+ * @typedef {{ version: string, date: string, items: Array<{ text: string }> }} ChangelogEntry
+ */
+/**
+ * One version's notes as the app shows them: items as plain strings.
+ * @typedef {{ version: string, date: string, items: string[] }} NotesEntry
+ */
+
+/**
  * Turn a conventional-commit PR title into a sentence a user can read:
  * strips the `type(scope)!:` prefix, the trailing period and any
  * `[skip release]` marker, and capitalises the first letter.
  * Returns "" for a title with nothing left in it.
+ * @param {unknown} title
+ * @returns {string}
  */
 function titleToItem(title) {
   const text = String(title || "")
@@ -57,6 +68,8 @@ function titleToItem(title) {
  * Build the changelog entry for a release cut from one merged pull request.
  * `date` is passed in (never read from the clock) so callers stay testable.
  * Returns null when the title carries no readable text.
+ * @param {{ version?: string, title?: string, number?: number | string, date?: string }} pr
+ * @returns {ChangelogEntry | null}
  */
 function entryFromPullRequest({ version, title, number, date }) {
   const text = titleToItem(title);
@@ -69,14 +82,20 @@ function entryFromPullRequest({ version, title, number, date }) {
   };
 }
 
-/** One `## v0.24.0 — 2026-07-30` block, items as `- text` bullets. */
+/**
+ * One `## v0.24.0 — 2026-07-30` block, items as `- text` bullets.
+ * @param {ChangelogEntry} entry
+ */
 function renderEntry(entry) {
   const head = entry.date ? `## v${entry.version} — ${entry.date}` : `## v${entry.version}`;
   const bullets = entry.items.map((i) => `- ${i.text}`).join("\n");
   return `${head}\n\n${bullets}\n`;
 }
 
-/** The whole file: header, then entries newest first. */
+/**
+ * The whole file: header, then entries newest first.
+ * @param {ChangelogEntry[]} entries
+ */
 function renderChangelog(entries) {
   return [CHANGELOG_HEADER, ...entries.map(renderEntry)].join("\n");
 }
@@ -84,9 +103,13 @@ function renderChangelog(entries) {
 /**
  * Parse a changelog back into entries. Unknown lines are ignored, so
  * hand-edits and extra prose between releases can't break a release build.
+ * @param {string} text
+ * @returns {ChangelogEntry[]}
  */
 function parseChangelog(text) {
+  /** @type {ChangelogEntry[]} */
   const entries = [];
+  /** @type {ChangelogEntry | null} */
   let current = null;
   for (const line of String(text || "").split(/\r?\n/)) {
     // The separator before the date must be followed by a space, so the dash in
@@ -107,6 +130,8 @@ function parseChangelog(text) {
  * Insert an entry into a changelog, newest first. Re-releasing the same version
  * replaces its entry rather than stacking a second one, so a re-run of the
  * release job is idempotent.
+ * @param {string} text
+ * @param {ChangelogEntry} entry
  */
 function withEntry(text, entry) {
   const entries = parseChangelog(text).filter((e) => e.version !== entry.version);
@@ -115,7 +140,11 @@ function withEntry(text, entry) {
   return renderChangelog(entries);
 }
 
-/** The published asset: newest `limit` versions, as JSON. */
+/**
+ * The published asset: newest `limit` versions, as JSON.
+ * @param {ChangelogEntry[]} entries
+ * @param {{ limit?: number }} [opts]
+ */
 function toFeed(entries, { limit = FEED_VERSIONS } = {}) {
   return {
     schema: 1,
@@ -136,6 +165,8 @@ function toFeed(entries, { limit = FEED_VERSIONS } = {}) {
  * Read the published asset back. Deliberately forgiving — notes are a nicety,
  * so anything unrecognisable comes back as an empty list and the update flow
  * carries on without them. Never throws.
+ * @param {unknown} text - the asset's JSON text, or the already parsed value
+ * @returns {NotesEntry[]}
  */
 function parseFeed(text) {
   let data;
@@ -144,6 +175,7 @@ function parseFeed(text) {
   } catch {
     return [];
   }
+  /** @type {any[]} parsed JSON, checked entry by entry below */
   const versions = data && Array.isArray(data.versions) ? data.versions : [];
   return versions
     .filter((v) => v && typeof v.version === "string")
@@ -151,8 +183,8 @@ function parseFeed(text) {
       version: v.version.replace(/^v/i, ""),
       date: typeof v.date === "string" ? v.date : "",
       items: (Array.isArray(v.items) ? v.items : [])
-        .map((i) => (typeof i === "string" ? i : i && typeof i.text === "string" ? i.text : ""))
-        .map((t) => t.trim())
+        .map((/** @type {any} */ i) => (typeof i === "string" ? i : i && typeof i.text === "string" ? i.text : ""))
+        .map((/** @type {string} */ t) => t.trim())
         .filter(Boolean),
     }))
     .filter((v) => v.items.length);
@@ -162,6 +194,8 @@ function parseFeed(text) {
  * Entries as the app shows them: items flattened to plain strings, the shape
  * parseFeed already returns. Sharing this shape keeps the local changelog
  * and remote feed paths from drifting into rendering each other's objects.
+ * @param {Array<{ version: string, date?: string, items: Array<string | { text: string }> }>} entries
+ * @returns {NotesEntry[]}
  */
 function displayEntries(entries) {
   return entries.map((e) => ({
@@ -175,6 +209,11 @@ function displayEntries(entries) {
  * The versions a user moving `from` → `to` has not seen: everything newer than
  * what they're running, up to and including what they'd get. Newest first.
  * With no `from` (a fresh install) there's nothing to catch up on.
+ * @template {{ version: string }} T
+ * @param {T[]} entries
+ * @param {string | null | undefined} from
+ * @param {string | null | undefined} [to]
+ * @returns {T[]}
  */
 function notesBetween(entries, from, to) {
   if (!from) return [];
@@ -188,6 +227,10 @@ function notesBetween(entries, from, to) {
  * Flatten entries into one capped list for a surface with no room for
  * headings (the overlay card). `more` is how many bullets didn't fit, so the
  * card can say so instead of silently truncating.
+ * @template T
+ * @param {Array<{ items: T[] }>} entries
+ * @param {number} [limit]
+ * @returns {{ items: T[], more: number }}
  */
 function summarize(entries, limit = 3) {
   const items = entries.flatMap((e) => e.items);

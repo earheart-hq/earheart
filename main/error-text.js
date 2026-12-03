@@ -149,11 +149,16 @@ function userError(code, key, params = {}) {
 const PARAM_MAX = 80;
 const USER_PARAM_MAX = 240;
 
-/** The translated text of one of our coded errors, or null when `err` isn't one. */
+/**
+ * The translated text of one of our coded errors, or null when `err` isn't one.
+ * @param {any} err - any thrown value; only duck-typed fields are read
+ * @returns {string | null}
+ */
 function codedText(err) {
   const known = typeof err?.code === "string" ? CODE_KEYS.get(err.code) : null;
   if (!known) return null;
   if (SHOWN_AS_THROWN.has(err.code) && typeof err.message === "string" && err.message) return err.message;
+  /** @type {Record<string, string>} */
   const params = {};
   for (const name of known.params) {
     const value = err.params?.[name];
@@ -163,10 +168,15 @@ function codedText(err) {
   return t(known.key, params);
 }
 
+/**
+ * @param {any} err - any thrown value; only duck-typed fields are read
+ * @returns {string}
+ */
 function describeError(err) {
   const i18n = err?.i18n;
   if (i18n && KEYS.has(i18n.key)) {
     const max = i18n.paramMax === USER_PARAM_MAX ? USER_PARAM_MAX : PARAM_MAX;
+    /** @type {Record<string, string>} */
     const params = {};
     for (const [name, value] of Object.entries(i18n.params || {})) {
       if (typeof value === "string" || typeof value === "number") params[name] = String(value).slice(0, max);

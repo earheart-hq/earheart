@@ -33,12 +33,18 @@ const LEADING_WORD = /^\p{Lu}\p{Ll}*(?:['’]\p{Ll}+)?(?![\p{L}\p{N}])/u;
 // What opens a quotation or an aside: a word right after one starts it.
 const OPENER = /["'“‘«([]$/u;
 
+/** @param {string} s */
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // Is `word` written capitalised mid-sentence in `text`, anywhere but at the
 // offsets in `joins`?
+/**
+ * @param {string} text
+ * @param {string} word
+ * @param {Set<number>} joins
+ */
 function namedElsewhere(text, word, joins) {
   const re = new RegExp(`(?<![\\p{L}\\p{N}'’])${escapeRegExp(word)}(?![\\p{L}\\p{N}])`, "gu");
   for (const m of text.matchAll(re)) {
@@ -52,7 +58,12 @@ function namedElsewhere(text, word, joins) {
 }
 
 // Every word of the user's vocabulary terms, as written.
+/**
+ * @param {string[] | undefined} terms
+ * @returns {Set<string>}
+ */
 function termWords(terms) {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const t of terms || []) for (const w of String(t).split(/[^\p{L}\p{N}'’]+/u)) if (w) out.add(w);
   return out;
@@ -60,6 +71,12 @@ function termWords(terms) {
 
 // `text` with the first word after each join offset in `joins` lower-cased
 // where the rules above say so.
+/**
+ * @param {string} text
+ * @param {number[]} joins
+ * @param {string[]} [terms]
+ * @returns {string}
+ */
 function fixJoins(text, joins, terms) {
   if (!joins.length || looksNonEnglish(text)) return text;
   const at = new Set(joins);
@@ -89,7 +106,8 @@ function fixJoins(text, joins, terms) {
 function joinAll(parts, { terms } = {}) {
   const kept = parts.filter((p) => !!p);
   if (kept.length < 2) return kept[0] || "";
-  let text = kept[0];
+  // filter(!!p) above leaves only non-empty strings.
+  let text = /** @type {string} */ (kept[0]);
   const joins = [];
   for (const p of kept.slice(1)) {
     joins.push(text.length + 1);
@@ -118,7 +136,7 @@ function joinText(a, b, opts) {
  * @returns {string[]}
  */
 function vocabularyTerms(cleanupCfg) {
-  const read = (list) => {
+  const read = (/** @type {() => string[]} */ list) => {
     try {
       return list();
     } catch {

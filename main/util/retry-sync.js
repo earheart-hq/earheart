@@ -25,7 +25,7 @@ function retrySync(fn, { codes, delays = DELAYS_MS, sleep = sleepSync }) {
     try {
       return fn();
     } catch (err) {
-      if (attempt >= delays.length || !codes.has(err?.code)) throw err;
+      if (attempt >= delays.length || !codes.has(/** @type {any} */ (err)?.code)) throw err;
       sleep(delays[attempt]);
     }
   }

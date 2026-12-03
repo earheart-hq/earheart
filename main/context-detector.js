@@ -54,14 +54,26 @@ const BROWSERS = new Map([
 
 const UNAVAILABLE = Object.freeze({ supported: false, app: null, host: null });
 
+/**
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @returns {Promise<T | typeof UNAVAILABLE>}
+ */
 function withTimeout(promise, ms) {
+  /** @type {NodeJS.Timeout | undefined} */
   let timer;
+  /** @type {Promise<typeof UNAVAILABLE>} */
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve(UNAVAILABLE), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * @param {unknown} out - osascript's stdout
+ * @returns {{ id: string, name: string } | null}
+ */
 function parseFrontmost(out) {
   // "com.apple.Safari, Safari"
   const text = String(out || "").trim();
@@ -74,6 +86,7 @@ function parseFrontmost(out) {
 
 // The script that asks a browser for its front tab's URL. `application id`
 // addresses the already-running frontmost app; no name lookup, no launch.
+/** @type {(bundleId: string, tabTerm: string) => string} */
 const browserScript = (bundleId, tabTerm) =>
   `tell application id "${bundleId}" to get URL of ${tabTerm} of front window`;
 
@@ -93,6 +106,11 @@ function createContextDetector({
 
   // Run `script` unless the same query is still running; wait up to answerMs
   // for its output. Rejects NOT_YET when the dictation can't have the answer.
+  /**
+   * @param {string} key
+   * @param {string} script
+   * @returns {Promise<unknown>}
+   */
   function ask(key, script) {
     if (running.has(key)) return Promise.reject(NOT_YET);
     const query = exec(OSASCRIPT, ["-e", script], { timeout: QUERY_TIMEOUT_MS });
@@ -103,6 +121,7 @@ function createContextDetector({
         () => {}
       )
       .finally(() => running.delete(key));
+    /** @type {NodeJS.Timeout | undefined} */
     let timer;
     const late = new Promise((_, reject) => {
       timer = setTimeout(() => reject(NOT_YET), answerMs);
@@ -110,6 +129,9 @@ function createContextDetector({
     return Promise.race([query, late]).finally(() => clearTimeout(timer));
   }
 
+  // What ask() rejects with: NOT_YET, or execFileAsync's error (killed on its timeout).
+  /** @typedef {{ notYet?: boolean, killed?: boolean }} QueryFailure */
+  /** @type {(err: QueryFailure, other: string) => string} */
   const failureKind = (err, other) => (err === NOT_YET ? "still waiting" : err?.killed ? "timeout" : other);
 
   async function detectMac() {
@@ -117,7 +139,9 @@ function createContextDetector({
     try {
       app = parseFrontmost(await ask("frontmost", FRONTMOST_SCRIPT));
     } catch (err) {
-      logger.warn(`destination detection unavailable: app (${failureKind(err, "error")})`);
+      logger.warn(
+        `destination detection unavailable: app (${failureKind(/** @type {QueryFailure} */ (err), "error")})`
+      );
       return UNAVAILABLE;
     }
     if (!app) return UNAVAILABLE;
@@ -131,7 +155,9 @@ function createContextDetector({
         // Typically Automation not granted (or not yet answered) for this
         // browser. Not an error for the user: dictation continues on the
         // application rule or default.
-        logger.warn(`destination detection unavailable: browser host (${failureKind(err, "denied or no window")})`);
+        logger.warn(
+          `destination detection unavailable: browser host (${failureKind(/** @type {QueryFailure} */ (err), "denied or no window")})`
+        );
       }
     }
     return { supported: true, app: { id: app.id, name: app.name }, host };

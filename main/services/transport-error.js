@@ -23,6 +23,24 @@ const { httpFetch } = require("../util/http-fetch");
 // (refused, DNS, no network, proxy down). Any other one — a reset after the
 // upload, an empty response, an error not recognised here — may follow a
 // request the service ran: SERVICE_CONNECTION_FAILED, same copy, not retried.
+/**
+ * An error the services throw: a `code` the pipeline branches on, and the key
+ * the UI words it with.
+ * @typedef {Error & { code?: string, i18n?: { key: string, params?: Record<string, string | number> } }} CodedError
+ */
+/**
+ * What fetch() hangs on an error as its `cause`: Node's errno (an
+ * AggregateError's `errors` for a dual-stack host), or undici's message.
+ * @typedef {{ code?: string, message?: string, errors?: unknown }} FetchCause
+ */
+/** @typedef {Error & { cause?: FetchCause }} FetchError */
+
+/**
+ * @param {CodedError} err
+ * @param {string} code
+ * @param {{ key: string, params?: Record<string, string | number> }} [i18n]
+ * @returns {CodedError}
+ */
 function coded(err, code, i18n) {
   err.code = code;
   // A stable key plus allowlisted parameters, so the message can be formatted
@@ -33,7 +51,7 @@ function coded(err, code, i18n) {
 }
 
 /**
- * @param {Error} err - what fetch() or the body read threw
+ * @param {FetchError} err - what fetch() or the body read threw
  * @param {string} url - the request URL (its host names the unreachable server)
  * @param {{service: string, timeoutS: number}} opts
  * @returns {Error} the error to throw
@@ -57,6 +75,12 @@ function transportError(err, url, { service, timeoutS }) {
   );
 }
 
+/**
+ * @param {Error | undefined} cause
+ * @param {string} service
+ * @param {number} timeoutS
+ * @returns {CodedError}
+ */
 function timeoutError(cause, service, timeoutS) {
   return coded(new Error(`${service} didn't answer within ${timeoutS} s`, { cause }), "SERVICE_TIMEOUT", {
     key: "error.serviceTimeout",
@@ -68,6 +92,7 @@ function timeoutError(cause, service, timeoutS) {
 // reached it. Node fetch: the cause's errno (an AggregateError when every
 // address of a dual-stack host failed). net.fetch: Chromium's net error, which
 // is the whole message.
+/** @type {Set<string | undefined>} */
 const NEVER_SENT_CODES = new Set([
   "ECONNREFUSED",
   "ENOTFOUND",
@@ -80,6 +105,7 @@ const NEVER_SENT_CODES = new Set([
 const NEVER_SENT_NET =
   /^net::ERR_(CONNECTION_REFUSED|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|PROXY_CONNECTION_FAILED|CONNECTION_TIMED_OUT|UNSAFE_PORT)$/;
 
+/** @param {FetchError} err */
 function neverSent(err) {
   if (typeof err?.message === "string" && NEVER_SENT_NET.test(err.message)) return true;
   const cause = err?.cause;
@@ -93,6 +119,7 @@ function neverSent(err) {
 // requestJson asks fetch not to follow redirects (`redirect: "error"`):
 // net.fetch would carry the Authorization header to whatever host a redirect
 // names. This is how each fetch reports the refusal.
+/** @param {FetchError} err */
 function isRedirectRefusal(err) {
   return /redirect policy was 'error'/.test(err?.message) || err?.cause?.message === "unexpected redirect";
 }
@@ -119,14 +146,23 @@ function parseRetryAfter(value, now = Date.now()) {
 // message quotes the start of the body, and providers echo keys and dictated
 // text there. Anything else (undici's "terminated") is the connection dropping
 // mid-reply.
+/**
+ * @param {Response} res
+ * @param {string} url
+ * @param {{service: string, timeoutS: number}} opts
+ * @returns {Promise<any>} the parsed JSON reply
+ */
 async function readJson(res, url, opts) {
   try {
     return await res.json();
   } catch (err) {
-    if (err?.name === "AbortError" || err?.name === "TimeoutError") {
-      throw transportError(err, url, opts);
+    if (
+      /** @type {Error | undefined} */ (err)?.name === "AbortError" ||
+      /** @type {Error | undefined} */ (err)?.name === "TimeoutError"
+    ) {
+      throw transportError(/** @type {FetchError} */ (err), url, opts);
     }
-    if (err?.name === "SyntaxError") {
+    if (/** @type {Error | undefined} */ (err)?.name === "SyntaxError") {
       throw coded(new Error(`${opts.service} returned a response that isn't JSON`), "SERVICE_BAD_REPLY", {
         key: "error.serviceBadReply",
         params: { service: opts.service },
@@ -142,6 +178,11 @@ async function readJson(res, url, opts) {
 
 // Unauthorized and forbidden almost always mean the key, so say where it lives.
 // A 429 or 503 keeps its Retry-After for util/retry.js.
+/**
+ * @param {string} service
+ * @param {number} status
+ * @param {Headers} [headers]
+ */
 function statusError(service, status, headers) {
   const hint = status === 401 || status === 403 ? " — check the API key in Settings" : "";
   const keyIssue = status === 401 || status === 403;
@@ -241,6 +282,10 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
   // Which signal fired tells a cancel from a timeout, not the error's name:
   // net.fetch rejects a body read cut off by the deadline with a plain
   // AbortError, which would otherwise pass for the user's cancel.
+  /**
+   * @param {Error | undefined} err
+   * @returns {Error | null}
+   */
   const settled = (err) => {
     if (signal?.aborted) return err?.name === "AbortError" ? err : (signal.reason ?? err);
     if (timeout.aborted) return timeoutError(err, service, failure.timeoutS);
@@ -256,7 +301,7 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (err) {
-    throw settled(err) || transportError(err, url, failure);
+    throw settled(/** @type {Error} */ (err)) || transportError(/** @type {FetchError} */ (err), url, failure);
   }
   if (!res.ok) {
     // A 400 is read just far enough to tell whether it refused the token cap
@@ -278,7 +323,7 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
   try {
     return await readJson(res, url, failure);
   } catch (err) {
-    throw settled(err) || err;
+    throw settled(/** @type {Error} */ (err)) || err;
   }
 }
 
