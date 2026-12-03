@@ -36,6 +36,7 @@ const LOGIN_ITEM_ARGS = ["--hidden"];
 // backslash inside a quoted argument. Then the key-file string rules, which
 // run before Exec parsing when the file is read: every backslash in the value
 // must itself be doubled, or GLib rejects the entry and nothing launches.
+/** @param {string} value */
 function desktopExecArg(value) {
   const quoted = String(value)
     .replace(/%/g, "%%")
@@ -75,12 +76,13 @@ function linuxAutostartPath(name = LINUX_DESKTOP_FILE) {
 
 const legacyAutostartPath = () => linuxAutostartPath(LEGACY_LINUX_DESKTOP_FILE);
 
+/** @param {string} file */
 function unlinkIfPresent(file) {
   try {
     fs.unlinkSync(file);
   } catch (err) {
     // Already absent is success — nothing to remove.
-    if (err.code !== "ENOENT") throw err;
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") throw err;
   }
 }
 
@@ -112,6 +114,7 @@ function migrateLinuxEntry({ platform = process.platform } = {}) {
 // off by editing it rather than deleting it: Hidden=true (the spec's way, also
 // what a user-level override of a system entry uses) or, on GNOME,
 // X-GNOME-Autostart-enabled=false (GNOME Tweaks).
+/** @param {string} text */
 function linuxEntryEnabled(text) {
   const keys = new Map();
   let inEntry = false;
@@ -131,17 +134,19 @@ function linuxEntryEnabled(text) {
 
 // The entry under the current name, else one a failed migration left under
 // the legacy name: either launches at login.
+/** @param {(file: string) => string} [read] */
 function linuxIsEnabled(read = (file) => fs.readFileSync(file, "utf8")) {
   for (const file of [linuxAutostartPath(), legacyAutostartPath()]) {
     try {
       return linuxEntryEnabled(read(file));
     } catch (err) {
-      if (err.code !== "ENOENT") throw err;
+      if (/** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") throw err;
     }
   }
   return false;
 }
 
+/** @param {boolean} enabled */
 function applyLinux(enabled) {
   const file = linuxAutostartPath();
   if (enabled) {
@@ -157,6 +162,7 @@ function applyLinux(enabled) {
 // Set whether Earheart launches at login. Idempotent. Called when the user
 // saves Settings; a launch calls reconcile() instead, which never overrides a
 // choice made in the OS.
+/** @param {boolean} enabled */
 function apply(enabled) {
   if (process.platform === "linux") {
     migrateLinuxEntry();
@@ -178,6 +184,7 @@ function apply(enabled) {
 // executableWillLaunchAtLogin reflects the run key directly (it ignores args),
 // which is the most faithful "will it actually launch?" signal. macOS/Linux
 // don't set that field, so fall back to openAtLogin there.
+/** @param {Partial<Electron.LoginItemSettings>} item */
 function loginItemEnabled(item) {
   return item.executableWillLaunchAtLogin ?? item.openAtLogin ?? false;
 }
@@ -214,6 +221,10 @@ function isEnabled() {
 // stays off, and Settings shows it off (settings:get reads isEnabled()); one
 // they added there stays on. Only a save in Settings changes the OS state.
 // → whether it wrote.
+/**
+ * @param {boolean} wanted
+ * @param {{ enabled?: () => boolean, write?: (enabled: boolean) => void }} [deps]
+ */
 function reconcile(wanted, { enabled = isEnabled, write = apply } = {}) {
   if (!wanted || !enabled()) return false;
   write(true);

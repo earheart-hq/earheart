@@ -48,10 +48,34 @@ const MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // missing tool or an unsupported platform is final.
 const PROBE_RETRY_MS = 30 * 1000;
 
+/** @typedef {import("./backends").DuckBackend} DuckBackend */
+/** @typedef {import("./backends").DuckRaw} DuckRaw */
+/** @typedef {import("./backends").DuckReading<DuckRaw>} DuckReading */
+
+/**
+ * What is lowered: the device, its level before, and the level after our set
+ * (the readback, or the asked-for level while `unconfirmed`).
+ * @typedef {{ device: string, prior: DuckRaw, target: DuckRaw, unconfirmed?: boolean }} DuckHeld
+ */
+
+/**
+ * The restore marker on disk: a DuckHeld plus the backend and when.
+ * @typedef {DuckHeld & { mechanism: string, at: number }} DuckMarker
+ */
+
+/**
+ * @typedef {{ load(): DuckMarker | null, save(entry: DuckMarker): void, clear(): void }} DuckStore
+ */
+
 // Whether a reading taken long after a set of `asked` still shows that set:
 // the backend's `holds` (within the device's own step), else its `matches`
 // without the prior, whose "nearer the asked-for level" rule is only for the
 // readback right after the set.
+/**
+ * @param {DuckBackend} backend
+ * @param {DuckReading} reading
+ * @param {DuckRaw} asked
+ */
 function stillHeld(backend, reading, asked) {
   return typeof backend.holds === "function"
     ? backend.holds(reading.raw, asked, reading.step)
@@ -63,19 +87,25 @@ function stillHeld(backend, reading, asked) {
  */
 
 /**
- * @param {{ backends: any[], store: any, getConfig: () => { enabled?: boolean, levelPercent?: number },
+ * @param {{ backends: DuckBackend[], store: DuckStore, getConfig: () => { enabled?: boolean, levelPercent?: number },
  *   logger?: DuckLogger, now?: () => number }} deps
  */
 function createDucker({ backends, store, getConfig, logger = console, now = Date.now }) {
+  /** @type {Set<string>} */
   const owners = new Set();
+  /** @type {Promise<DuckBackend | null> | null} */
   let backendPromise = null;
+  /** @type {number | null} */
   let retryAt = null; // when a passing probe failure may be tried again
+  /** @type {DuckBackend | null} */
   let backend = null;
+  /** @type {DuckHeld | null} */
   let held = null; // { device, prior, target } while the output is lowered
   let skipped = false; // decided not to lower for the current capture span
   let closed = false;
   let chain = Promise.resolve();
   let pending = 0;
+  /** @type {Omit<IpcDuckingStatus, "enabled">} */
   const status = {
     available: null, // null until probed
     mechanism: null,
@@ -111,9 +141,13 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
             status.reason = "";
             return candidate;
           } catch (err) {
-            const missing = err?.code === "ENOENT" || /ENOENT/.test(err?.message || "");
+            const missing =
+              /** @type {NodeJS.ErrnoException | undefined} */ (err)?.code === "ENOENT" ||
+              /ENOENT/.test(/** @type {Error | undefined} */ (err)?.message || "");
             if (!missing) final = false;
-            reason = missing ? `${candidate.name} not found` : `${candidate.name}: ${err?.message || err}`;
+            reason = missing
+              ? `${candidate.name} not found`
+              : `${candidate.name}: ${/** @type {Error | undefined} */ (err)?.message || err}`;
           }
         }
         if (!final) retryAt = now() + PROBE_RETRY_MS;
@@ -129,19 +163,24 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   const config = () => {
     const cfg = getConfig() || {};
     const level = Number.isFinite(cfg.levelPercent) ? cfg.levelPercent : 20;
-    return { enabled: !!cfg.enabled, fraction: Math.min(1, Math.max(0, level / 100)) };
+    return { enabled: !!cfg.enabled, fraction: Math.min(1, Math.max(0, /** @type {number} */ (level) / 100)) };
   };
   const wanted = () => !closed && owners.size > 0 && config().enabled;
 
+  /**
+   * @param {string} where
+   * @param {unknown} err
+   */
   function fail(where, err) {
-    status.lastError = `${where}: ${err?.message || err}`;
+    status.lastError = `${where}: ${/** @type {Error | undefined} */ (err)?.message || err}`;
     logger.warn?.(`audio ducking: ${status.lastError}`);
   }
 
-  // Whether the marker is on disk.
+  // Whether the marker is on disk. Only after pick() found the backend.
+  /** @param {DuckHeld} entry */
   function saveMarker(entry) {
     try {
-      store.save({ ...entry, mechanism: backend.name, at: now() });
+      store.save({ ...entry, mechanism: /** @type {DuckBackend} */ (backend).name, at: now() });
       return true;
     } catch (err) {
       fail("could not save the restore marker", err);
@@ -172,13 +211,18 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   // not that value, so the backend's late-reading rule (`holds`) decides:
   // within the device's step of the asked-for level, never "nearer it than
   // the prior", which would take a level the user set since as ours.
+  // Only once pick() has found the backend (a marker's mechanism matched, or
+  // the lowering that set `held`).
+  /** @param {DuckHeld} entry */
   async function settle({ device, prior, target, unconfirmed }) {
-    const cur = await backend.read(device);
+    const cur = await /** @type {DuckBackend} */ (backend).read(device);
     if (!cur) return "gone";
     if (cur.device !== device) return "elsewhere";
-    const ours = unconfirmed ? stillHeld(backend, cur, target) : backend.same(cur.raw, target);
+    const ours = unconfirmed
+      ? stillHeld(/** @type {DuckBackend} */ (backend), cur, target)
+      : /** @type {DuckBackend} */ (backend).same(cur.raw, target);
     if (!ours) return "changed";
-    const after = await backend.write(device, prior);
+    const after = await /** @type {DuckBackend} */ (backend).write(device, prior);
     if (!after) return "gone";
     // macOS: the default moved between the read and the set. The marker stays
     // and the lowered device is settled again once it is back.
@@ -204,6 +248,7 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   }
 
   // Not lowering for the rest of this capture span, and why (Settings shows it).
+  /** @param {string} detail */
   function skip(detail) {
     skipped = true;
     status.state = "skipped";
@@ -226,7 +271,8 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     }
     let cur;
     try {
-      cur = await b.read();
+      // read() without a device never resolves null.
+      cur = /** @type {DuckReading} */ (await b.read());
     } catch (err) {
       skip("could not read the output volume");
       return fail("could not read the output volume", err);
@@ -263,22 +309,24 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       // only if the backend takes what reads back for that set; a switched
       // device is recovered when it is back). Anything else on this device is someone else's change:
       // leave it, and hold nothing.
+      /** @type {DuckReading | null} */
       let seen = null;
       try {
         seen = await b.read(cur.device);
       } catch {}
+      // `mine` implies `seen` was read (tsc can't follow the alias on a let).
       const mine = seen && seen.device === cur.device;
-      if (mine && b.same(seen.raw, cur.raw)) {
+      if (mine && b.same(/** @type {DuckReading} */ (seen).raw, cur.raw)) {
         clearMarker();
         return skip("could not lower the output volume");
       }
       // Read after a timeout, not right after the set: judged like a marker.
-      if (mine && !stillHeld(b, seen, targetRaw)) {
+      if (mine && !stillHeld(b, /** @type {DuckReading} */ (seen), targetRaw)) {
         clearMarker();
         return skip("the volume changed while it was being lowered");
       }
       held = mine
-        ? { device: cur.device, prior: cur.raw, target: seen.raw }
+        ? { device: cur.device, prior: cur.raw, target: /** @type {DuckReading} */ (seen).raw }
         : { device: cur.device, prior: cur.raw, target: targetRaw, unconfirmed: true };
       saveMarker(held);
       // The set landed after all: the output IS lowered, so Settings must not
@@ -333,7 +381,8 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     held = null;
     status.state = "idle";
     try {
-      const result = await settle(h);
+      // Only called while something is held (reconcile).
+      const result = await settle(/** @type {DuckHeld} */ (h));
       if (result === "elsewhere") {
         logger.info?.("audio ducking: output device switched; the lowered device is restored when it is back");
         // Marker kept; say so now rather than at the next take.
@@ -401,6 +450,10 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
 
   return {
     // Synchronous for the caller; returns the settled work for tests.
+    /**
+     * @param {string} owner
+     * @param {boolean} live
+     */
     setCapturing(owner, live) {
       if (closed) return chain;
       if (live) owners.add(owner);
@@ -425,6 +478,7 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
       owners.clear();
       const done = kick().finally(() => backend?.close?.());
       closed = true;
+      /** @type {NodeJS.Timeout | undefined} */
       let timer;
       return Promise.race([
         done,
@@ -437,6 +491,7 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
     close: () => backend?.close?.(),
     // Whether quitting now would leave the output lowered.
     holding: () => !closed && (!!held || pending > 0),
+    /** @returns {Promise<IpcDuckingStatus>} */
     async getStatus() {
       await pick();
       return { ...status, enabled: config().enabled };
@@ -446,6 +501,11 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
 }
 
 // A JSON file written atomically (util/atomic-write.js), for the restore marker.
+/**
+ * @param {string} file
+ * @param {typeof import("node:fs")} [fs]
+ * @returns {DuckStore}
+ */
 function createFileStore(file, fs = require("node:fs")) {
   const { writeFileAtomic } = require("../util/atomic-write");
   return {
@@ -454,7 +514,7 @@ function createFileStore(file, fs = require("node:fs")) {
         const data = JSON.parse(fs.readFileSync(file, "utf8"));
         return data && typeof data === "object" ? data : null;
       } catch (err) {
-        if (err.code === "ENOENT") return null;
+        if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") return null;
         return null;
       }
     },

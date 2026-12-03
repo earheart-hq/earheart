@@ -24,10 +24,11 @@ const APP_PAGES = new Set([
 // True when `url` is one of the app's own renderer pages (a query such as
 // settings.html?wizard=1 is fine). Anything else — another file, another
 // scheme, a malformed URL — is not ours.
+/** @param {string | undefined} url */
 function isAppPage(url) {
   let file;
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(/** @type {string} */ (url));
     if (parsed.protocol !== "file:") return false;
     file = fileURLToPath(parsed);
   } catch {
@@ -116,6 +117,7 @@ function installPermissionHandler(session) {
 // list is what stops it. Nothing in the app spellchecks: every text field holds
 // dictated words, names or code and opts out. macOS uses the OS spellchecker,
 // downloads nothing, and doesn't support setting the languages.
+/** @param {Electron.Session} session */
 function disableSpellchecker(session) {
   session.setSpellCheckerEnabled(false);
   try {

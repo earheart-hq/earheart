@@ -12,8 +12,14 @@ const { deliverText } = require("./output/single-line");
 const logger = require("./util/logger");
 const { t, onChange: onLocaleChange } = require("./i18n");
 
+/** @type {Electron.Tray | null} */
 let tray = null;
-let pipeline = null;
+// Set by init() before anything reads it: main.js inits the tray before the
+// palette, hotkeys and IPC handlers that call into this module exist, and
+// refresh() returns early until `tray` is set.
+/** @type {typeof import("./pipeline")} */
+let pipeline = /** @type {any} */ (null);
+/** @type {Electron.App | null} */
 let appRef = null;
 
 const ASSETS = path.join(__dirname, "..", "assets");
@@ -26,6 +32,7 @@ const OUTPUT_MODES = [
 
 const iconCache = new Map();
 
+/** @param {string} name */
 function icon(name) {
   // Pass the ICO path directly so Windows selects the native size for its DPI.
   if (process.platform === "win32") return path.join(ASSETS, name.replace(/\.png$/, ".ico"));
@@ -57,19 +64,20 @@ async function copyLast() {
     await deliver(deliverText(text, settings.get().output), { mode: "clipboard" });
     return { ok: true };
   } catch (err) {
-    logger.warn(`could not copy transcript: ${err.message}`);
+    logger.warn(`could not copy transcript: ${/** @type {Error} */ (err).message}`);
     try {
       new Notification({ title: t("tray.copyFailed.title"), body: t("tray.copyFailed.body") }).show();
     } catch (notifyErr) {
-      logger.warn(`copy notification failed: ${notifyErr.message}`);
+      logger.warn(`copy notification failed: ${/** @type {Error} */ (notifyErr).message}`);
     }
-    return { ok: false, error: err.message };
+    return { ok: false, error: /** @type {Error} */ (err).message };
   }
 }
 function correctLast() {
   if (pipeline.getState() === "idle") windows.openCorrection(history.list()[0]);
 }
 let openCommands = () => {};
+/** @param {() => unknown} open */
 function setOpenCommands(open) {
   openCommands = open;
 }
@@ -78,6 +86,7 @@ function statisticsItem() {
   return { label: t("tray.statistics"), click: () => windows.openSettings({ section: "usage" }) };
 }
 
+/** @param {Electron.App} app */
 function buildMenu(app) {
   const cfg = settings.peek();
   // Check the radio for what delivery does, legacy encoding included.
@@ -155,6 +164,7 @@ function buildMenu(app) {
 // successful save rebuilds the menu through the settings change listener
 // (main/ipc.js); a failed one rebuilds it here so the radio goes back to the
 // mode that is actually saved.
+/** @param {string} mode */
 function setOutputMode(mode) {
   const cur = settings.get();
   try {
@@ -162,7 +172,7 @@ function setOutputMode(mode) {
     // form does: "paste" must restore, "paste-copy" is the keep-it mode.
     settings.save({ ...cur, output: { ...cur.output, mode, restoreClipboard: true } });
   } catch (err) {
-    logger.warn(`could not save the output mode: ${err.message}`);
+    logger.warn(`could not save the output mode: ${/** @type {Error} */ (err).message}`);
     refresh();
     // The menu has closed by now, so say so: otherwise the user walks away
     // believing the mode changed. Best-effort, like every notification here.
@@ -172,7 +182,7 @@ function setOutputMode(mode) {
         body: t("tray.outputModeFailed.body"),
       }).show();
     } catch (notifyErr) {
-      logger.warn(`output-mode notification failed: ${notifyErr.message}`);
+      logger.warn(`output-mode notification failed: ${/** @type {Error} */ (notifyErr).message}`);
     }
   }
 }
@@ -218,6 +228,10 @@ function refresh(app = appRef) {
   tray.setContextMenu(buildMenu(app));
 }
 
+/**
+ * @param {Electron.App} app
+ * @param {typeof import("./pipeline")} pipelineModule
+ */
 function init(app, pipelineModule) {
   appRef = app;
   pipeline = pipelineModule;
@@ -228,7 +242,8 @@ function init(app, pipelineModule) {
     tray.on("click", () => pipeline.toggle());
   }
   if (process.platform === "darwin" && app.dock) {
-    const updateDock = () => app.dock.setMenu(Menu.buildFromTemplate([statisticsItem()]));
+    const updateDock = () =>
+      /** @type {Electron.Dock} */ (app.dock).setMenu(Menu.buildFromTemplate([statisticsItem()]));
     updateDock();
     onLocaleChange(updateDock);
   }

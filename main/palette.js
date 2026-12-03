@@ -16,12 +16,41 @@ const NAVIGATION = [
   { section: "usage", labelKey: "palette.nav.usage" },
   { section: "advanced", labelKey: "palette.nav.advanced" },
 ];
+/** @param {unknown} [query] the renderer's search text, not yet validated */
 function checkedQuery(query = "") {
   if (typeof query !== "string") throw new Error("The search must be text.");
   if (query.length > 200) throw new Error("Search is limited to 200 characters.");
   return query;
 }
+/**
+ * What a command resolves to; `{ ok: false }` (an IPC reply) fails the command.
+ * @typedef {{ ok?: boolean, error?: string } | undefined} PaletteRunResult
+ * @typedef {() => unknown} PaletteRun a command; it may answer with a PaletteRunResult
+ * @typedef {object} PaletteActions
+ * @property {(body: string) => void} [notice]
+ * @property {() => string | undefined} lastTranscript
+ * @property {PaletteRun} copyLast
+ * @property {PaletteRun} correctLast
+ * @property {PaletteRun} checkUpdates
+ * @property {PaletteRun} openLog
+ * @typedef {object} PaletteSession
+ * @property {Electron.BrowserWindow} win
+ * @property {Electron.BrowserWindow | null} [caller] the window to give focus back to
+ * @property {boolean} ready
+ * @property {boolean} executed
+ * @property {boolean} [lostFocus]
+ * @property {boolean} [dispatching]
+ */
+/**
+ * @param {object} deps
+ * @param {typeof import("./windows")} deps.windows
+ * @param {Pick<typeof import("./pipeline"), "isPaletteIdle">} deps.pipeline
+ * @param {Pick<typeof import("./history"), "list" | "search" | "isValidId">} deps.history
+ * @param {Pick<typeof import("./settings"), "get">} deps.settings
+ * @param {PaletteActions} deps.actions
+ */
 function createPalette({ windows, pipeline, history, settings, actions }) {
+  /** @type {PaletteSession | null} */
   let session = null;
   function close(restore = false) {
     const old = session;
@@ -41,6 +70,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     }
     const caller = windows.capturePaletteCaller?.();
     const win = windows.createPaletteWindow();
+    /** @type {PaletteSession} */
     const current = { win, caller, ready: false, executed: false };
     session = current;
     win.on("closed", () => {
@@ -74,10 +104,15 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       });
     return true;
   }
+  /** @param {Electron.WebContents} sender */
   function requireSender(sender) {
     if (!session || session.win.webContents !== sender) throw new Error("This command requires the palette window.");
     return session;
   }
+  /**
+   * @param {Electron.WebContents} sender
+   * @param {unknown} value the search text, not yet validated
+   */
   function query(sender, value) {
     requireSender(sender);
     const query = checkedQuery(value);
@@ -104,12 +139,14 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     const page = enabled ? history.search({ query, limit: 8 }) : { entries: [], total: 0 };
     const historyGroup = t("palette.group.history");
     items.push(
-      ...page.entries.map((entry) => ({
-        id: "history",
-        entryId: entry.id,
-        label: entry.text.slice(0, 180),
-        group: historyGroup,
-      }))
+      ...page.entries.map(
+        /** @param {IpcHistoryEntry} entry */ (entry) => ({
+          id: "history",
+          entryId: entry.id,
+          label: entry.text.slice(0, 180),
+          group: historyGroup,
+        })
+      )
     );
     // Always retain a route to the full, paged results and destructive controls.
     items.push({ id: "history-search", label: t("palette.openHistory"), group: historyGroup });
@@ -122,7 +159,11 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
           : t("palette.noHistory");
     return { items, total: page.total, notice };
   }
-  /** @returns {Promise<IpcOk>} */
+  /**
+   * @param {Electron.WebContents} sender
+   * @param {IpcPayloadOf<IpcInvokeContract["palette:execute"]>} request unvalidated: checked below
+   * @returns {Promise<IpcOk>}
+   */
   async function execute(sender, request) {
     const current = requireSender(sender);
     if (!pipeline.isPaletteIdle()) {
@@ -133,11 +174,14 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     if (!request || typeof request !== "object" || typeof request.id !== "string") throw new Error("Unknown command.");
     const query = checkedQuery(request.query);
     const nav = NAVIGATION.find(({ section }) => request.id === `nav-${section}`);
+    /** @type {PaletteRun} */
     let run;
     if (nav) run = () => windows.openSettings({ section: nav.section });
     else if (request.id === "history-search") run = () => windows.openSettings({ section: "history", query });
     else if (request.id === "history") {
-      const entry = history.isValidId(request.entryId) && history.list().find((e) => e.id === request.entryId);
+      const entry =
+        history.isValidId(request.entryId) &&
+        history.list().find(/** @param {IpcHistoryEntry} e */ (e) => e.id === request.entryId);
       if (!settings.get().history.enabled || !entry) throw new Error(t("palette.entryGone"));
       run = () => windows.openSettings({ section: "history", query, entryId: entry.id });
     } else if (request.id === "copy") {
@@ -152,7 +196,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
     current.executed = true; // synchronously latch before any asynchronous operation
     current.dispatching = true;
     try {
-      const result = await run();
+      const result = /** @type {PaletteRunResult} */ (await run());
       if (result?.ok === false) throw new Error(result.error || "The command failed.");
       if (session === current) close(!nav && ["copy", "updates"].includes(request.id));
       return { ok: true };
@@ -162,6 +206,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       if (session === current && current.lostFocus) close();
     }
   }
+  /** @param {Electron.IpcMain} rawIpcMain */
   function install(rawIpcMain) {
     const ipcMain = guardIpc(rawIpcMain);
     // A throw becomes the { ok: false, error } answer (types/ipc-contract.d.ts).
@@ -170,7 +215,7 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       try {
         return await fn(event.sender, payload);
       } catch (error) {
-        return { ok: false, error: error.message };
+        return { ok: false, error: /** @type {Error} */ (error).message };
       }
     };
     ipcMain.handle(
