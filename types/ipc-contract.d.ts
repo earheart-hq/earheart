@@ -178,6 +178,13 @@ interface IpcDownloadProgress {
   file?: string | null;
 }
 
+/** A models:progress event: every one carries `total` and `fraction`
+ * (main/engines/model-manager.js), unlike a status row's `download`. */
+interface IpcDownloadProgressEvent extends IpcDownloadProgress {
+  total: number;
+  fraction: number;
+}
+
 /** One model's row in models:status. */
 interface IpcModelStatus {
   id: string;
@@ -534,7 +541,7 @@ interface IpcEventContract {
     payload: { fromWizard: boolean; section: string | undefined; model: boolean; query?: string; entryId?: string };
   };
   "history:changed": { payload?: { updated: true } };
-  "models:progress": { payload: IpcModelRef & IpcDownloadProgress };
+  "models:progress": { payload: IpcModelRef & IpcDownloadProgressEvent };
   "models:done": { payload: IpcModelRef & IpcDownloadResult };
   "updates:state": { payload: IpcUpdateState };
   "settings:changed": { payload: { previous: IpcFormSync; current: IpcFormSync } };

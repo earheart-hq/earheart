@@ -405,14 +405,13 @@ earheart.on("models:progress", (p) => {
     download = { fraction: 0, message: i18n.t("download.downloading") };
     modelDownloads.set(key, download);
   }
-  // Main's progress events always carry it (main/engines/model-manager.js).
-  download.fraction = /** @type {number} */ (p.fraction);
+  download.fraction = p.fraction;
   download.message = progressLabel(p);
   renderSetupBanner();
   const m = /** @type {Partial<ManageRow>} */ (manage[/** @type {ModelKind} */ (p.kind)]);
   if (m && m.modelId === p.modelId && m.fill) {
     // A row with a bar is a full one (renderManage), so it has its status too.
-    m.fill.style.width = `${Math.round(/** @type {number} */ (p.fraction) * 100)}%`;
+    m.fill.style.width = `${Math.round(p.fraction * 100)}%`;
     /** @type {HTMLSpanElement} */ (m.status).textContent = download.message;
     /** @type {HTMLSpanElement} */ (m.status).className = "status";
   }
