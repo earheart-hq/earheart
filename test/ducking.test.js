@@ -204,6 +204,36 @@ test("backends: matches() accepts each tool's own rounding and rejects a user's 
   assert.ok(!win.matches(0.8, 0.16, 0.8), "the prior: the set never landed");
 });
 
+// matches()' "nearer the asked-for level than the prior" only holds for the
+// readback taken right after the set. A level read long after (crash
+// recovery, a set that timed out unread) is ours only while it is still the
+// asked-for level within the device's own hardware step.
+test("backends: holds() judges a late reading by the device's step, never by the prior", () => {
+  const win = b.candidates("win32", async () => "")[0];
+  assert.ok(win.holds(0.16000001, 0.16), "no step info: the tool's own rounding");
+  assert.ok(!win.holds(0.15, 0.16), "no step info: strict");
+  assert.ok(win.holds(0.15, 0.16, 0.05), "snapped to the nearest of 21 steps");
+  assert.ok(!win.holds(0.2, 0.16, 0.05), "a step away from the snap: someone else's");
+  // The review's case: prior 0.8, asked 0.2, the user later set 0.4.
+  assert.ok(win.matches(0.4, 0.2, 0.8), "the immediate readback rule would take it as ours");
+  assert.ok(!win.holds(0.4, 0.2), "a late reading does not");
+  assert.ok(!win.holds(0.4, 0.2, 0.01), "nor with a 101-step device");
+  assert.ok(!win.holds(0.4, 0.2, 0.25), "nor with a coarse 5-step device");
+  // The step comes from the helper's GetVolumeStepInfo count.
+  const state = b.parseWinState('{"device":"{0.0.0.00000000}.{x}","volume":0.15,"muted":false,"steps":21}');
+  assert.ok(Math.abs(state.step - 0.05) < 1e-12, String(state.step));
+  assert.strictEqual(
+    b.parseWinState('{"device":"{0.0.0.00000000}.{x}","volume":0.15,"muted":false,"steps":0}').step,
+    undefined,
+    "no step count: no step"
+  );
+  // The vtable slot right after GetMute (endpointvolume.h).
+  assert.match(
+    b.WIN_SCRIPT,
+    /int GetMute\(.*out bool mute\);\n\s*int GetVolumeStepInfo\(out uint step, out uint count\);/
+  );
+});
+
 test("ducking: muting during the take is left muted; only the level comes back", async () => {
   const { ducker, backend } = setup();
   await ducker.setCapturing("dictation", true);
@@ -1317,7 +1347,8 @@ function steppedWinHelper(volume, step = 0.05) {
         helper.volume = Math.round(level / step) * step;
         helper.afterSet?.();
       }
-      return { device: dev, volume: helper.volume, muted: false };
+      // The endpoint's GetVolumeStepInfo count: 21 steps for 0.05.
+      return { device: dev, volume: helper.volume, muted: false, steps: Math.round(1 / step) + 1 };
     },
     close() {},
   };
@@ -1386,6 +1417,56 @@ test("Windows backend + controller: a user's change between the set and its read
   helper.afterSet = null;
   await ducker.setCapturing("dictation", false);
   assert.strictEqual(helper.volume, 0.5);
+});
+
+// Review C5: an unconfirmed marker is judged long after its set. Prior 0.8,
+// asked 0.2, and the user has since set 0.4: launch recovery must leave 0.4,
+// not write 0.8 back because 0.4 is nearer 0.2 than 0.8.
+test("Windows backend + controller: crash recovery leaves a level the user set since, even nearer the lowered one", async () => {
+  for (const step of [0.01, 0.05]) {
+    const helper = steppedWinHelper(0.4, step);
+    helper.afterSet = () => assert.fail("no write expected");
+    const store = memoryStore({
+      mechanism: "powershell",
+      device: "{0.0.0.00000000}.{stepped}",
+      prior: 0.8,
+      target: 0.2,
+      unconfirmed: true,
+      at: Date.now(),
+    });
+    await setup({ backend: b.createWindowsBackend(helper), store }).ducker.recover();
+    assert.strictEqual(helper.volume, 0.4, `step ${step}`);
+    assert.strictEqual(store.peek(), null, "the marker is settled: left as is");
+  }
+});
+
+test("Windows backend + controller: a lowering that timed out unread is not restored over the user's later level", async () => {
+  const helper = steppedWinHelper(0.8, 0.01);
+  const backend = b.createWindowsBackend(helper);
+  // The set lands but its answer times out, and the readback fails too.
+  const write = backend.write;
+  const read = backend.read;
+  let failReads = 0;
+  backend.write = async (device, raw) => {
+    await write(device, raw);
+    failReads = 1;
+    throw new Error("PowerShell did not answer within 15000 ms");
+  };
+  backend.read = async (device) => {
+    if (failReads > 0) {
+      failReads--;
+      throw new Error("PowerShell did not answer within 15000 ms");
+    }
+    return read(device);
+  };
+  const { ducker, store } = setup({ backend });
+  await ducker.setCapturing("dictation", true);
+  assert.strictEqual(store.peek().unconfirmed, true, "held at the asked-for level, unconfirmed");
+  assert.ok(Math.abs(helper.volume - 0.16) < 1e-9);
+  helper.volume = 0.4; // the user turns it up a little during the take
+  await ducker.setCapturing("dictation", false);
+  assert.strictEqual(helper.volume, 0.4, "the user's level stays");
+  assert.strictEqual(store.peek(), null);
 });
 
 test("ducking: a macOS switch after a snapped set restores the original once it is back (#427 M6)", async () => {

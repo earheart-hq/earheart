@@ -34,7 +34,9 @@ const VERIFY_TIMEOUT_MS = 3 * 60 * 1000;
 
 /**
  * Resolve "verified" when `bundle` is sealed and signed by Earheart's
- * Developer ID; reject with a user-facing message otherwise. Never modifies
+ * Developer ID; reject otherwise with a coded error (UPDATE_SIGNATURE_REFUSED
+ * or UPDATE_SIGNATURE_TIMEOUT, translated by main/error-text.js) whose
+ * message, codesign's output included, is for the log. Never modifies
  * the bundle.
  */
 async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
@@ -46,16 +48,25 @@ async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
       { timeout: VERIFY_TIMEOUT_MS }
     );
   } catch (err) {
+    // The message (codesign's output included) is for the log; what the user
+    // sees is the coded sentence (main/error-text.js), since codesign names
+    // the staging bundle's path and can run to several lines.
     if (err.killed) {
-      throw new Error(
-        "Checking the downloaded update's signature timed out, so it was not installed — try updating again.",
-        { cause: err }
+      throw Object.assign(
+        new Error(
+          "Checking the downloaded update's signature timed out, so it was not installed — try updating again.",
+          { cause: err }
+        ),
+        { code: "UPDATE_SIGNATURE_TIMEOUT" }
       );
     }
-    throw new Error(
-      "The downloaded update isn't signed by Earheart's developer, so it was not installed — " +
-        `download it from the releases page instead (codesign: ${err.message})`,
-      { cause: err }
+    throw Object.assign(
+      new Error(
+        "The downloaded update isn't signed by Earheart's developer, so it was not installed — " +
+          `download it from the releases page instead (codesign: ${err.message})`,
+        { cause: err }
+      ),
+      { code: "UPDATE_SIGNATURE_REFUSED" }
     );
   }
   return "verified";

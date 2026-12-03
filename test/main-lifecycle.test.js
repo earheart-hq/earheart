@@ -47,6 +47,7 @@ async function loadMain({
   firstRun = false,
   occupied = [], // accelerators globalShortcut refuses
   updatesInit = () => {},
+  updatesHandedOff = false, // updates.installHandedOff(): the installer is running
   notificationsSupported = true,
   pipelineState = "idle",
   canCloseCorrection = true,
@@ -210,6 +211,7 @@ async function loadMain({
         return canCloseSettings;
       },
       closeCorrection: () => events.push("closeCorrection"),
+      discardCorrection: () => events.push("discardCorrection"),
       openWizard: () => {
         wizardOpen = true;
         events.push("openWizard");
@@ -318,6 +320,7 @@ async function loadMain({
       dispose: () => events.push("updates.dispose"),
       onSettingsChanged: () => updatesSettingsChanged.push(cfg.updates),
       installNow: () => events.push("updates.installNow"),
+      installHandedOff: () => updatesHandedOff,
     },
     "./util/logger": {
       init: () => events.push("logger.init"),
@@ -944,6 +947,38 @@ test("an update install asks about an uncopied correction first, then closes the
     assert.strictEqual(callbacks.confirmInstall(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
   }
+});
+
+// Review C6: right before the installer or swap script starts, a correction
+// edited since confirmInstall is asked about again; kept, the hand-off waits.
+test("an update hand-off asks about a correction edited since, and closes the editor once agreed", async () => {
+  for (const canCloseCorrection of [false, true]) {
+    let callbacks = null;
+    const { events } = await loadMain({
+      canCloseCorrection,
+      updatesInit: (cb) => {
+        callbacks = cb;
+      },
+    });
+    events.length = 0;
+    assert.strictEqual(callbacks.confirmHandoff(), canCloseCorrection);
+    assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
+  }
+});
+
+// Once the installer runs, a quit that a window cancels would leave it racing
+// the live app (Windows) or the update stuck at "installing" (macOS).
+test("once the installer is handed off, a correction draft can't cancel the quit", async () => {
+  const { events, appHandlers } = await loadMain({ canCloseCorrection: false, updatesHandedOff: true });
+  events.length = 0;
+  let prevented = false;
+  appHandlers["before-quit"]({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.strictEqual(prevented, false);
+  assert.deepStrictEqual(events.slice(0, 2), ["discardCorrection", "destroyOverlay"]);
 });
 
 // Kept recordings (#343): a settings save applies the new limits (a lowered

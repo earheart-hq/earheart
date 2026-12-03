@@ -54,6 +54,10 @@ function fakeClipboard({ text = "USER-CLIPBOARD", primary = "", mirror = true } 
 // The real platform over a fake exec. `windowClass` is what xprop reports for
 // the active X11 window; `copies` is what the focused app would put on the
 // clipboard if it were sent a copy (an app's own copy doesn't touch PRIMARY).
+// On Windows `winProcess` and `winClass` (GetClassName) describe the
+// foreground window. `focusMovesTo` replaces the focused window once the
+// first probe has read it, standing in for the user switching windows while
+// the modifier wait runs: on Windows { hwnd, process, cls }, on X11 a window id.
 function rig({
   platform = "linux",
   wayland = false,
@@ -63,6 +67,8 @@ function rig({
   windowClass = "",
   comm = "",
   winProcess = "",
+  winClass = "Notepad",
+  focusMovesTo = null,
   copies,
 } = {}) {
   const clipboard = fakeClipboard({ text: clip, primary, mirror: platform === "linux" });
@@ -71,16 +77,53 @@ function rig({
     if ((await clipboard.selection.readText()) === text) clipboard.selection.clear();
   };
   const calls = [];
+  // The copy chords that actually reached the focused window.
+  const sent = [];
+  let win = { hwnd: "394566", process: winProcess, cls: winClass };
+  let x11Id = "4242";
+  let probed = false;
+  const moveFocus = () => {
+    if (probed || !focusMovesTo) return;
+    probed = true;
+    if (platform === "win32") win = { ...win, ...focusMovesTo };
+    else x11Id = focusMovesTo;
+  };
+  const deliverCopy = (line) => {
+    sent.push(line);
+    if (copies !== undefined) clipboard.state.text = copies;
+  };
   const exec = async (cmd, args) => {
     calls.push(`${toolName(cmd)} ${decodeArgs(args).join(" ")}`);
     const line = calls.at(-1);
-    if (line.includes("getactivewindow")) return "4242\n";
-    if (toolName(cmd) === "xprop")
+    if (line.includes("getactivewindow")) return `${x11Id}\n`;
+    if (toolName(cmd) === "xprop") {
+      moveFocus();
       return windowClass ? `WM_CLASS(STRING) = "${windowClass}", "${windowClass}"\n` : "WM_CLASS:  not found.\n";
-    if (line.includes("getwindowpid")) return comm ? "777\n" : "";
-    if (line.includes("GetForegroundWindow")) return `394566|8120|${winProcess}\n`;
+    }
+    if (line.includes("getwindowpid")) {
+      moveFocus();
+      return comm ? "777\n" : "";
+    }
+    // The guarded copy: one script that checks the foreground window, then
+    // sends ^c only if it is still the one probed and not a console.
+    if (line.includes("SendWait") && line.includes("GetForegroundWindow")) {
+      const expected = line.match(/-ne (\d+)\)/)?.[1];
+      if (win.hwnd !== expected) return "moved\n";
+      if (/ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS/.test(win.cls) && line.includes(`'${win.cls}'`)) {
+        return "terminal\n";
+      }
+      deliverCopy(line);
+      return "sent\n";
+    }
+    if (line.includes("GetForegroundWindow")) {
+      const out = line.includes("GetClassName")
+        ? `${win.hwnd}|8120|${win.process}|${win.cls}\n`
+        : `${win.hwnd}|8120|${win.process}\n`;
+      moveFocus();
+      return out;
+    }
     if (line.includes("GetAsyncKeyState") || line.includes("modifierFlags")) return "released\n";
-    if (COPY_KEYS.test(line) && copies !== undefined) clipboard.state.text = copies;
+    if (COPY_KEYS.test(line)) deliverCopy(line);
     return "";
   };
   const p = createPlatform({
@@ -109,7 +152,7 @@ function rig({
     copyTimeoutMs: 40,
     modifierWaitMs: 10,
   });
-  const keystrokes = () => calls.filter((c) => COPY_KEYS.test(c));
+  const keystrokes = () => sent.slice();
   return { p, selection, clipboard, calls, keystrokes };
 }
 
@@ -168,6 +211,134 @@ for (const winProcess of ["WindowsTerminal", "conhost", "powershell", "pwsh", "c
     assert.deepStrictEqual(r.keystrokes(), []);
   });
 }
+
+// Review C4: a conhost console reports the program it launched, not conhost
+// (the WSL distro launchers, python, node, ssh…), so the process name can't
+// tell; the console window class can. Windows Terminal hosts are
+// CASCADIA_HOSTING_WINDOW_CLASS whatever runs inside.
+for (const [winProcess, winClass] of [
+  ["ubuntu", "ConsoleWindowClass"],
+  ["ubuntu2204", "ConsoleWindowClass"],
+  ["python", "ConsoleWindowClass"],
+  ["node", "ConsoleWindowClass"],
+  ["ssh", "ConsoleWindowClass"],
+  ["nu", "ConsoleWindowClass"],
+  ["OpenConsole", "CASCADIA_HOSTING_WINDOW_CLASS"],
+  ["mintty", "mintty"],
+  ["ConEmu64", "VirtualConsoleClass"],
+]) {
+  test(`Windows: a console window (${winProcess}, ${winClass}) gets no ^c`, async () => {
+    const r = rig({ platform: "win32", winProcess, winClass, copies: "x" });
+    const result = await r.selection.capture();
+    assert.strictEqual(result.reason, "terminal");
+    assert.deepStrictEqual(r.keystrokes(), []);
+    assert.strictEqual(r.clipboard.state.writes, 0);
+  });
+}
+
+test("Windows: a window whose class can't be read gets no ^c", async () => {
+  const r = rig({ platform: "win32", winProcess: "notepad", winClass: "", copies: "x" });
+  assert.strictEqual((await r.selection.capture()).reason, "unavailable");
+  assert.deepStrictEqual(r.keystrokes(), []);
+});
+
+// Review C4 (TOCTOU): the probe runs, then the clipboard settles and the
+// modifier wait can take 1.5 s. A terminal focused meanwhile must not get the
+// ^c meant for the window probed: the send re-checks the foreground window in
+// the same PowerShell, right before SendWait.
+test("Windows: focus moving to a console after the probe stops the ^c", async () => {
+  const r = rig({
+    platform: "win32",
+    winProcess: "notepad",
+    copies: "x",
+    focusMovesTo: { hwnd: "777001", process: "ubuntu", cls: "ConsoleWindowClass" },
+  });
+  const result = await r.selection.capture();
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, "unavailable");
+  assert.match(result.message, /changed/);
+  assert.deepStrictEqual(r.keystrokes(), []);
+  assert.strictEqual(r.clipboard.state.text, "USER-CLIPBOARD", "the clipboard is put back");
+});
+
+test("X11: focus moving to another window after the probe stops the Ctrl+C", async () => {
+  const r = rig({ windowClass: "gedit", focusMovesTo: "5151", copies: "x" });
+  const result = await r.selection.capture();
+  assert.strictEqual(result.reason, "unavailable");
+  assert.match(result.message, /changed/);
+  assert.deepStrictEqual(r.keystrokes(), []);
+  assert.strictEqual(r.clipboard.state.text, "USER-CLIPBOARD");
+});
+
+// Unlisted X11 terminals: WM_CLASS strings as xprop prints them, and the
+// /proc comm (cut to 15 characters) where xprop is missing.
+for (const windowClass of [
+  "io.elementary.terminal",
+  "Io.elementary.terminal",
+  "roxterm",
+  "Roxterm",
+  "mlterm",
+  "kterm",
+  "zutty",
+  "tym",
+  "org.gnome.Console",
+  "neovide",
+]) {
+  test(`X11: ${windowClass} focused, no Ctrl+C is sent`, async () => {
+    const r = rig({ windowClass, copies: "x" });
+    assert.strictEqual((await r.selection.capture()).reason, "terminal");
+    assert.deepStrictEqual(r.keystrokes(), []);
+  });
+}
+
+test("X11 without xprop: elementary's terminal by its 15-character comm", async () => {
+  const r = rig({ tools: ["xdotool"], comm: "io.elementary.t" });
+  assert.strictEqual((await r.selection.capture()).reason, "terminal");
+  assert.deepStrictEqual(r.keystrokes(), []);
+});
+
+// The classification itself, with real process names, window classes and
+// WM_CLASS strings. It is a deny-list (names, Windows console classes, and
+// name patterns), so ordinary apps must stay out of it.
+test("isTerminal: real terminal names and classes in, ordinary apps out", () => {
+  for (const names of [
+    ["ubuntu", "ConsoleWindowClass"],
+    ["python", "ConsoleWindowClass"],
+    ["WindowsTerminal", "CASCADIA_HOSTING_WINDOW_CLASS"],
+    ["ssh", "PseudoConsoleWindow"],
+    ["mintty", "mintty"],
+    ["ConEmu64", "VirtualConsoleClass"],
+    ["putty", "PuTTY"],
+    ["io.elementary.terminal", "Io.elementary.terminal"],
+    ["io.elementary.t"],
+    ["roxterm", "Roxterm"],
+    ["mlterm"],
+    ["zutty"],
+    ["tym"],
+    ["org.gnome.Console", "Kgx"],
+    ["termius"],
+    ["neovide"],
+    ["nvim-qt"],
+  ]) {
+    assert.strictEqual(isTerminal(names), true, names.join(", "));
+  }
+  for (const names of [
+    ["notepad", "Notepad"],
+    ["chrome", "Chrome_WidgetWin_1"],
+    ["Mattermost", "Chrome_WidgetWin_1"],
+    ["WINWORD", "OpusApp"],
+    ["explorer", "CabinetWClass"],
+    ["firefox", "Navigator"],
+    ["gedit", "Gedit"],
+    ["org.gnome.TextEditor", "Org.gnome.TextEditor"],
+    ["libreoffice", "libreoffice-writer"],
+    ["thunderbird", "Mail"],
+    ["mattermost"],
+    ["obsidian"],
+  ]) {
+    assert.strictEqual(isTerminal(names), false, names.join(", "));
+  }
+});
 
 /* ---- ordinary apps still work ---- */
 

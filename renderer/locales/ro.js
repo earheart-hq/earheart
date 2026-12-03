@@ -214,6 +214,12 @@
       "Setările nu au fost salvate: fișierul de setări existent nu a putut fi citit sau mutat deoparte, așa că nu este suprascris. Verifică permisiunile fișierului, apoi repornește Earheart.",
     "error.settingsWriteFailed":
       "Setările nu au putut fi scrise pe disc. Verifică dacă discul are spațiu liber și dacă dosarul setărilor poate fi scris, apoi încearcă din nou.",
+    // Verificarea semnăturii unei actualizări macOS (main/util/mac-signature.js),
+    // după codul erorii în main/error-text.js. Ieșirea codesign rămâne în jurnal.
+    "error.updateSignatureRefused":
+      "Actualizarea descărcată nu este semnată de dezvoltatorul Earheart, așa că nu a fost instalată. Descarc-o de pe pagina de versiuni.",
+    "error.updateSignatureTimeout":
+      "Verificarea semnăturii actualizării descărcate a durat prea mult, așa că nu a fost instalată. Încearcă din nou actualizarea.",
     "overlay.pause": "Pauză",
     "overlay.resume": "Reia",
     "overlay.dismiss": "Închide",

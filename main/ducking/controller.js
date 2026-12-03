@@ -28,7 +28,8 @@
 // units, see `same` in backends.js) — the readback, not the asked-for level,
 // since a device with hardware steps holds the nearest step (#427 M6). A
 // marker whose set was never read back (a crash in between) is `unconfirmed`
-// and judged by the backend's readback rule (`matches`) instead. A user who moved the volume during the take keeps their
+// and judged by the backend's late-reading rule (`holds`: still the asked-for
+// level within the device's own step) instead. A user who moved the volume during the take keeps their
 // level; a muted output is never touched (and a mute during the take is left
 // alone: only the level is restored). The restore addresses the device that
 // was lowered, never whichever is the default now, so an output-device
@@ -46,6 +47,16 @@ const MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // next pick() — a take, getStatus, prepare — once this long has passed; a
 // missing tool or an unsupported platform is final.
 const PROBE_RETRY_MS = 30 * 1000;
+
+// Whether a reading taken long after a set of `asked` still shows that set:
+// the backend's `holds` (within the device's own step), else its `matches`
+// without the prior, whose "nearer the asked-for level" rule is only for the
+// readback right after the set.
+function stillHeld(backend, reading, asked) {
+  return typeof backend.holds === "function"
+    ? backend.holds(reading.raw, asked, reading.step)
+    : backend.matches(reading.raw, asked);
+}
 
 /**
  * @typedef {{ info?: (msg: string) => void, warn?: (msg: string) => void }} DuckLogger
@@ -158,12 +169,14 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
   // `unconfirmed`: `target` is the level that was asked for, never read back
   // (a crash before the readback, a set that timed out unreadable, a macOS
   // switch). A device with hardware steps (#427 M6) holds the nearest step,
-  // not that value, so the backend's readback rule (`matches`) decides.
+  // not that value, so the backend's late-reading rule (`holds`) decides:
+  // within the device's step of the asked-for level, never "nearer it than
+  // the prior", which would take a level the user set since as ours.
   async function settle({ device, prior, target, unconfirmed }) {
     const cur = await backend.read(device);
     if (!cur) return "gone";
     if (cur.device !== device) return "elsewhere";
-    const ours = unconfirmed ? backend.matches(cur.raw, target, prior) : backend.same(cur.raw, target);
+    const ours = unconfirmed ? stillHeld(backend, cur, target) : backend.same(cur.raw, target);
     if (!ours) return "changed";
     const after = await backend.write(device, prior);
     if (!after) return "gone";
@@ -259,7 +272,8 @@ function createDucker({ backends, store, getConfig, logger = console, now = Date
         clearMarker();
         return skip("could not lower the output volume");
       }
-      if (mine && !b.matches(seen.raw, targetRaw, cur.raw)) {
+      // Read after a timeout, not right after the set: judged like a marker.
+      if (mine && !stillHeld(b, seen, targetRaw)) {
         clearMarker();
         return skip("the volume changed while it was being lowered");
       }

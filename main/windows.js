@@ -910,6 +910,16 @@ function getCorrectionText() {
 function closeCorrection() {
   if (alive(correctionWindow)) correctionWindow.close();
 }
+// Close the correction editor without asking, its draft dropped: only for a
+// quit that must not be cancelled (an update installer already running, which
+// on Windows closes the app anyway). The draft was asked about right before
+// the hand-off (updates.js confirmHandoff), so only edits since are lost.
+function discardCorrection() {
+  if (!alive(correctionWindow)) return;
+  if (correctionDirty) logger.warn("closing the correction editor for an update install; unsaved edits are lost");
+  correctionDirty = false;
+  correctionWindow.close();
+}
 
 // The voice command card (#344): input, spoken instruction, result and the
 // Apply / Copy / Cancel controls. Like the overlay it never takes keyboard
@@ -1080,6 +1090,7 @@ module.exports = {
   requestSettingsClose,
   SETTINGS_ANSWER_MS,
   closeCorrection,
+  discardCorrection,
   isSettingsSender,
   openCommand,
   closeCommand,

@@ -1075,6 +1075,39 @@ test("verifyMacSignature fails closed and never re-signs", async () => {
   }
 });
 
+// A refused or timed-out signature check is shown as a coded, translated
+// sentence: codesign's own output names the staging path under userData and
+// can run to several lines, so it stays in the log (via err.cause).
+test("verifyMacSignature's refusals are coded, translated, and carry codesign's output only as the cause", async () => {
+  const { verifyMacSignature } = require("../main/util/mac-signature");
+  const { describeError, codedText } = require("../main/error-text");
+  const catalogs = require("../renderer/locales");
+  const draftRo = require("../renderer/locales/ro.js");
+  const raw =
+    "/Users/someone/Library/Application Support/Earheart/updates/staging/Earheart.app: code object is not signed at all";
+  const failing = (err) => async () => {
+    throw err;
+  };
+  const cases = [
+    [new Error(raw), "UPDATE_SIGNATURE_REFUSED", "error.updateSignatureRefused"],
+    [Object.assign(new Error(raw), { killed: true }), "UPDATE_SIGNATURE_TIMEOUT", "error.updateSignatureTimeout"],
+  ];
+  for (const [cause, code, key] of cases) {
+    const err = await verifyMacSignature("/A.app", { run: failing(cause) }).catch((e) => e);
+    assert.strictEqual(err.code, code);
+    assert.strictEqual(err.cause, cause, "codesign's output is kept for the log");
+    for (const [tag, catalog] of Object.entries({ ...catalogs, ro: draftRo })) {
+      assert.ok(typeof catalog[key] === "string" && catalog[key], `${tag} is missing ${key}`);
+      assert.doesNotMatch(catalog[key], /\{\w+\}/, `${tag}:${key} takes no parameters`);
+    }
+    const shown = describeError(err);
+    assert.strictEqual(shown, catalogs.en[key]);
+    assert.strictEqual(codedText(err), shown);
+    assert.ok(!shown.includes("staging") && !shown.includes("codesign"), shown);
+  }
+  assert.strictEqual(codedText(new Error("Can't write to /Applications")), null, "uncoded errors are not ours");
+});
+
 test("route.clean keeps literals intact on both tidied styles and both engines (#290)", async () => {
   const left = 'So um, run `echo echo` in src/um/ and set it to "um".';
   for (const engine of ["builtin", "remote"]) {

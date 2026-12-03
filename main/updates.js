@@ -41,6 +41,7 @@ const { Readable, Transform } = require("node:stream");
 const feed = require("./services/update-feed");
 const { trayOrMenuBar } = require("./util/tray-place");
 const { t } = require("./i18n");
+const { codedText } = require("./error-text");
 const { fetchUpdateText } = require("./services/update-fetch");
 const { httpFetch } = require("./util/http-fetch");
 const guard = require("./util/download-guard");
@@ -81,6 +82,14 @@ let onStateChange = null;
 // installer, the quit): false keeps the update at "ready". main.js wires it
 // to the correction editor's unsaved-draft prompt.
 let confirmInstall = () => true;
+// Asked again right before the hand-off (the installer or swap script about to
+// start), after the re-verify and, on macOS, minutes of extraction and the
+// signature check: a correction edited meanwhile gets its say while the update
+// can still go back to "ready". main.js wires it to the same prompt.
+let confirmHandoff = () => true;
+// Set once the installer or swap script is running and the quit is on its
+// way: from then on no window may cancel the quit (installHandedOff()).
+let handedOff = false;
 let startupTimer = null;
 let intervalTimer = null;
 let downloadController = null;
@@ -172,6 +181,7 @@ const HINTS = {
 function init(callbacks = {}) {
   onStateChange = callbacks.onStateChange || null;
   confirmInstall = callbacks.confirmInstall || (() => true);
+  confirmHandoff = callbacks.confirmHandoff || (() => true);
   installKind = feed.detectInstallKind({
     platform: process.platform,
     isPackaged: app.isPackaged,
@@ -780,8 +790,39 @@ async function installNow() {
     }
   } catch (err) {
     logger.error(`update install failed: ${err.message}`);
-    setState({ status: "error", error: err.message });
+    // A coded failure (a refused signature) is shown translated, its raw
+    // detail only logged above; the others are our own sentences.
+    setState({ status: "error", error: codedText(err) ?? err.message });
   }
+}
+
+// Asked right before an installer hands off (nothing started yet): false (a
+// correction draft kept, or the prompt failing) puts the update back at
+// "ready", so "Restart to update" is offered again, and starts nothing.
+function handoffConfirmed() {
+  let confirmed = false;
+  try {
+    confirmed = confirmHandoff() === true;
+  } catch (err) {
+    logger.warn(`update hand-off confirmation failed: ${err.message}`);
+  }
+  if (!confirmed) {
+    logger.info("update install postponed before the installer started: not confirmed (an uncopied correction)");
+    setState({ status: "ready" });
+  }
+  return confirmed;
+}
+
+// The installer or swap script is running: quit, and from here on no window
+// may cancel it (main.js before-quit reads installHandedOff()).
+function quitForInstall() {
+  handedOff = true;
+  app.quit();
+}
+
+/** True once an installer or swap script is running and the app is quitting for it. */
+function installHandedOff() {
+  return handedOff;
 }
 
 // --- Windows -----------------------------------------------------------
@@ -789,8 +830,9 @@ async function installNow() {
 // The same flags electron-updater passes to the NSIS installer: silent
 // upgrade over the existing install, relaunch when done.
 async function installWindows(setupExe) {
+  if (!handoffConfirmed()) return;
   await spawnDetached(setupExe, ["/S", "--force-run"], { detached: true, stdio: "ignore" });
-  app.quit();
+  quitForInstall();
 }
 
 // Start a detached child and resolve once it is running, or reject if it can't
@@ -878,8 +920,9 @@ async function installMac(zipPath) {
     timeout: EXTRACT_TIMEOUT_MS,
   }).catch(() => {});
 
+  if (!handoffConfirmed()) return;
   await runDetachedScript(path.dirname(zipPath), "swap.sh", MAC_SWAP_SCRIPT, [bundle, newBundle]);
-  app.quit();
+  quitForInstall();
 }
 
 // --- Linux (AppImage) ----------------------------------------------------
@@ -903,6 +946,8 @@ exec "$APP"
 async function installLinux(newAppImage) {
   const target = process.env.APPIMAGE;
   if (!target) throw new Error("APPIMAGE is not set");
+  // Before the running AppImage is replaced, not just before the relaunch.
+  if (!handoffConfirmed()) return;
   const part = `${target}.update.part`;
   try {
     // Remove, then copy exclusively, so a symlink planted at `part` is
@@ -921,7 +966,7 @@ async function installLinux(newAppImage) {
   }
 
   await runDetachedScript(path.dirname(newAppImage), "relaunch.sh", LINUX_RELAUNCH_SCRIPT, [target]);
-  app.quit();
+  quitForInstall();
 }
 
 // Write `content` to dir/name and run it detached as `sh script <pid> ...args`,
@@ -1006,6 +1051,7 @@ module.exports = {
   check,
   startUpdate,
   installNow,
+  installHandedOff,
   cancel,
   skipVersion,
   dismissPrompt,

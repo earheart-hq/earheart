@@ -229,6 +229,13 @@
     "error.settingsWriteFailed":
       "Settings couldn't be written to disk. Check that the disk has free space and the settings folder can be written to, then try again.",
 
+    // A macOS update's signature check (main/util/mac-signature.js), keyed by
+    // error code in main/error-text.js. codesign's own output stays in the log.
+    "error.updateSignatureRefused":
+      "The downloaded update isn't signed by Earheart's developer, so it was not installed. Download it from the releases page instead.",
+    "error.updateSignatureTimeout":
+      "Checking the downloaded update's signature timed out, so it was not installed. Try updating again.",
+
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",
