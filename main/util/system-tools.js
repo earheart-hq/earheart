@@ -33,7 +33,10 @@ function powershellPath(env = process.env) {
   return path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
-/** A script as PowerShell's -EncodedCommand wants it: base64 of UTF-16LE. */
+/**
+ * A script as PowerShell's -EncodedCommand wants it: base64 of UTF-16LE.
+ * @param {string} script
+ */
 function encodePowerShell(script) {
   return Buffer.from(String(script), "utf16le").toString("base64");
 }

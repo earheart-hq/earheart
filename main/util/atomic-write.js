@@ -62,6 +62,11 @@ function writeFileAtomic(
   }
 }
 
+/**
+ * @param {typeof import("node:fs")} fs
+ * @param {string} target
+ * @param {string} flags
+ */
 function flush(fs, target, flags) {
   const fd = fs.openSync(target, flags);
   try {

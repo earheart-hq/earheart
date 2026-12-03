@@ -62,15 +62,34 @@ const FORMATTING_STYLES = [
   },
 ];
 
+/** @typedef {{ type: "host" | "app", value: string }} FormattingScope */
+/** @typedef {{ id: string, scope: FormattingScope, style: string }} FormattingRule */
+/**
+ * What the context detector reports; any field may be missing or malformed.
+ * @typedef {{ app?: { id?: unknown, name?: unknown } | null, host?: unknown } | null | undefined} DestinationContext
+ */
+/**
+ * @typedef {{ styleId: string, source: "host" | "app" | "default", ruleId: string | null, label: string }} ResolvedFormatting
+ */
+
+/** @param {unknown} id */
 function formattingStyleById(id) {
   return FORMATTING_STYLES.find((s) => s.id === id) || FORMATTING_STYLES[0];
 }
 
+/**
+ * @param {unknown} id
+ * @returns {id is string}
+ */
 function isFormattingStyle(id) {
   return FORMATTING_STYLES.some((s) => s.id === id);
 }
 
 // The prompt block for a style id; "" for standard and for anything unknown.
+/**
+ * @param {unknown} id
+ * @returns {string}
+ */
 function formattingDirective(id) {
   const text = formattingStyleById(id).directive;
   return text ? `\n\nFormatting: ${text}` : "";
@@ -82,6 +101,10 @@ function formattingDirective(id) {
 // lowercase ASCII (IDNs as punycode), no scheme / userinfo / port / path /
 // trailing dot, one leading "www." removed. "" for anything that is not a
 // plain host — wildcards, spaces, IP literals with brackets, over-long names.
+/**
+ * @param {unknown} input
+ * @returns {string}
+ */
 function normalizeHost(input) {
   if (typeof input !== "string") return "";
   let s = input.trim().toLowerCase();
@@ -101,6 +124,10 @@ function normalizeHost(input) {
 
 // An application scope is an opaque id the detector reports (the macOS bundle
 // identifier). Compared case-insensitively, as macOS treats them.
+/**
+ * @param {unknown} input
+ * @returns {string}
+ */
 function normalizeAppId(input) {
   if (typeof input !== "string") return "";
   const s = input.trim().toLowerCase();
@@ -108,6 +135,10 @@ function normalizeAppId(input) {
   return s;
 }
 
+/**
+ * @param {any} scope - one stored rule's scope, unvalidated (settings file)
+ * @returns {FormattingScope | null}
+ */
 function normalizeScope(scope) {
   if (!scope || typeof scope !== "object") return null;
   if (scope.type === "host") {
@@ -128,9 +159,15 @@ function normalizeScope(scope) {
 // dropped (the first one claiming a scope wins, so `www.GitHub.com` and
 // `github.com` collide); at most MAX_RULES kept. Never throws. `onDrop(reason)`
 // is called per dropped rule, with no user text in the reason.
+/**
+ * @param {any} raw - the stored `formatting` section, unvalidated (settings file)
+ * @param {(reason: string) => void} [onDrop]
+ * @returns {{ defaultStyle: string, rules: FormattingRule[] }}
+ */
 function sanitizeFormatting(raw, onDrop = /** @type {(reason: string) => void} */ (() => {})) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const defaultStyle = isFormattingStyle(src.defaultStyle) ? src.defaultStyle : DEFAULT_FORMATTING_STYLE;
+  /** @type {FormattingRule[]} */
   const rules = [];
   const seen = new Set();
   const list = Array.isArray(src.rules) ? src.rules : [];
@@ -172,6 +209,10 @@ function sanitizeFormatting(raw, onDrop = /** @type {(reason: string) => void} *
 
 // What the detector can tell about the destination: `{ app: { id, name } | null,
 // host: string | null }`. Anything missing or malformed counts as unavailable.
+/**
+ * @param {DestinationContext} context
+ * @returns {{ app: { id: string, name: string } | null, host: string | null }}
+ */
 function normalizeContext(context) {
   const appId = normalizeAppId(context?.app?.id);
   const name = typeof context?.app?.name === "string" ? context.app.name.slice(0, 80) : "";
@@ -185,20 +226,38 @@ function normalizeContext(context) {
 // (unsupported platform, permission denied, timeout) it is the default style.
 // → { styleId, source: "host" | "app" | "default", ruleId, label }
 // `label` is the destination as shown in the overlay (host, else app name).
+/**
+ * @param {unknown} formatting - the stored `formatting` section
+ * @param {DestinationContext} context
+ * @returns {ResolvedFormatting}
+ */
 function resolveFormatting(formatting, context) {
   const cfg = sanitizeFormatting(formatting);
   const ctx = normalizeContext(context);
+  /** @type {(type: string, value: string) => FormattingRule | undefined} */
   const byScope = (type, value) => cfg.rules.find((r) => r.scope.type === type && r.scope.value === value);
   const hostRule = ctx.host ? byScope("host", ctx.host) : undefined;
-  if (hostRule) return { styleId: hostRule.style, source: "host", ruleId: hostRule.id, label: ctx.host };
+  if (hostRule)
+    return { styleId: hostRule.style, source: "host", ruleId: hostRule.id, label: /** @type {string} */ (ctx.host) };
   const appRule = ctx.app ? byScope("app", ctx.app.id) : undefined;
-  if (appRule) return { styleId: appRule.style, source: "app", ruleId: appRule.id, label: ctx.app.name || ctx.app.id };
+  if (appRule)
+    return {
+      styleId: appRule.style,
+      source: "app",
+      ruleId: appRule.id,
+      label:
+        /** @type {{ id: string, name: string }} */ (ctx.app).name ||
+        /** @type {{ id: string, name: string }} */ (ctx.app).id,
+    };
   return { styleId: cfg.defaultStyle, source: "default", ruleId: null, label: "" };
 }
 
 // The take's immutable formatting decision: the resolved style id and its
 // directive text, so editing rules, presets or the default mid-take cannot
 // change live preview, the final pass or a retry of that take.
+/**
+ * @param {{ styleId?: string, source?: string, ruleId?: string | null, label?: string } | null | undefined} resolved
+ */
 function freezeFormatting(resolved) {
   const styleId = isFormattingStyle(resolved?.styleId) ? resolved.styleId : DEFAULT_FORMATTING_STYLE;
   return Object.freeze({
@@ -222,7 +281,12 @@ const PROTECTED_PATTERNS = [
   /\b(\d+(?:\.\d+)+)\b/g, // versions / decimals
 ];
 
+/**
+ * @param {string | null | undefined} text
+ * @returns {string[]}
+ */
 function protectedTokens(text) {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const re of PROTECTED_PATTERNS) {
     for (const m of String(text || "").matchAll(re)) out.add(m[1]);
@@ -232,6 +296,10 @@ function protectedTokens(text) {
 
 // True when every protected token of the raw transcript is still in the
 // cleaned text, byte for byte. Only meaningful for code-safe.
+/**
+ * @param {string | null | undefined} raw
+ * @param {string | null | undefined} cleaned
+ */
 function protectedTokensIntact(raw, cleaned) {
   const out = String(cleaned || "");
   return protectedTokens(raw).every((token) => out.includes(token));
@@ -239,6 +307,12 @@ function protectedTokensIntact(raw, cleaned) {
 
 // Cleanup output to use: for code-safe, the cleaned text only if it kept every
 // protected token, else the raw transcript (formatting is not applied to it).
+/**
+ * @param {string | undefined} styleId
+ * @param {string} raw
+ * @param {string} cleaned
+ * @returns {string}
+ */
 function guardCleaned(styleId, raw, cleaned) {
   if (styleId !== "code-safe") return cleaned;
   return protectedTokensIntact(raw, cleaned) ? cleaned : raw;

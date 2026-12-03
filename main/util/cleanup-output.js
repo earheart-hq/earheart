@@ -82,6 +82,7 @@ const CONTRACTIONS = [
   [/\bhere's\b/g, "here is"],
 ];
 
+/** @param {string} text */
 function normalize(text) {
   let out = String(text || "")
     .toLowerCase()
@@ -93,14 +94,17 @@ function normalize(text) {
     .trim();
 }
 
+/** @param {string} text */
 function wordCount(text) {
   return (String(text).match(/\S+/g) || []).length;
 }
 
+/** @param {string} text */
 function size(text) {
   return Math.max(wordCount(text), Math.ceil(String(text).length / CHARS_PER_UNIT));
 }
 
+/** @param {string} text */
 function lineCount(text) {
   return String(text)
     .split("\n")
@@ -180,10 +184,15 @@ const TOKEN_CONTRACTIONS = [
 ];
 
 // "files" and "file", "lists" and "list" are the same word to a cleanup.
+/** @param {string} token */
 function stem(token) {
   return token.length > 3 && token.endsWith("s") && !token.endsWith("ss") ? token.slice(0, -1) : token;
 }
 
+/**
+ * @param {string} text
+ * @returns {string[]}
+ */
 function overlapTokens(text) {
   let out = String(text || "")
     .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
@@ -202,6 +211,8 @@ function overlapTokens(text) {
 /**
  * How much of the dictation the reply keeps, or null when the transcript is
  * too short to judge.
+ * @param {string} input
+ * @param {string} output
  * @returns {null | {kept: number, known: number, tokens: number}}
  */
 function overlapOf(input, output) {
@@ -220,6 +231,10 @@ function overlapOf(input, output) {
   return { kept, known, tokens: said.length };
 }
 
+/**
+ * @param {string} input
+ * @param {string} output
+ */
 function unrelated(input, output) {
   const overlap = overlapOf(input, output);
   if (!overlap) return false;
@@ -227,6 +242,10 @@ function unrelated(input, output) {
   return overlap.tokens >= OVERLAP_SLIVER_TOKENS && overlap.kept < OVERLAP_SLIVER_KEPT;
 }
 
+/**
+ * @param {string} output
+ * @returns {string | null}
+ */
 function preambleOf(output) {
   const text = normalize(output);
   return PREAMBLES.find((p) => text === p || text.startsWith(`${p} `)) || null;
@@ -238,6 +257,11 @@ function preambleOf(output) {
 // too, so an answer can't borrow a few of them after its "Sure!". Words with a
 // digit are left out of that ending: cleanup writes numbers as digits. A
 // reply that is only the preamble ("Sure.") needs the input to end with it.
+/**
+ * @param {string} raw
+ * @param {string} out
+ * @param {string} preamble
+ */
 function spokenPreamble(raw, out, preamble) {
   const said = normalize(raw).split(" ");
   const head = said.slice(0, PREAMBLE_WINDOW_WORDS).join(" ");
@@ -254,6 +278,7 @@ function spokenPreamble(raw, out, preamble) {
   return spoken.includes(` ${preamble} ${follow} `) && (!ending || spoken.includes(` ${ending} `));
 }
 
+/** @param {number} outputRatio */
 function outputRatioOf(outputRatio) {
   const ratio = Number.isFinite(outputRatio) ? Math.min(MAX_OUTPUT_RATIO, Math.max(1, outputRatio)) : 1;
   return Math.max(LENGTH_RATIO, ratio);
@@ -315,6 +340,11 @@ const REASONS = {
 
 // A model may echo the fence around its answer; that pair is the prompt's, so
 // it is removed — unless the speaker's own words contained the tag.
+/**
+ * @param {string} input
+ * @param {string} output
+ * @returns {string}
+ */
 function unfence(input, output) {
   const raw = String(input ?? "");
   let out = String(output ?? "");

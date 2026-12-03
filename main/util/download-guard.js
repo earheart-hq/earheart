@@ -22,11 +22,17 @@ const DOWNLOAD_IDLE_MS = 30_000;
 // and the filesystem's reserve all need some.
 const FREE_SPACE_MARGIN_BYTES = 256 * 1024 * 1024;
 
+/**
+ * @param {string} key
+ * @param {Record<string, unknown>} params
+ * @param {string} code
+ */
 function localized(key, params, code) {
   return Object.assign(new Error(t(key, params)), { code, i18n: { key, params } });
 }
 
 // "7.3 GB" / "512 MB", in the UI language's number format.
+/** @param {number} bytes */
 function formatBytes(bytes) {
   const gb = bytes / 1e9;
   const [value, unit] = gb >= 1 ? [gb, "GB"] : [bytes / 1e6, "MB"];
@@ -39,7 +45,10 @@ function formatBytes(bytes) {
   return `${number} ${unit}`;
 }
 
-/** The error for a transfer that received nothing for `ms`. */
+/**
+ * The error for a transfer that received nothing for `ms`.
+ * @param {number} ms
+ */
 function stalledError(ms) {
   const seconds = Math.max(1, Math.round(ms / 1000));
   return localized("error.downloadStalled", { seconds }, "ESTALLED");
@@ -58,16 +67,18 @@ function stalledError(ms) {
  */
 function idleWatchdog(ms, signal) {
   const controller = new AbortController();
+  /** @type {NodeJS.Timeout | null} */
   let timer = null;
   const touch = () => {
-    clearTimeout(timer);
+    // clearTimeout(null) is a no-op, as for undefined.
+    clearTimeout(/** @type {NodeJS.Timeout | undefined} */ (timer));
     timer = setTimeout(() => controller.abort(stalledError(ms)), ms);
   };
   touch();
   return {
     signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     touch,
-    stop: () => clearTimeout(timer),
+    stop: () => clearTimeout(/** @type {NodeJS.Timeout | undefined} */ (timer)),
     get stalled() {
       return controller.signal.aborted && !signal?.aborted;
     },
@@ -117,7 +128,10 @@ function downloadError(code, message, params = {}, cause = undefined) {
   return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, params });
 }
 
-/** A raw ENOSPC as the user-facing disk-full error; anything else unchanged. */
+/**
+ * A raw ENOSPC as the user-facing disk-full error; anything else unchanged.
+ * @param {any} err any thrown value
+ */
 function asDiskFull(err) {
   if (err?.code !== "ENOSPC" || err.i18n) return err;
   return localized("error.diskFull", {}, "ENOSPC");
@@ -129,7 +143,10 @@ function asDiskFull(err) {
 // path, stays as the cause for the log.
 const WRITE_REFUSED_CODES = new Set(["EACCES", "EPERM", "EROFS"]);
 
-/** A raw write refusal as DOWNLOAD_NOT_PERMITTED; anything else unchanged. */
+/**
+ * A raw write refusal as DOWNLOAD_NOT_PERMITTED; anything else unchanged.
+ * @param {any} err any thrown value
+ */
 function asWriteRefused(err) {
   if (!WRITE_REFUSED_CODES.has(err?.code)) return err;
   return downloadError("DOWNLOAD_NOT_PERMITTED", `Can't write the model files: ${err.message}`, {}, err);

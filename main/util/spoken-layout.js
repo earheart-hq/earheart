@@ -100,6 +100,7 @@ const PHRASES = [
 // Unicode-aware word edges: \b only knows ASCII letters.
 const SPOKEN_LAYOUT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${PHRASES.join("|")})(?![\\p{L}\\p{N}])`, "u");
 
+/** @param {string | null | undefined} text */
 function fold(text) {
   return String(text || "")
     .normalize("NFD")
@@ -109,7 +110,10 @@ function fold(text) {
     .replace(/\s+/g, " ");
 }
 
-/** True when `transcript` dictates a line break, paragraph or list item. */
+/**
+ * True when `transcript` dictates a line break, paragraph or list item.
+ * @param {string | null | undefined} transcript
+ */
 function saysLayout(transcript) {
   return SPOKEN_LAYOUT.test(fold(transcript));
 }

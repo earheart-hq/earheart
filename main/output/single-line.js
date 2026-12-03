@@ -23,6 +23,11 @@ function joinLines(text) {
 // settings. Only an explicit `true` turns it on, as the Settings switch shows.
 // (U+0085, \v and \f are left alone: STT doesn't emit them and terminals
 // don't submit on them.)
+/**
+ * @param {string} text
+ * @param {{ singleLine?: boolean } | null | undefined} output - the `output` settings section
+ * @returns {string}
+ */
 function deliverText(text, output) {
   return output?.singleLine === true ? joinLines(text) : text;
 }

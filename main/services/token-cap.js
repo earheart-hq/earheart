@@ -51,8 +51,22 @@ const capLimitFor = new Map();
 // else half. A stated limit that doesn't depend on the input (the model's
 // output maximum) is remembered for the model; the context left after this
 // request's input is not, since the next input differs.
+/**
+ * What transport-error.js's requestJson hangs on a 400 that refused the cap.
+ * @typedef {{ tooLarge: boolean, limit?: number, perRequest?: boolean }} CapRefusal
+ */
+/**
+ * requestJson's error for such a 400.
+ * @typedef {Error & { rejectsTokenCap: true, capRefusal: CapRefusal }} CapError
+ */
+/**
+ * @param {CapRefusal} refusal
+ * @param {number} sent
+ * @param {string} modelKey
+ * @returns {number | null}
+ */
 function shrunkCap(refusal, sent, modelKey) {
-  const stated = Number.isFinite(refusal?.limit) ? Math.floor(refusal.limit) : null;
+  const stated = Number.isFinite(refusal?.limit) ? Math.floor(/** @type {number} */ (refusal.limit)) : null;
   const next = stated !== null && stated < sent ? stated : Math.floor(sent / 2);
   if (next < 1) return null;
   if (stated !== null && !refusal.perRequest && stated === next) capLimitFor.set(modelKey, next);
@@ -85,7 +99,9 @@ function showsReasoning(data) {
  */
 async function requestCompletion(url, { headers, body, cap }, opts) {
   const modelKey = `${url}\n${body.model}`;
-  let index = spellingFor.has(modelKey) ? SPELLINGS.indexOf(spellingFor.get(modelKey)) : 0;
+  let index = spellingFor.has(modelKey)
+    ? SPELLINGS.indexOf(/** @type {string | null} */ (spellingFor.get(modelKey)))
+    : 0;
   let resent = false;
   // This request's own ceiling, lowered by "too large" refusals.
   let ceiling = Number.POSITIVE_INFINITY;
@@ -99,10 +115,10 @@ async function requestCompletion(url, { headers, body, cap }, opts) {
     try {
       data = await requestJson(url, { method: "POST", headers, body: JSON.stringify(payload) }, opts);
     } catch (err) {
-      if (!err?.rejectsTokenCap) throw err;
-      if (err.capRefusal?.tooLarge) {
+      if (!(/** @type {CapError | undefined} */ (err)?.rejectsTokenCap)) throw err;
+      if (/** @type {CapError} */ (err).capRefusal?.tooLarge) {
         // The spelling is right and the number is not: send less, never none.
-        const next = spelling ? shrunkCap(err.capRefusal, sent, modelKey) : null;
+        const next = spelling ? shrunkCap(/** @type {CapError} */ (err).capRefusal, sent, modelKey) : null;
         if (next === null || ++shrinks > MAX_CAP_SHRINKS) throw err;
         ceiling = next;
         continue;

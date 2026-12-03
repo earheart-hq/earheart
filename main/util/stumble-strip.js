@@ -24,6 +24,7 @@
 const FILLER = /(?<![\p{L}\p{N}_-])(?:u[mh]+|erm+)(?![\p{L}\p{N}_-])/giu;
 
 // "UM" / "UH" in caps reads as an acronym, not a stumble, so it stays.
+/** @param {string} match */
 function isStrippableFiller(match) {
   return match !== match.toUpperCase();
 }
@@ -185,6 +186,7 @@ const TEXT_WORD = /(?<![\p{L}\p{N}'’])\p{L}+/gu;
 // Any sign that `text` is not English: a letter outside A-Z, or one of the
 // function words above. Also what keeps util/join-text.js from lower-casing a
 // German noun after a join.
+/** @param {string} text */
 function umMayBeAWord(text) {
   if (NON_ENGLISH_LETTER.test(text)) return true;
   for (const [word] of text.matchAll(TEXT_WORD)) {
@@ -537,6 +539,7 @@ const SYMBOL_WORD = new Set([
   "backtick",
 ]);
 
+/** @param {string} word */
 function collapsible(word) {
   const key = word.toLowerCase();
   if (KEEP_DOUBLED.has(key) || NUMBER_WORD.has(key) || SYMBOL_WORD.has(key)) return false;
@@ -557,7 +560,7 @@ function collapsible(word) {
  */
 function collapseRepeats(text) {
   if (typeof text !== "string" || text === "") return text;
-  const out = text.replace(REPEAT, (m, word, rest) => {
+  const out = text.replace(REPEAT, (m, /** @type {string} */ word, /** @type {string} */ rest) => {
     if (!collapsible(word)) return m;
     const echoes = rest.trim().split(/[^\S\n]+/);
     const stutter = echoes.every((e) => e === e.toLowerCase() || (word === "I" && e === "I"));
@@ -598,6 +601,7 @@ const LITERAL_TOKEN = /[^\s]+/gu;
 // outside, so a path ending a sentence still ends it for the filler pass.
 const TOKEN_EDGES = /^([([{<]*)([\s\S]*?)([.,;:!?)\]}>]*)$/u;
 
+/** @param {string} t */
 function isLiteralToken(t) {
   return (
     /[\p{L}\p{N}_][./\\_][\p{L}\p{N}_]/u.test(t) ||
@@ -619,11 +623,12 @@ const PUA = /[\uE000-\uF8FF]/;
  */
 function maskLiterals(text) {
   if (PUA.test(text)) return null;
+  /** @type {string[]} */
   const saved = [];
   // 6400 placeholders (U+E000–U+F8FF); past that a placeholder would be a
   // real character that can't be put back, so the text is left alone.
   let overflow = false;
-  const hold = (literal) => {
+  const hold = (/** @type {string} */ literal) => {
     if (saved.length >= 0x1900) {
       overflow = true;
       return literal;
@@ -637,7 +642,8 @@ function maskLiterals(text) {
   });
   masked = masked.replace(LITERAL_TOKEN, (token) => {
     if (PUA.test(token)) return token;
-    const [, open, core, close] = token.match(TOKEN_EDGES);
+    // Every part of TOKEN_EDGES is optional, so it matches any token.
+    const [, open, core, close] = /** @type {RegExpMatchArray} */ (token.match(TOKEN_EDGES));
     return core && isLiteralToken(core) ? `${open}${hold(core)}${close}` : token;
   });
   if (overflow) return null;

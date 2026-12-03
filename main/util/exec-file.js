@@ -3,6 +3,12 @@
 // (and taking focus before a SendKeys paste) on Windows; no-op elsewhere.
 const { execFile } = require("node:child_process");
 
+/**
+ * @param {string} cmd
+ * @param {readonly string[]} args
+ * @param {import("node:child_process").ExecFileOptionsWithStringEncoding} [options]
+ * @returns {Promise<string>}
+ */
 function execFileAsync(cmd, args, options = {}) {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: 10000, windowsHide: true, ...options }, (err, stdout, stderr) => {

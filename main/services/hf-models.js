@@ -22,6 +22,39 @@ const { userError } = require("../error-text");
 const HF_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * The fetch the discoverers take: util/http-fetch.js in the app, a stub in tests.
+ * @typedef {(url: string, init?: RequestInit) => Promise<Response>} HfFetch
+ */
+/**
+ * A repo as parseRepoInput reads it from a paste.
+ * @typedef {{ owner: string, repo: string, ref?: string }} RepoId
+ */
+/**
+ * One entry of the Hub's tree listing (its JSON, as far as it is read here).
+ * @typedef {{ type?: string, path: string, size?: number, oid?: string, lfs?: { oid?: string, size?: number } }} HubTreeEntry
+ */
+/**
+ * A file of the repo pinned to its commit, with what lets us verify it.
+ * @typedef {{ path: string, name: string, bytes: number, sha256?: string, gitBlobSha1?: string }} TreeFile
+ */
+/**
+ * A file of a variant: downloadable from the pinned commit.
+ * @typedef {{ name: string, url: string, bytes?: number, sha256?: string, gitBlobSha1?: string }} VariantFile
+ */
+/**
+ * The sherpa-onnx file map an STT variant carries (no joiner for Whisper).
+ * @typedef {{ encoder: string, decoder: string, joiner?: string, tokens: string, modelType: string }} SherpaMap
+ */
+/**
+ * One downloadable model a repo offers: a quantization or a precision.
+ * @typedef {{ label: string, totalBytes: number, files: VariantFile[], sherpa?: SherpaMap }} Variant
+ */
+/**
+ * What both discoverers return.
+ * @typedef {{ repo: string, commit: string, recommended: string | null, variants: Variant[] }} HfListing
+ */
+
 // A refusal written for the user (a bad paste, a repo Earheart can't use),
 // by its key (main/error-text.js KEYS), so Settings shows it translated; any
 // other error there gets the generic text, its message going to the log.
@@ -31,6 +64,11 @@ const refused = (key, params) => userError("HF_REFUSED", key, params);
 // A failure Settings words by its code, translated (main/error-text.js):
 // HF_GATED, HF_NOT_FOUND, HF_RATE_LIMITED, or HF_HTTP with `params.status`.
 // The English message is for the log.
+/**
+ * @param {string} code
+ * @param {string} message
+ * @param {Record<string, string | number>} [params]
+ */
 const coded = (code, message, params = {}) => Object.assign(new Error(message), { code, params });
 
 // Where "Browse Hugging Face" sends the user: the model hub narrowed to repos
@@ -48,13 +86,18 @@ const coded = (code, message, params = {}) => Object.assign(new Error(message), 
 // build artifacts the offline recognizer can't load; "…-nemo-parakeet-tdt"
 // is the Parakeet TDT family used by most built-ins, and nearly every hit is
 // a transducer bundle that loads.
+/** @type {Record<string, string>} */
 const HF_SEARCH = {
   cleanup:
     "https://huggingface.co/models?library=gguf&other=conversational" + "&num_parameters=min:0,max:12B&sort=trending",
   stt: "https://huggingface.co/models?search=sherpa-onnx-nemo-parakeet-tdt&sort=trending",
 };
 
-/** The Hugging Face search page for models Earheart can run as `kind`. */
+/**
+ * The Hugging Face search page for models Earheart can run as `kind`.
+ * @param {string} kind
+ * @returns {string}
+ */
 function searchUrl(kind) {
   const url = Object.hasOwn(HF_SEARCH, kind) ? HF_SEARCH[kind] : null;
   if (!url) throw refused("error.unknownModelKind", { kind: String(kind) });
@@ -67,6 +110,8 @@ function searchUrl(kind) {
  * page URL, /tree/<ref>, /blob/<ref>/<path>, /resolve/<ref>/<path>, the
  * /models/<owner>/<repo> form, and scheme-less "huggingface.co/owner/model".
  * Throws a user-facing error otherwise.
+ * @param {string | undefined} input
+ * @returns {{ owner: string, repo: string, ref: string | undefined }}
  */
 function parseRepoInput(input) {
   let raw = (input || "").trim();
@@ -87,7 +132,7 @@ function parseRepoInput(input) {
   try {
     url = new URL(raw);
   } catch {
-    throw refused("error.hfNotRepo", { input: input.trim() });
+    throw refused("error.hfNotRepo", { input: /** @type {string} */ (input).trim() });
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw refused("error.hfHttpsOnly");
@@ -106,17 +151,28 @@ function parseRepoInput(input) {
     try {
       ref = decodeURIComponent(parts[3]);
     } catch {
-      throw refused("error.hfNotRepo", { input: input.trim() });
+      throw refused("error.hfNotRepo", { input: /** @type {string} */ (input).trim() });
     }
   }
   return { owner, repo, ref };
 }
 
+/**
+ * @param {HfFetch} fetchImpl
+ * @param {string} url
+ * @param {AbortSignal} [signal]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<any>} the parsed JSON body
+ */
 async function hfJson(fetchImpl, url, signal, timeoutMs) {
   return (await hfPage(fetchImpl, url, signal, timeoutMs)).body;
 }
 
 // The URL of a `Link: <…>; rel="next"` header, or null.
+/**
+ * @param {string | null | undefined} header
+ * @returns {string | null}
+ */
 function nextLink(header) {
   for (const part of String(header || "").split(",")) {
     const m = part.match(/^\s*<([^>]*)>\s*;(.*)$/);
@@ -126,6 +182,13 @@ function nextLink(header) {
 }
 
 // One JSON response: its body and the next page's URL from the Link header.
+/**
+ * @param {HfFetch} fetchImpl
+ * @param {string} url
+ * @param {AbortSignal} [signal]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ body: any, next: string | null }>} `body` is the parsed, unvalidated JSON
+ */
 async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
@@ -133,6 +196,7 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
   // Our own timer fired (not the caller's signal): report the timeout instead
   // of the error the abort surfaced as.
   const timedOut = () => timeout.signal.aborted && !signal?.aborted;
+  /** @param {string} key */
   const failure = (key) => refused(timedOut() ? "error.hfTimeout" : key);
   // Two catches on purpose: one try around both phases would re-translate the
   // gated / not-found / HTTP status errors thrown between them.
@@ -148,7 +212,9 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
       // The message quotes the foreign error, so it is for the log; a window
       // gets the transport text by its key (error-text.js). The caller's own
       // cancel stays uncoded.
-      const unreachable = new Error(`Could not reach Hugging Face: ${err.message}`, { cause: err });
+      const unreachable = new Error(`Could not reach Hugging Face: ${/** @type {Error} */ (err).message}`, {
+        cause: err,
+      });
       if (signal?.aborted) throw unreachable;
       throw Object.assign(unreachable, {
         code: "SERVICE_UNREACHABLE",
@@ -178,9 +244,10 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
 // download match what we listed even if the repo is updated in between.
 // Returns { commit, files: [{ path, name, bytes, sha256 }] }.
 /**
- * @param {{ owner: string, repo: string, ref?: string }} id
- * @param {typeof fetch} fetchImpl
+ * @param {RepoId} id
+ * @param {HfFetch} fetchImpl
  * @param {{ signal?: AbortSignal, timeoutMs?: number }} [opts]
+ * @returns {Promise<{ commit: string, files: TreeFile[] }>}
  */
 async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } = {}) {
   const base = `https://huggingface.co/api/models/${owner}/${repo}`;
@@ -205,7 +272,7 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
     .filter((e) => e && e.type === "file")
     .map((e) => ({
       path: e.path,
-      name: e.path.split("/").pop(),
+      name: /** @type {string} */ (e.path.split("/").pop()),
       bytes: e.size || e.lfs?.size || 0,
       ...checksumsOf(e),
     }));
@@ -216,6 +283,10 @@ async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } =
 // file kept in git has none, but its `oid` is the git blob id,
 // sha1("blob <size>\0" + bytes), of exactly what /resolve/ serves. An LFS
 // entry's `oid` hashes the pointer file instead, so it is never used.
+/**
+ * @param {HubTreeEntry} e
+ * @returns {{ sha256: string } | { gitBlobSha1: string } | {}}
+ */
 function checksumsOf(e) {
   if (e.lfs) {
     return typeof e.lfs.oid === "string" && /^[\da-f]{64}$/i.test(e.lfs.oid) ? { sha256: e.lfs.oid.toLowerCase() } : {};
@@ -230,10 +301,20 @@ function checksumsOf(e) {
 // page, or a listing past MAX_TREE_PAGES fails rather than returning part of it.
 const MAX_TREE_PAGES = 50;
 
+/**
+ * @param {HfFetch} fetchImpl
+ * @param {string} firstUrl
+ * @param {AbortSignal} [signal]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<HubTreeEntry[]>} the Hub's entries, unvalidated
+ */
 async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
   const first = new URL(firstUrl);
+  /** @type {HubTreeEntry[]} */
   const entries = [];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {string | null} */
   let url = firstUrl;
   while (url) {
     if (seen.size >= MAX_TREE_PAGES) {
@@ -264,6 +345,12 @@ async function treePages(fetchImpl, firstUrl, signal, timeoutMs) {
   return entries;
 }
 
+/**
+ * @param {string} owner
+ * @param {string} repo
+ * @param {string} commit
+ * @param {string} filePath
+ */
 function resolveUrl(owner, repo, commit, filePath) {
   return `https://huggingface.co/${owner}/${repo}/resolve/${encodeURIComponent(commit)}/${filePath
     .split("/")
@@ -273,6 +360,10 @@ function resolveUrl(owner, repo, commit, filePath) {
 
 // A repo-tree file as a variant lists it: downloadable from the pinned commit,
 // with its LFS checksum or git blob id when Hugging Face published one.
+/**
+ * @param {{ owner: string, repo: string, commit: string }} pinned
+ * @returns {(f: TreeFile) => VariantFile}
+ */
 function toFile({ owner, repo, commit }) {
   return (f) => ({
     name: f.name,
@@ -282,6 +373,10 @@ function toFile({ owner, repo, commit }) {
   });
 }
 
+/**
+ * @param {{ sha256?: string, gitBlobSha1?: string }} f
+ * @returns {{ sha256: string } | { gitBlobSha1: string } | {}}
+ */
 function checksumFields(f) {
   if (f.sha256) return { sha256: f.sha256 };
   return f.gitBlobSha1 ? { gitBlobSha1: f.gitBlobSha1 } : {};
@@ -294,7 +389,12 @@ function checksumFields(f) {
 // model's file names, load paths and install markers re-keyed, so a colliding
 // variant is refused instead; it needs an unusual repo layout to happen.
 // Case-blind, as the macOS and Windows filesystems are.
+/**
+ * @param {Array<{ name: string }>} files
+ * @returns {string | null}
+ */
 function duplicateName(files) {
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const f of files) {
     const key = f.name.toLowerCase();
@@ -304,7 +404,11 @@ function duplicateName(files) {
   return null;
 }
 
-/** The recommended (default-selected) variant for a sorted variants list. */
+/**
+ * The recommended (default-selected) variant for a sorted variants list.
+ * @param {Array<{ label: string }>} variants
+ * @returns {string | null}
+ */
 function recommendedVariant(variants) {
   return variants.length ? variants[0].label : null;
 }
@@ -314,10 +418,16 @@ function recommendedVariant(variants) {
 // and anything the ranking doesn't know falls back to the smallest download.
 // A variant whose files collide on name is left out; when that leaves none,
 // the collision is the error.
+/**
+ * @param {{ owner: string, repo: string, commit: string }} pinned
+ * @param {Variant[]} allVariants
+ * @param {(label: string) => number} priority
+ * @returns {HfListing}
+ */
 function rankedResult({ owner, repo, commit }, allVariants, priority) {
   const variants = allVariants.filter((v) => !duplicateName(v.files));
   if (variants.length === 0 && allVariants.length) {
-    throw refused("error.hfNameClash", { name: duplicateName(allVariants[0].files) });
+    throw refused("error.hfNameClash", { name: /** @type {string} */ (duplicateName(allVariants[0].files)) });
   }
   variants.sort((a, b) => priority(a.label) - priority(b.label) || a.totalBytes - b.totalBytes);
   return { repo: `${owner}/${repo}`, commit, recommended: recommendedVariant(variants), variants };
@@ -332,6 +442,10 @@ function rankedResult({ owner, repo, commit }, allVariants, priority) {
 const QUANT_RE = /\b(IQ\d+[A-Z0-9_]*|Q\d+(?:_[A-Z0-9]+)*|BF16|FP?16|FP?32|MXFP4)\b/i;
 const SHARD_RE = /-\d{5}-of-\d{5}\.gguf$/i;
 
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function quantOf(name) {
   const m = name.match(QUANT_RE);
   if (m) return m[1].toUpperCase();
@@ -342,6 +456,10 @@ function quantOf(name) {
 // quality/size sweet spot for laptops. Lower is better; unknown labels sort
 // last and fall back to the smallest download.
 const QUANT_RANK = ["Q4_K_M", "Q4_K_S", "Q4_0", "Q4_1", "Q4_K", "Q5_K_M", "Q5_K_S", "Q5_0", "Q3_K_M", "Q6_K", "Q8_0"];
+/**
+ * @param {string} label
+ * @returns {number}
+ */
 function quantPriority(label) {
   const i = QUANT_RANK.indexOf(label.toUpperCase());
   if (i !== -1) return i;
@@ -351,7 +469,10 @@ function quantPriority(label) {
 
 /**
  * List the GGUF quantizations available in a model repo.
- * @returns {Promise<{repo,commit,recommended,variants:Array<{label,totalBytes,files:Array<{name,url,bytes}>}>}>}
+ * @param {RepoId} id
+ * @param {HfFetch} fetchImpl
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
+ * @returns {Promise<HfListing>}
  */
 async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
   const { commit, files } = await repoTree({ owner, repo, ref }, fetchImpl, options);
@@ -365,11 +486,12 @@ async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
   // Group by quantization. Sharded quants ("...-00001-of-00003.gguf") collapse
   // into one entry whose files are all the shards in name order; node-llama-cpp
   // loads the rest once pointed at the first shard.
+  /** @type {Map<string, TreeFile[]>} */
   const groups = new Map();
   for (const f of ggufs) {
     const label = quantOf(f.name);
     if (!groups.has(label)) groups.set(label, []);
-    groups.get(label).push(f);
+    /** @type {TreeFile[]} */ (groups.get(label)).push(f);
   }
 
   const variants = [...groups.entries()].map(([label, group]) => {
@@ -384,6 +506,7 @@ async function listGgufQuants({ owner, repo, ref }, fetchImpl, options = {}) {
   return rankedResult({ owner, repo, commit }, variants, quantPriority);
 }
 
+/** @param {string} s */
 function slug(s) {
   return s
     .toLowerCase()
@@ -391,14 +514,23 @@ function slug(s) {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * @param {number} totalBytes
+ * @returns {string | null}
+ */
 function humanGb(totalBytes) {
   if (!totalBytes) return null;
   return (totalBytes / 1e9).toFixed(totalBytes < 1e9 ? 2 : 1);
 }
 
+/**
+ * @param {string} repoFull
+ * @param {Variant} variant
+ */
 function customNote(repoFull, variant) {
   const gb = humanGb(variant.totalBytes);
   const files = variant.files || [];
+  /** @param {VariantFile} f */
   const checked = (f) => f.sha256 || f.gitBlobSha1;
   const checksumNote = files.some(checked)
     ? files.every(checked)
@@ -413,6 +545,11 @@ function customNote(repoFull, variant) {
 // are retained when Hugging Face publishes them. `sourceKey` names what the
 // variant label is (a quant, a precision); `runtime` is the kind's loader
 // config, last in the entry.
+/**
+ * @param {string} repoFull
+ * @param {Variant} variant
+ * @param {{ kind: string, sourceKey: string, runtime: Record<string, unknown> }} spec
+ */
 function buildModel(repoFull, variant, { kind, sourceKey, runtime }) {
   const duplicate = duplicateName(variant.files);
   if (duplicate) throw refused("error.hfNameClash", { name: duplicate });
@@ -434,7 +571,11 @@ function buildModel(repoFull, variant, { kind, sourceKey, runtime }) {
   };
 }
 
-/** A registry-shaped cleanup model entry from a chosen quantization. */
+/**
+ * A registry-shaped cleanup model entry from a chosen quantization.
+ * @param {string} repoFull
+ * @param {Variant} variant
+ */
 function buildCleanupModel(repoFull, variant) {
   return buildModel(repoFull, variant, {
     kind: "cleanup",
@@ -488,6 +629,7 @@ const PRECISION_TOKENS = new Set([
   "half",
   "fp32",
 ]);
+/** @type {Record<string, string>} */
 const PRECISION_ALIASES = { half: "fp16" };
 
 // Recommended-first. int8 is what sherpa's bundles ship and what the built-in
@@ -496,6 +638,10 @@ const PRECISION_ALIASES = { half: "fp16" };
 // usually can't load them.
 const PRECISION_RANK = ["int8", "quantized", "q8", "uint8", "fp16", "fp32"];
 
+/**
+ * @param {string} filePath
+ * @returns {string}
+ */
 function precisionOf(filePath) {
   const segments = filePath
     .replace(ONNX_RE, "")
@@ -510,6 +656,10 @@ function precisionOf(filePath) {
   return "fp32";
 }
 
+/**
+ * @param {string} label
+ * @returns {number}
+ */
 function precisionPriority(label) {
   const i = PRECISION_RANK.indexOf(label);
   return i === -1 ? PRECISION_RANK.length : i;
@@ -518,12 +668,17 @@ function precisionPriority(label) {
 // Deliberately reads the role off the file name and not the full path: the
 // download manager writes every file of a variant into one flat directory, and
 // distinct role names are what keeps those on-disk names from colliding.
+/**
+ * @param {string} name
+ * @returns {string | null}
+ */
 function componentOf(name) {
   if (!ONNX_RE.test(name)) return null;
   const m = name.match(/encoder|decoder|joiner/i);
   return m ? m[0].toLowerCase() : null;
 }
 
+/** @param {string} filePath */
 function dirOf(filePath) {
   return filePath.slice(0, filePath.lastIndexOf("/") + 1);
 }
@@ -533,11 +688,13 @@ function dirOf(filePath) {
 // be matched by that shared prefix rather than a fixed "tokens.txt".
 const TOKENS_RE = /(^|[-_.])tokens\.txt$/i;
 
+/** @param {string} name */
 function bundlePrefix(name) {
   const m = name.match(/^(.*?)[-_.]?(?:encoder|decoder|joiner)/i);
   return m ? m[1].toLowerCase() : "";
 }
 
+/** @param {string} name */
 function tokensPrefix(name) {
   return name.replace(/[-_.]?tokens\.txt$/i, "").toLowerCase();
 }
@@ -545,6 +702,11 @@ function tokensPrefix(name) {
 // The symbol table belonging to a given encoder: same prefix first, then an
 // unprefixed tokens.txt, then whatever the repo has. Candidates arrive
 // shallowest-first, so the fallbacks stay deterministic.
+/**
+ * @param {TreeFile[]} candidates - never empty (assertSttFamily checked)
+ * @param {TreeFile} encoder
+ * @returns {TreeFile}
+ */
 function tokensFor(candidates, encoder) {
   const prefix = bundlePrefix(encoder.name);
   return (
@@ -557,6 +719,7 @@ function tokensFor(candidates, encoder) {
 // A marker word that stands on its own between non-alphanumerics ("_", "-",
 // "." and "/" all count), so "my_whisper_export" matches and "notwhisperer"
 // doesn't.
+/** @param {string} word */
 const markerRe = (word) => new RegExp(`(^|[^a-z0-9])${word}([^a-z0-9]|$)`, "i");
 const WHISPER_RE = markerRe("whisper");
 
@@ -573,6 +736,7 @@ const WHISPER_PREFIX_RE = /^(distil-)?(tiny|base|small|medium|large(-v\d)?|turbo
  * names, file names, a saved model's id/label), or null. Shared with the
  * engine facade so entries saved before discovery checked this are caught
  * at load time too.
+ * @param {string} text
  * @returns {string|null}
  */
 function unsupportedSttFamily(text) {
@@ -582,6 +746,10 @@ function unsupportedSttFamily(text) {
 
 // Name a few of the files we did find, so "this isn't a model Earheart can
 // run" never reads as "your repo is empty" when it plainly isn't.
+/**
+ * @param {Array<{ path: string }>} files
+ * @param {number} [limit]
+ */
 function samplePaths(files, limit = 3) {
   return (
     files
@@ -595,6 +763,11 @@ function samplePaths(files, limit = 3) {
 // wrong when it doesn't. `byDepth` is the repo's files, shallowest first.
 // Returns the role .onnx files, the tokens.txt candidates and the family
 // ("transducer" | "whisper"); throws a readable error for anything else.
+/**
+ * @param {string} repoFull
+ * @param {TreeFile[]} byDepth
+ * @returns {{ onnx: TreeFile[], tokensFiles: TreeFile[], family: "transducer" | "whisper" }}
+ */
 function assertSttFamily(repoFull, byDepth) {
   const allOnnx = byDepth.filter((f) => ONNX_RE.test(f.name));
   if (allOnnx.length === 0) throw refused("error.hfNoOnnx");
@@ -606,6 +779,7 @@ function assertSttFamily(repoFull, byDepth) {
   // symbol table: an encoder and a decoder are needed by every family, and
   // saying which part is missing beats complaining about a tokens.txt that
   // was never the real problem.
+  /** @param {string} part */
   const has = (part) => onnx.some((f) => componentOf(f.name) === part);
   const hasJoiner = has("joiner");
   const missing = ["encoder", "decoder"].filter((part) => !has(part));
@@ -644,8 +818,14 @@ function assertSttFamily(repoFull, byDepth) {
 // One variant per precision whose encoder lines up with the other roles the
 // family needs, each with its sidecars, its tokens.txt and the `sherpa` map
 // the engine wires together. Throws when no precision forms a whole model.
+/**
+ * @param {{ byDepth: TreeFile[], onnx: TreeFile[], tokensFiles: TreeFile[], family: string, modelType: string,
+ *   fileOf: (f: TreeFile) => VariantFile }} parts
+ * @returns {Variant[]}
+ */
 function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileOf }) {
   // First (shallowest) file per component+precision.
+  /** @type {Map<string, TreeFile>} */
   const component = new Map(); // "encoder:int8" -> file
   for (const f of onnx) {
     const key = `${componentOf(f.name)}:${precisionOf(f.path)}`;
@@ -653,12 +833,17 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
   }
   // Quantized bundles often keep the small decoder/joiner at full precision;
   // fall back per component so an int8 encoder still forms a variant.
+  /**
+   * @param {string} part
+   * @param {string} precision
+   */
   const pick = (part, precision) => component.get(`${part}:${precision}`) || component.get(`${part}:fp32`);
 
   // One variant per precision that actually has an encoder, rather than a fixed
   // int8/fp16/fp32 list, so repos shipping other quantizations still show up.
   const precisions = [...new Set(onnx.map((f) => precisionOf(f.path)))];
 
+  /** @type {Variant[]} */
   const variants = [];
   for (const precision of precisions) {
     const encoder = component.get(`encoder:${precision}`);
@@ -711,7 +896,10 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
  * additionally carries the `sherpa` file map the engine wires together — with a
  * `joiner` for transducers and without one for Whisper. Throws a readable
  * error for any other encoder-decoder family (Canary, or one it can't name).
- * @returns {Promise<{repo,commit,recommended,variants:Array<{label,totalBytes,files,sherpa}>}>}
+ * @param {RepoId} id
+ * @param {HfFetch} fetchImpl
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
+ * @returns {Promise<HfListing>}
  */
 async function listSttVariants({ owner, repo, ref }, fetchImpl, options = {}) {
   const { commit, files } = await repoTree({ owner, repo, ref }, fetchImpl, options);
@@ -739,7 +927,11 @@ async function listSttVariants({ owner, repo, ref }, fetchImpl, options = {}) {
   return rankedResult({ owner, repo, commit }, variants, precisionPriority);
 }
 
-/** A registry-shaped STT model entry from a chosen precision variant. */
+/**
+ * A registry-shaped STT model entry from a chosen precision variant.
+ * @param {string} repoFull
+ * @param {Variant} variant
+ */
 function buildSttModel(repoFull, variant) {
   return buildModel(repoFull, variant, {
     kind: "stt",

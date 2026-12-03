@@ -24,15 +24,32 @@ const MAX_EXPANSIONS = 16;
 const WORD = "[\\p{L}\\p{M}\\p{N}_]";
 const TRAILING_PUNCTUATION = /^[\s.,!?;:…]*$/u;
 
+/** @param {string} text */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // The last compiled matcher, keyed on the snippets' content: settings.get()
 // hands out a fresh copy on every call, so array identity never repeats. The
 // matcher holds the records themselves, so the key covers every field, not
 // just the triggers — an edited snippet never expands to its old content.
+/**
+ * A saved snippet (settings `snippets`, validated by renderer/snippets.js).
+ * @typedef {{ id: string, content: string, triggers?: string[] }} SnippetRecord
+ */
+/** @typedef {{ triggers: { trigger: string, key: string, record: SnippetRecord }[], pattern: RegExp }} Matcher */
+/**
+ * @typedef {{ type: "text", text: string } | { type: "snippet", id: string, content: string }} Segment
+ * @typedef {{ matched: false } | { matched: true, segments: Segment[] }} Plan
+ */
+
+/** @type {{ key: string, matcher: Matcher | null }} */
 let cached = { key: "", matcher: null };
 
+/**
+ * @param {SnippetRecord[]} snippets
+ * @returns {Matcher | null}
+ */
 function buildMatcher(snippets) {
+  /** @type {Matcher["triggers"]} */
   const triggers = [];
   for (const record of snippets) {
     for (const trigger of record.triggers || []) triggers.push({ trigger, key: triggerKey(trigger), record });
@@ -44,6 +61,10 @@ function buildMatcher(snippets) {
   return { triggers, pattern: new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu") };
 }
 
+/**
+ * @param {unknown} snippets
+ * @returns {Matcher | null}
+ */
 function matcherFor(snippets) {
   if (!Array.isArray(snippets) || snippets.length === 0) return null;
   const key = JSON.stringify(snippets);
@@ -54,12 +75,18 @@ function matcherFor(snippets) {
 // Split `raw` into [{ type: "text", text } | { type: "snippet", id, content }].
 // Resolves to { matched: false } when no trigger is spoken, so the caller's
 // ordinary path runs untouched. Never throws.
+/**
+ * @param {unknown} raw
+ * @param {unknown} snippets
+ * @returns {Plan}
+ */
 function planExpansion(raw, snippets) {
   try {
     if (typeof raw !== "string" || !raw) return { matched: false };
     const matcher = matcherFor(snippets);
     if (!matcher) return { matched: false };
     const source = raw.normalize("NFC").trim();
+    /** @type {Segment[]} */
     const segments = [];
     let last = 0;
     let count = 0;
@@ -80,6 +107,7 @@ function planExpansion(raw, snippets) {
   }
 }
 
+/** @param {string} text */
 const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
 
 /**
@@ -114,6 +142,7 @@ async function expandTranscript(
 ) {
   const plan = planExpansion(raw, snippets);
   if (!plan.matched) return null;
+  /** @type {string[]} */
   const parts = [];
   let cleaned = false;
   let cleaning = typeof clean === "function";
@@ -138,7 +167,8 @@ async function expandTranscript(
     const trail = segment.text.slice(segment.text.trimEnd().length);
     let words = core;
     if (cleaning) {
-      const result = await clean(core);
+      // `cleaning` starts true only when clean is a function.
+      const result = await /** @type {NonNullable<typeof clean>} */ (clean)(core);
       if (stale()) return { stale: true };
       if (result?.cleaned) {
         cleaned = true;

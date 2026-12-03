@@ -17,6 +17,11 @@ const CLOSER = /<\/think>/gi;
 // answer mentions mid-sentence ("wrap it in a <think> block") is the user's
 // text. `source` is what the model was given (transcript, selection); closers
 // it already contained may legitimately reappear in the answer.
+/**
+ * @param {string} text
+ * @param {{ preserveWhitespace?: boolean, source?: string }} [opts]
+ * @returns {string}
+ */
 function stripThinking(text, { preserveWhitespace = false, source = "" } = {}) {
   const sourceClosers = (String(source).match(CLOSER) || []).length;
   let answer = text;

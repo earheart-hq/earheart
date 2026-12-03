@@ -56,9 +56,10 @@ async function automationStatus({ run = execFileAsync, platform = process.platfo
     await run(OSASCRIPT, ["-e", PROBE_SCRIPT], { timeout: OSASCRIPT_TIMEOUT_MS });
     return "granted";
   } catch (err) {
-    logger.warn("automation probe failed:", err.cause ?? err);
-    if (err.killed) return "pending";
-    return AUTOMATION_DENIED.test(err.message) ? "denied" : "error";
+    // execFileAsync rejects with an Error carrying `killed` (util/exec-file.js).
+    logger.warn("automation probe failed:", /** @type {Error} */ (err).cause ?? err);
+    if (/** @type {{ killed?: boolean }} */ (err).killed) return "pending";
+    return AUTOMATION_DENIED.test(/** @type {Error} */ (err).message) ? "denied" : "error";
   }
 }
 
@@ -74,6 +75,7 @@ function openAutomationSettings() {
 // for every app. Only for the packaged app: under `npm start` the decisions
 // belong to Electron or the terminal, not to Earheart. Best-effort; resolves
 // whether the reset went through.
+/** @param {string} service - the TCC service name */
 async function resetMacPermission(
   service,
   { run = execFileAsync, platform = process.platform, packaged = app.isPackaged } = {}
@@ -84,7 +86,7 @@ async function resetMacPermission(
     logger.info(`tccutil reset ${service} ${MAC_BUNDLE_ID}: ok`);
     return true;
   } catch (err) {
-    logger.warn(`tccutil reset ${service} failed:`, err.cause ?? err);
+    logger.warn(`tccutil reset ${service} failed:`, /** @type {Error} */ (err).cause ?? err);
     return false;
   }
 }
@@ -111,6 +113,7 @@ const macPermissions = {
  *   final probe status when the Automation pane is the one to act on.
  */
 async function fixPastePermissions(p = macPermissions) {
+  /** @type {{ granted: boolean, pane: "accessibility" | "automation", reset: boolean, automation?: string }} */
   let result;
   if (!p.accessibilityTrusted()) {
     const reset = await p.resetMacPermission(TCC_ACCESSIBILITY);
@@ -177,6 +180,7 @@ const repairMarker = {
       return "";
     }
   },
+  /** @param {string} version */
   write(version) {
     try {
       fs.writeFileSync(repairMarkerPath(), version);
@@ -189,6 +193,10 @@ const repairMarker = {
 // Whether startup should run the repair: a returning user's visible launch in
 // a paste mode. A first run hasn't chosen how to deliver yet and a hidden login
 // launch stays silent; the first skipped paste covers both.
+/**
+ * @param {{ smokeTest?: boolean, firstRun?: boolean, hidden?: boolean, mode?: string }} startup
+ * @returns {boolean}
+ */
 function shouldRepairAtStartup({ smokeTest, firstRun, hidden, mode }) {
   return !smokeTest && !firstRun && !hidden && mode !== "clipboard";
 }
@@ -197,6 +205,8 @@ function shouldRepairAtStartup({ smokeTest, firstRun, hidden, mode }) {
 // per launch, shared while in flight: two overlapping resets could clear a
 // grant the user accepted from the first prompt.
 let repairRanThisLaunch = false;
+/** @typedef {"not-needed" | "already-repaired" | "repaired" | "reset-failed"} RepairOutcome */
+/** @type {Promise<RepairOutcome> | null} */
 let repairInFlight = null;
 
 /**
@@ -212,7 +222,8 @@ let repairInFlight = null;
  * clipboard-only to paste later still gets it. At most once per launch. The
  * build is recorded only when both resets went through, so a failure is
  * retried next launch.
- * @returns {Promise<"not-needed"|"already-repaired"|"repaired"|"reset-failed">}
+ * @param {Parameters<typeof runPastePermissionRepair>[0]} [options] - injectable for tests
+ * @returns {Promise<RepairOutcome>}
  *   "already-repaired" also covers the unpackaged app, which only prompts.
  */
 function repairPastePermissions(options) {
@@ -225,6 +236,7 @@ function repairPastePermissions(options) {
   return repairInFlight;
 }
 
+/** @returns {Promise<RepairOutcome>} */
 async function runPastePermissionRepair({
   p = macPermissions,
   marker = repairMarker,

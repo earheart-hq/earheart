@@ -60,19 +60,31 @@ function attemptsFor(err) {
 
 // The pause before retry n: the usual backoff, or the service's Retry-After
 // when that is longer (attemptsFor already refused one past the cap).
+/**
+ * @param {number} n
+ * @param {any} err
+ * @returns {number}
+ */
 function delayFor(n, err) {
   const base = RETRY_DELAYS_MS[Math.min(n, RETRY_DELAYS_MS.length) - 1];
   const asked = err?.retryAfterMs;
   return Number.isFinite(asked) ? Math.max(base, asked) : base;
 }
 
+/** @type {(ms: number) => Promise<void>} */
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The pause before a retry, cut short when `signal` aborts: Cancel must take
 // effect now, not after a Retry-After of up to 10 s. Raced outside `sleep`, so
 // an injected one needn't know about signals; the real timer is cleared.
+/**
+ * @param {(ms: number) => Promise<void>} sleep
+ * @param {number} ms
+ * @param {AbortSignal} [signal]
+ */
 async function pause(sleep, ms, signal) {
   if (!signal) return sleep(ms);
+  /** @type {NodeJS.Timeout | undefined} */
   let timer;
   let onAbort = () => {};
   const aborted = new Promise((resolve) => {

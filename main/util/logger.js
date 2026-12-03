@@ -9,6 +9,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+/** @type {string | null} */
 let logPath = null;
 let ready = false;
 let handlersInstalled = false;
@@ -40,6 +41,10 @@ function resolveDir() {
 // so it is owner-only, like settings, history and recordings: 0700 for its
 // directory, 0600 for the file. A mode passed at creation covers new files;
 // this tightens what an earlier release created under the umask. Best effort.
+/**
+ * @param {string} target
+ * @param {number} mode
+ */
 function ownerOnly(target, mode) {
   if (process.platform === "win32") return;
   try {
@@ -49,6 +54,10 @@ function ownerOnly(target, mode) {
   }
 }
 
+/**
+ * @param {string} file
+ * @param {number} [maxBytes]
+ */
 function rotateIfLarge(file, maxBytes = MAX_BYTES) {
   try {
     if (fs.statSync(file).size <= maxBytes) return;
@@ -67,6 +76,11 @@ function rotateIfLarge(file, maxBytes = MAX_BYTES) {
 // levels, so the log has it and a cause that points back at itself stops.
 const CAUSE_DEPTH = 3;
 
+/**
+ * @param {Error} err
+ * @param {number} [depth]
+ * @returns {string}
+ */
 function fmtError(err, depth = 0) {
   const text = err.stack || err.message;
   if (err.cause === undefined || depth >= CAUSE_DEPTH) return text;
@@ -74,6 +88,10 @@ function fmtError(err, depth = 0) {
   return `${text}\nCaused by: ${cause}`;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function fmt(value) {
   if (value instanceof Error) return fmtError(value);
   if (typeof value === "string") return value;
@@ -84,6 +102,10 @@ function fmt(value) {
   }
 }
 
+/**
+ * @param {"ERROR" | "WARN" | "INFO"} level
+ * @param {unknown[]} args
+ */
 function write(level, args) {
   const body = args.map(fmt).join(" ");
   // Mirror to the console (dev visibility), preserving the existing prefix.
@@ -93,8 +115,11 @@ function write(level, args) {
   // the next line runs — a crash right after logging still keeps the record.
   try {
     if (ready) {
-      rotateIfLarge(logPath);
-      fs.appendFileSync(logPath, `${new Date().toISOString()} [${level}] ${body}\n`, { mode: 0o600 });
+      // ready is only set once logPath is.
+      rotateIfLarge(/** @type {string} */ (logPath));
+      fs.appendFileSync(/** @type {string} */ (logPath), `${new Date().toISOString()} [${level}] ${body}\n`, {
+        mode: 0o600,
+      });
     }
   } catch {
     // Never let logging throw into the caller.
@@ -116,7 +141,7 @@ function init() {
       ownerOnly(`${logPath}.1`, 0o600);
       ready = true;
     } catch (err) {
-      console.warn(`[earheart] file logging unavailable: ${err.message}`);
+      console.warn(`[earheart] file logging unavailable: ${/** @type {Error} */ (err).message}`);
     }
   }
   if (!handlersInstalled) {
@@ -133,8 +158,11 @@ function init() {
 
 module.exports = {
   init,
+  /** @type {(...args: unknown[]) => void} */
   error: (...args) => write("ERROR", args),
+  /** @type {(...args: unknown[]) => void} */
   warn: (...args) => write("WARN", args),
+  /** @type {(...args: unknown[]) => void} */
   info: (...args) => write("INFO", args),
   getLogPath: () => logPath,
   rotateIfLarge,

@@ -38,6 +38,9 @@ const VERIFY_TIMEOUT_MS = 3 * 60 * 1000;
  * or UPDATE_SIGNATURE_TIMEOUT, translated by main/error-text.js) whose
  * message, codesign's output included, is for the log. Never modifies
  * the bundle.
+ * @param {string} bundle
+ * @param {{ run?: typeof execFileAsync }} [opts]
+ * @returns {Promise<"verified">}
  */
 async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
   try {
@@ -51,7 +54,7 @@ async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
     // The message (codesign's output included) is for the log; what the user
     // sees is the coded sentence (main/error-text.js), since codesign names
     // the staging bundle's path and can run to several lines.
-    if (err.killed) {
+    if (/** @type {Error & { killed?: boolean }} */ (err).killed) {
       throw Object.assign(
         new Error(
           "Checking the downloaded update's signature timed out, so it was not installed — try updating again.",
@@ -63,7 +66,7 @@ async function verifyMacSignature(bundle, { run = execFileAsync } = {}) {
     throw Object.assign(
       new Error(
         "The downloaded update isn't signed by Earheart's developer, so it was not installed — " +
-          `download it from the releases page instead (codesign: ${err.message})`,
+          `download it from the releases page instead (codesign: ${/** @type {Error} */ (err).message})`,
         { cause: err }
       ),
       { code: "UPDATE_SIGNATURE_REFUSED" }

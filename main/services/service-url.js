@@ -12,8 +12,17 @@ const { userError } = require("../error-text");
 
 // A base URL the user typed that can't be used: worded for them by its key
 // (main/error-text.js), so a Settings Test or model lookup shows it translated.
+/**
+ * @param {string} key
+ * @param {Record<string, string | number>} [params]
+ */
 const invalid = (key, params) => userError("INVALID_SERVICE_URL", key, params);
 
+/**
+ * @param {unknown} baseUrl - user-supplied; anything but a non-blank http(s) URL string is refused
+ * @param {string} route - endpoint path, e.g. "/chat/completions"
+ * @returns {string}
+ */
 function serviceUrl(baseUrl, route) {
   const base = typeof baseUrl === "string" ? baseUrl.trim() : "";
   if (!base) throw invalid("error.baseUrlRequired");
@@ -39,6 +48,10 @@ function serviceUrl(baseUrl, route) {
 // The origin (scheme, host and port) a base URL sends to, or null when it
 // names none. An API key is saved for one origin: see withSavedKey
 // (main/ipc/models.js) and withResolvedKeys (main/ipc/settings.js).
+/**
+ * @param {unknown} url
+ * @returns {string | null}
+ */
 function serviceOrigin(url) {
   try {
     return new URL(String(url ?? "").trim()).origin;
@@ -53,6 +66,10 @@ const HTTP_TIMEOUT_MS = 15000;
 
 // The Bearer header OpenAI-compatible services expect, or none without a key,
 // so a keyless local server never sees an empty `Authorization`.
+/**
+ * @param {string} [apiKey]
+ * @returns {Record<string, string>}
+ */
 function authHeaders(apiKey) {
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }

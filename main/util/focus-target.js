@@ -139,7 +139,8 @@ const WINDOWS_TERMINAL_CLASS_SET = new Set(WINDOWS_TERMINAL_CLASSES.map((c) => c
 // terminals no list names (xfce's, distro forks, new ones) at the cost of
 // the odd non-terminal declining a copy keystroke, which is the safe side.
 // Words, not substrings: "Mattermost" is not a terminal.
-const terminalWord = (word) => /^(term|console)/.test(word) || /(term|terminal|console|tty)$/.test(word);
+const terminalWord = (/** @type {string} */ word) =>
+  /^(term|console)/.test(word) || /(term|terminal|console|tty)$/.test(word);
 // JetBrains IDEs: WM_CLASS "jetbrains-idea" on Linux, idea64.exe on Windows.
 const TERMINAL_HOST_PREFIXES = [
   "jetbrains-",
@@ -155,7 +156,7 @@ const TERMINAL_HOST_PREFIXES = [
   "rustrover",
 ];
 
-const normalize = (raw) =>
+const normalize = (/** @type {string} */ raw) =>
   String(raw || "")
     .trim()
     .toLowerCase()
@@ -165,6 +166,8 @@ const normalize = (raw) =>
  * "terminal" when one of the focused window's names is a terminal emulator,
  * "terminal-host" when it is an editor that may be showing a terminal pane,
  * null otherwise. An emulator wins over a host.
+ * @param {string[]} names
+ * @returns {"terminal" | "terminal-host" | null}
  */
 function terminalKind(names) {
   const list = names.map(normalize).filter(Boolean);
@@ -181,6 +184,8 @@ function terminalKind(names) {
  * looks like a terminal. Still a deny-list: a terminal that matches none of
  * the names, classes or word patterns above is not caught. Callers refuse the
  * keystroke when the window has no readable names at all.
+ * @param {string[]} names
+ * @returns {boolean}
  */
 function isTerminal(names) {
   if (terminalKind(names) !== null) return true;
@@ -212,12 +217,13 @@ async function x11Identity(deps, signal) {
 async function x11Window({ exec, hasCommand, readFile }, signal) {
   const id = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
   if (!id) return { id: "", names: [] };
+  /** @type {string[]} */
   const names = [];
-  const attempt = async (fn) => {
+  const attempt = async (/** @type {() => Promise<void>} */ fn) => {
     try {
       await fn();
     } catch (err) {
-      if (signal?.aborted || err.aborted) throw err;
+      if (signal?.aborted || /** @type {Error & { aborted?: boolean }} */ (err).aborted) throw err;
     }
   };
   if (hasCommand("xprop")) {
@@ -242,6 +248,10 @@ async function x11Window({ exec, hasCommand, readFile }, signal) {
  * synthetic keystrokes without an error. False elsewhere, which means "not
  * known", not "safe"; false too when the check itself fails.
  * Rejects only when `signal` aborts it.
+ * @param {(cmd: string, args: string[], opts: { timeout: number, signal?: AbortSignal }) => Promise<unknown>} exec
+ * @param {AbortSignal} [signal]
+ * @param {{ timeout?: number }} [opts]
+ * @returns {Promise<boolean>}
  */
 async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
   try {
@@ -252,7 +262,7 @@ async function macSecureInputActive(exec, signal, { timeout = 5000 } = {}) {
     );
     return String(out).trim() === "secure";
   } catch (err) {
-    if (signal?.aborted || err.aborted) throw err;
+    if (signal?.aborted || /** @type {Error & { aborted?: boolean }} */ (err).aborted) throw err;
     return false;
   }
 }
