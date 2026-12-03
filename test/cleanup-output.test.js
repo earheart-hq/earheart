@@ -56,6 +56,45 @@ test("a preamble word the speaker did say is kept", () => {
   for (const [input, output] of cases) assert.strictEqual(cleanupOutputProblem(input, output), null, output);
 });
 
+test("a preamble word the speaker said after a long run-up is kept", () => {
+  // Clean and Polished delete fillers and false starts, so after eight or more
+  // of them the speaker's own "sure" or "sorry" becomes the reply's first word.
+  const cases = [
+    ["okay so um basically uh what I wanted to say is sure we can do that", "Sure, we can do that."],
+    ["um uh well okay so like you know I mean sorry about that", "Sorry about that."],
+    ["so the thing is that we talked and um yeah sure um we can ship it friday", "Sure, we can ship it Friday."],
+    ["right so I was thinking about it and well okay here is the plan", "Here is the plan."],
+    // The ending may come back as digits.
+    [
+      "so the thing is that we talked and um yeah sure we can ship it on the twenty third",
+      "Sure, we can ship it on the 23rd.",
+    ],
+  ];
+  for (const [input, output] of cases) assert.strictEqual(cleanupOutputProblem(input, output), null, output);
+  // A reply that is only the word: the dictation has to end with it. (A custom
+  // prompt may cut this much, so the overlap rule leaves it alone.)
+  const runUp = "okay so um basically uh what I wanted to say is uh sure";
+  assert.strictEqual(cleanupOutputProblem(runUp, "Sure.", { style: "custom" }), null);
+  assert.strictEqual(cleanupOutputProblem(`${runUp} thing`, "Sure.", { style: "custom" }), "preamble");
+});
+
+test("a preamble word deep in the dictation doesn't excuse a reply that opens with it", () => {
+  // The speaker's "make sure" or "sorry" late in a long dictation is not the
+  // model's "Sure, here is…": what follows the word has to match too.
+  const input =
+    "please clean up the notes from the meeting and make sure the action items are listed, sorry for the late reply";
+  for (const output of [
+    "Sure, here is the cleaned transcript: please clean up the notes from the meeting.",
+    "Sure! Below are the action items from the meeting.",
+    // Picks up the speaker's words after "make sure", but ends in its own.
+    "Sure! The action items are listed below.",
+    "Sorry, I can't help with that request.",
+    "Sure.",
+  ]) {
+    assert.strictEqual(cleanupOutputProblem(input, output), "preamble", output);
+  }
+});
+
 test("an output far longer than the dictation is refused", () => {
   const input = "write a bash script that cleans the temp folder";
   const long = `${"Write a bash script that cleans the temp folder and also ".repeat(3)}logs it.`;
