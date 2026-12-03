@@ -220,7 +220,8 @@ interface IpcHistoryEntry {
 /** main/audio-store.js status(). */
 interface IpcRecordingsStatus {
   secure: boolean;
-  reason: string;
+  /** Why recordings can't be encrypted; null while storage is secure. */
+  reason: string | null;
   key: "ok" | "locked" | "lost" | "none";
   count: number;
   bytes: number;

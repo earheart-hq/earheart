@@ -202,11 +202,7 @@ function registerHistoryIpc(deps, hooks) {
     return retranscribe(id);
   });
 
-  // `reason` is null while storage is secure, which the contract's string leaves out.
-  ipcMain.handle(
-    "recordings:status",
-    () => /** @type {Promise<IpcRecordingsStatus>} */ (recordings.getStore().status())
-  );
+  ipcMain.handle("recordings:status", () => recordings.getStore().status());
 
   ipcMain.handle("recordings:clear", () => {
     const result = recordings.getStore().clear();

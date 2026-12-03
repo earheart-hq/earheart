@@ -619,6 +619,7 @@ function createAudioStore({
     /**
      * What Settings shows: { secure, reason, key: "ok"|"locked"|"lost"|"none",
      * count, bytes, lastError }.
+     * @returns {Promise<IpcRecordingsStatus>}
      */
     async status() {
       const { status, reason } = await storage();
