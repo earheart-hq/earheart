@@ -7,6 +7,7 @@ const { app, safeStorage } = loadElectron();
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { writeFileAtomic } = require("./util/atomic-write");
+const { retrySync } = require("./util/retry-sync");
 const path = require("node:path");
 const registry = require("./engines/registry");
 const logger = require("./util/logger");
@@ -450,9 +451,17 @@ let initializing = null;
 // { reason: "corrupt" | "unreadable", backup } with `backup` the path the file
 // was moved to (null when it could not be moved). Taken once (takeLoadProblem).
 let loadProblem = null;
-// A settings.json that could neither be read nor moved aside. Writing over it
-// would destroy the user's only copy, so save() refuses while it is there.
+// A settings.json that could neither be read nor moved aside, or that stayed
+// locked through every retry. Writing over it would destroy the user's only
+// copy, so save() refuses while it is there.
 let unpreservedFile = null;
+
+// Read errors that are expected to pass (another process holding the file on
+// Windows, a moment out of file descriptors, a flaky read): retried, and if
+// they persist the file is left where it is rather than moved aside. Anything
+// else (EACCES from mode bits, EISDIR, ...) won't pass by itself, so that file
+// is moved aside and the app starts from defaults.
+const TRANSIENT_READ = new Set(["EBUSY", "EPERM", "EAGAIN", "EMFILE", "ENFILE", "EIO"]);
 
 // Move a settings.json that can't be used (not a JSON object, or not readable
 // at all) aside, so starting from defaults never destroys the user's only copy
@@ -481,21 +490,45 @@ function preserveUnusable(file, reason, readError) {
   }
 }
 
+// A file still locked after the retries: left exactly as it is, and this
+// session runs on defaults without writing over it (save() refuses).
+function keepLocked(file, readError) {
+  logger.warn(
+    `settings file could not be read (${readError.code}); left it in place, unchanged, and started from defaults`
+  );
+  loadProblem = { reason: "unreadable", backup: null };
+  unpreservedFile = file;
+}
+
 // The stored settings object, or {} on first run. A file that exists but
 // doesn't hold a JSON object (truncated, hand-edited, zero bytes), or can't be
 // read at all (permissions, a directory in its place), is moved aside first.
+// A read that fails for a passing reason is retried first, and left alone if
+// it keeps failing.
 function readStored() {
   const file = settingsPath();
   let text;
   try {
-    text = fs.readFileSync(file, "utf8");
+    // Once blocked, a pre-init load() doesn't wait through the retries again.
+    const read = () => fs.readFileSync(file, "utf8");
+    text = file === unpreservedFile ? read() : retrySync(read, { codes: TRANSIENT_READ });
   } catch (err) {
-    if (err?.code !== "ENOENT" && file !== unpreservedFile) preserveUnusable(file, "unreadable", err);
+    if (err?.code === "ENOENT" || file === unpreservedFile) return {};
+    if (TRANSIENT_READ.has(err?.code)) keepLocked(file, err);
+    else preserveUnusable(file, "unreadable", err);
     return {};
   }
   try {
     const parsed = JSON.parse(text);
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      // A file that was locked (or unusable) earlier reads fine now: nothing
+      // is left to protect or report.
+      if (file === unpreservedFile) {
+        unpreservedFile = null;
+        loadProblem = null;
+      }
+      return parsed;
+    }
   } catch {
     // Not JSON: preserved below.
   }

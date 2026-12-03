@@ -529,6 +529,88 @@ test("a settings file without read permission is moved aside intact before defau
   assert.strictEqual(fs.readFileSync(problem.backup, "utf8"), content, "the user's file survives the next save");
 });
 
+// fs.readFileSync failing with `code` for settings.json only (require() and
+// everything else read normally), `times` times or for good, while `fn` runs.
+async function withReadFailing(dir, code, times, fn) {
+  const original = fs.readFileSync;
+  const reads = { failed: 0 };
+  fs.readFileSync = (file, ...rest) => {
+    if (file === fileOf(dir) && reads.failed < times) {
+      reads.failed++;
+      throw Object.assign(new Error(`${code}: simulated`), { code });
+    }
+    return original(file, ...rest);
+  };
+  try {
+    return { result: await fn(), reads };
+  } finally {
+    fs.readFileSync = original;
+  }
+}
+
+const backupsIn = (dir) => fs.readdirSync(dir).filter((name) => name.startsWith("settings.json.corrupt-"));
+
+test("a settings read that fails briefly (EBUSY, EPERM, EAGAIN, EMFILE) is retried, not moved aside", async (t) => {
+  for (const code of ["EBUSY", "EPERM", "EAGAIN", "EMFILE"]) {
+    const dir = makeDir(t);
+    writeFile(dir, { schemaVersion: SCHEMA_VERSION, hotkey: "Mine" });
+    const before = readRaw(dir);
+    const { result: settings, reads } = await withReadFailing(
+      dir,
+      code,
+      1,
+      async () => (await loadSettings(t, dir)).settings
+    );
+
+    assert.strictEqual(reads.failed, 1, code);
+    assert.strictEqual(settings.get().hotkey, "Mine", code);
+    assert.deepStrictEqual(backupsIn(dir), [], code);
+    assert.strictEqual(settings.takeLoadProblem(), null, code);
+    assert.strictEqual(settings.isFirstRun(), false, code);
+    assert.strictEqual(readRaw(dir), before, code);
+  }
+});
+
+test("a settings file still locked after the retries is left in place and never written over", async (t) => {
+  const dir = makeDir(t);
+  // Unversioned, so a successful load would stamp it: a blocked one must not.
+  const content = JSON.stringify({ hotkey: "Mine", stt: { apiKey: "sk-mine" } });
+  writeFile(dir, content);
+  const { result: settings, reads } = await withReadFailing(dir, "EBUSY", Number.POSITIVE_INFINITY, async () => {
+    const { settings } = await loadSettings(t, dir);
+    // Within the session too: a later save is refused, not written over it.
+    assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), {
+      code: "SETTINGS_FILE_BLOCKED",
+    });
+    return settings;
+  });
+
+  assert.ok(reads.failed > 1, "the read was retried");
+  assert.strictEqual(readRaw(dir), content, "the file is untouched");
+  assert.deepStrictEqual(backupsIn(dir), []);
+  assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey, "this session runs on defaults");
+  assert.strictEqual(settings.isFirstRun(), false, "the wizard does not run again");
+  assert.deepStrictEqual(settings.takeLoadProblem(), { reason: "unreadable", backup: null });
+  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Later" }), { code: "SETTINGS_FILE_BLOCKED" });
+  assert.strictEqual(readRaw(dir), content);
+});
+
+test("a lock seen by an early read is forgotten once init() reads the file", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, { schemaVersion: SCHEMA_VERSION, hotkey: "Mine" });
+  const { result: settings } = await withReadFailing(dir, "EBUSY", Number.POSITIVE_INFINITY, async () => {
+    const { settings } = await loadSettings(t, dir, { init: false });
+    assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
+    return settings;
+  });
+  await settings.init();
+
+  assert.strictEqual(settings.get().hotkey, "Mine");
+  assert.strictEqual(settings.takeLoadProblem(), null);
+  settings.save({ ...settings.get(), hotkey: "Next" });
+  assert.strictEqual(readFile(dir).hotkey, "Next");
+});
+
 // The one-time stamp write at init must carry every key as it was: sealed
 // ciphertext, ciphertext that couldn't be decrypted, and a plaintext key where
 // there is no secure storage.
