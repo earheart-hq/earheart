@@ -114,6 +114,13 @@ function getCleanupReadiness(cfg) {
  *   formattingStyle?: string, maxOutputTokens?: number }} EngineConfig
  */
 
+// The built-in model an `stt` / `cleanup` section names. Those callers pass a
+// settings section, and loading settings always fills builtin.model with a
+// string (deepMerge over DEFAULTS, then sanitize's FREE_STRINGS); a voice
+// command's section has no `builtin` and names its model in transform's opts.
+/** @param {EngineConfig} cfg */
+const builtinModel = (cfg) => /** @type {{ model: string }} */ (cfg.builtin).model;
+
 /**
  * @param {string} kind
  * @param {string} modelId
@@ -251,7 +258,7 @@ async function ensureStt(modelId) {
  */
 async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
-  await ensureStt(/** @type {{ model: string }} */ (cfg.builtin).model);
+  await ensureStt(builtinModel(cfg));
   const bytes = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   // Copy out an exact-length ArrayBuffer for the worker. Electron's
   // utilityProcess.postMessage only accepts MessagePortMain objects in its
@@ -260,7 +267,7 @@ async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   // is structured-cloned across. A few seconds of PCM16 is small enough that
   // the one extra copy is negligible.
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const modelId = /** @type {{ model: string }} */ (cfg.builtin).model;
+  const modelId = builtinModel(cfg);
   const send = () => sttHost.request("transcribe", { wav: ab, language: cfg.language || "", modelId });
   let reply;
   try {
@@ -386,7 +393,7 @@ async function ensureCleanup(modelId, opts) {
  * @param {{ maxRecordingSeconds?: number }} [opts]
  */
 async function primeCleanup(cfg, transcriptPrefix = "", opts) {
-  const model = cleanupModel(/** @type {{ model: string }} */ (cfg.builtin).model, opts);
+  const model = cleanupModel(builtinModel(cfg), opts);
   const { systemPrompt, outputRatio } = resolveCleanup(cfg);
   return cleanupRequest("prime-cleanup", {
     model,
@@ -416,7 +423,7 @@ function cancelClean() {
  */
 async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
-  const model = cleanupModel(/** @type {{ model: string }} */ (cfg.builtin).model, { maxRecordingSeconds });
+  const model = cleanupModel(builtinModel(cfg), { maxRecordingSeconds });
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
   const operationId = ++cleanupOperationId;
   // A caller's signal cancels its own turn. Pipeline cancelClean() still
@@ -442,7 +449,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
         promptChars: systemPrompt?.length,
         transcriptChars: transcript.length,
         outputRatio,
-        cold: cleanupHost.getLoadedModel() !== /** @type {{ model: string }} */ (cfg.builtin).model,
+        cold: cleanupHost.getLoadedModel() !== builtinModel(cfg),
       }),
     }
   );
@@ -473,12 +480,12 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
 /**
  * @param {{ instruction: string, selection?: string }} request
  * @param {EngineConfig} cfg
- * @param {AbortSignal} [signal]
- * @param {{ cleanupModelId?: string, maxRecordingSeconds?: number }} [opts]
+ * @param {AbortSignal | undefined} signal
+ * @param {{ cleanupModelId: string, maxRecordingSeconds?: number }} opts
  */
-async function transform({ instruction, selection = "" }, cfg, signal, { cleanupModelId, maxRecordingSeconds } = {}) {
+async function transform({ instruction, selection = "" }, cfg, signal, { cleanupModelId, maxRecordingSeconds }) {
   if (signal?.aborted) throw cancelledError("aborted");
-  const model = cleanupModel(/** @type {string} */ (cleanupModelId), { maxRecordingSeconds });
+  const model = cleanupModel(cleanupModelId, { maxRecordingSeconds });
   const operationId = ++cleanupOperationId;
   const abort = () => {
     if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});

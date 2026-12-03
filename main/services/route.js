@@ -83,8 +83,8 @@ async function clean(raw, cfg, signal, opts) {
 /**
  * @param {{ instruction: string, selection?: string }} request
  * @param {RouteConfig} cfg
- * @param {AbortSignal} [signal]
- * @param {{ cleanupModelId?: string, maxRecordingSeconds?: number }} [opts]
+ * @param {AbortSignal | undefined} signal
+ * @param {{ cleanupModelId: string, maxRecordingSeconds?: number }} opts
  * @returns {Promise<string>}
  */
 function transform(request, cfg, signal, opts) {
