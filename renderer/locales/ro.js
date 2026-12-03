@@ -214,6 +214,93 @@
       "Setările nu au fost salvate: fișierul de setări existent nu a putut fi citit sau mutat deoparte, așa că nu este suprascris. Verifică permisiunile fișierului, apoi repornește Earheart.",
     "error.settingsWriteFailed":
       "Setările nu au putut fi scrise pe disc. Verifică dacă discul are spațiu liber și dacă dosarul setărilor poate fi scris, apoi încearcă din nou.",
+
+    // Descărcări de modele pe care utilizatorul le poate rezolva (main/engines/model-manager.js,
+    // main/util/download-guard.js), după codul erorii în main/error-text.js.
+    "error.downloadNoSize":
+      "Serverul nu a spus cât de mare este un fișier al acestui model, așa că nu poate fi descărcat în siguranță. Alege altă versiune sau alt model.",
+    "error.downloadNameClash":
+      "Două fișiere ale acestui model au același nume, așa că nu poate fi descărcat. Elimină-l și adaugă altă versiune.",
+    "error.downloadNotPermitted":
+      "Earheart nu are voie să scrie în dosarul modelelor. Verifică permisiunile dosarului, apoi încearcă din nou.",
+
+    // Refuzuri formulate de main pentru utilizator (main/error-text.js userError și CODE_KEYS).
+    "error.modelInUse":
+      "Acest model este folosit chiar acum. Încearcă din nou după ce se termină dictarea sau testul curent.",
+    "error.modelUnavailable": "Acest model nu este disponibil. Descarcă-l sau alege alt model în Setări → Modele.",
+    "error.modelFamilyUnsupported":
+      "„{label}” este un model {family}, pe care Earheart nu îl poate rula. Elimină-l în Setări → Modele și adaugă în schimb un model Parakeet sau Whisper.",
+    "error.sttModelNotDownloaded": "Modelul de transcriere „{model}” nu este descărcat încă",
+    "error.cleanupModelNotDownloaded": "Modelul de curățare „{model}” nu este descărcat încă",
+    "error.modelBusy": "Acest model este deja în curs de modificare",
+    "error.savedKeyElsewhere":
+      "Cheia API salvată este trimisă doar serverului salvat. Introdu cheia API pentru a testa alt server.",
+    "error.alreadyDownloading": "Se descarcă deja",
+    "error.modelBeingRemoved": "Acest model este în curs de eliminare",
+    "error.unknownModelKind": "Tip de model necunoscut: {kind}",
+    "error.versionGone": "Versiunea aceasta nu mai este disponibilă",
+    "error.modelFilesLocked":
+      "Fișierele modelului sunt folosite sau blocate. Închide tot ce folosește modelul, apoi încearcă din nou.",
+    "error.requestRefused": "Cererea a fost refuzată. Încearcă din nou.",
+    "error.finishDictationFirst": "Termină dictarea curentă înainte de a corecta o transcriere.",
+    "error.transcriptGone": "Această transcriere nu mai este în Istoric.",
+    "error.selectWords": "Selectează cuvintele de înlocuit.",
+    "error.waitBeforeCopy": "Așteaptă să se termine procesarea dictării curente înainte de a copia o transcriere.",
+    "error.correctedPromptInvalid":
+      "Promptul corectat trebuie să conțină text și să aibă cel mult 1 milion de caractere.",
+    "error.settingsRefused": "Intrarea nu a putut fi salvată. Verific-o, apoi încearcă din nou.",
+    "error.noLogFile": "Nu există încă un fișier jurnal.",
+    "error.invalidServiceUrl": "Introdu o adresă de bază http sau https validă.",
+    "error.baseUrlRequired": "Adresa de bază este obligatorie",
+    "error.baseUrlInvalid": "Adresă de bază nevalidă: {url}",
+    "error.baseUrlProtocol": "Adresa de bază trebuie să folosească http sau https, nu {protocol}",
+    "error.hfRefused": "Hugging Face nu a putut fi folosit pentru acest model. Verifică adresa, apoi încearcă din nou.",
+    "error.hfPasteRepo": "Lipește o adresă Hugging Face sau proprietar/model",
+    "error.hfNotRepo": "Nu este o adresă Hugging Face sau proprietar/model: {input}",
+    "error.hfHttpsOnly": "Adresa trebuie să înceapă cu https://",
+    "error.hfHostOnly": "Sunt acceptate doar adrese huggingface.co (sau un simplu proprietar/model)",
+    "error.hfRepoPath": "Adresa trebuie să indice un depozit de model, de ex. huggingface.co/proprietar/model",
+    "error.hfTimeout": "Cererea către Hugging Face a expirat",
+    "error.hfBadReply": "Răspuns neașteptat de la Hugging Face",
+    "error.hfNoCommit": "Hugging Face nu a indicat commitul depozitului; încearcă din nou mai târziu",
+    "error.hfListingTooLarge": "Lista de fișiere a acestui depozit este prea mare pentru a fi citită",
+    "error.hfListingUnexpected": "Hugging Face a returnat o listă de fișiere neașteptată; încearcă din nou mai târziu",
+    "error.hfNameClash":
+      "Două fișiere ale acestei versiuni au același nume în dosare diferite ({name}); Earheart ține fișierele unui model într-un singur dosar, așa că nu îl poate descărca",
+    "error.hfNoGguf": "Nu s-au găsit fișiere GGUF de model de limbaj în acest depozit",
+    "error.hfNoOnnx":
+      "Nu s-au găsit fișiere .onnx în acest depozit — Earheart are nevoie de un pachet transducer sherpa-onnx (encoder, decoder, joiner) sau de un export Whisper (encoder, decoder), plus tokens.txt",
+    "error.hfNoRoleOnnx": {
+      one: "S-a găsit {count} fișier .onnx ({files}), dar niciunul nu este encoder, decoder sau joiner — Earheart poate rula doar pachete transducer sherpa-onnx și exporturi Whisper pentru transcriere, nu modele ONNX dintr-un singur fișier",
+      few: "S-au găsit {count} fișiere .onnx ({files}), dar niciunul nu este encoder, decoder sau joiner — Earheart poate rula doar pachete transducer sherpa-onnx și exporturi Whisper pentru transcriere, nu modele ONNX dintr-un singur fișier",
+      other:
+        "S-au găsit {count} de fișiere .onnx ({files}), dar niciunul nu este encoder, decoder sau joiner — Earheart poate rula doar pachete transducer sherpa-onnx și exporturi Whisper pentru transcriere, nu modele ONNX dintr-un singur fișier",
+    },
+    // {part} este rolul fișierului care lipsește: „encoder” sau „decoder”.
+    "error.hfMissingRole": {
+      one: "S-a găsit {count} fișier .onnx ({files}), dar niciun {part} — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+      few: "S-au găsit {count} fișiere .onnx ({files}), dar niciun {part} — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+      other:
+        "S-au găsit {count} de fișiere .onnx ({files}), dar niciun {part} — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfMissingEncoderDecoder": {
+      one: "S-a găsit {count} fișier .onnx ({files}), dar niciun encoder sau decoder — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+      few: "S-au găsit {count} fișiere .onnx ({files}), dar niciun encoder sau decoder — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+      other:
+        "S-au găsit {count} de fișiere .onnx ({files}), dar niciun encoder sau decoder — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfUnsupportedFamily":
+      "Pare un model {family}, pe care Earheart nu îl poate rula încă. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper sherpa-onnx (encoder, decoder + tokens.txt).",
+    "error.hfNoTokensTransducer":
+      "S-au găsit fișierele .onnx encoder, decoder și joiner, dar nu și tokens.txt — sherpa-onnx are nevoie de tabelul de simboluri al pachetului. Exporturile ONNX Hugging Face / optimum țin vocabularul în tokenizer.json; caută o conversie sherpa-onnx a aceluiași model (csukuangfj/sherpa-onnx-…)",
+    "error.hfNoTokensWhisper":
+      "S-au găsit fișierele .onnx encoder și decoder, dar nu și tokens.txt — sherpa-onnx are nevoie de tabelul de simboluri al pachetului. Exporturile ONNX Hugging Face / optimum țin vocabularul în tokenizer.json; caută o conversie sherpa-onnx a aceluiași model (csukuangfj/sherpa-onnx-…)",
+    "error.hfUnknownFamily":
+      "Nu s-a putut stabili ce fel de model de transcriere este acesta (s-au găsit {files}). Fișierele encoder și decoder singure nu identifică o familie de modele, iar Earheart nu ghicește. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper sherpa-onnx (encoder, decoder + tokens.txt).",
+    "error.hfNoPrecisionTransducer":
+      "Nu s-a putut asambla un model complet din acest depozit — encoderul, decoderul și joinerul nu au nicio precizie comună ({files})",
+    "error.hfNoPrecisionWhisper":
+      "Nu s-a putut asambla un model complet din acest depozit — encoderul și decoderul nu au nicio precizie comună ({files})",
     "overlay.pause": "Pauză",
     "overlay.resume": "Reia",
     "overlay.dismiss": "Închide",

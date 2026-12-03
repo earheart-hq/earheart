@@ -228,6 +228,90 @@
     "error.settingsWriteFailed":
       "Settings couldn't be written to disk. Check that the disk has free space and the settings folder can be written to, then try again.",
 
+    // Model downloads the user can act on (main/engines/model-manager.js,
+    // main/util/download-guard.js), keyed by error code in main/error-text.js.
+    "error.downloadNoSize":
+      "The server didn't say how large a file of this model is, so it can't be downloaded safely. Choose another version or model.",
+    "error.downloadNameClash":
+      "Two files of this model have the same name, so it can't be downloaded. Remove it and add another version.",
+    "error.downloadNotPermitted":
+      "Earheart isn't allowed to write to its models folder. Check the folder's permissions, then try again.",
+
+    // Refusals main words for the user (main/error-text.js userError and
+    // CODE_KEYS): the engines facade, the models and history IPC, service
+    // addresses and Hugging Face lookups. A code's own key covers a refusal
+    // thrown without one.
+    "error.modelInUse": "This model is in use right now. Try again once the current dictation or test finishes.",
+    "error.modelUnavailable": "This model isn't available. Download it, or choose another model in Settings → Models.",
+    "error.modelFamilyUnsupported":
+      '"{label}" is a {family} model, which Earheart can\'t run. Remove it in Settings → Models and add a Parakeet or Whisper model instead.',
+    "error.sttModelNotDownloaded": 'STT model "{model}" is not downloaded yet',
+    "error.cleanupModelNotDownloaded": 'Cleanup model "{model}" is not downloaded yet',
+    "error.modelBusy": "This model is already being changed",
+    "error.savedKeyElsewhere":
+      "The saved API key is only sent to the saved server. Enter the API key to test a different one.",
+    "error.alreadyDownloading": "Already downloading",
+    "error.modelBeingRemoved": "This model is being removed",
+    "error.unknownModelKind": "Unknown model kind: {kind}",
+    "error.versionGone": "That version is no longer available",
+    "error.modelFilesLocked": "The model's files are in use or locked. Close anything using the model, then try again.",
+    "error.requestRefused": "That request was refused. Try again.",
+    "error.finishDictationFirst": "Finish the current dictation before correcting a transcript.",
+    "error.transcriptGone": "This transcript is no longer in History.",
+    "error.selectWords": "Select the words to replace.",
+    "error.waitBeforeCopy": "Wait for the current dictation to finish processing before copying a transcript.",
+    "error.correctedPromptInvalid": "The corrected prompt must contain text and be at most 1 million characters.",
+    "error.settingsRefused": "That entry couldn't be saved. Check it, then try again.",
+    "error.noLogFile": "No log file yet.",
+    "error.invalidServiceUrl": "Enter a valid http or https base URL.",
+    "error.baseUrlRequired": "Base URL is required",
+    "error.baseUrlInvalid": "Invalid base URL: {url}",
+    "error.baseUrlProtocol": "Base URL must use http or https, got {protocol}",
+    "error.hfRefused": "Hugging Face couldn't be used for that model. Check the address, then try again.",
+    "error.hfPasteRepo": "Paste a Hugging Face URL or owner/model",
+    "error.hfNotRepo": "Not a Hugging Face URL or owner/model: {input}",
+    "error.hfHttpsOnly": "URL must start with https://",
+    "error.hfHostOnly": "Only huggingface.co URLs (or a bare owner/model) are supported",
+    "error.hfRepoPath": "URL must point to a model repo, e.g. huggingface.co/owner/model",
+    "error.hfTimeout": "Hugging Face request timed out",
+    "error.hfBadReply": "Unexpected response from Hugging Face",
+    "error.hfNoCommit": "Hugging Face did not report the repository's commit; try again later",
+    "error.hfListingTooLarge": "This repository's file listing is too large to read",
+    "error.hfListingUnexpected": "Hugging Face returned an unexpected file listing; try again later",
+    "error.hfNameClash":
+      "Two files of this version have the same name in different folders ({name}); Earheart keeps a model's files in one folder, so it can't download it",
+    "error.hfNoGguf": "No language-model GGUF files found in this repository",
+    "error.hfNoOnnx":
+      "No .onnx files found in this repository — Earheart needs a sherpa-onnx transducer bundle (encoder, decoder, joiner) or Whisper export (encoder, decoder), plus tokens.txt",
+    "error.hfNoRoleOnnx": {
+      one: "Found {count} .onnx file ({files}), but none of them is an encoder, decoder or joiner — Earheart can only run sherpa-onnx transducer bundles and Whisper exports for speech-to-text, not single-file ONNX models",
+      other:
+        "Found {count} .onnx files ({files}), but none of them is an encoder, decoder or joiner — Earheart can only run sherpa-onnx transducer bundles and Whisper exports for speech-to-text, not single-file ONNX models",
+    },
+    // {part} is the file role that is missing: "encoder" or "decoder".
+    "error.hfMissingRole": {
+      one: "Found {count} .onnx file ({files}), but no {part} — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+      other:
+        "Found {count} .onnx files ({files}), but no {part} — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfMissingEncoderDecoder": {
+      one: "Found {count} .onnx file ({files}), but no encoder or decoder — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+      other:
+        "Found {count} .onnx files ({files}), but no encoder or decoder — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfUnsupportedFamily":
+      "This looks like a {family} model, which Earheart can't run yet. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+    "error.hfNoTokensTransducer":
+      "Found the encoder, decoder and joiner .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
+    "error.hfNoTokensWhisper":
+      "Found the encoder and decoder .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
+    "error.hfUnknownFamily":
+      "Couldn't tell which kind of speech model this is (found {files}). Encoder and decoder files alone don't identify a model family, and Earheart won't guess one. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+    "error.hfNoPrecisionTransducer":
+      "Could not assemble a complete model from this repository — encoder, decoder and joiner never share a precision ({files})",
+    "error.hfNoPrecisionWhisper":
+      "Could not assemble a complete model from this repository — encoder and decoder never share a precision ({files})",
+
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",

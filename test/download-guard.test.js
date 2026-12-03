@@ -122,3 +122,19 @@ test("asDiskFull turns a raw ENOSPC into user copy and leaves anything else alon
   const already = guard.asDiskFull(mapped);
   assert.strictEqual(already, mapped, "an already-mapped error passes through");
 });
+
+test("asWriteRefused turns a models folder Earheart can't write into its own code, keeping the cause", () => {
+  for (const code of ["EACCES", "EPERM", "EROFS"]) {
+    const raw = Object.assign(new Error(`${code}: operation not permitted, open '/home/someone/models/x.part'`), {
+      code,
+    });
+    const mapped = guard.asWriteRefused(raw);
+    assert.strictEqual(mapped.code, "DOWNLOAD_NOT_PERMITTED", code);
+    assert.strictEqual(mapped.cause, raw, code);
+    const text = describeError(mapped);
+    assert.match(text, /permissions/, code);
+    assert.doesNotMatch(text, /someone|\.part/, code);
+  }
+  const other = new Error("Checksum mismatch for x");
+  assert.strictEqual(guard.asWriteRefused(other), other);
+});

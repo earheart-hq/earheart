@@ -5,6 +5,8 @@ const { SECRET_SECTIONS } = require("../secret-store");
 const { guardIpc } = require("../ipc-guard");
 const { enqueueCommit } = require("./commit-queue");
 const { serviceOrigin: originOf } = require("../services/service-url");
+const { userError } = require("../error-text");
+const { t } = require("../i18n");
 
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
@@ -109,13 +111,17 @@ function createModelsIpc(deps) {
   async function startDownload({ kind, modelId, owner, join } = /** @type {ModelRequest} */ ({})) {
     const key = modelKey(kind, modelId);
     if (downloads.has(key)) {
-      return join === true ? downloads.get(key).done : { ok: false, error: "Already downloading" };
+      // `running` tells the window the transfer is another one's, whatever
+      // language the text is in.
+      return join === true
+        ? downloads.get(key).done
+        : { ok: false, running: true, error: t("error.alreadyDownloading") };
     }
     const settle = (result) => {
       windows.broadcast("models:done", { kind, modelId, ...result });
       return result;
     };
-    if (busyModels.has(key)) return settle({ ok: false, error: "This model is being removed" });
+    if (busyModels.has(key)) return settle({ ok: false, error: t("error.modelBeingRemoved") });
     let installed;
     try {
       installed = engines.isInstalled(kind, modelId); // throws for a model the registry lacks
@@ -142,7 +148,7 @@ function createModelsIpc(deps) {
     const keys = [...new Set(models.map(({ kind, id }) => modelKey(kind, id)))];
     for (const key of keys) {
       if (busyModels.has(key)) {
-        throw Object.assign(new Error("This model is already being changed"), { code: "MODEL_BUSY" });
+        throw userError("MODEL_BUSY", "error.modelBusy");
       }
     }
     keys.forEach((key) => {
@@ -161,7 +167,7 @@ function createModelsIpc(deps) {
   function deleteErrorMessage(err) {
     if (!FILES_IN_USE_CODES.has(err.code)) return describeFailure(err, "could not change model files");
     logger.warn(`could not delete model files: ${err.message}`);
-    return "The model's files are in use or locked. Close anything using the model, then try again.";
+    return t("error.modelFilesLocked");
   }
 
   function staleDefinitions(existing, model) {
@@ -187,10 +193,7 @@ function createModelsIpc(deps) {
     // No usable address: let the service report it (serviceUrl), keyless.
     if (!origin) return rest;
     if (origin === originOf(saved.baseUrl)) return { ...rest, apiKey: saved.apiKey };
-    throw Object.assign(
-      new Error("The saved API key is only sent to the saved server. Enter the API key to test a different one."),
-      { code: "SAVED_KEY_ELSEWHERE" }
-    );
+    throw userError("SAVED_KEY_ELSEWHERE", "error.savedKeyElsewhere");
   }
 
   function register({ onCleanupDownloaded: completed = () => {} } = {}) {
@@ -224,7 +227,8 @@ function createModelsIpc(deps) {
     ipcMain.handle(
       "models:hf-variants",
       wrap(async (_event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
-        if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
+        if (!Object.hasOwn(hfDiscover, kind))
+          return { ok: false, error: t("error.unknownModelKind", { kind: String(kind) }) };
         const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
         return { ok: true, ...result };
       })
@@ -241,12 +245,13 @@ function createModelsIpc(deps) {
     ipcMain.handle(
       "models:add-custom",
       wrap(async (_event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
-        if (!Object.hasOwn(hfDiscover, kind)) return { ok: false, error: `Unknown model kind: ${kind}` };
+        if (!Object.hasOwn(hfDiscover, kind))
+          return { ok: false, error: t("error.unknownModelKind", { kind: String(kind) }) };
         const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
         const chosen =
           listing.variants.find((v) => v.label === variant) ||
           listing.variants.find((v) => v.label === listing.recommended);
-        if (!chosen) return { ok: false, error: "That version is no longer available" };
+        if (!chosen) return { ok: false, error: t("error.versionGone") };
         const model = hfBuild[kind](listing.repo, chosen);
         const existing = (settings.get().customModels || []).find((m) => m.id === model.id);
         const stale = staleDefinitions(existing, model);

@@ -101,12 +101,14 @@ async function ensureFreeSpace(dir, neededBytes, { statfs = fsp.statfs } = {}) {
 
 /**
  * A model download failure named by code: DOWNLOAD_UNREACHABLE (the request
- * never got an answer, or the connection was lost mid-transfer), DOWNLOAD_HTTP (`params.status`, a number) or
- * DOWNLOAD_CHECKSUM (wrong size or hash; the bytes were discarded). The
+ * never got an answer, or the connection was lost mid-transfer), DOWNLOAD_HTTP (`params.status`, a number),
+ * DOWNLOAD_CHECKSUM (wrong size or hash; the bytes were discarded),
+ * DOWNLOAD_NO_SIZE (a custom file whose size nobody states), DOWNLOAD_NAME_CLASH
+ * (two files with one name) or DOWNLOAD_NOT_PERMITTED (asWriteRefused). The
  * English `message` names the file for the log; a window gets the code's
  * translated text (error-text.js). `cause` keeps a transport error's detail.
  *
- * @param {"DOWNLOAD_UNREACHABLE"|"DOWNLOAD_HTTP"|"DOWNLOAD_CHECKSUM"} code
+ * @param {"DOWNLOAD_UNREACHABLE"|"DOWNLOAD_HTTP"|"DOWNLOAD_CHECKSUM"|"DOWNLOAD_NO_SIZE"|"DOWNLOAD_NAME_CLASH"|"DOWNLOAD_NOT_PERMITTED"} code
  * @param {string} message
  * @param {{ status?: number }} [params]
  * @param {unknown} [cause]
@@ -121,6 +123,18 @@ function asDiskFull(err) {
   return localized("error.diskFull", {}, "ENOSPC");
 }
 
+// A models folder the OS won't let Earheart write (permissions, a read-only
+// volume): the user can fix that, so it gets its own code (error-text.js
+// words it) instead of the generic text. The OS error, which quotes the
+// path, stays as the cause for the log.
+const WRITE_REFUSED_CODES = new Set(["EACCES", "EPERM", "EROFS"]);
+
+/** A raw write refusal as DOWNLOAD_NOT_PERMITTED; anything else unchanged. */
+function asWriteRefused(err) {
+  if (!WRITE_REFUSED_CODES.has(err?.code)) return err;
+  return downloadError("DOWNLOAD_NOT_PERMITTED", `Can't write the model files: ${err.message}`, {}, err);
+}
+
 module.exports = {
   DOWNLOAD_IDLE_MS,
   FREE_SPACE_MARGIN_BYTES,
@@ -129,4 +143,5 @@ module.exports = {
   ensureFreeSpace,
   downloadError,
   asDiskFull,
+  asWriteRefused,
 };

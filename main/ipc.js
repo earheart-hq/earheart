@@ -45,25 +45,12 @@ const { createModelsIpc } = require("./ipc/models");
 const { registerHistoryIpc } = require("./ipc/history");
 const { registerRuntimeIpc } = require("./ipc/runtime");
 
-// Codes of errors whose English message was written for the user at the
-// throw site (a refusal with the way out), so a window shows it as is. Any
-// other failure is worded by error-text.js: keyed text (its CODE_KEYS cover
-// the coded download and Hugging Face failures, translated), or the generic text.
-const USER_FACING_CODES = new Set([
-  "MODEL_IN_USE", // engines/index.js
-  "MODEL_UNAVAILABLE", // engines/index.js
-  "MODEL_BUSY", // ipc/models.js
-  "SAVED_KEY_ELSEWHERE", // ipc/models.js
-  "HF_REFUSED", // services/hf-models.js
-  "INVALID_SERVICE_URL", // services/service-url.js
-  "REQUEST_REFUSED", // ipc/history.js
-  "SETTINGS_REFUSED", // renderer/aliases.js, renderer/snippets.js (translated)
-]);
-
-// What a window is told about a failed request. The raw message, which can
-// quote a path, a response body or a key, goes to the log instead.
+// What a window is told about a failed request, worded by error-text.js in
+// the UI language: a refusal by its key (userError) or its code (CODE_KEYS,
+// which covers every refusal written for the user), anything else the
+// generic text. The raw message, which can quote a path, a response body or
+// a key, goes to the log instead.
 function describeFailure(err, what = "request failed") {
-  if (USER_FACING_CODES.has(err?.code) && typeof err.message === "string") return err.message;
   const text = describeError(err);
   if (text !== err?.message) logger.warn(`${what}: ${err?.message ?? err}`);
   return text;
@@ -85,7 +72,7 @@ function wrap(fn, describe = (err) => describeFailure(err)) {
 /** @returns {Promise<IpcReplyOf<"logs:open">>} */
 async function openLog() {
   const logPath = logger.getLogPath();
-  if (!logPath) return { ok: false, error: "No log file yet." };
+  if (!logPath) return { ok: false, error: i18n.t("error.noLogFile") };
   // The logger resolves the path at startup but only creates the file on the
   // first write, so a clean install that has never faulted has no file to
   // open or reveal — open the logs folder instead.

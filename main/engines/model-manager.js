@@ -393,7 +393,10 @@ async function streamAndVerify(paths, file, { res, offset, hash, onSize, onChunk
   const expected = file.bytes || responseTotal;
   try {
     if (expected === null) {
-      throw new Error(`Download failed for ${file.name}: the server did not say how large the file is`);
+      throw guard.downloadError(
+        "DOWNLOAD_NO_SIZE",
+        `Download failed for ${file.name}: the server did not say how large the file is`
+      );
     }
     if (!file.bytes) await guard.ensureFreeSpace(path.dirname(paths.part), expected - offset, { statfs });
   } catch (err) {
@@ -498,7 +501,7 @@ async function download(baseDir, model, opts = {}) {
   try {
     return await downloadModel(baseDir, model, opts);
   } catch (err) {
-    throw guard.asDiskFull(err);
+    throw guard.asWriteRefused(guard.asDiskFull(err));
   }
 }
 
@@ -510,7 +513,9 @@ async function downloadModel(baseDir, model, { onProgress, signal, idleTimeoutMs
   const names = new Set();
   for (const file of model.files) {
     const key = String(file.name).toLowerCase();
-    if (names.has(key)) throw new Error(`Two files of this model have the same name: ${file.name}`);
+    if (names.has(key)) {
+      throw guard.downloadError("DOWNLOAD_NAME_CLASH", `Two files of this model have the same name: ${file.name}`);
+    }
     names.add(key);
   }
 

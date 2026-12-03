@@ -4,10 +4,13 @@ const path = require("node:path");
 const { isPlainObject } = require("./settings");
 const { guardIpc } = require("../ipc-guard");
 const { enqueueCommit } = require("./commit-queue");
+const { userError } = require("../error-text");
 
-// A refusal written for the user: coded so the window shows it as is, where
-// any other failure gets the generic text (main/ipc.js describeFailure).
-const refused = (message) => Object.assign(new Error(message), { code: "REQUEST_REFUSED" });
+// A refusal written for the user, by its key (main/error-text.js), so the
+// window shows it translated, where any other failure gets the generic text
+// (main/ipc.js describeFailure).
+/** @param {string} key */
+const refused = (key) => userError("REQUEST_REFUSED", key);
 
 /** @param {import("../ipc-guard").IpcDeps} deps */
 function registerHistoryIpc(deps, hooks) {
@@ -42,10 +45,10 @@ function registerHistoryIpc(deps, hooks) {
   ipcMain.handle(
     "correction:open",
     wrap((_event, entry) => {
-      if (!canCorrect()) throw refused("Finish the current dictation before correcting a transcript.");
+      if (!canCorrect()) throw refused("error.finishDictationFirst");
       // Resolve against saved history by entry id, not renderer-supplied text.
       const found = history.isValidId(entry?.id) && history.list().find((item) => item.id === entry.id);
-      if (!found) throw refused("This transcript is no longer in History.");
+      if (!found) throw refused("error.transcriptGone");
       windows.openCorrection(found);
       return { ok: true };
     })
@@ -65,7 +68,7 @@ function registerHistoryIpc(deps, hooks) {
     wrap((_event, request) => {
       const { spelling, heard } =
         typeof request === "string" ? { spelling: request } : isPlainObject(request) ? request : {};
-      if (heard !== undefined && typeof heard !== "string") throw refused("Select the words to replace.");
+      if (heard !== undefined && typeof heard !== "string") throw refused("error.selectWords");
       // In turn with the forms' commits (enqueueCommit).
       return enqueueCommit(() => {
         const cfg = settings.get();
@@ -74,11 +77,12 @@ function registerHistoryIpc(deps, hooks) {
         let aliases;
         try {
           // Pure checks whose every throw is a translated refusal (a spelling too
-          // long, an alias another term owns); a failed save below is not.
+          // long, an alias another term owns), shown as thrown (error-text.js
+          // SHOWN_AS_THROWN); a failed save below is not.
           dictionary = rememberVocabulary(terms, spelling);
           aliases = heard === undefined ? normalizeAliases(savedAliases) : rememberAlias(savedAliases, heard, spelling);
         } catch (err) {
-          throw refused(err.message);
+          throw Object.assign(new Error(err.message), { code: "SETTINGS_REFUSED" });
         }
         settings.save({ ...cfg, cleanup: { ...cfg.cleanup, dictionary, aliases } });
         return { ok: true, cleanupEnabled: cfg.cleanup.enabled, alias: heard !== undefined };
@@ -89,9 +93,9 @@ function registerHistoryIpc(deps, hooks) {
   ipcMain.handle(
     "transcript:copy",
     wrap(async (event, text) => {
-      if (!canCopy()) throw refused("Wait for the current dictation to finish processing before copying a transcript.");
+      if (!canCopy()) throw refused("error.waitBeforeCopy");
       if (typeof text !== "string" || !text.trim() || text.length > 1000000) {
-        throw refused("The corrected prompt must contain text and be at most 1 million characters.");
+        throw refused("error.correctedPromptInvalid");
       }
       // Settle any pending paste restoration so it cannot undo this explicit copy.
       await deliver.deliver(deliverText(text, settings.get().output), { mode: "clipboard" });

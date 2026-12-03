@@ -15,6 +15,7 @@ const { checkCleanupOutput } = require("../util/cleanup-output");
 const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, transformError } = require("../util/transform-turn");
 const { cancelledError } = require("../util/cancelled");
 const { unsupportedSttFamily } = require("../services/hf-models");
+const { userError } = require("../error-text");
 
 // STT and cleanup each get their own worker process so they run in parallel and
 // a crash in one engine can't take down the other (see host.js). Each lazily
@@ -124,10 +125,7 @@ async function releaseModel(model) {
   const loaded = host.getLoadedModel() ?? (model.kind === "stt" ? loadedStt : null);
   if (host.busy()) {
     if (loaded && loaded !== model.id) return;
-    throw Object.assign(
-      new Error("This model is in use right now. Try again once the current dictation or test finishes."),
-      { code: "MODEL_IN_USE" }
-    );
+    throw userError("MODEL_IN_USE", "error.modelInUse");
   }
   if (loaded === model.id) await host.stop();
 }
@@ -179,17 +177,14 @@ async function ensureStt(modelId) {
       ? unsupportedSttFamily([model.id, model.label, model.source?.repo].join(" "))
       : null;
   if (family) {
-    // Coded: written for the user, so a Settings Test shows it (main/ipc.js).
-    throw Object.assign(
-      new Error(
-        `"${model.label || modelId}" is a ${family} model, which Earheart can't run. ` +
-          "Remove it in Settings → Models and add a Parakeet or Whisper model instead."
-      ),
-      { code: "MODEL_UNAVAILABLE" }
-    );
+    // Keyed: written for the user, so a Settings Test shows it (error-text.js).
+    throw userError("MODEL_UNAVAILABLE", "error.modelFamilyUnsupported", {
+      label: model.label || modelId,
+      family,
+    });
   }
   if (!manager.isInstalled(modelsDir(), model)) {
-    throw Object.assign(new Error(`STT model "${modelId}" is not downloaded yet`), { code: "MODEL_UNAVAILABLE" });
+    throw userError("MODEL_UNAVAILABLE", "error.sttModelNotDownloaded", { model: modelId });
   }
   if (loadedStt !== modelId) {
     await sharedLoad(sttLoad, modelId, async () => {
@@ -295,7 +290,7 @@ function runningEmulated() {
 function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   const model = resolve("cleanup", modelId);
   if (!manager.isInstalled(modelsDir(), model)) {
-    throw Object.assign(new Error(`Cleanup model "${modelId}" is not downloaded yet`), { code: "MODEL_UNAVAILABLE" });
+    throw userError("MODEL_UNAVAILABLE", "error.cleanupModelNotDownloaded", { model: modelId });
   }
   return {
     modelId,

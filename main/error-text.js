@@ -22,6 +22,44 @@ const KEYS = new Set([
   "error.downloadStalled",
   "error.diskSpace",
   "error.diskFull",
+  // Refusals worded for the user where they are thrown (userError below):
+  // the engines facade, the models and history IPC, service addresses and
+  // Hugging Face lookups.
+  "error.modelInUse",
+  "error.modelFamilyUnsupported",
+  "error.sttModelNotDownloaded",
+  "error.cleanupModelNotDownloaded",
+  "error.finishDictationFirst",
+  "error.transcriptGone",
+  "error.selectWords",
+  "error.waitBeforeCopy",
+  "error.correctedPromptInvalid",
+  "error.baseUrlRequired",
+  "error.baseUrlInvalid",
+  "error.baseUrlProtocol",
+  "error.unknownModelKind",
+  "error.hfPasteRepo",
+  "error.hfNotRepo",
+  "error.hfHttpsOnly",
+  "error.hfHostOnly",
+  "error.hfRepoPath",
+  "error.hfTimeout",
+  "error.hfBadReply",
+  "error.hfNoCommit",
+  "error.hfListingTooLarge",
+  "error.hfListingUnexpected",
+  "error.hfNameClash",
+  "error.hfNoGguf",
+  "error.hfNoOnnx",
+  "error.hfNoRoleOnnx",
+  "error.hfMissingRole",
+  "error.hfMissingEncoderDecoder",
+  "error.hfUnsupportedFamily",
+  "error.hfNoTokensTransducer",
+  "error.hfNoTokensWhisper",
+  "error.hfUnknownFamily",
+  "error.hfNoPrecisionTransducer",
+  "error.hfNoPrecisionWhisper",
 ]);
 
 // Our own failures by code: cleanup's, which cross the engine worker's process
@@ -53,11 +91,64 @@ const CODE_KEYS = new Map([
   ["SETTINGS_NOT_READY", { key: "error.settingsNotReady", params: [] }],
   ["SETTINGS_FILE_BLOCKED", { key: "error.settingsFileBlocked", params: [] }],
   ["SETTINGS_WRITE_FAILED", { key: "error.settingsWriteFailed", params: [] }],
+  // Model downloads the user can act on (engines/model-manager.js): a custom
+  // file whose size nobody states, two files with one name, and a models
+  // folder that can't be written (download-guard.js asWriteRefused).
+  ["DOWNLOAD_NO_SIZE", { key: "error.downloadNoSize", params: [] }],
+  ["DOWNLOAD_NAME_CLASH", { key: "error.downloadNameClash", params: [] }],
+  ["DOWNLOAD_NOT_PERMITTED", { key: "error.downloadNotPermitted", params: [] }],
+  // Refusals written for the user. Each throw site words its own case with a
+  // key (userError: `i18n` wins over the code); the code's key is the text
+  // for one that carries none.
+  ["MODEL_IN_USE", { key: "error.modelInUse", params: [] }],
+  ["MODEL_UNAVAILABLE", { key: "error.modelUnavailable", params: [] }],
+  ["MODEL_BUSY", { key: "error.modelBusy", params: [] }],
+  ["SAVED_KEY_ELSEWHERE", { key: "error.savedKeyElsewhere", params: [] }],
+  ["HF_REFUSED", { key: "error.hfRefused", params: [] }],
+  ["INVALID_SERVICE_URL", { key: "error.invalidServiceUrl", params: [] }],
+  ["REQUEST_REFUSED", { key: "error.requestRefused", params: [] }],
+  // A dictionary, alias or snippet entry the user is saving that doesn't
+  // pass (renderer/aliases.js, snippets.js, vocabulary.js): the message is
+  // already t()'s and names the entry, so it is shown as thrown.
+  ["SETTINGS_REFUSED", { key: "error.settingsRefused", params: [] }],
 ]);
+
+// Codes whose message is worded with t() at the throw site, so a window is
+// shown it as is (the code's key only stands in for an empty message).
+const SHOWN_AS_THROWN = new Set(["SETTINGS_REFUSED"]);
+
+/**
+ * A refusal worded for the user: its message in the UI language now (and in
+ * the log), and `i18n` so describeError words it again in the language it is
+ * shown in. `key` must be in KEYS.
+ * @param {string} code
+ * @param {string} key
+ * @param {Record<string, string | number>} [params]
+ */
+function userError(code, key, params = {}) {
+  // Bounded here, so the text shown is the message thrown: a refusal names
+  // file paths or what the user typed, longer than a transport error's host.
+  /** @type {Record<string, string | number>} */
+  const bounded = {};
+  for (const [name, value] of Object.entries(params)) {
+    bounded[name] =
+      typeof value === "string" && value.length > USER_PARAM_MAX ? `${value.slice(0, USER_PARAM_MAX - 1)}…` : value;
+  }
+  return Object.assign(new Error(t(key, bounded)), {
+    code,
+    i18n: { key, params: bounded, paramMax: USER_PARAM_MAX },
+  });
+}
+
+// How long a string parameter may be: an error's own (a host, a status) is
+// short; a refusal from userError may name a few file paths or a typed URL.
+const PARAM_MAX = 80;
+const USER_PARAM_MAX = 240;
 
 function codedText(err) {
   const known = typeof err?.code === "string" ? CODE_KEYS.get(err.code) : null;
   if (!known) return null;
+  if (SHOWN_AS_THROWN.has(err.code) && typeof err.message === "string" && err.message) return err.message;
   const params = {};
   for (const name of known.params) {
     const value = err.params?.[name];
@@ -70,13 +161,14 @@ function codedText(err) {
 function describeError(err) {
   const i18n = err?.i18n;
   if (i18n && KEYS.has(i18n.key)) {
+    const max = i18n.paramMax === USER_PARAM_MAX ? USER_PARAM_MAX : PARAM_MAX;
     const params = {};
     for (const [name, value] of Object.entries(i18n.params || {})) {
-      if (typeof value === "string" || typeof value === "number") params[name] = String(value).slice(0, 80);
+      if (typeof value === "string" || typeof value === "number") params[name] = String(value).slice(0, max);
     }
     return t(i18n.key, params);
   }
   return codedText(err) ?? t("error.generic");
 }
 
-module.exports = { describeError };
+module.exports = { describeError, userError, CODE_KEYS, KEYS, SHOWN_AS_THROWN };

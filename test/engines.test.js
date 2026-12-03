@@ -905,7 +905,10 @@ test("a size-less custom file from a host that announces no size is refused", as
   try {
     await withTmp(async (dir) => {
       const model = { kind: "cleanup", id: "unsized", files: [{ name: "m.gguf", url: `${base}/m.gguf` }] };
-      await assert.rejects(() => manager.download(dir, model), /did not say how large the file is/);
+      await assert.rejects(
+        () => manager.download(dir, model),
+        (err) => /did not say how large the file is/.test(err.message) && err.code === "DOWNLOAD_NO_SIZE"
+      );
       const dest = manager.filePath(dir, model, model.files[0]);
       assert.strictEqual(fs.existsSync(dest), false);
       assert.strictEqual(manager.isInstalled(dir, model), false);
@@ -967,10 +970,16 @@ test("a model whose files share a name is refused before downloading", async () 
         { name: "m.gguf", bytes: 1, url: "https://huggingface.co/o/r/resolve/x/b/m.gguf" },
       ],
     };
-    await assert.rejects(() => manager.download(dir, model), /same name/);
+    await assert.rejects(
+      () => manager.download(dir, model),
+      (err) => /same name/.test(err.message) && err.code === "DOWNLOAD_NAME_CLASH"
+    );
     // macOS and Windows filesystems are case-insensitive: still one path.
     model.files[1].name = "M.gguf";
-    await assert.rejects(() => manager.download(dir, model), /same name/);
+    await assert.rejects(
+      () => manager.download(dir, model),
+      (err) => /same name/.test(err.message) && err.code === "DOWNLOAD_NAME_CLASH"
+    );
   });
 });
 

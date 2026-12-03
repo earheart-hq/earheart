@@ -432,7 +432,7 @@ test("every download and Hugging Face error code has its text in every catalog, 
   };
   const placeholders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
   for (const [code, key] of Object.entries(keys)) {
-    for (const [tag, catalog] of Object.entries(catalogs)) {
+    for (const [tag, catalog] of Object.entries({ ...catalogs, ro: draftRo })) {
       assert.ok(typeof catalog[key] === "string" && catalog[key], `${tag} is missing ${key}`);
       assert.deepEqual(placeholders(catalog[key]), placeholders(catalogs.en[key]), `${tag}:${key}`);
     }
@@ -442,6 +442,116 @@ test("every download and Hugging Face error code has its text in every catalog, 
   // A status that isn't a number is not ours: the generic text.
   const odd = Object.assign(new Error("raw"), { code: "DOWNLOAD_HTTP", params: { status: "<b>" } });
   assert.equal(describeError(odd), catalogs.en["error.generic"]);
+});
+
+// Every code a window is told about by its key (CODE_KEYS), and every key an
+// error may carry (KEYS): each has its text in every catalog, the draft
+// included, with exactly the placeholders it is given. Nothing reaches a
+// window in English only.
+test("every error code and error key main words has its text in every catalog, with its placeholders", () => {
+  const { describeError, CODE_KEYS, KEYS, SHOWN_AS_THROWN } = require("../main/error-text");
+  const placeholders = (entry) => [...core.placeholdersOf(entry)].sort();
+  const all = { ...catalogs, ro: draftRo };
+  // The codes a window used to get main's English for, each now keyed.
+  const userFacing = [
+    "MODEL_IN_USE",
+    "MODEL_UNAVAILABLE",
+    "MODEL_BUSY",
+    "SAVED_KEY_ELSEWHERE",
+    "HF_REFUSED",
+    "INVALID_SERVICE_URL",
+    "REQUEST_REFUSED",
+    "SETTINGS_REFUSED",
+    // Download failures the user can act on.
+    "DOWNLOAD_NO_SIZE",
+    "DOWNLOAD_NAME_CLASH",
+    "DOWNLOAD_NOT_PERMITTED",
+  ];
+  for (const code of userFacing) assert.ok(CODE_KEYS.has(code), `${code} has a key in CODE_KEYS`);
+  for (const [code, { key, params }] of CODE_KEYS) {
+    for (const [tag, catalog] of Object.entries(all)) {
+      assert.ok(core.validEntry(catalog[key]), `${tag} is missing ${key} (${code})`);
+      assert.deepEqual(placeholders(catalog[key]), [...params].sort(), `${tag}:${key} takes ${params}`);
+    }
+    if (params.length || SHOWN_AS_THROWN.has(code)) continue;
+    // The code's own text, never the English message it was thrown with.
+    const text = describeError(Object.assign(new Error("raw English at /home/someone"), { code }));
+    assert.equal(text, catalogs.en[key], code);
+  }
+  for (const key of KEYS) {
+    for (const [tag, catalog] of Object.entries(all)) {
+      assert.ok(core.validEntry(catalog[key]), `${tag} is missing ${key}`);
+      assert.deepEqual(placeholders(catalog[key]), placeholders(catalogs.en[key]), `${tag}:${key}`);
+    }
+  }
+  // Shown as thrown only where the throw site words it with t() already.
+  assert.deepEqual([...SHOWN_AS_THROWN], ["SETTINGS_REFUSED"]);
+  const worded = Object.assign(new Error("Already in the list."), { code: "SETTINGS_REFUSED" });
+  assert.equal(describeError(worded), "Already in the list.");
+  // A keyed refusal is worded from its key, in the language it is shown in.
+  const keyed = Object.assign(new Error("English"), {
+    code: "HF_REFUSED",
+    i18n: { key: "error.hfNotRepo", params: { input: "x y" } },
+  });
+  assert.equal(describeError(keyed), core.createTranslator({ locale: "en" }).t("error.hfNotRepo", { input: "x y" }));
+});
+
+test("a refusal naming long file paths or a long address is shown whole, as thrown", () => {
+  const { describeError, userError } = require("../main/error-text");
+  const files =
+    "sherpa-onnx-whisper-large-v3/onnx/encoder_model.onnx, " +
+    "sherpa-onnx-whisper-large-v3/onnx/decoder_model.onnx, " +
+    "sherpa-onnx-whisper-large-v3/onnx/decoder_model_merged.onnx, …";
+  for (const err of [
+    userError("HF_REFUSED", "error.hfUnknownFamily", { files }),
+    userError("HF_REFUSED", "error.hfNoRoleOnnx", { count: 5, files }),
+    userError("INVALID_SERVICE_URL", "error.baseUrlInvalid", { url: `http://${"a".repeat(120)}.example:99999/v1` }),
+  ]) {
+    assert.ok(err.message.length > 160, err.i18n.key);
+    assert.equal(describeError(err), err.message, err.i18n.key);
+  }
+  // Still bounded: a parameter never brings a whole body along.
+  const huge = userError("HF_REFUSED", "error.hfNotRepo", { input: "x".repeat(5000) });
+  assert.ok(describeError(huge).length < 600);
+});
+
+test("main's refusals carry their key, and keep their English wording for the log", async () => {
+  const { parseRepoInput } = require("../main/services/hf-models");
+  const { serviceUrl } = require("../main/services/service-url");
+  const en = core.createTranslator({ locale: "en" });
+  const keyOf = (fn) => {
+    try {
+      fn();
+    } catch (err) {
+      return { code: err.code, key: err.i18n?.key, message: err.message };
+    }
+    return null;
+  };
+  assert.deepEqual(
+    keyOf(() => parseRepoInput("")),
+    {
+      code: "HF_REFUSED",
+      key: "error.hfPasteRepo",
+      message: "Paste a Hugging Face URL or owner/model",
+    }
+  );
+  assert.deepEqual(
+    keyOf(() => parseRepoInput("ftp://huggingface.co/a/b")),
+    {
+      code: "HF_REFUSED",
+      key: "error.hfHttpsOnly",
+      message: "URL must start with https://",
+    }
+  );
+  assert.deepEqual(
+    keyOf(() => serviceUrl("", "/models")),
+    {
+      code: "INVALID_SERVICE_URL",
+      key: "error.baseUrlRequired",
+      message: en.t("error.baseUrlRequired"),
+    }
+  );
+  assert.equal(en.t("error.baseUrlRequired"), "Base URL is required");
 });
 
 test("every settings save error code has its text in every catalog, the draft included, without placeholders", () => {
