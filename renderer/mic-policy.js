@@ -14,6 +14,16 @@
 // system default when none is saved. "auto" ranks the present devices. The
 // saved device id is never touched here: resolution only returns a choice.
 
+/**
+ * One input as Chromium lists it (MediaDeviceInfo, or a plain object in tests).
+ * @typedef {{ deviceId: string, label: string, groupId?: string, kind?: string }} MicDevice
+ */
+/**
+ * A real device with its class from the main-process probe (null: unknown).
+ * @typedef {{ deviceId: string, label: string, groupId?: string, bluetooth: boolean | null, virtual: boolean | null }} ClassifiedMic
+ */
+/** @typedef {{ includeBluetooth: boolean, includeVirtual: boolean }} MicPrefs */
+
 // Chromium's aliases for "whatever the OS routes to". They are not devices.
 const PSEUDO_DEVICE_IDS = ["default", "communications"];
 
@@ -22,13 +32,15 @@ function micPolicyI18n() {
   return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
 }
 
+/** @param {MicDevice | null | undefined} device */
 function isPseudoDevice(device) {
-  return PSEUDO_DEVICE_IDS.includes(device?.deviceId);
+  return /** @type {(string | undefined)[]} */ (PSEUDO_DEVICE_IDS).includes(device?.deviceId);
 }
 
 // Case-fold, trim, collapse whitespace, and strip what Chromium adds around a
 // device's own name: the "Default - " / "Communications - " prefix of the
 // alias entries and a trailing "(vid:pid)" on Linux/Windows USB labels.
+/** @param {string | null | undefined} label */
 function normalizeLabel(label) {
   return String(label ?? "")
     .toLowerCase()
@@ -39,7 +51,13 @@ function normalizeLabel(label) {
     .trim();
 }
 
+/**
+ * @template T, K
+ * @param {T[]} items
+ * @param {(item: T) => K} key
+ */
 function countBy(items, key) {
+  /** @type {Map<K, number>} */
   const counts = new Map();
   for (const item of items) counts.set(key(item), (counts.get(key(item)) || 0) + 1);
   return counts;
@@ -47,6 +65,11 @@ function countBy(items, key) {
 
 // Attach { bluetooth, virtual } (true | false | null) to each real device.
 // Pseudo-devices are dropped: they are never ranked as their own device.
+/**
+ * @param {MicDevice[] | null | undefined} devices
+ * @param {IpcMicRecord[] | null | undefined} records
+ * @returns {ClassifiedMic[]}
+ */
 function classifyDevices(devices, records) {
   const real = (devices || []).filter((d) => d && (!d.kind || d.kind === "audioinput") && !isPseudoDevice(d));
   const labelCounts = countBy(real, (d) => normalizeLabel(d.label));
@@ -54,11 +77,12 @@ function classifyDevices(devices, records) {
   const recordCounts = countBy(recordList, (r) => normalizeLabel(r.name));
   return real.map((device) => {
     const name = normalizeLabel(device.label);
+    /** @type {IpcMicRecord | null | undefined} */
     let record = null;
     if (name && labelCounts.get(name) === 1 && recordCounts.get(name) === 1) {
       record = recordList.find((r) => normalizeLabel(r.name) === name);
     }
-    const flag = (value) => (value === true || value === false ? value : null);
+    const flag = (/** @type {boolean | null} */ value) => (value === true || value === false ? value : null);
     return {
       deviceId: device.deviceId,
       label: device.label,
@@ -72,6 +96,11 @@ function classifyDevices(devices, records) {
 // The real device behind Chromium's "default" entry, or null when it cannot be
 // told apart (no alias, no unique match). groupId is the reliable link; the
 // label (minus "Default - ") is the fallback and must be unique.
+/**
+ * @param {MicDevice[] | null | undefined} devices
+ * @param {ClassifiedMic[]} classified
+ * @returns {ClassifiedMic | null}
+ */
 function osDefaultDevice(devices, classified) {
   const alias = (devices || []).find((d) => d?.deviceId === "default");
   if (!alias) return null;
@@ -86,17 +115,22 @@ function osDefaultDevice(devices, classified) {
   return byLabel.length === 1 ? byLabel[0] : null;
 }
 
+/**
+ * @param {ClassifiedMic} device
+ * @param {MicPrefs} prefs
+ */
 function excludedByPreference(device, prefs) {
   if (device.bluetooth === true && !prefs.includeBluetooth) return "bluetooth";
   if (device.virtual === true && !prefs.includeVirtual) return "virtual";
   return null;
 }
 
+/** @param {ClassifiedMic} device */
 function known(device) {
   return device.bluetooth === false && device.virtual === false;
 }
 
-const fallbackChoice = (saved) => (saved ? saved : "");
+const fallbackChoice = (/** @type {string} */ saved) => (saved ? saved : "");
 
 // resolveMicrophone: what to open for a take.
 //   { mode, savedId, includeBluetooth, includeVirtual, devices, records }
@@ -108,6 +142,9 @@ const fallbackChoice = (saved) => (saved ? saved : "");
 //   label     the chosen device's name when known (for the Settings preview)
 //   notice    non-empty only when auto could not honour the preferences, so the
 //             overlay can show the fallback instead of doing it silently
+/**
+ * @param {{ mode?: string, savedId?: string, includeBluetooth?: boolean, includeVirtual?: boolean, devices?: MicDevice[], records?: IpcMicRecord[] | null }} [input]
+ */
 function resolveMicrophone(input = {}) {
   const savedId = typeof input.savedId === "string" ? input.savedId : "";
   if (input.mode !== "auto") {

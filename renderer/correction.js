@@ -4,12 +4,17 @@
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const transcript = $("transcript");
 const spelling = $("spelling");
+/** @typedef {{ start: number, end: number, text: string }} CorrectionSelection */
+/** @typedef {{ before: string, after: string, start: number, end: number }} Replacement */
+/** @type {CorrectionSelection | null} */
 let selection = null;
 let busy = false;
 let ready = false;
 let original = "";
+/** @type {boolean | null} */
 let lastDirty = null;
 let composing = false;
+/** @type {Replacement[]} */
 const replacements = [];
 
 function pendingSpelling() {
@@ -21,6 +26,7 @@ function pendingSpelling() {
   );
 }
 
+/** @param {KeyboardEvent} event */
 function compositionEvent(event) {
   return composing || event.isComposing || event.keyCode === 229;
 }
@@ -33,9 +39,10 @@ document.addEventListener("compositionend", () => {
 
 function updateActions() {
   const selected = selection && selection.text === transcript.value && selection.end > selection.start;
+  // `selected` implies `selection` is set; tsc can't follow that alias on a `let`.
   $("selection-hint").textContent = selected
     ? i18n.t("correction.selectedHint", {
-        text: `${selection.text.slice(selection.start, selection.end).slice(0, 120)}${selection.end - selection.start > 120 ? "…" : ""}`,
+        text: `${/** @type {CorrectionSelection} */ (selection).text.slice(/** @type {CorrectionSelection} */ (selection).start, /** @type {CorrectionSelection} */ (selection).end).slice(0, 120)}${/** @type {CorrectionSelection} */ (selection).end - /** @type {CorrectionSelection} */ (selection).start > 120 ? "…" : ""}`,
       })
     : i18n.t("correction.selectionHint");
   $("replace").disabled = busy || !selected || !spelling.value.trim();
@@ -87,9 +94,11 @@ transcript.addEventListener("input", () => {
 });
 spelling.addEventListener("input", updateActions);
 
+/** @param {boolean} remember */
 async function replace(remember) {
   if ($("replace").disabled) return;
-  const chosen = { ...selection };
+  // Replace is disabled (checked above) unless a selection is held.
+  const chosen = { .../** @type {CorrectionSelection} */ (selection) };
   const replacement = spelling.value.trim();
   busy = true;
   updateActions();
@@ -132,7 +141,8 @@ $("replace").addEventListener("click", () => replace(false));
 $("remember").addEventListener("click", () => replace(true));
 $("undo").addEventListener("click", () => {
   if ($("undo").disabled) return;
-  const previous = replacements.pop();
+  // Undo is disabled (checked above) while the list is empty.
+  const previous = /** @type {Replacement} */ (replacements.pop());
   if (transcript.value !== previous.after) {
     replacements.length = 0;
     updateActions();
@@ -208,7 +218,9 @@ earheart.on("correction:notice", (notice) => {
 });
 // The dictionary note and the selection hint follow a language change; a
 // status line already shown keeps its language until the next one.
+/** @type {(() => string) | null} */
 let noteText = null;
+/** @param {() => string} text */
 function showNote(text) {
   noteText = text;
   $("dictionary-note").textContent = text();

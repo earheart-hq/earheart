@@ -169,6 +169,7 @@ const PACK_IDS = VOCAB_PACKS.map((pack) => pack.id);
 
 // The enabled ids that name a pack that exists, once each, in pack order. An
 // id a later version dropped (or a hand edit invented) is ignored, never an error.
+/** @param {unknown} ids */
 function enabledPacks(ids) {
   const wanted = new Set(Array.isArray(ids) ? ids : []);
   return VOCAB_PACKS.filter((pack) => wanted.has(pack.id));
@@ -176,8 +177,14 @@ function enabledPacks(ids) {
 
 // Terms of the enabled packs: each pack's first PACK_TERMS_MAX terms, once each
 // across packs.
+/**
+ * @param {unknown} ids
+ * @returns {string[]}
+ */
 function packTerms(ids) {
+  /** @type {string[]} */
   const out = [];
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const pack of enabledPacks(ids)) {
     for (const term of pack.terms.slice(0, PACK_TERMS_MAX)) {
@@ -193,6 +200,11 @@ function packTerms(ids) {
 // The user's terms (never trimmed: they chose them) followed by pack terms that
 // are new, only while the whole list stays within PROMPT_TERMS_MAX. A prompt
 // that is already over the cap from the user's own list gets no pack terms.
+/**
+ * @param {string[]} userTerms
+ * @param {unknown} ids
+ * @returns {string[]}
+ */
 function mergePromptTerms(userTerms, ids) {
   // Case-insensitive: the user's "cursor" beats the pack's "Cursor".
   const seen = new Set(userTerms.map((term) => term.toLowerCase()));
@@ -208,6 +220,7 @@ function mergePromptTerms(userTerms, ids) {
 }
 
 // Normalise a stored cleanup.vocabPacks: known ids only, once each.
+/** @param {unknown} ids */
 function normalizePackIds(ids) {
   return enabledPacks(ids).map((pack) => pack.id);
 }

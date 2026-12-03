@@ -77,6 +77,11 @@ const SPEECH_MIN_SEC = 0.6;
 const FLOOR_QUIET_WINDOWS = 3;
 
 // Root mean square of samples in [from, to).
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} from
+ * @param {number} to
+ */
 function rms(samples, from, to) {
   let sum = 0;
   for (let i = from; i < to; i++) sum += samples[i] * samples[i];
@@ -86,6 +91,11 @@ function rms(samples, from, to) {
 // RMS per fixed-size window, in order. A chunk too short to hold one full
 // window is measured whole rather than skipped: reporting "no speech" because
 // there was no room to look is the one answer that loses words.
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {number[]}
+ */
 function windowRmsSeries(samples, sampleRate) {
   const size = Math.max(1, Math.floor(SPEECH_WINDOW_SEC * sampleRate));
   const out = [];
@@ -106,11 +116,17 @@ function windowRmsSeries(samples, sampleRate) {
 // scales the evidence demanded with the LENGTH of the chunk, so the 20 s chunks
 // the hard cap produces — the ones most likely to reach this probe — were the
 // ones asked for the most pauses, which is backwards.
+/** @param {number[]} rmsSeries */
 function noiseFloor(rmsSeries) {
   const sorted = [...rmsSeries].sort((a, b) => a - b);
   return sorted[Math.min(FLOOR_QUIET_WINDOWS - 1, sorted.length - 1)];
 }
 
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
 function containsSpeech(samples, sampleRate) {
   const series = windowRmsSeries(samples, sampleRate);
   if (!series.length) return false;
@@ -158,6 +174,11 @@ const STEADY_MIN_LOUD = 3;
 // hisses steadily still reads as one steady sound.
 const DEAD_AIR_RMS = 0.0001;
 
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
 function steadyBackground(samples, sampleRate) {
   const size = Math.max(1, Math.floor(STEADY_WINDOW_SEC * sampleRate));
   const series = [];
@@ -178,6 +199,12 @@ function steadyBackground(samples, sampleRate) {
 // scan over the growing live buffer on every interval for an answer nobody
 // reads. Kept here rather than inline at the send site so the "committed only"
 // rule is testable.
+/**
+ * @param {boolean} final
+ * @param {ArrayLike<number>} samples
+ * @param {number} sampleRate
+ * @returns {boolean}
+ */
 function chunkSpeechVerdict(final, samples, sampleRate) {
   return final ? containsSpeech(samples, sampleRate) : false;
 }

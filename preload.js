@@ -161,12 +161,18 @@ const ROLES = {
 
 const NO_CHANNELS = { LISTEN: [], SEND: [], INVOKE: [] };
 
+/** @typedef {keyof typeof ROLES} Role */
+
+/**
+ * @param {string[]} argv
+ * @returns {Role | null}
+ */
 function roleFromArgv(argv) {
   const PREFIX = "--earheart-role=";
   const given = argv.filter((arg) => typeof arg === "string" && arg.startsWith(PREFIX));
   if (given.length !== 1) return null;
   const role = given[0].slice(PREFIX.length);
-  return Object.hasOwn(ROLES, role) ? role : null;
+  return Object.hasOwn(ROLES, role) ? /** @type {Role} */ (role) : null;
 }
 
 const role = roleFromArgv(process.argv);
@@ -175,6 +181,10 @@ const LISTEN = new Set(allowed.LISTEN);
 const SEND = new Set(allowed.SEND);
 const INVOKE = new Set(allowed.INVOKE);
 
+/**
+ * @param {Set<string>} set
+ * @param {string} channel
+ */
 function check(set, channel) {
   if (!set.has(channel)) {
     throw new Error(`Unknown channel: ${channel} (not allowed in the ${role ?? "unknown"} window)`);
@@ -186,16 +196,29 @@ contextBridge.exposeInMainWorld("earheart", {
   // platform's own places — the tray, or on macOS the menu bar. Not a secret,
   // and read here because the page itself never sees `process`.
   platform: process.platform,
+  /**
+   * @param {string} channel
+   * @param {(payload: unknown) => void} callback
+   */
   on(channel, callback) {
     check(LISTEN, channel);
+    /** @param {Electron.IpcRendererEvent} _event @param {unknown} payload */
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
+  /**
+   * @param {string} channel
+   * @param {unknown} payload
+   */
   send(channel, payload) {
     check(SEND, channel);
     ipcRenderer.send(channel, payload);
   },
+  /**
+   * @param {string} channel
+   * @param {unknown} payload
+   */
   invoke(channel, payload) {
     check(INVOKE, channel);
     return ipcRenderer.invoke(channel, payload);

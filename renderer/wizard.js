@@ -34,7 +34,31 @@ export let baseline = /** @type {any} */ (null);
 let defaults = /** @type {any} */ (null);
 let platform = "linux";
 let micLoaded = false;
+/** @typedef {{ stt: IpcModelStatus[], cleanup: IpcModelStatus[] }} ModelStatusReply */
+/** @typedef {"idle" | "downloading" | "ready" | "failed" | "skipped"} TransferPhase */
+/**
+ * One model download as the wizard tracks it (outlives its visible row).
+ * @typedef {{
+ *   kind: string,
+ *   modelId: string,
+ *   phase: TransferPhase,
+ *   received: number,
+ *   total: number | null | undefined,
+ *   generation: number,
+ *   owned: boolean,
+ *   burden: boolean,
+ *   promise: Promise<void> | null,
+ *   starting?: boolean,
+ *   cancelled?: boolean,
+ *   error?: string,
+ * }} Transfer
+ */
+/** @typedef {{ term: string, heard: string[] }} AliasRow */
+/** @typedef {{ id: string, triggers: string[], content: string }} SnippetRow */
+
+/** @type {ModelStatusReply | null} */
 export let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
+/** @type {IpcSettingsSnapshot["cleanupStyles"]} */
 let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
 let finishing = false; // Finish setup's save is in flight
 
@@ -50,6 +74,7 @@ steps.forEach(() => {
   dots.appendChild(dot);
 });
 
+/** @param {number} index */
 function showStep(index) {
   stepIndex = Math.max(0, Math.min(steps.length - 1, index));
   steps.forEach((step, i) => {
@@ -107,6 +132,7 @@ $("skip").addEventListener("click", skipSetup);
 // wizard open: say why next to the buttons and let the user carry on or retry.
 // The downloads Skip cancelled show as cancelled, with Retry: their outcome
 // was ignored while leaving, so they would otherwise stay "downloading".
+/** @type {HTMLSpanElement | null} */
 let skipFailure = null;
 async function skipSetup() {
   leaving = true;
@@ -125,7 +151,7 @@ async function skipSetup() {
       skipFailure = document.createElement("span");
       skipFailure.className = "status err";
       skipFailure.setAttribute("role", "alert");
-      $("next").parentElement.prepend(skipFailure);
+      /** @type {HTMLElement} */ ($("next").parentElement).prepend(skipFailure);
     }
     skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
   }
@@ -180,7 +206,7 @@ $("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
 function populateCleanupModels() {
   const select = $("cleanup-builtin-model");
   select.replaceChildren();
-  for (const m of modelStatus.cleanup) {
+  for (const m of /** @type {ModelStatusReply} */ (modelStatus).cleanup) {
     const option = document.createElement("option");
     option.value = m.id;
     option.textContent = m.label;
@@ -192,7 +218,7 @@ function populateCleanupModels() {
 
 function syncCleanupNote() {
   const id = $("cleanup-builtin-model").value;
-  const m = modelStatus.cleanup.find((x) => x.id === id);
+  const m = /** @type {ModelStatusReply} */ (modelStatus).cleanup.find((x) => x.id === id);
   $("cleanup-builtin-note").textContent = m
     ? m.installed
       ? i18n.t("wizard.modelNoteDownloaded", { note: m.note })
@@ -271,13 +297,14 @@ function duckLevel() {
 export function renderSummary() {
   const next = collect();
   const mic = $("mic-device");
-  const speech = modelStatus.stt.find((m) => m.id === next.stt.builtin.model);
+  const speech = /** @type {ModelStatusReply} */ (modelStatus).stt.find((m) => m.id === next.stt.builtin.model);
   const outputLabel =
-    {
+    /** @type {Record<string, string>} */ ({
       clipboard: i18n.t("wizard.summaryClipboardOnly"),
       "paste-copy": i18n.t("tray.output.pasteCopy"),
-    }[next.output.mode] || i18n.t("tray.output.paste");
+    })[next.output.mode] || i18n.t("tray.output.paste");
   // [label, value, accelerator?]
+  /** @type {[string, string, boolean?][]} */
   const rows = [
     [i18n.t("wizard.summaryHotkey"), next.hotkey, true],
     [i18n.t("wizard.microphone"), mic.selectedOptions[0]?.textContent || i18n.t("wizard.systemDefault")],
@@ -295,7 +322,7 @@ export function renderSummary() {
   if (!next.cleanup.enabled) {
     rows.push([i18n.t("settings.cleanup"), i18n.t("wizard.summaryOff")]);
   } else {
-    const m = modelStatus.cleanup.find((x) => x.id === next.cleanup.builtin.model);
+    const m = /** @type {ModelStatusReply} */ (modelStatus).cleanup.find((x) => x.id === next.cleanup.builtin.model);
     const style = cleanupStyles.find((s) => s.id === next.cleanup.style);
     const model = m ? m.label : "";
     rows.push([
@@ -327,9 +354,12 @@ document.querySelectorAll('input[name="output-mode"]').forEach((radio) => {
 });
 
 /* ---------- download records outlive their visible rows ---------- */
+/** @type {Map<string, Transfer>} */
 const transfers = new Map();
+/** @type {Map<string, { status: HTMLSpanElement, fill: HTMLDivElement, retry: HTMLButtonElement }>} */
 const dlRows = new Map();
 const downloadOwner = crypto.randomUUID();
+/** @type {string | null} */
 let cleanupConsent = null;
 let later = false;
 let leaving = false;
@@ -342,9 +372,18 @@ function neededModels(cfg = collect()) {
       : []),
   ];
 }
+/**
+ * @param {string} kind
+ * @param {string} modelId
+ */
 export function infoFor(kind, modelId) {
-  return modelStatus?.[kind]?.find((m) => m.id === modelId);
+  return modelStatus?.[/** @type {keyof ModelStatusReply} */ (kind)]?.find((m) => m.id === modelId);
 }
+/**
+ * @param {string} kind
+ * @param {string} modelId
+ * @returns {Transfer}
+ */
 export function transfer(kind, modelId) {
   const key = `${kind}:${modelId}`;
   if (!transfers.has(key)) {
@@ -361,7 +400,7 @@ export function transfer(kind, modelId) {
       promise: null,
     });
   }
-  return transfers.get(key);
+  return /** @type {Transfer} */ (transfers.get(key));
 }
 function speechReady() {
   return collect().stt.engine !== "builtin" || transfer("stt", collect().stt.builtin.model).phase === "ready";
@@ -377,8 +416,10 @@ function updateDownloadCopy() {
   if (!current || !modelStatus) return;
   const cfg = collect();
   const speech = transfer("stt", cfg.stt.builtin.model);
-  const size = (t) =>
-    Number.isFinite(t.total) ? ModelProgress.bytes(Math.max(0, t.total - t.received)) : i18n.t("wizard.sizeUnknown");
+  const size = (/** @type {Transfer} */ t) =>
+    Number.isFinite(t.total)
+      ? ModelProgress.bytes(Math.max(0, /** @type {number} */ (t.total) - t.received))
+      : i18n.t("wizard.sizeUnknown");
   $("speech-download-hint").textContent =
     speech.phase === "ready"
       ? i18n.t("wizard.speechAlreadyDownloaded")
@@ -440,11 +481,11 @@ function updateDownloadCopy() {
     : known
       ? i18n.t("wizard.downloadTotal", {
           received: ModelProgress.bytes(received),
-          total: ModelProgress.bytes(burden.reduce((n, t) => n + t.total, 0)),
+          total: ModelProgress.bytes(burden.reduce((n, t) => n + /** @type {number} */ (t.total), 0)),
         })
       : i18n.t("wizard.downloadTotalUnknown", { received: ModelProgress.bytes(received) });
   for (const [key, row] of dlRows) {
-    const t = transfers.get(key);
+    const t = /** @type {Transfer} */ (transfers.get(key));
     const skipped = t.kind === "stt" ? i18n.t("wizard.skippedSpeech") : i18n.t("wizard.skippedCleanup");
     row.status.textContent =
       t.phase === "ready"
@@ -464,15 +505,24 @@ function updateDownloadCopy() {
   }
 }
 // A failed transfer's line: main's own error, or ours, formatted when shown.
+/** @param {Transfer} t */
 function transferError(t) {
   return t.cancelled ? i18n.t("wizard.downloadCancelled") : t.error || i18n.t("wizard.downloadFailed");
 }
+/**
+ * @param {Transfer} t
+ * @param {string} message
+ */
 function announceDownload(t, message) {
   $("dl-announce").textContent = i18n.t("wizard.downloadAnnounce", {
     model: infoFor(t.kind, t.modelId)?.label || t.modelId,
     message,
   });
 }
+/**
+ * @param {Transfer} t
+ * @param {IpcDownloadResult} result
+ */
 function settleDownload(t, result) {
   if (t.phase === "skipped" || leaving || t.phase === "ready") return;
   if (result.running) {
@@ -491,6 +541,10 @@ function settleDownload(t, result) {
   updateDownloadCopy();
   maybeStartCleanup();
 }
+/**
+ * @param {Transfer} t
+ * @param {boolean} [retry]
+ */
 async function startDownload(t, retry = false) {
   if (leaving || t.starting || (!retry && ["ready", "downloading", "failed", "skipped"].includes(t.phase))) return;
   const generation = ++t.generation;
@@ -520,6 +574,7 @@ function maybeStartCleanup() {
     startDownload(t, t.phase === "skipped");
   }
 }
+/** @param {Transfer} t */
 function cancelOwned(t) {
   t.generation++;
   if (t.owned && t.phase === "downloading")
@@ -537,6 +592,7 @@ function reconcileCleanup() {
   if (!cfg.cleanup.enabled || cleanupConsent !== cfg.cleanup.builtin.model) cleanupConsent = null;
   updateDownloadCopy();
 }
+/** @param {Transfer} t */
 function buildRow(t) {
   const wrap = document.createElement("div");
   wrap.className = "dl-item";
@@ -603,6 +659,9 @@ $("download-later").addEventListener("click", () => {
 // Main saved the settings while the wizard is open (e.g. the tray's output
 // radios): take the values only main writes and show a changed output mode,
 // without touching anything else the user has chosen.
+/**
+ * @param {{ previous: IpcFormSync, current: IpcFormSync & { aliases?: AliasRow[], snippets?: SnippetRow[] } }} change
+ */
 function applySettingsChange({ previous, current: saved }) {
   if (Array.isArray(saved.dictionary)) {
     current.cleanup.dictionary = [...saved.dictionary];
@@ -670,9 +729,15 @@ async function finish() {
   const status = $("finish-status");
   status.textContent = i18n.t("rt.saving");
   status.className = "status";
+  /** @type {(IpcCommitResponse & Partial<IpcFailure>) | undefined} */
   let result;
   try {
-    result = await earheart.invoke("wizard:complete", { settings: collect(), baseline });
+    // The reply is a save's response or main's { ok: false, error } refusal.
+    // Typed as the response: nothing past the `settings` check below reads a
+    // refusal's (absent) fields.
+    result = /** @type {IpcCommitResponse & Partial<IpcFailure>} */ (
+      await earheart.invoke("wizard:complete", { settings: collect(), baseline })
+    );
     // A refused or failed save ({ ok: false, error }, worded by main) saved
     // nothing: keep the wizard as it is and say why.
     if (!result?.settings) throw i18n.refusal(result?.error || i18n.t("rt.noReply"));
@@ -703,9 +768,10 @@ async function finish() {
 // refusal) must not leave a wizard that looks usable but does nothing: the
 // steps go inert, Back/Next are disabled, and the footer says why with a
 // Retry. Skip still works: main saves the defaults itself.
+/** @param {unknown} err */
 function showLoadFailure(err) {
   console.error("Setup failed to load:", err);
-  document.querySelector("main").inert = true;
+  /** @type {HTMLElement} */ (document.querySelector("main")).inert = true;
   $("back").disabled = true;
   $("next").disabled = true;
   const message = document.createElement("span");
@@ -719,12 +785,12 @@ function showLoadFailure(err) {
   retry.addEventListener("click", () => {
     message.remove();
     retry.remove();
-    document.querySelector("main").inert = false;
+    /** @type {HTMLElement} */ (document.querySelector("main")).inert = false;
     $("back").disabled = false;
     $("next").disabled = false;
     bootWizard();
   });
-  $("next").parentElement.prepend(message, retry);
+  /** @type {HTMLElement} */ ($("next").parentElement).prepend(message, retry);
 }
 
 async function bootWizard() {

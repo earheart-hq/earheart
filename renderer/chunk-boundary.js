@@ -31,10 +31,20 @@
 // tones, steady noise) must still tie so the later one wins.
 const TIE_TOLERANCE = 1e-9;
 
+/**
+ * @param {number} sum
+ * @param {number} bestSum
+ */
 function quieterOrEqual(sum, bestSum) {
   return sum <= bestSum + bestSum * TIE_TOLERANCE;
 }
 
+/**
+ * @param {ArrayLike<number>} samples
+ * @param {number} windowSamples
+ * @param {number} hopSamples
+ * @returns {number}
+ */
 function quietestOffset(samples, windowSamples, hopSamples) {
   if (!(windowSamples > 0) || !(hopSamples > 0)) return samples.length;
   if (samples.length < windowSamples) return samples.length;
