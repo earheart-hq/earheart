@@ -69,3 +69,82 @@ for (const platform of ["linux", "win32"]) {
     assert.deepStrictEqual(calls, []);
   });
 }
+
+// scripts/check-fuses.js reads the fuses back from a packaged binary
+// (release.yml runs it on each OS after packaging). Its expectations come
+// from the same config the build uses.
+const checkFuses = require("../scripts/check-fuses");
+
+test("check-fuses expects electron-builder.yml's fuses, and RunAsNode off on macOS only", () => {
+  const shared = {
+    EnableCookieEncryption: "Enabled",
+    EnableNodeOptionsEnvironmentVariable: "Disabled",
+    EnableNodeCliInspectArguments: "Disabled",
+    EnableEmbeddedAsarIntegrityValidation: "Enabled",
+    OnlyLoadAppFromAsar: "Enabled",
+    LoadBrowserProcessSpecificV8Snapshot: "Disabled",
+    GrantFileProtocolExtraPrivileges: "Enabled",
+  };
+  assert.deepStrictEqual(checkFuses.expectedFuses(yml, "darwin"), { ...shared, RunAsNode: "Disabled" });
+  for (const platform of ["linux", "win32"]) {
+    assert.deepStrictEqual(checkFuses.expectedFuses(yml, platform), { ...shared, RunAsNode: "Enabled" });
+  }
+  assert.throws(() => checkFuses.expectedFuses("appId: x\n", "linux"), /no electronFuses/);
+});
+
+test("check-fuses reads electron-fuses' report and names every fuse that differs", () => {
+  // The reader's output (@electron/fuses 1.8, colours on), as on a packaged
+  // Linux build with RunAsNode left on and an inspect switch wrongly open.
+  const report = [
+    "Analyzing app: \x1b[36mearheart\x1b[39m",
+    "Fuse Version: \x1b[36mv1\x1b[39m",
+    "  \x1b[33mRunAsNode\x1b[39m is \x1b[32mEnabled\x1b[39m",
+    "  EnableCookieEncryption is Enabled",
+    "  EnableNodeCliInspectArguments is Enabled",
+    "  OnlyLoadAppFromAsar is Inherited",
+    "  undefined is Enabled",
+    "",
+  ].join("\n");
+  const actual = checkFuses.parseFuseRead(report);
+  assert.deepStrictEqual(actual, {
+    RunAsNode: "Enabled",
+    EnableCookieEncryption: "Enabled",
+    EnableNodeCliInspectArguments: "Enabled",
+    OnlyLoadAppFromAsar: "Inherited",
+  });
+  assert.deepStrictEqual(
+    checkFuses.fuseMismatches(
+      {
+        RunAsNode: "Disabled",
+        EnableCookieEncryption: "Enabled",
+        EnableNodeCliInspectArguments: "Disabled",
+        OnlyLoadAppFromAsar: "Enabled",
+        GrantFileProtocolExtraPrivileges: "Enabled",
+      },
+      actual
+    ),
+    [
+      "RunAsNode: expected Disabled, found Enabled",
+      "EnableNodeCliInspectArguments: expected Disabled, found Enabled",
+      "OnlyLoadAppFromAsar: expected Enabled, found Inherited",
+      "GrantFileProtocolExtraPrivileges: expected Enabled, found nothing (not in the report)",
+    ]
+  );
+});
+
+test("check-fuses finds the packaged app electron-builder writes for each OS", () => {
+  const dist = path.join("x", "dist");
+  assert.strictEqual(checkFuses.defaultApp("linux", dist), path.join(dist, "linux-unpacked", "earheart"));
+  assert.strictEqual(checkFuses.defaultApp("win32", dist), path.join(dist, "win-unpacked", "Earheart.exe"));
+  assert.strictEqual(checkFuses.defaultApp("darwin", dist), path.join(dist, "mac-arm64", "Earheart.app"));
+});
+
+test("release.yml reads the fuses back from every platform's packaged app", () => {
+  const release = fs.readFileSync(path.join(__dirname, "..", ".github", "workflows", "release.yml"), "utf8");
+  for (const app of ["dist/linux-unpacked/earheart", "dist/win-unpacked/Earheart.exe", '"$bundle"']) {
+    assert.ok(
+      release.includes(`node scripts/check-fuses.js --app ${app}`),
+      `release.yml should run check-fuses against ${app}`
+    );
+  }
+});
