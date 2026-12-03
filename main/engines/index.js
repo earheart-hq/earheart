@@ -116,7 +116,9 @@ function getCleanupReadiness(cfg) {
 
 // The built-in model an `stt` / `cleanup` section names. Those callers pass a
 // settings section, and loading settings always fills builtin.model with a
-// string (deepMerge over DEFAULTS, then sanitize's FREE_STRINGS); a voice
+// string (deepMerge over DEFAULTS, then sanitize's FREE_STRINGS); Settings'
+// stt:test / cleanup:test payload is its form's section, which sets
+// builtin.model from the model select (renderer/settings.js collect). A voice
 // command's section has no `builtin` and names its model in transform's opts.
 /** @param {EngineConfig} cfg */
 const builtinModel = (cfg) => /** @type {{ model: string }} */ (cfg.builtin).model;
