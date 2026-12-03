@@ -2062,6 +2062,40 @@ test("engines cleanup load forces CPU-only under ARM64 emulation", async () => {
   assert.strictEqual(native.cpuOnly, false, "native host keeps the GPU auto-probe");
 });
 
+test("engines.clean refuses a custom cleanup model with no gguf file in words, not a TypeError", async () => {
+  // settings.json is hand-editable, and the registry keeps a custom row whose
+  // files download but which names no gguf file to load.
+  const { describeError } = require("../main/error-text");
+  const requests = [];
+  const hostModule = fakeHost(async (type) => {
+    requests.push(type);
+    return "cleaned";
+  });
+  const facade = loadFacadeWith({ host: hostModule, manager: installedManager() });
+  const file = { name: "foo-Q4_K_M.gguf", url: "https://huggingface.co/acme/foo/resolve/c/foo-Q4_K_M.gguf" };
+  const rows = [
+    { id: "custom-no-gguf", kind: "cleanup", label: "foo", custom: true, files: [file] },
+    { id: "custom-gguf-no-file", kind: "cleanup", label: "foo", custom: true, files: [file], gguf: {} },
+  ];
+  try {
+    registry.setCustomModels(rows);
+    assert.strictEqual(registry.listModels("cleanup").filter((m) => m.custom).length, 2, "both rows are kept");
+    for (const row of rows) {
+      const cfg = { builtin: { model: row.id }, systemPrompt: "rules" };
+      const err = await facade.clean("hello", cfg).then(
+        () => null,
+        (e) => e
+      );
+      assert.ok(!(err instanceof TypeError), `${row.id}: ${err?.message}`);
+      assert.strictEqual(err?.code, "MODEL_UNAVAILABLE", row.id);
+      assert.strictEqual(describeError(err), err.message, row.id);
+    }
+    assert.deepStrictEqual(requests, [], "nothing reaches the worker");
+  } finally {
+    registry.setCustomModels([]);
+  }
+});
+
 test("engines.transcribe unwraps the worker reply and reports decode timing", async () => {
   // The worker replies { text, decodeMs }; callers get the trimmed text and
   // the RTF estimator gets the worker's own decode timing via onDecodeMs.

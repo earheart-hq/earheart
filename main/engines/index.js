@@ -330,9 +330,12 @@ function cleanupModel(modelId, { maxRecordingSeconds } = {}) {
   if (!manager.isInstalled(modelsDir(), model)) {
     throw userError("MODEL_UNAVAILABLE", "error.cleanupModelNotDownloaded", { model: modelId });
   }
+  // A hand-edited custom row can download its files yet name no gguf to load.
+  const ggufFile = model.gguf?.file;
+  if (typeof ggufFile !== "string") throw userError("MODEL_UNAVAILABLE", "error.modelUnavailable");
   return {
     modelId,
-    modelPath: path.join(manager.modelDir(modelsDir(), model), /** @type {{ file: string }} */ (model.gguf).file),
+    modelPath: path.join(manager.modelDir(modelsDir(), model), ggufFile),
     // Both treat a missing limit as 0 seconds (Number.isFinite), as documented above.
     contextSize: cleanContextFor(/** @type {number} */ (maxRecordingSeconds)),
     transcriptTokens: cleanTranscriptBudget(/** @type {number} */ (maxRecordingSeconds)),
