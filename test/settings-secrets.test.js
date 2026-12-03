@@ -529,6 +529,88 @@ test("a settings file without read permission is moved aside intact before defau
   assert.strictEqual(fs.readFileSync(problem.backup, "utf8"), content, "the user's file survives the next save");
 });
 
+// fs.readFileSync failing with `code` for settings.json only (require() and
+// everything else read normally), `times` times or for good, while `fn` runs.
+async function withReadFailing(dir, code, times, fn) {
+  const original = fs.readFileSync;
+  const reads = { failed: 0 };
+  fs.readFileSync = (file, ...rest) => {
+    if (file === fileOf(dir) && reads.failed < times) {
+      reads.failed++;
+      throw Object.assign(new Error(`${code}: simulated`), { code });
+    }
+    return original(file, ...rest);
+  };
+  try {
+    return { result: await fn(), reads };
+  } finally {
+    fs.readFileSync = original;
+  }
+}
+
+const backupsIn = (dir) => fs.readdirSync(dir).filter((name) => name.startsWith("settings.json.corrupt-"));
+
+test("a settings read that fails briefly (EBUSY, EPERM, EAGAIN, EMFILE) is retried, not moved aside", async (t) => {
+  for (const code of ["EBUSY", "EPERM", "EAGAIN", "EMFILE"]) {
+    const dir = makeDir(t);
+    writeFile(dir, { schemaVersion: SCHEMA_VERSION, hotkey: "Mine" });
+    const before = readRaw(dir);
+    const { result: settings, reads } = await withReadFailing(
+      dir,
+      code,
+      1,
+      async () => (await loadSettings(t, dir)).settings
+    );
+
+    assert.strictEqual(reads.failed, 1, code);
+    assert.strictEqual(settings.get().hotkey, "Mine", code);
+    assert.deepStrictEqual(backupsIn(dir), [], code);
+    assert.strictEqual(settings.takeLoadProblem(), null, code);
+    assert.strictEqual(settings.isFirstRun(), false, code);
+    assert.strictEqual(readRaw(dir), before, code);
+  }
+});
+
+test("a settings file still locked after the retries is left in place and never written over", async (t) => {
+  const dir = makeDir(t);
+  // Unversioned, so a successful load would stamp it: a blocked one must not.
+  const content = JSON.stringify({ hotkey: "Mine", stt: { apiKey: "sk-mine" } });
+  writeFile(dir, content);
+  const { result: settings, reads } = await withReadFailing(dir, "EBUSY", Number.POSITIVE_INFINITY, async () => {
+    const { settings } = await loadSettings(t, dir);
+    // Within the session too: a later save is refused, not written over it.
+    assert.throws(() => settings.save({ ...settings.get(), hotkey: "Clobber" }), {
+      code: "SETTINGS_FILE_BLOCKED",
+    });
+    return settings;
+  });
+
+  assert.ok(reads.failed > 1, "the read was retried");
+  assert.strictEqual(readRaw(dir), content, "the file is untouched");
+  assert.deepStrictEqual(backupsIn(dir), []);
+  assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey, "this session runs on defaults");
+  assert.strictEqual(settings.isFirstRun(), false, "the wizard does not run again");
+  assert.deepStrictEqual(settings.takeLoadProblem(), { reason: "unreadable", backup: null });
+  assert.throws(() => settings.save({ ...settings.get(), hotkey: "Later" }), { code: "SETTINGS_FILE_BLOCKED" });
+  assert.strictEqual(readRaw(dir), content);
+});
+
+test("a lock seen by an early read is forgotten once init() reads the file", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, { schemaVersion: SCHEMA_VERSION, hotkey: "Mine" });
+  const { result: settings } = await withReadFailing(dir, "EBUSY", Number.POSITIVE_INFINITY, async () => {
+    const { settings } = await loadSettings(t, dir, { init: false });
+    assert.strictEqual(settings.get().hotkey, settings.DEFAULTS.hotkey);
+    return settings;
+  });
+  await settings.init();
+
+  assert.strictEqual(settings.get().hotkey, "Mine");
+  assert.strictEqual(settings.takeLoadProblem(), null);
+  settings.save({ ...settings.get(), hotkey: "Next" });
+  assert.strictEqual(readFile(dir).hotkey, "Next");
+});
+
 // The one-time stamp write at init must carry every key as it was: sealed
 // ciphertext, ciphertext that couldn't be decrypted, and a plaintext key where
 // there is no secure storage.
@@ -578,6 +660,22 @@ test("a settings file that can be neither read nor moved aside is never written 
     message: /not overwritten/,
   });
   assert.strictEqual(readRaw(dir), "{ not json");
+});
+
+// The stamp written at first launch carries what sanitize made of a
+// hand-edited file, so it must not persist a 5 s timeout for 0 or a History
+// limit clamped below the user's.
+test("stamping a hand-edited unversioned file keeps timeout 0 as the default and the History limit", async (t) => {
+  const dir = makeDir(t);
+  writeFile(dir, fs.readFileSync(path.join(__dirname, "fixtures", "settings", "v0.43.0-hand-edited.json"), "utf8"));
+  const { settings } = await loadSettings(t, dir);
+  const disk = readFile(dir);
+  assert.strictEqual(disk.schemaVersion, SCHEMA_VERSION);
+  for (const cfg of [settings.get(), disk]) {
+    assert.strictEqual(cfg.stt.timeoutMs, 120000);
+    assert.strictEqual(cfg.cleanup.timeoutMs, 120000);
+    assert.strictEqual(cfg.history.limit, 50000);
+  }
 });
 
 // M3: an older file is migrated once and written back at the current schema
@@ -686,6 +784,45 @@ test("a form save leaves an undecryptable stored key on disk", async (t) => {
   await handlers["settings:save"]({}, { settings: { ...form, hotkey: "Other" }, baseline: {} });
   assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
   assert.strictEqual(readFile(dir).hotkey, "Other");
+});
+
+// The wizard shows no API keys and has no way to remove one, so its save
+// can't name keys to clear; only Settings removes a key it couldn't decrypt.
+test("the wizard's save can't remove a saved key; Settings' can", async (t) => {
+  const dir = makeDir(t);
+  const blob = ciphertextOf("sk-locked");
+  writeFile(dir, {
+    stt: { engine: "remote", apiKey: "", apiKeyEncrypted: blob },
+    cleanup: { engine: "remote", apiKey: "", apiKeyEncrypted: blob },
+  });
+  const { handlers } = await loadIpc(t, dir, { safeStorage: fakeSafeStorage({ failDecrypt: true }) });
+  const { settings: form } = handlers["settings:get"]();
+
+  let refused;
+  try {
+    refused = await handlers["wizard:complete"](
+      {},
+      { settings: { ...form, hotkey: "F9" }, baseline: {}, clearKeys: ["stt", "cleanup"] }
+    );
+  } catch (err) {
+    refused = err;
+  }
+  assert.ok(!refused?.settings, "a wizard save naming keys to clear is refused");
+  assert.strictEqual(readFile(dir).stt.apiKeyEncrypted, blob);
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+
+  const wizard = await handlers["wizard:complete"]({}, { settings: { ...form, hotkey: "F9" }, baseline: {} });
+  assert.ok(wizard.settings);
+  assert.strictEqual(readFile(dir).stt.apiKeyEncrypted, blob);
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
+
+  const cleared = await handlers["settings:save"](
+    {},
+    { settings: { ...form, hotkey: "F9" }, baseline: {}, clearKeys: ["stt"] }
+  );
+  assert.ok(cleared.settings);
+  assert.ok(!("apiKeyEncrypted" in readFile(dir).stt), "Settings still removes a key the user cleared");
+  assert.strictEqual(readFile(dir).cleanup.apiKeyEncrypted, blob);
 });
 
 // Retained audio (#343) is fail closed: "keep recordings" can only be saved

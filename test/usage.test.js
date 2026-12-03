@@ -500,8 +500,12 @@ test("usage: main/usage.js has no network access", () => {
   // The shared atomic write is file I/O only.
   const helper = fs.readFileSync(require.resolve("../main/util/atomic-write"), "utf8");
   assert.deepStrictEqual([...helper.matchAll(/require\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]).sort(), [
+    "./retry-sync",
     "node:fs",
     "node:path",
   ]);
+  // Its rename retry requires nothing at all.
+  const retry = fs.readFileSync(require.resolve("../main/util/retry-sync"), "utf8");
+  assert.doesNotMatch(retry, /require\(/);
   assert.doesNotMatch(source, /\bfetch\s*\(|\bnet\b\.|XMLHttpRequest|WebSocket/);
 });

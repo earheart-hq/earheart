@@ -98,7 +98,9 @@ test("a bad history limit can no longer break History (M3: -1 threw RangeError o
   assert.strictEqual(loadChain({ history: { limit: -1 } }).history.limit, 100);
   assert.strictEqual(loadChain({ history: { limit: 0 } }).history.limit, 100);
   assert.strictEqual(loadChain({ history: { limit: 2.5 } }).history.limit, 3);
-  assert.strictEqual(loadChain({ history: { limit: 1e7 } }).history.limit, 10000);
+  // No release offered a History limit in Settings, so a hand-edited one
+  // above any cap is kept: clamping it down would trim History on the next add.
+  assert.strictEqual(loadChain({ history: { limit: 1e7 } }).history.limit, 1e7);
   assert.strictEqual(loadChain({ history: { limit: 250 } }).history.limit, 250);
   // What history.js does with it must not throw.
   for (const limit of [-1, 0, 2.5, 1e7, Number.NaN]) {
@@ -118,6 +120,21 @@ test("numbers outside their range clamp; non-numbers take the default", () => {
   assert.strictEqual(cfg.stt.livePreview.chunkSeconds, 10);
   assert.deepStrictEqual(cfg.cleanup.custom, { temperature: 2, topP: 0, topK: 3, minP: 0.015 });
   assert.strictEqual(cfg.cleanup.timeoutMs, 5000);
+});
+
+// A hand-edited file from before the schema: 0 for a remote timeout meant
+// the 120 s default (services read `timeoutMs || 120000`), and a History
+// limit had no upper bound.
+test("a hand-edited v0.43.0 file keeps its unbounded History limit and reads timeout 0 as the default", () => {
+  const cfg = loadChain(fixture("v0.43.0-hand-edited"));
+  assert.strictEqual(cfg.stt.timeoutMs, 120000);
+  assert.strictEqual(cfg.cleanup.timeoutMs, 120000);
+  assert.strictEqual(cfg.history.limit, 50000);
+  for (const timeoutMs of [0, -1, -120000]) {
+    const negative = loadChain({ stt: { timeoutMs }, cleanup: { timeoutMs } });
+    assert.strictEqual(negative.stt.timeoutMs, 120000, String(timeoutMs));
+    assert.strictEqual(negative.cleanup.timeoutMs, 120000, String(timeoutMs));
+  }
 });
 
 test("unknown enum values take the field's default, and the log never carries a key", () => {

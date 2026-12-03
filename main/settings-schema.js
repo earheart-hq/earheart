@@ -168,15 +168,17 @@ function migrate(stored, ctx) {
 // [min, max], whole numbers unless `float`. Out of range clamps; a non-number
 // takes the default. `low: "default"` makes a value under `min` take the
 // default instead of the minimum, where the minimum would destroy data (a
-// history limit of 1 would trim History to one entry).
+// history limit of 1 would trim History to one entry). `unset: "default"`
+// makes 0 or less take the default, where 0 has always meant "the default"
+// (the services read `timeoutMs || 120000`); other values under `min` clamp.
 const NUMBERS = {
   doubleTapWindowMs: { min: 250, max: 1000 },
   "commands.timeoutMs": { min: 5000, max: 600000 },
   "commands.maxOutputTokens": { min: TRANSFORM_MAX_TOKENS.min, max: TRANSFORM_MAX_TOKENS.max },
   "output.pasteDelayMs": { min: 0, max: 5000 },
   // Remote requests for a take up to the 3600 s cap can legitimately be slow.
-  "stt.timeoutMs": { min: 5000, max: 3600000 },
-  "cleanup.timeoutMs": { min: 5000, max: 3600000 },
+  "stt.timeoutMs": { min: 5000, max: 3600000, unset: "default" },
+  "cleanup.timeoutMs": { min: 5000, max: 3600000, unset: "default" },
   "stt.livePreview.intervalMs": { min: 250, max: 10000 },
   "stt.livePreview.chunkSeconds": { min: 2, max: 60 },
   "stt.livePreview.cleanupPauseMs": { min: 0, max: 10000 },
@@ -190,7 +192,9 @@ const NUMBERS = {
   "audio.duckLevelPercent": { min: 0, max: 80 },
   "audio.recordSoundVolumePercent": { min: 5, max: 100 },
   "engines.idleUnloadMinutes": { min: 0, max: 240 },
-  "history.limit": { min: 1, max: 10000, low: "default" },
+  // Never offered in Settings and unbounded before the schema, so any limit
+  // set by hand is kept: clamping it down would trim History on the next take.
+  "history.limit": { min: 1, max: Number.MAX_SAFE_INTEGER, low: "default" },
   "usage.typingWpm": { min: 10, max: 200 },
   // Settings → History's recording limits (#recordings-days, #recordings-mb).
   "recordings.maxAgeDays": { min: 1, max: 365 },
@@ -258,6 +262,7 @@ function setPath(obj, path, value) {
 
 function checkNumber(value, rule, fallback) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  if (value <= 0 && rule.unset === "default") return fallback;
   if (value < rule.min && rule.low === "default") return fallback;
   const clamped = Math.min(rule.max, Math.max(rule.min, value));
   return rule.float ? clamped : Math.round(clamped);

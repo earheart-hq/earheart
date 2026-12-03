@@ -239,7 +239,28 @@ test("a throwing change listener does not fail a save that reached disk", (t) =>
   assert.strictEqual(settings.get().hotkey, "Saved");
   assert.deepStrictEqual(seen, ["Saved"]);
   assert.strictEqual(warnings.length, 1);
+  assert.match(warnings[0], /settings change listener failed/);
   assert.match(warnings[0], /listener blew up/);
+});
+
+// The fan-out is util/emit.js's: every listener registered when the save
+// landed is told, even one another listener unsubscribes on the way, and
+// each gets its own detached snapshots.
+test("a save tells every listener registered when it landed, each with its own snapshots", (t) => {
+  const settings = loadSettings(makeSettingsDir(t));
+  const seen = [];
+  let unsubscribeLater = () => {};
+  settings.onChanged((event) => {
+    unsubscribeLater();
+    event.current.hotkey = "Mutated";
+    seen.push("first");
+  });
+  unsubscribeLater = settings.onChanged(({ current }) => seen.push(`later:${current.hotkey}`));
+
+  settings.save({ hotkey: "Saved" });
+  assert.deepStrictEqual(seen, ["first", "later:Saved"]);
+  settings.save({ hotkey: "Again" });
+  assert.deepStrictEqual(seen, ["first", "later:Saved", "first"]);
 });
 
 // The limits Settings shows as min/max on its two Performance fields. Main

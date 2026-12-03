@@ -273,7 +273,7 @@ const MALFORMED = {
     { settings: {}, clearKeys: "stt" },
     { settings: {}, baseline: [] },
   ],
-  "wizard:complete": [null, { settings: "x" }],
+  "wizard:complete": [null, { settings: "x" }, { settings: {}, clearKeys: ["stt"] }, { settings: {}, clearKeys: [] }],
   "cleanup:prompt-offer": [null, {}, { decision: 1 }],
   "stt:test": [null, "http://x"],
   "cleanup:test": [null, []],

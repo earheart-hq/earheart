@@ -30,6 +30,10 @@ const commitRequest = shape({
   baseline: optional(isPlainObject),
   clearKeys: optional((value) => Array.isArray(value) && value.every(isString)),
 });
+// The wizard's save: the same, without `clearKeys`. The wizard shows no API
+// key and has no way to remove one, so naming keys to clear is refused.
+const wizardCommitRequest = (value) =>
+  shape({ settings: isPlainObject, baseline: optional(isPlainObject) })(value) && !Object.hasOwn(value, "clearKeys");
 const serviceConfig = isPlainObject;
 const model = { kind: isString, modelId: isString };
 
@@ -57,7 +61,7 @@ const PAYLOADS = {
   // settings:dirty take anything but `true` as "off", so a malformed one can't
   // strand the hotkeys or hold a quit; they have no entry.)
   "settings:save": commitRequest,
-  "wizard:complete": commitRequest,
+  "wizard:complete": wizardCommitRequest,
   "cleanup:prompt-offer": shape({ decision: isString }),
   "stt:test": serviceConfig,
   "cleanup:test": serviceConfig,
