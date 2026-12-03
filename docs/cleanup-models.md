@@ -820,8 +820,11 @@ reply showed reasoning, or the server asked for `max_completion_tokens`). The
 first reply cut off while reasoning is sent once more with that room. A server
 that refuses `max_tokens` with a 400 (OpenAI's reasoning models) is sent
 `max_completion_tokens` instead, or no limit if it refuses both, and the
-spelling it took is remembered until the app quits
-(`main/services/token-cap.js`; voice commands use the same).
+spelling it took is remembered for that server and model until the app quits
+(`main/services/token-cap.js`; voice commands use the same). A 400 saying the
+limit is too large (vLLM, when it exceeds the context left after the input)
+keeps the spelling and is sent again with a smaller limit, the one the server
+states or else half, never with none.
 
 An empty, thought-only, or output-limited answer fails cleanup explicitly.
 The dictation pipeline keeps the raw transcript, records `cleaned: false`, and

@@ -162,18 +162,49 @@ function statusError(service, status, headers) {
 // 'max_completion_tokens' instead"), servers that only know one spelling
 // ("unknown field `max_completion_tokens`"), or a cap larger than the model's
 // context (vLLM names the parameter). Only the first few KB are read.
-const TOKEN_CAP_REFUSAL = /max_tokens|max_completion_tokens|unsupported[ _]parameter/i;
+const TOKEN_CAP_REFUSAL = /max_tokens|max_completion_tokens|unsupported[ _]parameter|maximum context length/i;
 const ERROR_PEEK_BYTES = 4096;
 
+// A refusal of the cap's size rather than its name: the parameter is fine,
+// the number is not. vLLM ("'max_tokens' is too large: 4096. This model's
+// maximum context length is 2048 tokens and your request has 120 input tokens
+// (4096 > 2048 - 120)", or before that "This model's maximum context length
+// is 2048 tokens. However, you requested 4216 tokens (120 in the messages,
+// 4096 in the completion)"), OpenAI ("max_tokens is too large: 50000. This
+// model supports at most 16384 completion tokens") and the like.
+const CAP_TOO_LARGE = /too large|maximum context length|at most \d|less than or equal to \d/i;
+const NAMES_CAP = /max_tokens|max_completion_tokens/i;
+const CONTEXT_LENGTH = /maximum context length is (\d+)/i;
+const INPUT_TOKENS = /request has (\d+) input tokens|\((\d+) in the messages/i;
+const OUTPUT_LIMIT = /at most (\d+)(?: completion| output)? tokens|less than or equal to (\d+)/i;
+
 /**
- * Whether an error reply's body names the token-cap parameter. Never throws:
- * an unreadable body (cut off, cancelled, past the deadline) is just "no".
+ * The cap the server says it would take, from a "too large" refusal: the
+ * context left after the input (input-dependent, so `perRequest`), or the
+ * model's stated output limit. Null when the body gives no usable number.
+ * @param {string} text
+ * @returns {{limit: number, perRequest: boolean} | null}
+ */
+function statedCapLimit(text) {
+  const context = CONTEXT_LENGTH.exec(text);
+  const input = INPUT_TOKENS.exec(text);
+  if (context && input) return { limit: Number(context[1]) - Number(input[1] ?? input[2]), perRequest: true };
+  const output = OUTPUT_LIMIT.exec(text);
+  if (output) return { limit: Number(output[1] ?? output[2]), perRequest: false };
+  return null;
+}
+
+/**
+ * Whether an error reply's body names the token-cap parameter, and when it
+ * refuses the cap's size, what the server says it would take. Only those
+ * facts are kept, never the text. Never throws: an unreadable body (cut off,
+ * cancelled, past the deadline) is just "no".
  * @param {Response} res
- * @returns {Promise<boolean>}
+ * @returns {Promise<null | {tooLarge: boolean, limit?: number, perRequest?: boolean}>}
  */
 async function refusesTokenCap(res) {
   const reader = res.body?.getReader?.();
-  if (!reader) return false;
+  if (!reader) return null;
   try {
     const decoder = new TextDecoder();
     let text = "";
@@ -182,9 +213,15 @@ async function refusesTokenCap(res) {
       if (done) break;
       text += decoder.decode(value, { stream: true });
     }
-    return TOKEN_CAP_REFUSAL.test(text);
+    if (!TOKEN_CAP_REFUSAL.test(text)) return null;
+    if (!CAP_TOO_LARGE.test(text)) return { tooLarge: false };
+    const stated = statedCapLimit(text);
+    // A context overflow that names neither the cap nor a number to shrink it
+    // to is the input's: a smaller cap can't help, so it is a plain 400.
+    if (!stated && !NAMES_CAP.test(text)) return null;
+    return { tooLarge: true, ...stated };
   } catch {
-    return false;
+    return null;
   } finally {
     reader.cancel().catch(() => {});
   }
@@ -223,8 +260,9 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
   }
   if (!res.ok) {
     // A 400 is read just far enough to tell whether it refused the token cap
-    // (services/token-cap.js); only that yes/no is kept, never the text.
-    const rejectsTokenCap = res.status === 400 && (await refusesTokenCap(res));
+    // (services/token-cap.js); only that yes/no and the limit it states are
+    // kept, never the text.
+    const capRefusal = res.status === 400 ? await refusesTokenCap(res) : null;
     // A cancel or the deadline while that read ran wins over the 400.
     const stopped = res.status === 400 ? settled(undefined) : null;
     if (stopped) throw stopped;
@@ -234,7 +272,7 @@ async function requestJson(url, init, { service, timeoutMs, signal }) {
       .then(() => res.body?.cancel?.())
       .catch(() => {});
     const err = statusError(service, res.status, res.headers);
-    if (rejectsTokenCap) Object.assign(err, { rejectsTokenCap: true });
+    if (capRefusal) Object.assign(err, { rejectsTokenCap: true, capRefusal });
     throw err;
   }
   try {

@@ -190,3 +190,151 @@ test("token cap: a cut-off answer with no sign of reasoning is not sent again", 
     }
   );
 });
+
+// A 400 saying the cap is too large is not a refusal of the parameter: the
+// request goes again with the same spelling and a cap the server accepts.
+const tooLarge = (message) => ({ status: 400, json: { error: { message, type: "BadRequestError", code: 400 } } });
+const capOf = (body) => body.max_tokens ?? body.max_completion_tokens;
+
+test("token cap: a vLLM 'max_tokens is too large' is sent again at the limit the server states", async () => {
+  const said = "um hello there";
+  const usual = remoteCleanMaxTokens(said, 1);
+  const limit = 500;
+  assert.ok(usual > limit, "the usual cap must overflow this server");
+  await withChat(
+    (body) =>
+      capOf(body) === undefined || capOf(body) > limit
+        ? tooLarge(
+            `'max_tokens' is too large: ${capOf(body)}. This model's maximum context length is 600 tokens and your request has 100 input tokens (${capOf(body)} > 600 - 100).`
+          )
+        : ok("Hello there."),
+    async (base, seen) => {
+      const cfg = { baseUrl: base, model: "small-ctx" };
+      assert.strictEqual(await clean(said, cfg), "Hello there.");
+      assert.deepStrictEqual(
+        seen.map((b) => [Object.keys(b).find((k) => k.startsWith("max_")), capOf(b)]),
+        [
+          ["max_tokens", usual],
+          ["max_tokens", limit],
+        ]
+      );
+      // Never sent without a cap, and the model is not taken for a reasoner.
+      assert.strictEqual(await clean(said, cfg), "Hello there.");
+      assert.ok(seen.slice(2).every((b) => Number.isFinite(b.max_tokens) && b.max_tokens <= usual));
+      // Another model on the same server starts from its own usual cap.
+      assert.strictEqual(await clean(said, { baseUrl: base, model: "other" }), "Hello there.");
+      const other = seen.slice(seen.findIndex((b) => b.model === "other"));
+      assert.strictEqual(other[0].max_tokens, usual);
+    }
+  );
+});
+
+test("token cap: the older vLLM context-length wording is read too", async () => {
+  const said = "um hello there";
+  await withChat(
+    (body) =>
+      capOf(body) > 500
+        ? tooLarge(
+            `This model's maximum context length is 600 tokens. However, you requested ${capOf(body) + 100} tokens (100 in the messages, ${capOf(body)} in the completion). Please reduce the length of the messages or completion.`
+          )
+        : ok("Hello there."),
+    async (base, seen) => {
+      assert.strictEqual(await clean(said, { baseUrl: base, model: "m" }), "Hello there.");
+      assert.deepStrictEqual(
+        seen.map((b) => b.max_tokens),
+        [remoteCleanMaxTokens(said, 1), 500]
+      );
+    }
+  );
+});
+
+test("token cap: a model's stated output limit is remembered for that model", async () => {
+  const said = "um hello there";
+  await withChat(
+    (body) =>
+      capOf(body) > 400
+        ? tooLarge(
+            `max_tokens is too large: ${capOf(body)}. This model supports at most 400 completion tokens, whereas you provided ${capOf(body)}.`
+          )
+        : ok("Hello there."),
+    async (base, seen) => {
+      const cfg = { baseUrl: base, model: "capped" };
+      assert.strictEqual(await clean(said, cfg), "Hello there.");
+      assert.deepStrictEqual(
+        seen.map((b) => b.max_tokens),
+        [remoteCleanMaxTokens(said, 1), 400]
+      );
+      assert.strictEqual(await clean(said, cfg), "Hello there.");
+      assert.strictEqual(seen.length, 3, "no refused request first");
+      assert.strictEqual(seen[2].max_tokens, 400);
+    }
+  );
+});
+
+test("token cap: a 'too large' refusal without a number halves the cap until one is taken", async () => {
+  const said = "um hello there";
+  const usual = remoteCleanMaxTokens(said, 1);
+  const accepts = Math.floor(usual / 3);
+  await withChat(
+    (body) => (capOf(body) > accepts ? tooLarge("max_tokens is too large for this deployment") : ok("Hello there.")),
+    async (base, seen) => {
+      assert.strictEqual(await clean(said, { baseUrl: base, model: "m" }), "Hello there.");
+      const caps = seen.map((b) => b.max_tokens);
+      assert.deepStrictEqual(caps, [usual, Math.floor(usual / 2), Math.floor(Math.floor(usual / 2) / 2)]);
+    }
+  );
+});
+
+test("token cap: a 'too large' refusal that can't be satisfied ends in the 400, after a bounded number of tries", async () => {
+  const said = "um hello there";
+  // The input alone fills the context: no cap can fit.
+  await withChat(
+    (body) =>
+      tooLarge(
+        `'max_tokens' is too large: ${capOf(body)}. This model's maximum context length is 600 tokens and your request has 700 input tokens (${capOf(body)} > 600 - 700).`
+      ),
+    async (base, seen) => {
+      await assert.rejects(clean(said, { baseUrl: base, model: "m" }), { status: 400 });
+      assert.strictEqual(seen.length, 1);
+    }
+  );
+  // A server that refuses every cap.
+  await withChat(
+    () => tooLarge("max_tokens is too large"),
+    async (base, seen) => {
+      await assert.rejects(clean(said, { baseUrl: base, model: "m" }), { status: 400 });
+      assert.ok(seen.length > 1 && seen.length <= 8, `${seen.length} requests`);
+      assert.ok(
+        seen.every((b) => Number.isFinite(b.max_tokens)),
+        "never sent without a cap"
+      );
+    }
+  );
+  // An input too long for the context, in words that name neither the cap
+  // nor a number to shrink to: a smaller cap can't help, so one request.
+  await withChat(
+    () => tooLarge("This model's maximum context length is 600 tokens. However, your messages resulted in 900 tokens."),
+    async (base, seen) => {
+      await assert.rejects(clean(said, { baseUrl: base, model: "m" }), { status: 400 });
+      assert.strictEqual(seen.length, 1);
+    }
+  );
+});
+
+test("token cap: the spelling a server took is remembered per model, not for the whole endpoint", async () => {
+  const refuse = { status: 400, json: { error: { message: "Unrecognized request argument supplied: max_tokens" } } };
+  const refuse2 = { status: 400, json: { error: { message: "unknown field `max_completion_tokens`" } } };
+  const picky = (body) =>
+    "max_tokens" in body ? refuse : "max_completion_tokens" in body ? refuse2 : ok("Hello there.");
+  await withChat(
+    (body) => (body.model === "picky" ? picky(body) : ok("Hello there.")),
+    async (base, seen) => {
+      assert.strictEqual(await clean("um hello there", { baseUrl: base, model: "picky" }), "Hello there.");
+      assert.strictEqual(seen.length, 3);
+      // Another model behind the same URL keeps its cap.
+      assert.strictEqual(await clean("um hello there", { baseUrl: base, model: "plain" }), "Hello there.");
+      assert.strictEqual(seen.length, 4);
+      assert.strictEqual(seen[3].max_tokens, remoteCleanMaxTokens("um hello there", 1));
+    }
+  );
+});
