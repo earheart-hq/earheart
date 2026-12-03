@@ -1733,13 +1733,13 @@ function reportPending() {
 /** @param {number} delay */
 function scheduleSave(delay) {
   // clearTimeout(null) is a no-op, as when no save is waiting.
-  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
+  clearTimeout(saveTimer ?? undefined);
   saveTimer = setTimeout(requestSave, delay);
   reportPending();
 }
 
 function requestSave() {
-  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
+  clearTimeout(saveTimer ?? undefined);
   saveTimer = null;
   if (!formReady) return reportPending();
   if (saving) {
@@ -1856,7 +1856,7 @@ document.addEventListener(
 );
 // Closing the window with a change not yet sent sends it now (sendBeforeClosing).
 window.addEventListener("beforeunload", () => {
-  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (saveTimer));
+  clearTimeout(saveTimer ?? undefined);
   saveTimer = null;
   if (saving) saveQueued = false;
   sendBeforeClosing();

@@ -572,7 +572,7 @@ $("history-search").addEventListener("input", (event) => {
   historyPage = 0;
   historyRequest += 1;
   // clearTimeout(null) is a no-op, as before the first keystroke.
-  clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (historySearchTimer));
+  clearTimeout(historySearchTimer ?? undefined);
   historySearchTimer = setTimeout(renderHistory, 150);
 });
 

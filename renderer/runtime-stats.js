@@ -140,7 +140,7 @@
       interval = setInterval(refresh, 5000);
     } else {
       // clearInterval(null) is a no-op, as when nothing was running.
-      clearInterval(/** @type {ReturnType<typeof setInterval> | undefined} */ (interval));
+      clearInterval(interval ?? undefined);
       interval = null;
       revision++;
     }
