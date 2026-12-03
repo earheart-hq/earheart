@@ -20,6 +20,8 @@ const PAGES = {
   "wizard.html": "WizardPageIds",
   "correction.html": "CorrectionPageIds",
   "command.html": "CommandPageIds",
+  "overlay.html": "OverlayPageIds",
+  "palette.html": "PalettePageIds",
 };
 
 // id → tag name for one page's markup, in document order.

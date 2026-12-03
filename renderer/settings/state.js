@@ -9,20 +9,27 @@
 // A leaf: it imports nothing, so no import cycle can reach a binding here
 // before it is initialized.
 
-/** The settings object being edited. */
-export let current = null;
+// Typed without null: init.js sets it from settings:get before any section
+// handler can run, so every reader sees a loaded object.
+/** The settings object being edited.
+ * @type {IpcSettings} */
+export let current = /** @type {any} */ (null);
 export function setCurrent(value) {
   current = value;
 }
 
 /** The shared fields as this window last saw them from main; sent with every
  * save (sharedBaseline in settings-sync.js). */
-export let baseline = null;
+// Typed without null for the same reason as `current`.
+/** @type {IpcSettings} */
+export let baseline = /** @type {any} */ (null);
 export function setBaseline(value) {
   baseline = value;
 }
 
-export let defaults = null;
+// Typed without null for the same reason as `current`.
+/** @type {IpcSettings} */
+export let defaults = /** @type {any} */ (null);
 export function setDefaults(value) {
   defaults = value;
 }

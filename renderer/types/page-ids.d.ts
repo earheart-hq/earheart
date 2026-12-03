@@ -393,3 +393,52 @@ interface CommandPageIds {
   "copy": "button";
   "apply": "button";
 }
+
+/** renderer/overlay.html */
+interface OverlayPageIds {
+  "card": "div";
+  "grip": "div";
+  "update": "div";
+  "update-head": "div";
+  "update-title": "span";
+  "update-close": "button";
+  "update-note": "div";
+  "update-notes": "ul";
+  "update-bar": "div";
+  "update-bar-fill": "div";
+  "update-actions": "div";
+  "update-now": "button";
+  "update-outs": "div";
+  "update-skip": "button";
+  "update-never": "button";
+  "transcript": "div";
+  "transcript-clean": "span";
+  "transcript-raw": "span";
+  "raw-reason": "div";
+  "destination": "div";
+  "take-actions": "div";
+  "take-note": "span";
+  "take-retry": "button";
+  "take-discard": "button";
+  "controls": "div";
+  "status": "div";
+  "status-dot": "span";
+  "status-text": "span";
+  "wave": "div";
+  "meter": "canvas";
+  "detail-text": "span";
+  "progress": "div";
+  "progress-fill": "div";
+  "timer": "span";
+  "pause": "button";
+  "stop": "button";
+  "cancel": "button";
+}
+
+/** renderer/palette.html */
+interface PalettePageIds {
+  "close": "button";
+  "search": "input";
+  "status": "p";
+  "results": "div";
+}

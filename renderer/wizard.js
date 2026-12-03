@@ -22,11 +22,16 @@ import {
 } from "./forms/controls.js";
 import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
-export let current = null; // settings object being edited
+// The settings object being edited. Typed without null: the wizard loads it
+// from settings:get before any step's handler can run.
+/** @type {IpcSettings} */
+export let current = /** @type {any} */ (null);
 // The shared fields as this window last saw them from main; sent with the
 // save (sharedBaseline in settings-sync.js).
-export let baseline = null;
-let defaults = null;
+/** @type {IpcSettings} */
+export let baseline = /** @type {any} */ (null);
+/** @type {IpcSettings} */
+let defaults = /** @type {any} */ (null);
 let platform = "linux";
 let micLoaded = false;
 export let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
@@ -215,6 +220,7 @@ $("cleanup-style").addEventListener("input", renderStyleLabel);
 
 /* ---------- collect wizard choices into a settings object ---------- */
 
+/** @returns {IpcSettings} */
 export function collect() {
   return {
     ...current,

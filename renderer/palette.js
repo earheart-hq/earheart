@@ -1,6 +1,10 @@
-const search = /** @type {HTMLInputElement} */ (document.getElementById("search"));
-const results = document.getElementById("results");
-const status = document.getElementById("status");
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<PalettePageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
+const search = $("search");
+const results = $("results");
+const status = $("status");
 let items = [],
   selected = -1,
   generation = 0,
@@ -78,7 +82,7 @@ async function activate() {
     if (!response.ok) throw i18n.refusal(response.error);
   } catch (error) {
     status.textContent = i18n.t("palette.executeFailed", { message: i18n.errorText(error) });
-    document.getElementById("close").focus();
+    $("close").focus();
   }
 }
 // A close main refuses answers { ok: false, error }: say so, don't sit there.
@@ -93,7 +97,7 @@ async function close() {
   }
   if (response && !response.ok) status.textContent = response.error;
 }
-document.getElementById("close").addEventListener("click", close);
+$("close").addEventListener("click", close);
 search.addEventListener("input", () => {
   select(-1);
   refresh();
@@ -102,7 +106,7 @@ document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   if (event.key === "Tab") {
     event.preventDefault();
-    if (event.target === search || search.disabled) document.getElementById("close").focus();
+    if (event.target === search || search.disabled) $("close").focus();
     else search.focus();
     return;
   }

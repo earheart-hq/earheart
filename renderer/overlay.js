@@ -1,37 +1,41 @@
 // Overlay renderer: owns the microphone. Records 16 kHz mono PCM via an
 // AudioWorklet, encodes WAV on stop, and ships it to the main process.
+// The cast: the tag behind an id is in the markup, which tsc cannot see;
+// renderer/types/page-ids.d.ts records it (test/renderer-types.test.js).
+/** @type {ById<OverlayPageIds>} */
+const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 const SAMPLE_RATE = 16000;
 
-const card = document.getElementById("card");
-const stopBtn = /** @type {HTMLButtonElement} */ (document.getElementById("stop"));
-const pauseBtn = /** @type {HTMLButtonElement} */ (document.getElementById("pause"));
-const cancelBtn = document.getElementById("cancel");
-const statusText = document.getElementById("status-text");
-const detailText = document.getElementById("detail-text");
-const timerEl = document.getElementById("timer");
-const meter = /** @type {HTMLCanvasElement} */ (document.getElementById("meter"));
+const card = $("card");
+const stopBtn = $("stop");
+const pauseBtn = $("pause");
+const cancelBtn = $("cancel");
+const statusText = $("status-text");
+const detailText = $("detail-text");
+const timerEl = $("timer");
+const meter = $("meter");
 const meterCtx = meter.getContext("2d");
-const transcriptEl = document.getElementById("transcript");
-const transcriptCleanEl = document.getElementById("transcript-clean");
-const transcriptRawEl = document.getElementById("transcript-raw");
-const progressEl = document.getElementById("progress");
-const progressFill = document.getElementById("progress-fill");
-const updateEl = document.getElementById("update");
-const updateTitle = document.getElementById("update-title");
-const updateNote = document.getElementById("update-note");
-const updateNotes = document.getElementById("update-notes");
-const updateBar = document.getElementById("update-bar");
-const updateBarFill = document.getElementById("update-bar-fill");
-const updateNow = document.getElementById("update-now");
-const updateOuts = document.getElementById("update-outs");
-const updateSkip = document.getElementById("update-skip");
-const updateNever = document.getElementById("update-never");
-const updateClose = document.getElementById("update-close");
-const takeActions = document.getElementById("take-actions");
-const takeNote = document.getElementById("take-note");
-const takeRetry = document.getElementById("take-retry");
-const takeDiscard = document.getElementById("take-discard");
+const transcriptEl = $("transcript");
+const transcriptCleanEl = $("transcript-clean");
+const transcriptRawEl = $("transcript-raw");
+const progressEl = $("progress");
+const progressFill = $("progress-fill");
+const updateEl = $("update");
+const updateTitle = $("update-title");
+const updateNote = $("update-note");
+const updateNotes = $("update-notes");
+const updateBar = $("update-bar");
+const updateBarFill = $("update-bar-fill");
+const updateNow = $("update-now");
+const updateOuts = $("update-outs");
+const updateSkip = $("update-skip");
+const updateNever = $("update-never");
+const updateClose = $("update-close");
+const takeActions = $("take-actions");
+const takeNote = $("take-note");
+const takeRetry = $("take-retry");
+const takeDiscard = $("take-discard");
 
 let recording = null; // { sid, stream, source, recorder, chunks, startedAt, timerId, maxTimerId, partialTimerId }
 let generation = 0; // bumped on every start/teardown to invalidate stale awaits
@@ -319,7 +323,7 @@ let shownStatus = null;
 function setStatus(status, title, detail) {
   shownStatus = { status, title, detail };
   card.dataset.status = status;
-  document.getElementById("raw-reason").hidden = true;
+  $("raw-reason").hidden = true;
   takeActions.hidden = true;
   // The stop key only works while there's a take to stop (a paused take still
   // counts). Disable it for keyboard and assistive tech too, not just
@@ -1415,7 +1419,7 @@ function togglePause() {
 earheart.on("record:start", startRecording);
 // The matched destination rule, shown while recording (#336). textContent
 // only: the label holds a user-supplied host. Dropped for a stale take.
-const destinationEl = document.getElementById("destination");
+const destinationEl = $("destination");
 earheart.on("record:destination", ({ sid, label }) => {
   if (sid !== currentSid || typeof label !== "string" || !label) return;
   destinationEl.textContent = label.slice(0, 120);
@@ -1517,7 +1521,7 @@ function onPipelineStatus({ status, detail }) {
         detail?.incomplete ? tr("overlay.done.incomplete", { title: delivered }) : delivered,
         detail?.note || detail?.info || detail?.preview
       );
-      const rawReason = document.getElementById("raw-reason");
+      const rawReason = $("raw-reason");
       rawReason.hidden = detail?.rawReason !== "cleanup-downloading";
       rawReason.textContent = rawReason.hidden ? "" : tr("overlay.rawReason");
       syncOverlayHeight();
