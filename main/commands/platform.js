@@ -42,12 +42,36 @@ const { OSASCRIPT, powershellPath, powershellArgs } = require("../util/system-to
 
 const MODIFIER_WAIT_MS = 1500;
 
+/**
+ * Runs a platform tool and resolves to its stdout (main/util/exec-file.js
+ * execFileAsync, or a test's stand-in).
+ *
+ * @typedef {(cmd: string, args: string[], options?: {timeout?: number, signal?: AbortSignal}) => Promise<string>} Exec
+ */
+
+/**
+ * How execFileAsync rejects (`killed`: timed out, `aborted`: the signal), and
+ * sendCopy's `notSent` refusal.
+ *
+ * @typedef {Error & {killed?: boolean, aborted?: boolean, notSent?: string}} ExecError
+ */
+
+/**
+ * copyTarget's answer: `window` (when ok) is the probed window for sendCopy's
+ * re-check, `reason` (when not) why no copy may be sent. One shape rather than
+ * a union: without strictNullChecks, `if (!t.ok)` does not narrow a union.
+ *
+ * @typedef {{ok: boolean, window?: string, reason?: "terminal" | "unknown"}} CopyTarget
+ */
+
+/** @param {number} ms */
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // The scripts below are multi-line with embedded quotes: powershellArgs sends
 // them encoded, so argv quoting can't mangle them.
+/** @type {(exec: Exec, script: string, opts: {timeout?: number, signal?: AbortSignal}) => Promise<string>} */
 const powershell = (exec, script, opts) => exec(powershellPath(), powershellArgs(script), opts);
 
 // macOS: the frontmost app as "pid|name". `unix id` is an integer, and in
@@ -58,6 +82,7 @@ const MAC_FINGERPRINT_SCRIPT =
 
 // Windows: block (inside one PowerShell) until Shift/Ctrl/Alt/Win are all up,
 // or the deadline. Prints "released" or "held".
+/** @param {number} ms */
 const WIN_MODIFIER_SCRIPT = (ms) => `
 Add-Type -Namespace E -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'
 $deadline = [DateTime]::UtcNow.AddMilliseconds(${ms})
@@ -71,6 +96,7 @@ do {
 `;
 
 // macOS: the same wait through AppKit (NSEvent.modifierFlags is process-wide).
+/** @param {number} ms */
 const MAC_MODIFIER_SCRIPT = (ms) => `
 ObjC.import('AppKit');
 var mask = 0x20000 | 0x40000 | 0x80000 | 0x100000;
@@ -91,6 +117,7 @@ $c = New-Object System.Text.StringBuilder 256; [void][E.T]::GetClassName($h, $c,
 // Windows: the copy, sent only if the window copyTarget probed (`hwnd`, digits
 // only) still has the keyboard and is not a console window, checked in the
 // same script right before SendKeys. Prints "sent", "moved" or "terminal".
+/** @param {string} hwnd */
 const WIN_GUARDED_COPY_SCRIPT = (hwnd) => `
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -Namespace E -Name C -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);'
@@ -104,6 +131,7 @@ if (@(${WINDOWS_TERMINAL_CLASSES.map((c) => `'${c}'`).join(",")}) -contains $c.T
 
 // A copy keystroke the send itself held back: `notSent` is "terminal",
 // "focus-moved" (another window has the keyboard now) or "unknown".
+/** @param {string} reason */
 const notSent = (reason) => Object.assign(new Error(`Copy not sent (${reason})`), { notSent: reason });
 
 // Electron's PRIMARY selection, loaded lazily so plain-node tests never touch it.
@@ -111,6 +139,16 @@ const notSent = (reason) => Object.assign(new Error(`Copy not sent (${reason})`)
 // readText(); readText("selection") would read CLIPBOARD.
 const electronPrimary = () => require("electron").clipboard.selection.readText();
 
+/**
+ * @param {object} [deps]
+ * @param {NodeJS.Platform} [deps.platform]
+ * @param {Exec} [deps.exec]
+ * @param {() => boolean} [deps.wayland]
+ * @param {(cmd: string) => boolean} [deps.hasCommand]
+ * @param {() => boolean} [deps.accessibilityTrusted]
+ * @param {() => Promise<string>} [deps.readPrimary] the PRIMARY selection's text
+ * @param {typeof fs.readFileSync} [deps.readFile]
+ */
 function createPlatform({
   platform = process.platform,
   exec = execFileAsync,
@@ -124,7 +162,9 @@ function createPlatform({
 
   // The Linux copy candidates, in the order paste uses: Wayland tools first.
   function linuxCopyCommands() {
+    /** @type {[cmd: string, args: string[]][]} */
     const out = [];
+
     if (wayland()) {
       out.push(["wtype", ["-M", "ctrl", "-k", "c", "-m", "ctrl"]]);
       // 29 = LeftCtrl, 46 = C
@@ -175,9 +215,11 @@ function createPlatform({
   }
 
   // The X11 focused window's id and its WM_CLASS names and process name.
+  /** @param {AbortSignal} [signal] */
   const x11Window = (signal) => readX11Window({ exec, hasCommand, readFile }, signal);
 
   // Windows: the foreground window's handle, process and class, or null.
+  /** @param {AbortSignal} [signal] */
   async function winForeground(signal) {
     const out = await powershell(exec, WIN_COPY_TARGET_SCRIPT, { timeout: 8000, signal });
     const [hwnd = "", , processName = "", cls = ""] = String(out).trim().split("|");
@@ -191,10 +233,12 @@ function createPlatform({
    * doesn't take it for a terminal, or on macOS, where Cmd+C is never an
    * interrupt. On Windows the window class must be readable: it is what
    * tells a console apart. Otherwise `reason` is "terminal" or "unknown".
-   * @returns {Promise<{ok: true, window?: string} | {ok: false, reason: "terminal" | "unknown"}>}
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<CopyTarget>}
    */
   async function copyTarget(signal) {
     if (platform === "darwin") return { ok: true };
+    /** @type {string[]} */
     let names = [];
     let window = "";
     try {
@@ -208,7 +252,7 @@ function createPlatform({
         ({ id: window, names } = await x11Window(signal));
       }
     } catch (err) {
-      if (signal?.aborted || err.aborted) throw err;
+      if (signal?.aborted || /** @type {ExecError} */ (err).aborted) throw err;
     }
     if (!window || !names.some(Boolean)) return { ok: false, reason: "unknown" };
     if (isTerminal(names)) return { ok: false, reason: "terminal" };
@@ -254,7 +298,7 @@ function createPlatform({
         try {
           now = String(await exec("xdotool", ["getactivewindow"], { timeout: 3000, signal })).trim();
         } catch (err) {
-          if (signal?.aborted || err.aborted) throw err;
+          if (signal?.aborted || /** @type {ExecError} */ (err).aborted) throw err;
           throw notSent("unknown");
         }
         if (now !== String(window)) throw notSent("focus-moved");
@@ -265,7 +309,7 @@ function createPlatform({
           await exec(cmd, args, { timeout: 5000, signal });
           return;
         } catch (err) {
-          if (signal?.aborted || err.aborted) throw err;
+          if (signal?.aborted || /** @type {ExecError} */ (err).aborted) throw err;
           last = err;
         }
       }
@@ -277,6 +321,8 @@ function createPlatform({
    * Resolve true once no modifier key is held, false if one still is after
    * `ms`. Where the OS can't be asked (Linux), a short fixed wait stands in
    * and the keystroke tool clears the rest.
+   * @param {number} [ms]
+   * @param {AbortSignal} [signal]
    */
   async function waitForModifiersReleased(ms = MODIFIER_WAIT_MS, signal) {
     try {
@@ -292,14 +338,18 @@ function createPlatform({
         return String(out).trim() === "released";
       }
     } catch (err) {
-      if (signal?.aborted || err.aborted) throw err;
+      if (signal?.aborted || /** @type {ExecError} */ (err).aborted) throw err;
       return true; // can't ask: go on, the copy itself will report a failure
     }
     await sleep(250);
     return true;
   }
 
-  /** The focused window's identity, or null when it can't be read. */
+  /**
+   * The focused window's identity, or null when it can't be read.
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{id: string, label: string} | null>}
+   */
   async function fingerprint(signal) {
     try {
       if (platform === "darwin") {
@@ -331,7 +381,7 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
         return { id: `x11:${id}`, label };
       }
     } catch (err) {
-      if (signal?.aborted || err.aborted) throw err;
+      if (signal?.aborted || /** @type {ExecError} */ (err).aborted) throw err;
     }
     return null;
   }
@@ -340,6 +390,7 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
    * True when a secure text field is known to have the keyboard. Only macOS
    * reports this; elsewhere the answer is always false, which means "not
    * known", not "safe".
+   * @param {AbortSignal} [signal]
    */
   async function secureInputActive(signal) {
     if (platform !== "darwin") return false;

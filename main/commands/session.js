@@ -30,7 +30,19 @@ const { isCancelled: isAbort } = require("../util/cancelled");
 
 const BUSY = new Set(["capturing", "recording", "transcribing", "transforming", "applying"]);
 
-/** How a transform error is shown and whether another try could help. */
+/**
+ * A transform's failure, as thrown: transformError's `code`, or anything else.
+ *
+ * @typedef {{code?: string, message?: string} | null | undefined} TransformFailure
+ */
+
+/**
+ * How a transform error is shown and whether another try could help.
+ *
+ * @param {unknown} err
+ * @param {{timedOut: boolean, timeoutMs: number}} how
+ * @returns {{kind: string, message: string}}
+ */
 function classify(err, { timedOut, timeoutMs }) {
   if (timedOut) {
     return { kind: "timeout", message: `The command took longer than ${Math.round(timeoutMs / 1000)} s` };
@@ -40,11 +52,14 @@ function classify(err, { timedOut, timeoutMs }) {
   }
   // Every source of these (the engine worker, the facade, the remote client,
   // runTransform below) throws transformError: by code, never by message.
-  if (err?.code === "TRANSFORM_TRUNCATED") return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
-  if (err?.code === "TRANSFORM_EMPTY") return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
+  if (/** @type {TransformFailure} */ (err)?.code === "TRANSFORM_TRUNCATED")
+    return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
+  if (/** @type {TransformFailure} */ (err)?.code === "TRANSFORM_EMPTY")
+    return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
   // Anything else is shown as keyed text (error-text.js); the raw message
   // is for the log.
-  if (err?.code === "SERVICE_TIMEOUT") return { kind: "timeout", message: describeError(err) };
+  if (/** @type {TransformFailure} */ (err)?.code === "SERVICE_TIMEOUT")
+    return { kind: "timeout", message: describeError(err) };
   return { kind: "failed", message: describeError(err) };
 }
 
@@ -75,12 +90,21 @@ function classify(err, { timedOut, timeoutMs }) {
  */
 
 /**
+ * What the pipeline reports about a command's take (main/dictation): the
+ * transcript, or how the take ended without one. Each take reports one.
+ *
+ * @typedef {object} CommandHandlers
+ * @property {(sid: number, text: string) => void} onTranscript
+ * @property {(sid: number, reason: string, message?: string) => void} onEnd
+ */
+
+/**
  * @param {object} deps
  * @param {() => Record<string, any>} deps.getConfig        settings.commands (read per command)
  * @param {{capture(signal?: AbortSignal): Promise<import("./selection").CaptureResult>, settle?(): void}} deps.selection  settle(): Earheart is about to write the clipboard
  * @param {{captureSupport(): {ok: boolean, reason?: string}, fingerprintSupport(): {ok: boolean, reason?: string}, fingerprint(signal?: AbortSignal): Promise<{id: string, label?: string}|null>}} deps.platform
- * @param {(request: object, signal: AbortSignal) => Promise<string>} deps.transform
- * @param {(handlers: {onTranscript: Function, onEnd: Function}) => number|false} deps.startRecording  pipeline: returns the recording sid
+ * @param {(request: {instruction: string, selection: string}, signal: AbortSignal) => Promise<string>} deps.transform
+ * @param {(handlers: CommandHandlers) => number|false} deps.startRecording  pipeline: returns the recording sid
  * @param {() => void} deps.stopRecording
  * @param {() => void} deps.cancelRecording
  * @param {(text: string) => Promise<void>} deps.writeClipboard
@@ -94,6 +118,7 @@ function createCommandSession(deps) {
   /** @type {Command|null} */
   let cmd = null; // the current command's data; null when idle
 
+  /** @returns {IpcCommandView | null} */
   const view = () => {
     if (!cmd) return null;
     const apply = applyState();
@@ -117,6 +142,7 @@ function createCommandSession(deps) {
   };
   const push = () => deps.onView(view());
 
+  /** @returns {{ok: true, reason?: undefined} | {ok: false, reason: string | null}} */
   function applyState() {
     if (!cmd || cmd.output === null) return { ok: false, reason: null };
     if (!cmd.config.allowApply)
@@ -132,14 +158,19 @@ function createCommandSession(deps) {
     return { ok: true };
   }
 
+  // Only called while `cmd` is the command being changed: every caller has
+  // just checked it (or set it).
+  /** @param {Partial<Command>} patch */
   function set(patch) {
-    Object.assign(cmd, patch);
+    Object.assign(/** @type {Command} */ (cmd), patch);
     push();
   }
 
   // The command everything below acts on, or null when `commandId` is stale.
+  /** @type {(commandId: number) => Command | null} */
   const current = (commandId) => (cmd && cmd.id === commandId ? cmd : null);
 
+  /** @param {Command} c */
   function teardown(c) {
     c.abort?.abort();
   }
@@ -206,12 +237,13 @@ function createCommandSession(deps) {
     try {
       const captured = await deps.selection.capture(signal);
       if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
-      if (captured.ok) c.selection = captured.text;
+      // A capture that is ok carries its text; one that isn't, its message.
+      if (captured.ok) c.selection = /** @type {string} */ (captured.text);
       else if (captured.reason === "cancelled") {
         cancel(c.id);
         return { ok: false, cancelled: true };
       } else {
-        c.captureNote = captured.message;
+        c.captureNote = /** @type {string} */ (captured.message);
         // Only a genuinely empty selection makes this a draft that may be
         // pasted. If the selection (or a secure field) exists but couldn't be
         // read, a draft pasted there would overwrite it: Copy only.
@@ -229,7 +261,8 @@ function createCommandSession(deps) {
         if (found) c.target = found;
         else c.targetNote = "Couldn't identify the focused window, so the result can only be copied.";
       } else {
-        c.targetNote = fp.reason;
+        // fingerprintSupport always says why it can't.
+        c.targetNote = /** @type {string} */ (fp.reason);
       }
     } catch (err) {
       if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
@@ -238,7 +271,7 @@ function createCommandSession(deps) {
         return { ok: false, cancelled: true };
       }
       c.captureNote = "Couldn't read the selection";
-      log.warn(`command ${c.id}: capture failed: ${err.message}`);
+      log.warn(`command ${c.id}: capture failed: ${/** @type {Error} */ (err).message}`);
     }
 
     c.contextReady = true;
@@ -250,6 +283,12 @@ function createCommandSession(deps) {
     return { ok: true, id: c.id };
   }
 
+  /**
+   * @param {Command} c
+   * @param {number} rsid
+   * @param {string} reason
+   * @param {string} [message]
+   */
   function onRecordingEnd(c, rsid, reason, message) {
     if (cmd !== c || c.recordingSid !== rsid || c.phase === "ready") return;
     c.recordingSid = null;
@@ -269,6 +308,11 @@ function createCommandSession(deps) {
     });
   }
 
+  /**
+   * @param {Command} c
+   * @param {number} rsid
+   * @param {string} text
+   */
   function onTranscript(c, rsid, text) {
     if (cmd !== c || c.recordingSid !== rsid) return;
     const instruction = String(text || "")
@@ -287,12 +331,15 @@ function createCommandSession(deps) {
 
   // Every caller fires and forgets. runTransform shows its own failures; one
   // it can't (the card's update throwing) is logged, never left unhandled.
+  /** @param {Command} c */
   function startTransform(c) {
     runTransform(c).catch((err) =>
       log.warn(`command ${c.id}: transform could not finish: ${String(err?.message).slice(0, 200)}`)
     );
   }
 
+  // Only started once the instruction is in (every caller checks it).
+  /** @param {Command} c */
   async function runTransform(c) {
     const token = ++c.run;
     const control = new AbortController();
@@ -305,7 +352,10 @@ function createCommandSession(deps) {
     c.notice = null;
     set({ phase: "transforming" });
     try {
-      const text = await deps.transform({ instruction: c.instruction, selection: c.selection }, signal);
+      const text = await deps.transform(
+        { instruction: /** @type {string} */ (c.instruction), selection: c.selection },
+        signal
+      );
       // A cancel, a retry or a newer command got here first: this result is dead.
       if (cmd !== c || c.run !== token || signal.aborted) return;
       if (typeof text !== "string" || text.trim() === "") throw transformError("TRANSFORM_EMPTY");
@@ -320,12 +370,19 @@ function createCommandSession(deps) {
       const { kind, message } = classify(err, { timedOut, timeoutMs });
       // The card shows keyed text; the raw message (a service's or the
       // engine's own words, never the selection or the instruction) is logged.
-      log.warn(`command ${c.id}: transform failed (${kind}): ${String(err?.message).slice(0, 200)}`);
+      log.warn(
+        `command ${c.id}: transform failed (${kind}): ${String(/** @type {TransformFailure} */ (err)?.message).slice(0, 200)}`
+      );
       set({ phase: "failed", output: null, error: { kind, message } });
     }
   }
 
-  /** Cancel at whatever stage the command is in. The selection is never touched. */
+  /**
+   * Cancel at whatever stage the command is in. The selection is never touched.
+   *
+   * @param {number} commandId
+   * @param {{fromRecording?: boolean}} [options]
+   */
   function cancel(commandId, { fromRecording = false } = {}) {
     const c = current(commandId);
     if (!c) return { ok: false, stale: true };
@@ -340,6 +397,7 @@ function createCommandSession(deps) {
     return { ok: true };
   }
 
+  /** @param {number} commandId */
   function stop(commandId) {
     const c = current(commandId);
     if (c?.phase !== "recording") return { ok: false, stale: !c };
@@ -354,7 +412,11 @@ function createCommandSession(deps) {
     if (cmd && cmd.phase === "recording") set({ phase: "transcribing" });
   }
 
-  /** "Speak again" after a failure: a whole new command (new id, fresh capture). */
+  /**
+   * "Speak again" after a failure: a whole new command (new id, fresh capture).
+   *
+   * @param {number} commandId
+   */
   function restart(commandId) {
     const c = current(commandId);
     if (!c) return Promise.resolve({ ok: false, stale: true });
@@ -362,6 +424,7 @@ function createCommandSession(deps) {
     return begin();
   }
 
+  /** @param {number} commandId */
   function retry(commandId) {
     const c = current(commandId);
     if (!c || c.instruction === null || (c.phase !== "failed" && c.phase !== "ready")) return { ok: false, stale: !c };
@@ -369,6 +432,7 @@ function createCommandSession(deps) {
     return { ok: true };
   }
 
+  /** @param {number} commandId */
   async function copy(commandId) {
     const c = current(commandId);
     if (!c || c.output === null || (c.phase !== "ready" && c.phase !== "applied")) return { ok: false, stale: !c };
@@ -384,6 +448,8 @@ function createCommandSession(deps) {
    * the selection came from and (for a rewrite) the selection there is still
    * the text on the card. Anything else leaves the target alone and offers
    * Copy.
+   *
+   * @param {number} commandId
    */
   async function apply(commandId) {
     const c = current(commandId);
@@ -395,6 +461,7 @@ function createCommandSession(deps) {
     const control = new AbortController();
     c.runAbort = control;
     const signal = AbortSignal.any([c.abort.signal, control.signal]);
+    /** @param {string} notice */
     const blocked = (notice) => {
       if (cmd !== c) return { ok: false, stale: true };
       set({ phase: "ready", notice, target: null, targetNote: notice });
@@ -406,7 +473,8 @@ function createCommandSession(deps) {
     try {
       const now = await deps.platform.fingerprint(signal);
       if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
-      if (!now || now.id !== c.target.id) return blocked(DRIFT);
+      // The phase is "ready" with Apply allowed (applyState), so a target was found.
+      if (!now || now.id !== /** @type {{id: string}} */ (c.target).id) return blocked(DRIFT);
       if (c.selection) {
         const again = await deps.selection.capture(signal);
         if (cmd !== c || signal.aborted) return { ok: false, cancelled: true };
@@ -439,7 +507,7 @@ function createCommandSession(deps) {
       return { ok: false, blocked: true };
     } catch (err) {
       if (cmd !== c || signal.aborted || isAbort(err)) return { ok: false, cancelled: true };
-      log.warn(`command ${c.id}: apply failed: ${err.message}`);
+      log.warn(`command ${c.id}: apply failed: ${/** @type {Error} */ (err).message}`);
       set({ phase: "ready", notice: "Couldn't apply the result. Use Copy instead." });
       return { ok: false };
     } finally {
@@ -468,7 +536,8 @@ function createCommandSession(deps) {
     copy,
     apply,
     dispose,
-    get: (commandId) => (current(commandId) ? view() : null),
+    get: (/** @type {number} */ commandId) => (current(commandId) ? view() : null),
+
     peek: view,
     isActive: () => cmd !== null,
     isRecording: () => cmd?.phase === "recording",

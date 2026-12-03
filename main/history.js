@@ -8,6 +8,22 @@ const { writeFileAtomic } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
+/**
+ * A retranscription of an entry's kept audio (setRetry, main/recordings.js):
+ * the result fields are there when `status` is "done".
+ *
+ * @typedef {object} Retry
+ * @property {number} seq orders retries: a later one has a higher seq
+ * @property {string} at
+ * @property {string} status "done", "failed" or "cancelled"
+ * @property {string} [raw]
+ * @property {string} [text]
+ * @property {boolean} [cleaned]
+ * @property {boolean} [incomplete]
+ * @property {string} [error]
+ */
+
+/** @type {IpcHistoryEntry[] | null} */
 let cached = null;
 // The file is there but couldn't be read (EACCES, a lock): it may hold
 // transcripts, so nothing is written over it this session (as in usage.js).
@@ -17,6 +33,10 @@ function historyPath() {
   return path.join(app.getPath("userData"), "history.json");
 }
 
+/**
+ * @param {unknown} value the parsed file
+ * @returns {IpcHistoryEntry[]}
+ */
 function validEntries(value) {
   if (!Array.isArray(value)) return [];
   // A manually edited, partially recovered, or older history file may contain
@@ -47,12 +67,17 @@ function validEntries(value) {
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+/**
+ * @param {unknown} id
+ * @returns {id is string}
+ */
 function isValidId(id) {
   return typeof id === "string" && ID_PATTERN.test(id);
 }
 
 // Give each row without a usable, unique id a new one. Returns whether any
 // row changed, so the caller can persist the migration.
+/** @param {IpcHistoryEntry[]} entries rows as loaded, some maybe without an id yet */
 function assignIds(entries) {
   const seen = new Set();
   let changed = false;
@@ -66,6 +91,7 @@ function assignIds(entries) {
   return changed;
 }
 
+/** @returns {IpcHistoryEntry[]} */
 function load() {
   if (cached) return cached;
   const file = historyPath();
@@ -84,9 +110,12 @@ function load() {
   } catch (err) {
     cached = [];
     corrupt = err instanceof SyntaxError;
-    if (!corrupt && err.code !== "ENOENT") {
+    if (!corrupt && /** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") {
       readOnly = true;
-      logger.warn("history unreadable; not saving over it this session:", err.code || err.message);
+      logger.warn(
+        "history unreadable; not saving over it this session:",
+        /** @type {NodeJS.ErrnoException} */ (err).code || /** @type {NodeJS.ErrnoException} */ (err).message
+      );
     }
   }
   // A file only partly usable is kept whole before the next write drops what
@@ -98,6 +127,10 @@ function load() {
   return cached;
 }
 
+/**
+ * @param {string} file
+ * @param {(from: string, to: string) => void} keep fs.renameSync or fs.copyFileSync
+ */
 function preserve(file, keep) {
   let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
   let suffix = 0;
@@ -109,7 +142,7 @@ function preserve(file, keep) {
     logger.warn("corrupt history preserved at", backup);
     return true;
   } catch (err) {
-    logger.warn("corrupt history backup failed:", err.message);
+    logger.warn("corrupt history backup failed:", /** @type {Error} */ (err).message);
     return false;
   }
 }
@@ -127,6 +160,7 @@ let flushScheduled = false;
 
 // Replace history.json with `items` through a temp file + rename. Throws on
 // failure, after removing the temp file.
+/** @param {IpcHistoryEntry[]} items */
 function writeAtomic(items) {
   if (readOnly) {
     throw Object.assign(new Error("history.json could not be read, so it is not written over"), { code: "EREADONLY" });
@@ -143,21 +177,27 @@ function scheduleFlush() {
     if (!flushScheduled) return; // superseded by clear() or remove()
     flushScheduled = false;
     try {
-      writeAtomic(cached);
+      // Only scheduled once load() has filled the list.
+      writeAtomic(/** @type {IpcHistoryEntry[]} */ (cached));
     } catch (err) {
-      logger.warn("history write failed:", err.message);
+      logger.warn("history write failed:", /** @type {Error} */ (err).message);
     }
   });
 }
 
 // Returns the stored entry's id (see the id contract above), or null when
 // History is off.
+/**
+ * @param {{text: string, id?: string, [field: string]: unknown}} entry
+ * @param {{enabled: boolean, limit?: number}} cfg settings.history
+ * @returns {string | null}
+ */
 function add(entry, cfg) {
   if (!cfg.enabled) return null;
   const items = load();
   const supplied =
     typeof entry.id === "string" && UUID_V4.test(entry.id) && !items.some((item) => item.id === entry.id);
-  const id = supplied ? entry.id : crypto.randomUUID();
+  const id = supplied ? /** @type {string} */ (entry.id) : crypto.randomUUID();
   items.unshift({ ...entry, id, at: new Date().toISOString() });
   items.length = Math.min(items.length, cfg.limit || 100);
   cached = items;
@@ -184,12 +224,15 @@ const DEFAULT_PAGE = 20;
 // lower-casing "İ" decomposes it); and final sigma folded to σ, so a query
 // typed mid-word still finds a word-final ς. Accents are not stripped: "cafe"
 // does not match "café".
+/** @param {string} value */
 function fold(value) {
   return value.normalize("NFKC").toLowerCase().normalize("NFKC").replace(/ς/g, "σ");
 }
 
+/** @type {WeakMap<IpcHistoryEntry, string>} */
 const folded = new WeakMap();
 
+/** @param {IpcHistoryEntry} entry */
 function haystack(entry) {
   let value = folded.get(entry);
   if (value === undefined) {
@@ -199,6 +242,12 @@ function haystack(entry) {
   return value;
 }
 
+/**
+ * @param {number} value as the page sent it: checked to be an integer here
+ * @param {number} min
+ * @param {number} max
+ * @param {number} fallback
+ */
 function clampInt(value, min, max, fallback) {
   return Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
@@ -210,6 +259,7 @@ function clampInt(value, min, max, fallback) {
 // so a delete or a narrower query never strands the pager on an empty page.
 // Returns { entries, total, offset, limit, all } — total counts the matches,
 // all counts every entry. Throws a TypeError for a non-string query.
+/** @param {{query?: string, offset?: number, limit?: number}} [request] */
 function search({ query = "", offset = 0, limit = DEFAULT_PAGE } = {}) {
   if (typeof query !== "string") throw new TypeError("The search must be text.");
   const size = clampInt(limit, 1, MAX_PAGE, DEFAULT_PAGE);
@@ -239,6 +289,11 @@ function search({ query = "", offset = 0, limit = DEFAULT_PAGE } = {}) {
 // write that worked changes the list. Returns { ok: true, stored } — stored
 // false when the entry is gone or a newer result is already there — or
 // { ok: false, error: <code> } when the write failed.
+/**
+ * @param {string} id
+ * @param {Retry} retry
+ * @returns {{ok: boolean, stored?: boolean, error?: string}}
+ */
 function setRetry(id, retry) {
   const items = load();
   const index = isValidId(id) ? items.findIndex((entry) => entry.id === id) : -1;
@@ -250,8 +305,8 @@ function setRetry(id, retry) {
   try {
     writeAtomic(next);
   } catch (err) {
-    logger.warn("history retry write failed:", err.message);
-    return { ok: false, error: err.code || "unknown error" };
+    logger.warn("history retry write failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
+    return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
   }
   cached = next;
   flushScheduled = false;
@@ -268,6 +323,10 @@ function setRetry(id, retry) {
 // write holds every queued add, so a successful delete also settles the
 // pending flush — which could only write the list without the entry anyway.
 // An id that isn't in History returns { ok: true, removed: false }.
+/**
+ * @param {string} id
+ * @returns {{ok: boolean, removed?: boolean, error?: string}}
+ */
 function remove(id) {
   const items = load();
   const index = isValidId(id) ? items.findIndex((entry) => entry.id === id) : -1;
@@ -276,8 +335,8 @@ function remove(id) {
   try {
     writeAtomic(next);
   } catch (err) {
-    logger.warn("history delete failed:", err.message);
-    return { ok: false, error: err.code || "unknown error" };
+    logger.warn("history delete failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
+    return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
   }
   cached = next;
   flushScheduled = false;
@@ -291,13 +350,14 @@ function remove(id) {
 // the list, and any pending write of it, stay as they were, for a retry.
 // Returns { ok: true } or { ok: false, error } — error is the short code
 // (EBUSY, EPERM, …): the full message carries the path to the user's home.
+/** @returns {{ok: boolean, error?: string}} */
 function clear() {
   try {
     fs.unlinkSync(historyPath());
   } catch (err) {
-    if (err.code !== "ENOENT") {
-      logger.warn("history clear failed:", err.message);
-      return { ok: false, error: err.code || "unknown error" };
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") {
+      logger.warn("history clear failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
+      return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
     }
   }
   cached = [];

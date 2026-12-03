@@ -57,7 +57,9 @@ function registerCommandIpc({ ipcMain: rawIpcMain, session, isCommandSender, clo
   // Closing always closes, whichever command the card thinks it shows.
   ipcMain.handle("command:close", (event, payload) => {
     if (!isCommandSender(event?.sender)) return REJECTED;
-    if (Number.isSafeInteger(payload?.id)) session.cancel(payload.id);
+    // A safe integer id means the payload is there.
+    if (Number.isSafeInteger(payload?.id)) session.cancel(/** @type {{id: number}} */ (payload).id);
+
     closeWindow();
     return { ok: true };
   });

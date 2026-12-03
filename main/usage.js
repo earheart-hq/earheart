@@ -28,18 +28,38 @@ const MIN_TYPING_WPM = 10;
 const MAX_TYPING_WPM = 200;
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * The counts in memory: `days` by local day key (YYYY-MM-DD). `readOnly` is
+ * why nothing is written: a newer version's file, or one that couldn't be read.
+ *
+ * @typedef {object} UsageState
+ * @property {string | null} since
+ * @property {IpcUsageBucket} totals
+ * @property {Record<string, IpcUsageBucket>} days
+ * @property {false | "newer" | "unreadable"} readOnly
+ */
+
+/** @typedef {NodeJS.ErrnoException} ErrnoError */
+
 /* ---- Pure helpers ---- */
 
+/** @param {number} n */
 const pad = (n) => String(n).padStart(2, "0");
 
 // The LOCAL calendar date of `date` as YYYY-MM-DD: a take at 23:30 belongs to
 // the day the user lived it, not to the UTC date.
+/** @param {Date} [date] */
 function localDayKey(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 // The day key `n` calendar days from `key`. Steps on the calendar (Date.UTC
 // on y/m/d), never by 86,400,000 ms, so a 23 h or 25 h DST day is still one.
+/**
+ * @param {string} key
+ * @param {number} n
+ * @returns {string | null} null when `key` is no day key
+ */
 function addDays(key, n) {
   const m = DAY_KEY.exec(key);
   if (!m) return null;
@@ -48,30 +68,48 @@ function addDays(key, n) {
 }
 
 // A real calendar date in YYYY-MM-DD form ("2026-02-30" is not).
+/**
+ * @param {unknown} key
+ * @returns {key is string}
+ */
 function isDayKey(key) {
   return typeof key === "string" && DAY_KEY.test(key) && addDays(key, 0) === key;
 }
 
+/** @param {unknown} text */
 function countWords(text) {
   if (typeof text !== "string") return 0;
   return text.trim().split(/\s+/u).filter(Boolean).length;
 }
 
 // A stored count: a finite, non-negative integer, or 0.
+/**
+ * @param {any} value whatever the file or a caller holds there
+ * @returns {number}
+ */
 function toCount(value) {
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), Number.MAX_SAFE_INTEGER) : 0;
 }
 
+/**
+ * @param {any} [raw] a day or the totals as parsed from the file
+ * @returns {IpcUsageBucket}
+ */
 function bucket(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   return { takes: toCount(src.takes), words: toCount(src.words), speechMs: toCount(src.speechMs) };
 }
 
+/**
+ * @param {string | null} [since]
+ * @returns {UsageState}
+ */
 function emptyState(since = null) {
   return { since, totals: bucket(), days: {}, readOnly: false };
 }
 
 // Drop the oldest day buckets past MAX_DAYS. Totals are untouched.
+/** @param {Record<string, IpcUsageBucket>} days */
 function prune(days) {
   const keys = Object.keys(days);
   if (keys.length <= MAX_DAYS) return;
@@ -83,8 +121,13 @@ function prune(days) {
 // 0, bad day keys and empty days are dropped. A file from a newer Earheart
 // (version > 1) is shown but marked read-only, so this version never
 // overwrites a format it doesn't know.
+/**
+ * @param {any} raw the parsed file
+ * @returns {UsageState}
+ */
 function sanitize(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyState();
+  /** @type {Record<string, IpcUsageBucket>} */
   const days = {};
   if (raw.days && typeof raw.days === "object" && !Array.isArray(raw.days)) {
     for (const [key, value] of Object.entries(raw.days)) {
@@ -103,6 +146,7 @@ function sanitize(raw) {
   };
 }
 
+/** @param {number} value settings.usage.typingWpm */
 function clampWpm(value) {
   return Number.isFinite(value)
     ? Math.round(Math.min(MAX_TYPING_WPM, Math.max(MIN_TYPING_WPM, value)))
@@ -115,17 +159,28 @@ function clampWpm(value) {
  * second of speech is counted (no Infinity/NaN); timeSavedMs is null with no
  * takes and never negative: typing the words at `typingWpm`, minus the time
  * spent speaking them — an estimate, not a measurement.
+ *
+ * @param {UsageState} state
+ * @param {SummaryOptions} [options]
+ * @returns {IpcUsageSummary}
  */
 function summarize(state, { now = new Date(), days = 14, typingWpm = DEFAULT_TYPING_WPM } = {}) {
   const wpm = clampWpm(typingWpm);
   const totals = bucket(state.totals);
+  /** @param {string} key */
   const has = (key) => (state.days[key]?.takes || 0) > 0;
   const today = localDayKey(now);
 
   // Current streak: consecutive days with a take, ending today — or
   // yesterday, so a streak is not "broken" before today's first dictation.
+  // Stepping from today's valid key always lands on another one.
   let current = 0;
-  for (let key = has(today) ? today : addDays(today, -1); has(key); key = addDays(key, -1)) current++;
+  for (
+    let key = has(today) ? today : /** @type {string} */ (addDays(today, -1));
+    has(key);
+    key = /** @type {string} */ (addDays(key, -1))
+  )
+    current++;
   let longest = 0;
   let run = 0;
   let prev = null;
@@ -137,7 +192,7 @@ function summarize(state, { now = new Date(), days = 14, typingWpm = DEFAULT_TYP
 
   const list = [];
   for (let i = 0; i < Math.max(0, Math.floor(days)); i++) {
-    const date = addDays(today, -i);
+    const date = /** @type {string} */ (addDays(today, -i));
     list.push({ date, ...bucket(state.days[date]) });
   }
 
@@ -155,9 +210,14 @@ function summarize(state, { now = new Date(), days = 14, typingWpm = DEFAULT_TYP
 
 /* ---- Store ---- */
 
+/** @typedef {{now?: Date, days?: number, typingWpm?: number}} SummaryOptions */
+
+/** @type {UsageState | null} */
 let cached = null;
 let flushScheduled = false;
+/** @type {unknown[]} */
 const recentIds = [];
+/** @type {Set<() => void>} */
 const listeners = new Set();
 
 function usagePath() {
@@ -165,6 +225,7 @@ function usagePath() {
   return path.join(app.getPath("userData"), "usage.json");
 }
 
+/** @returns {UsageState} */
 function load() {
   if (cached) return cached;
   const file = usagePath();
@@ -176,9 +237,9 @@ function load() {
     // and write nothing this session, so a passing I/O error can't replace
     // years of counts with one day's.
     cached = emptyState();
-    if (err.code !== "ENOENT") {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") {
       cached.readOnly = "unreadable";
-      logger.warn("usage stats unreadable:", err.message);
+      logger.warn("usage stats unreadable:", /** @type {NodeJS.ErrnoException} */ (err).message);
     }
     return cached;
   }
@@ -203,17 +264,19 @@ function load() {
     fs.renameSync(file, backup);
     logger.warn("corrupt usage stats preserved at", backup);
   } catch (err) {
-    logger.warn("corrupt usage stats backup failed:", err.message);
+    logger.warn("corrupt usage stats backup failed:", /** @type {Error} */ (err).message);
   }
   return cached;
 }
 
+/** @param {UsageState} state */
 function serialize(state) {
   return JSON.stringify({ version: VERSION, since: state.since, totals: state.totals, days: state.days });
 }
 
 // Replace usage.json through a temp file + rename, so a crash mid-write never
 // leaves a truncated file. Throws on failure, after removing the temp file.
+/** @param {UsageState} state */
 function writeAtomic(state) {
   writeFileAtomic(usagePath(), serialize(state));
 }
@@ -230,7 +293,7 @@ function scheduleFlush() {
     try {
       writeAtomic(cached);
     } catch (err) {
-      logger.warn("usage stats write failed:", err.message);
+      logger.warn("usage stats write failed:", /** @type {Error} */ (err).message);
     }
   });
 }
@@ -240,7 +303,7 @@ function emit() {
     try {
       fn();
     } catch (err) {
-      logger.warn("usage listener failed:", err?.message);
+      logger.warn("usage listener failed:", /** @type {Error | undefined} */ (err)?.message);
     }
   }
 }
@@ -267,7 +330,7 @@ function record({ takeId, words, speechMs, now = new Date() } = {}, cfg) {
     const add = { takes: 1, words: toCount(words), speechMs: toCount(speechMs) };
     const key = localDayKey(now);
     const day = state.days[key] || bucket();
-    for (const field of ["takes", "words", "speechMs"]) {
+    for (const field of /** @type {const} */ (["takes", "words", "speechMs"])) {
       day[field] = toCount(day[field] + add[field]);
       state.totals[field] = toCount(state.totals[field] + add[field]);
     }
@@ -278,11 +341,12 @@ function record({ takeId, words, speechMs, now = new Date() } = {}, cfg) {
     emit();
     return true;
   } catch (err) {
-    logger.warn("usage record failed:", err?.message);
+    logger.warn("usage record failed:", /** @type {Error | undefined} */ (err)?.message);
     return false;
   }
 }
 
+/** @param {SummaryOptions} [opts] */
 function summary(opts = {}) {
   return summarize(load(), opts);
 }
@@ -292,6 +356,7 @@ function summary(opts = {}) {
  * allowed even over a newer version's file); on failure the counts in memory
  * stay as they were, so the screen never claims a reset the disk didn't take.
  *
+ * @param {Date} [now]
  * @returns {IpcOk | IpcFailure} the usage:reset reply
  */
 function reset(now = new Date()) {
@@ -299,8 +364,8 @@ function reset(now = new Date()) {
   try {
     writeAtomic(fresh);
   } catch (err) {
-    logger.warn("usage stats reset failed:", err.message);
-    return { ok: false, error: err.code || err.message };
+    logger.warn("usage stats reset failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
+    return { ok: false, error: /** @type {ErrnoError} */ (err).code || /** @type {ErrnoError} */ (err).message };
   }
   cached = fresh;
   flushScheduled = false;
@@ -308,6 +373,7 @@ function reset(now = new Date()) {
   return { ok: true };
 }
 
+/** @param {() => void} fn */
 function onChanged(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -322,7 +388,7 @@ function init() {
     try {
       return { ok: true, summary: summary({ typingWpm: settings.get().usage?.typingWpm }) };
     } catch (err) {
-      return { ok: false, error: err?.message || String(err) };
+      return { ok: false, error: /** @type {Error | undefined} */ (err)?.message || String(err) };
     }
   });
   ipcMain.handle("usage:reset", () => reset());

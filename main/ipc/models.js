@@ -8,12 +8,23 @@ const { serviceOrigin: originOf } = require("../services/service-url");
 const { userError } = require("../error-text");
 const { t } = require("../i18n");
 
+/** @type {Set<string | undefined>} looked up by an error's code, which may be missing */
 const FILES_IN_USE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
 
 /**
- * A models:* request from a renderer; each handler reads its own fields.
+ * A model definition: a registry entry, or one in settings.customModels.
  *
- * @typedef {{kind?: string, modelId?: string, owner?: string, join?: boolean, url?: string, variant?: string}} ModelRequest
+ * @typedef {IpcCustomModels[number] & {kind: string, id: string}} ModelDef
+ */
+
+/**
+ * One in-flight download. `done` is set right after the entry is made.
+ *
+ * @typedef {object} DownloadEntry
+ * @property {AbortController} controller
+ * @property {string | null} owner the window that started it
+ * @property {IpcDownloadProgress} progress
+ * @property {Promise<IpcDownloadResult> | null} done settles once it has stopped writing and reported
  */
 
 /** @param {import("../ipc-guard").IpcDeps} deps */
@@ -40,39 +51,56 @@ function createModelsIpc(deps) {
 
   // One model's key in `downloads` and `busyModels` (the renderer's
   // modelDownloadKey uses the same shape).
+  /** @type {(kind: string, modelId: string) => string} */
   const modelKey = (kind, modelId) => `${kind}:${modelId}`;
 
   // In-flight model downloads, so the UI can cancel them and a removal can wait
   // for them. Keyed by modelKey; each entry is { controller, done }, where
   // `done` settles once the download has stopped writing and reported.
+  /** @type {Map<string, DownloadEntry>} */
   const downloads = new Map();
   /** @type {(modelId: string) => void} */
   let onCleanupDownloaded = () => {};
+  /** @type {(kind: string, modelId: string) => boolean} */
   const isDownloading = (kind, modelId) => downloads.has(modelKey(kind, modelId));
   // Models whose files are being deleted or replaced. A download for one of
   // these keys is refused until that finishes, so no new writer can start
   // between stopping the old one and removing its directory.
+  /** @type {Set<string>} */
   const busyModels = new Set();
   // Each model's last failed (not cancelled) download error, until a new
   // transfer starts. models:status reports it, so a window that opened after the
   // models:done broadcast (Settings handed over from the wizard) still learns of
   // the failure.
+  /** @type {Map<string, string>} */
   const downloadFailures = new Map();
 
   // Abort a model's in-flight download, if any, and wait until it has stopped
   // writing. Never throws: the download reports its own outcome.
+  /**
+   * @param {string} kind
+   * @param {string} modelId
+   */
   async function stopDownload(kind, modelId) {
     const entry = downloads.get(modelKey(kind, modelId));
     if (!entry) return;
     entry.controller.abort();
-    await entry.done.catch(() => {});
+    // Set when the entry was made.
+    await /** @type {Promise<IpcDownloadResult>} */ (entry.done).catch(() => {});
   }
 
   // Stream one model to disk and report its outcome to every window. Resolves
   // (never rejects) once the transfer has stopped writing, its `downloads` entry
   // is gone and models:done has been broadcast — what a removal waits for.
+  /**
+   * @param {string} kind
+   * @param {string} modelId
+   * @param {DownloadEntry} entry
+   * @returns {Promise<IpcDownloadResult>}
+   */
   async function runDownload(kind, modelId, entry) {
     const { controller } = entry;
+    /** @type {IpcDownloadResult} */
     let result;
     try {
       await engines.download(kind, modelId, {
@@ -93,7 +121,9 @@ function createModelsIpc(deps) {
     } finally {
       downloads.delete(modelKey(kind, modelId));
     }
-    if (!result.ok && !result.cancelled) downloadFailures.set(modelKey(kind, modelId), result.error);
+    // A failed result carries its error.
+    if (!result.ok && !result.cancelled)
+      downloadFailures.set(modelKey(kind, modelId), /** @type {string} */ (result.error));
     windows.broadcast("models:done", { kind, modelId, ...result });
     if (result.ok && kind === "cleanup") {
       try {
@@ -108,15 +138,23 @@ function createModelsIpc(deps) {
   // Start (or, with `join: true`, wait for) one model's download through the
   // shared registry, so every window tracks it and Settings can cancel it.
   // Resolves to { ok } or { ok: false, cancelled?, error }; never rejects.
-  async function startDownload({ kind, modelId, owner, join } = /** @type {ModelRequest} */ ({})) {
+  /**
+   * @param {IpcInvokeContract["models:download"]["payload"]} [request]
+   * @returns {Promise<IpcDownloadResult>}
+   */
+  async function startDownload(
+    { kind, modelId, owner, join } = /** @type {IpcInvokeContract["models:download"]["payload"]} */ ({})
+  ) {
     const key = modelKey(kind, modelId);
     if (downloads.has(key)) {
       // `running` tells the window the transfer is another one's, whatever
       // language the text is in.
+      // has() above; `done` is set when an entry is made.
       return join === true
-        ? downloads.get(key).done
+        ? /** @type {Promise<IpcDownloadResult>} */ (/** @type {DownloadEntry} */ (downloads.get(key)).done)
         : { ok: false, running: true, error: t("error.alreadyDownloading") };
     }
+    /** @param {IpcDownloadResult} result */
     const settle = (result) => {
       windows.broadcast("models:done", { kind, modelId, ...result });
       return result;
@@ -130,6 +168,7 @@ function createModelsIpc(deps) {
     }
     if (installed) return settle({ ok: true });
     const controller = new AbortController();
+    /** @type {DownloadEntry} */
     const entry = {
       controller,
       owner: typeof owner === "string" ? owner : null,
@@ -144,6 +183,12 @@ function createModelsIpc(deps) {
 
   // Run `fn` with the given models marked busy: their downloads are stopped and
   // awaited first, and none can restart until `fn` settles.
+  /**
+   * @template T
+   * @param {{kind: string, id: string}[]} models
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
   async function withModelsBusy(models, fn) {
     const keys = [...new Set(models.map(({ kind, id }) => modelKey(kind, id)))];
     for (const key of keys) {
@@ -164,12 +209,22 @@ function createModelsIpc(deps) {
     }
   }
 
+  /**
+   * @param {unknown} err what a model file change threw
+   * @returns {string}
+   */
   function deleteErrorMessage(err) {
-    if (!FILES_IN_USE_CODES.has(err.code)) return describeFailure(err, "could not change model files");
-    logger.warn(`could not delete model files: ${err.message}`);
+    if (!FILES_IN_USE_CODES.has(/** @type {NodeJS.ErrnoException} */ (err).code))
+      return describeFailure(err, "could not change model files");
+    logger.warn(`could not delete model files: ${/** @type {NodeJS.ErrnoException} */ (err).message}`);
     return t("error.modelFilesLocked");
   }
 
+  /**
+   * @param {ModelDef | undefined} existing
+   * @param {ModelDef} model
+   * @returns {ModelDef[]}
+   */
   function staleDefinitions(existing, model) {
     if (!existing) return [model];
     if (engines.definitionFingerprint(existing) === engines.definitionFingerprint(model)) return [];
@@ -182,12 +237,20 @@ function createModelsIpc(deps) {
   // with none, main adds the section's saved key, but only for the server it
   // was saved for, so a changed address never receives it. `clearKey` (the
   // form's "remove the saved key") tests without one.
+  /**
+   * @param {string | undefined} section
+   * @param {IpcServiceConfig} cfg the page's, unvalidated
+   * @returns {IpcServiceConfig}
+   */
   function withSavedKey(section, cfg) {
     if (!cfg || typeof cfg !== "object") return cfg;
     const { clearKey, section: _section, ...rest } = cfg;
     if (typeof rest.apiKey === "string" && rest.apiKey.trim()) return rest;
     if (clearKey === true) return { ...rest, apiKey: "" };
-    const saved = SECRET_SECTIONS.includes(section) ? settings.get()?.[section] : null;
+    // includes() is false for a missing section.
+    const saved = SECRET_SECTIONS.includes(/** @type {string} */ (section))
+      ? settings.get()?.[/** @type {string} */ (section)]
+      : null;
     if (!saved?.apiKey || rest.engine === "builtin") return rest;
     const origin = originOf(rest.baseUrl);
     // No usable address: let the service report it (serviceUrl), keyless.
@@ -196,6 +259,7 @@ function createModelsIpc(deps) {
     throw userError("SAVED_KEY_ELSEWHERE", "error.savedKeyElsewhere");
   }
 
+  /** @param {{onCleanupDownloaded?: (modelId: string) => void}} [hooks] */
   function register({ onCleanupDownloaded: completed = () => {} } = {}) {
     onCleanupDownloaded = completed;
     const ipcMain = guardIpc(rawIpcMain);
@@ -226,17 +290,18 @@ function createModelsIpc(deps) {
 
     ipcMain.handle(
       "models:hf-variants",
-      wrap(async (_event, { kind, url } = /** @type {ModelRequest} */ ({})) => {
+      wrap(async (_event, { kind, url } = /** @type {IpcInvokeContract["models:hf-variants"]["payload"]} */ ({})) => {
         if (!Object.hasOwn(hfDiscover, kind))
           return { ok: false, error: t("error.unknownModelKind", { kind: String(kind) }) };
-        const result = await hfDiscover[kind](parseRepoInput(url), httpFetch);
+        // hasOwn above: one of hfDiscover's kinds.
+        const result = await hfDiscover[/** @type {keyof typeof hfDiscover} */ (kind)](parseRepoInput(url), httpFetch);
         return { ok: true, ...result };
       })
     );
 
     ipcMain.handle(
       "models:browse-hf",
-      wrap(async (_event, { kind } = /** @type {ModelRequest} */ ({})) => {
+      wrap(async (_event, { kind } = /** @type {IpcInvokeContract["models:browse-hf"]["payload"]} */ ({})) => {
         await shell.openExternal(searchUrl(kind));
         return { ok: true };
       })
@@ -244,40 +309,52 @@ function createModelsIpc(deps) {
 
     ipcMain.handle(
       "models:add-custom",
-      wrap(async (_event, { kind, url, variant } = /** @type {ModelRequest} */ ({})) => {
-        if (!Object.hasOwn(hfDiscover, kind))
-          return { ok: false, error: t("error.unknownModelKind", { kind: String(kind) }) };
-        const listing = await hfDiscover[kind](parseRepoInput(url), httpFetch);
-        const chosen =
-          listing.variants.find((v) => v.label === variant) ||
-          listing.variants.find((v) => v.label === listing.recommended);
-        if (!chosen) return { ok: false, error: t("error.versionGone") };
-        const model = hfBuild[kind](listing.repo, chosen);
-        const existing = (settings.get().customModels || []).find((m) => m.id === model.id);
-        const stale = staleDefinitions(existing, model);
-        const customModels = await withModelsBusy(stale, async () => {
-          for (const def of stale) await engines.removeFiles(def);
-          // Only the write waits its turn among the commits (enqueueCommit).
-          return enqueueCommit(() => {
-            const cfg = settings.get();
-            const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
-            settings.save({ ...cfg, customModels: next });
-            return next;
+      wrap(
+        async (
+          _event,
+          { kind, url, variant } = /** @type {IpcInvokeContract["models:add-custom"]["payload"]} */ ({})
+        ) => {
+          if (!Object.hasOwn(hfDiscover, kind))
+            return { ok: false, error: t("error.unknownModelKind", { kind: String(kind) }) };
+          // hasOwn above: one of hfDiscover's kinds.
+          const listing = await hfDiscover[/** @type {keyof typeof hfDiscover} */ (kind)](
+            parseRepoInput(url),
+            httpFetch
+          );
+          const chosen =
+            listing.variants.find((/** @type {IpcHfVariant} */ v) => v.label === variant) ||
+            listing.variants.find((/** @type {IpcHfVariant} */ v) => v.label === listing.recommended);
+          if (!chosen) return { ok: false, error: t("error.versionGone") };
+          const model = hfBuild[/** @type {keyof typeof hfBuild} */ (kind)](listing.repo, chosen);
+          const existing = (settings.get().customModels || []).find((/** @type {ModelDef} */ m) => m.id === model.id);
+          const stale = staleDefinitions(existing, model);
+          const customModels = await withModelsBusy(stale, async () => {
+            for (const def of stale) await engines.removeFiles(def);
+            // Only the write waits its turn among the commits (enqueueCommit).
+            return enqueueCommit(() => {
+              /** @type {IpcSettings & {customModels?: ModelDef[]}} */
+              const cfg = settings.get();
+              const next = [...(cfg.customModels || []).filter((m) => m.id !== model.id), model];
+              settings.save({ ...cfg, customModels: next });
+              return next;
+            });
           });
-        });
-        return { ok: true, modelId: model.id, customModels };
-      }, deleteErrorMessage)
+          return { ok: true, modelId: model.id, customModels };
+        },
+        deleteErrorMessage
+      )
     );
 
     ipcMain.handle(
       "models:remove-custom",
-      wrap(async (_event, { modelId } = /** @type {ModelRequest} */ ({})) => {
-        const entry = (settings.get().customModels || []).find((m) => m.id === modelId);
+      wrap(async (_event, { modelId } = /** @type {IpcInvokeContract["models:remove-custom"]["payload"]} */ ({})) => {
+        const entry = (settings.get().customModels || []).find((/** @type {ModelDef} */ m) => m.id === modelId);
         const kind = entry && entry.kind === "stt" ? "stt" : "cleanup";
         return await withModelsBusy([{ kind, id: modelId }], async () => {
           if (engines.registry.getModel(kind, modelId)) await engines.remove(kind, modelId);
           // Only the write waits its turn among the commits (enqueueCommit).
           return enqueueCommit(() => {
+            /** @type {IpcSettings & {customModels?: ModelDef[]}} */
             const cfg = settings.get();
             const customModels = (cfg.customModels || []).filter((m) => m.id !== modelId);
             const defaults = {
@@ -307,6 +384,7 @@ function createModelsIpc(deps) {
     );
 
     ipcMain.handle("models:status", () => {
+      /** @param {string} kind */
       const describe = (kind) =>
         engines.registry.listModels(kind).map((m) => ({
           id: m.id,
@@ -316,11 +394,13 @@ function createModelsIpc(deps) {
           custom: !!m.custom,
           installed: engines.isInstalled(kind, m.id),
           bytes:
-            Array.isArray(m.files) && m.files.length && m.files.every((f) => Number.isFinite(f.bytes) && f.bytes > 0)
+            Array.isArray(m.files) &&
+            m.files.length &&
+            m.files.every((/** @type {{bytes: number}} */ f) => Number.isFinite(f.bytes) && f.bytes > 0)
               ? engines.registry.totalBytes(m)
               : null,
           ...(downloads.has(modelKey(kind, m.id))
-            ? { download: { ...downloads.get(modelKey(kind, m.id)).progress } }
+            ? { download: { .../** @type {DownloadEntry} */ (downloads.get(modelKey(kind, m.id))).progress } }
             : {}),
           ...(downloadFailures.has(modelKey(kind, m.id)) ? { error: downloadFailures.get(modelKey(kind, m.id)) } : {}),
         }));
@@ -340,7 +420,7 @@ function createModelsIpc(deps) {
 
     ipcMain.handle(
       "models:remove",
-      wrap(async (_event, { kind, modelId } = /** @type {ModelRequest} */ ({})) => {
+      wrap(async (_event, { kind, modelId } = /** @type {IpcInvokeContract["models:remove"]["payload"]} */ ({})) => {
         await withModelsBusy([{ kind, id: modelId }], () => engines.remove(kind, modelId));
         return { ok: true };
       }, deleteErrorMessage)

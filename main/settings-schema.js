@@ -16,24 +16,41 @@ const { normalizePackIds } = require("../renderer/vocab-packs");
 const { normalizeSnippets } = require("../renderer/snippets");
 const { TRANSFORM_MAX_TOKENS } = require("./util/transform-turn");
 
+/**
+ * A settings object as read from disk or sent by a page: parsed JSON whose
+ * fields are not checked yet (that is sanitize's job).
+ *
+ * @typedef {Record<string, any>} StoredSettings
+ */
+
+/** @typedef {{defaultPrompt: string}} MigrationContext */
+
+/**
+ * @param {unknown} value
+ * @returns {value is StoredSettings}
+ */
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 // Undo source-level hard wrapping in a stored prompt: within a paragraph, a line
 // that does not start a new bullet is a continuation of the one above it, so fold
 // it back up (dropping the wrap indentation). Blank-line paragraph breaks and
 // one-line-per-bullet structure are preserved.
+/** @param {string} text */
 function unwrapPrompt(text) {
   return text
     .split("\n\n")
     .map((paragraph) =>
       paragraph
         .split("\n")
-        .reduce((lines, line) => {
-          const trimmed = line.trim();
-          if (lines.length === 0 || trimmed.startsWith("- ")) lines.push(trimmed);
-          else lines[lines.length - 1] += ` ${trimmed}`;
-          return lines;
-        }, [])
+        .reduce(
+          (lines, line) => {
+            const trimmed = line.trim();
+            if (lines.length === 0 || trimmed.startsWith("- ")) lines.push(trimmed);
+            else lines[lines.length - 1] += ` ${trimmed}`;
+            return lines;
+          },
+          /** @type {string[]} */ ([])
+        )
         .join("\n")
     )
     .join("\n\n");
@@ -47,6 +64,7 @@ function unwrapPrompt(text) {
 // Each takes the stored object (already a private copy) and edits it in place;
 // each is idempotent, so a file that somehow meets one twice is unharmed.
 // Append new migrations at the end with the next number; never renumber.
+/** @type {{version: number, name: string, run: (stored: StoredSettings, ctx: MigrationContext) => void}[]} */
 const MIGRATIONS = [
   {
     // Files written before in-process engines existed have `stt`/`cleanup`
@@ -127,6 +145,10 @@ const MIGRATIONS = [
 const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 // The version a stored object claims: 0 for none (or nonsense).
+/**
+ * @param {unknown} stored
+ * @returns {number}
+ */
 function storedVersion(stored) {
   const version = isPlainObject(stored) ? stored.schemaVersion : undefined;
   return Number.isSafeInteger(version) && version >= 0 ? version : 0;
@@ -136,8 +158,14 @@ function storedVersion(stored) {
 // copy and the names of the migrations that ran (all of them that apply to
 // `from`, whether or not they changed anything). A file from a newer version
 // (`from` past SCHEMA_VERSION) is returned as is.
+/**
+ * @param {StoredSettings} stored
+ * @param {number} from
+ * @param {MigrationContext} ctx
+ */
 function runMigrations(stored, from, ctx) {
   const out = structuredClone(stored);
+  /** @type {string[]} */
   const applied = [];
   for (const migration of MIGRATIONS) {
     if (migration.version <= from) continue;
@@ -150,6 +178,11 @@ function runMigrations(stored, from, ctx) {
 // Bring a stored settings object up to SCHEMA_VERSION. `ctx.defaultPrompt` is
 // the current default cleanup prompt (prompt-reflow). `from` is the version
 // the file claimed, so the caller knows whether to persist the new stamp.
+/**
+ * @param {unknown} stored the parsed file
+ * @param {MigrationContext} ctx
+ * @returns {{settings: StoredSettings, from: number, applied: string[]}}
+ */
 function migrate(stored, ctx) {
   if (!isPlainObject(stored)) return { settings: {}, from: SCHEMA_VERSION, applied: [] };
   const from = storedVersion(stored);
@@ -171,6 +204,8 @@ function migrate(stored, ctx) {
 // history limit of 1 would trim History to one entry). `unset: "default"`
 // makes 0 or less take the default, where 0 has always meant "the default"
 // (the services read `timeoutMs || 120000`); other values under `min` clamp.
+/** @typedef {{min: number, max: number, float?: boolean, low?: "default", unset?: "default"}} NumberRule */
+/** @type {Record<string, NumberRule>} */
 const NUMBERS = {
   doubleTapWindowMs: { min: 250, max: 1000 },
   "commands.timeoutMs": { min: 5000, max: 600000 },
@@ -202,7 +237,9 @@ const NUMBERS = {
 };
 
 // The allowed values of each enumerated string. A function decides for
-// itself (the UI language follows the shipped locales).
+// itself (the UI language follows the shipped locales). A function is asked
+// before the value is known to be a string.
+/** @type {Record<string, string[] | ((value: unknown) => boolean)>} */
 const ENUMS = {
   activationMode: ["toggle", "double-tap"],
   appearance: ["system", "light", "dark"],
@@ -247,12 +284,25 @@ const FREE_STRINGS = new Set([
 ]);
 
 // Fields whose value is never written to the log.
+/** @param {string} path */
 const isSecretPath = (path) => path.endsWith("apiKey");
 
+/**
+ * The value at a dotted `path`: any JSON value, or undefined.
+ *
+ * @param {StoredSettings} obj
+ * @param {string} path
+ * @returns {any}
+ */
 function getPath(obj, path) {
   return path.split(".").reduce((node, key) => (isPlainObject(node) ? node[key] : undefined), obj);
 }
 
+/**
+ * @param {StoredSettings} obj
+ * @param {string} path every section on it an object (sanitize sees to it)
+ * @param {unknown} value
+ */
 function setPath(obj, path, value) {
   const keys = path.split(".");
   let node = obj;
@@ -260,6 +310,12 @@ function setPath(obj, path, value) {
   node[keys[keys.length - 1]] = value;
 }
 
+/**
+ * @param {unknown} value
+ * @param {NumberRule} rule
+ * @param {number} fallback
+ * @returns {number}
+ */
 function checkNumber(value, rule, fallback) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   if (value <= 0 && rule.unset === "default") return fallback;
@@ -268,8 +324,15 @@ function checkNumber(value, rule, fallback) {
   return rule.float ? clamped : Math.round(clamped);
 }
 
+/**
+ * @param {unknown} value
+ * @param {string[] | ((value: unknown) => boolean)} allowed
+ * @param {string} fallback
+ * @returns {string}
+ */
 function checkEnum(value, allowed, fallback) {
-  const ok = typeof allowed === "function" ? allowed(value) : allowed.includes(value);
+  // includes() is simply false for a value that isn't a string.
+  const ok = typeof allowed === "function" ? allowed(value) : allowed.includes(/** @type {string} */ (value));
   return typeof value === "string" && ok ? value : fallback;
 }
 
@@ -288,6 +351,7 @@ function checkEnum(value, allowed, fallback) {
  */
 function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   const out = structuredClone(merged);
+  /** @type {(path: string, before: unknown, after: unknown) => void} */
   const report = (path, before, after) => {
     if (Object.is(before, after)) return;
     const detail = isSecretPath(path)
@@ -320,6 +384,7 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
     }
   }
   // Booleans: anything else takes the default.
+  /** @type {(node: StoredSettings, base: StoredSettings, prefix: string) => void} */
   const booleans = (node, base, prefix) => {
     for (const [key, value] of Object.entries(base)) {
       const path = prefix ? `${prefix}.${key}` : key;
@@ -335,7 +400,7 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   // Lists, each by its own normalizer (they log their own reasons, never text).
   const cleanup = out.cleanup;
   cleanup.dictionary = Array.isArray(cleanup.dictionary)
-    ? cleanup.dictionary.filter((term) => typeof term === "string")
+    ? cleanup.dictionary.filter((/** @type {unknown} */ term) => typeof term === "string")
     : [];
   cleanup.aliases = normalizeAliases(cleanup.aliases, (reason) =>
     onInvalid("cleanup.aliases", `dropped a saved dictionary alias: ${reason}`)
