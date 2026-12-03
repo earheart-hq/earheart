@@ -4,7 +4,10 @@ How Earheart is put together, at the level of processes, directories and data
 flow. For the file-by-file map and the design rules each module keeps, see the
 [Architecture section of CONTRIBUTING.md](CONTRIBUTING.md#architecture).
 
-Earheart is an Electron app in plain CommonJS JavaScript, with no bundler. The
+Earheart is an Electron app in plain JavaScript, with no bundler. The main
+process, the preload and the helpers shared with main are CommonJS; the
+Settings and wizard pages are ES modules the browser loads directly
+(`<script type="module">`), and the other windows use classic scripts. The
 only runtime npm dependencies are the two native engines: `sherpa-onnx-node`
 (speech-to-text) and `node-llama-cpp` (cleanup).
 
@@ -60,8 +63,9 @@ main/                 main process
                       windows, tray, shortcuts
   updates.js          in-app updater
 preload.js            per-role IPC allowlist exposed as window.earheart
-renderer/             window pages; plain scripts, some shared with main
-                      (aliases.js, snippets.js, vocab-packs.js, i18n.js)
+renderer/             window pages: Settings and the wizard as ES modules
+                      (settings/, forms/), the rest classic scripts, some
+                      shared with main (aliases.js, snippets.js, vocab-packs.js, i18n.js)
 stt-server/           optional Python STT server
 scripts/              smoke checks, evaluations, release and asset tooling
 test/                 node:test unit and contract tests
