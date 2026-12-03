@@ -184,6 +184,7 @@ const ok = (key) => (key ? { ok: true } : { ok: true, empty: true });
  */
 function attemptRegister(key, onTrigger) {
   try {
+    // Set: applyAll's one caller (main.js applyHotkeys) passes all five handlers.
     return globalShortcut.register(key, /** @type {() => void} */ (onTrigger)) ? { ok: true } : { ok: false };
   } catch (error) {
     return /** @type {Attempt} */ ({ ok: false, error });
