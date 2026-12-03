@@ -117,3 +117,23 @@ test("CI tests the engines.node floor, not only the .nvmrc version", () => {
   assert.match(ciWorkflow, /^\s+floor=\$\(jq -r '\.engines\.node' package\.json\)$/m);
   assert.match(ciWorkflow, /^\s+node-version: \$\{\{ steps\.floor\.outputs\.version \}\}$/m);
 });
+
+test("the app job runs the unit suite once per OS: with coverage on Linux, plain elsewhere", () => {
+  // The app job's steps, each as its `if:` condition and `run:` command.
+  const app = /^ {2}app:\n([\s\S]*?)(?=^ {2}[\w-]+:\n)/m.exec(ciWorkflow);
+  assert.ok(app, "ci.yml has an app job");
+  const steps = app[1]
+    .split(/^ {6}- /m)
+    .slice(1)
+    .map((step) => ({
+      when: /^\s*if: (.+)$/m.exec(step)?.[1] ?? "always",
+      run: /^\s*(?:- )?run: (.+?)(?:\s+#.*)?$/m.exec(step)?.[1] ?? "",
+    }));
+  const unit = steps.filter((s) => s.run === "npm test" || s.run === "npm run test:coverage");
+  assert.deepStrictEqual(unit, [
+    { when: "runner.os != 'Linux'", run: "npm test" },
+    { when: "runner.os == 'Linux'", run: "npm run test:coverage" },
+  ]);
+  // Coverage changes only the report: the same files, timeout and runner.
+  assert.ok(pkg.scripts["test:coverage"].startsWith(`${pkg.scripts.test} `));
+});

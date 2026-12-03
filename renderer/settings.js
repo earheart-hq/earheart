@@ -1239,12 +1239,28 @@ function echoKey(fields) {
 
 // Say why a control just changed under the user. This window's own save never
 // flips a control (it already shows what it saved), and a save in flight
-// reports its own result, so neither announces here.
+// reports its own result, so neither announces here. An error (a refused
+// save and its Retry, a failed hotkey) stays until the next save settles it:
+// the note joins it for a while, then the line is the error alone again.
+/** @type {{ shown: string, error: { text: string, retry: boolean } | null } | null} */
+let announcement = null;
 function announceSettingsChange(message) {
   if (!message || saving) return;
-  setSaveStatus(message);
+  // The error under the line, without a note an earlier announcement joined.
+  const error =
+    announcement && saveStatus.text === announcement.shown
+      ? announcement.error
+      : saveStatus.kind === "err"
+        ? { text: saveStatus.text, retry: saveStatus.retry }
+        : null;
+  const shown = error ? `${error.text} ${message}` : message;
+  announcement = { shown, error };
+  setSaveStatus(shown, error ? "err" : "", { retry: Boolean(error?.retry) });
   setTimeout(() => {
-    if (saveStatus.text === message) setSaveStatus("");
+    if (saveStatus.text !== shown) return;
+    announcement = null;
+    if (error) setSaveStatus(error.text, "err", { retry: error.retry });
+    else setSaveStatus("");
   }, 4000);
 }
 

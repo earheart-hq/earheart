@@ -469,7 +469,7 @@ function announceDownload(t, message) {
 }
 function settleDownload(t, result) {
   if (t.phase === "skipped" || leaving || t.phase === "ready") return;
-  if (result.error === "Already downloading") {
+  if (result.running) {
     t.owned = false;
     return;
   }

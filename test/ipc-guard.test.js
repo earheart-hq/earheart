@@ -346,9 +346,39 @@ test("every file that registers an IPC handler registers it on a guarded ipcMain
   }
 });
 
+// Every `new BrowserWindow(` in `files` ([path, source] pairs) that isn't the
+// one inside windows.js's createAppWindow: a window built anywhere else would
+// skip the factory's role, preload and navigation guard.
+function strayWindows(files) {
+  const stray = [];
+  for (const [file, src] of files) {
+    const factory =
+      file === path.join("main", "windows.js") ? /\nfunction createAppWindow\([\s\S]*?\n\}\r?\n/.exec(src) : null;
+    for (const m of src.matchAll(/\bnew\s+(?:[\w$]+\.)*BrowserWindow\s*\(/g)) {
+      const inFactory = factory && m.index > factory.index && m.index < factory.index + factory[0].length;
+      if (!inFactory) stray.push(`${file}@${m.index}`);
+    }
+  }
+  return stray;
+}
+
 // That each window is registered with its role is exercised on the real
-// openers in windows.test.js; this sweep keeps any new window on that path.
-test("every window main creates goes through the one registering factory", () => {
-  const src = fs.readFileSync(path.join(ROOT, "main", "windows.js"), "utf8");
-  assert.strictEqual((src.match(/new BrowserWindow\(/g) || []).length, 1, "every window goes through createAppWindow");
+// openers in windows.test.js (and that each role is one the preload knows);
+// this sweep of all of main/ and the preload keeps any new window on that path.
+test("every window main creates is built by the one factory, createAppWindow", () => {
+  const files = [...sources(), [path.relative(ROOT, PRELOAD), fs.readFileSync(PRELOAD, "utf8")]];
+  const built = files.flatMap(([file, src]) => (/\bnew\s+(?:[\w$]+\.)*BrowserWindow\s*\(/.test(src) ? [file] : []));
+  assert.deepStrictEqual(built, [path.join("main", "windows.js")], "only windows.js constructs windows");
+  assert.deepStrictEqual(strayWindows(files), [], "every window goes through createAppWindow");
+  // The sweep itself: a window built in another file, or beside the factory
+  // in windows.js, is caught, whatever the constructor is reached through.
+  const factory = "function createAppWindow(role) {\n  return new BrowserWindow({});\n}\n";
+  assert.deepStrictEqual(
+    strayWindows([
+      [path.join("main", "windows.js"), `const a = 1;\n${factory}const b = new BrowserWindow({});\n`],
+      [path.join("main", "tray.js"), "const w = new electron.BrowserWindow ({ show: false });"],
+      [path.join("main", "commands", "dialog.js"), "const w = new BrowserWindow({});"],
+    ]).map((s) => s.split("@")[0]),
+    [path.join("main", "windows.js"), path.join("main", "tray.js"), path.join("main", "commands", "dialog.js")]
+  );
 });

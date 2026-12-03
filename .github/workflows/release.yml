@@ -127,12 +127,17 @@ jobs:
           # EARHEART_ENGINE_ROOT would add nothing: run from the checkout, it
           # resolves modules from the repo's node_modules, not the package's.)
           xvfb-run -a dist/linux-unpacked/earheart --smoke-test --engine-check --no-sandbox
+          # The fuses as flipped in the binary, read back with
+          # `electron-fuses read` and held to electron-builder.yml.
+          node scripts/check-fuses.js --app dist/linux-unpacked/earheart
       - name: Verify packaged Windows app and engines
         if: runner.os == 'Windows'
         timeout-minutes: 5
         shell: bash
         run: |
+          set -euo pipefail
           dist/win-unpacked/Earheart.exe --smoke-test --engine-check
+          node scripts/check-fuses.js --app dist/win-unpacked/Earheart.exe
       # electron-builder's own publisher uploads Windows artifacts under dashed
       # names ("Earheart-Setup-1.2.3.exe"), the names latest.yml points at; a
       # local file can carry spaces. Match them, then refuse to upload a feed
@@ -297,6 +302,8 @@ jobs:
           # engine-smoke run after it resolves modules from the checkout's
           # node_modules; it checks the worker plumbing, not the package.)
           "$bundle/Contents/MacOS/Earheart" --smoke-test --engine-check --no-sandbox
+          # The fuses in the signed binary (RunAsNode off here only).
+          node scripts/check-fuses.js --app "$bundle"
           EARHEART_ENGINE_ROOT="$PWD/$bundle/Contents/Resources/app.asar" \
             npx electron scripts/engine-smoke.js --no-sandbox
       - name: Remove the signing keychain and notarization key

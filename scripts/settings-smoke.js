@@ -112,6 +112,11 @@ const { checkWindowLock } = require("./window-lock-smoke");
 const { installPermissionHandler } = require("../main/window-guard");
 const history = require("../main/history");
 const ipc = require("../main/ipc");
+const { userError } = require("../main/error-text");
+// A model removal refused because the model is in use, as engines/index.js
+// throws it, and the text a window shows for it (en).
+const inUseError = () => userError("MODEL_IN_USE", "error.modelInUse");
+const IN_USE_TEXT = "This model is in use right now. Try again once the current dictation or test finishes.";
 // Keep each invoke handler ipc.init registers, so a check can wrap one (hold
 // settings:save's reply open) and put the real one back.
 const { ipcMain } = require("electron");
@@ -1892,8 +1897,8 @@ app.whenReady().then(async () => {
     );
 
     engines.remove = async () => {
-      // A refusal written for the user (engines/index.js), so the row shows it.
-      throw Object.assign(new Error("model files are busy"), { code: "MODEL_IN_USE" });
+      // A refusal written for the user (engines/index.js), so the row shows its text.
+      throw inUseError();
     };
     await js(`window.confirmDialog = async () => true; true`);
     await js(`(() => {
@@ -1907,7 +1912,7 @@ app.whenReady().then(async () => {
     );
     await js(`document.querySelector("#stt-model-manage button").click()`);
     const removalFailure = await waitFor(
-      () => js(`document.querySelector("#stt-model-manage .status")?.textContent === "model files are busy"`),
+      () => js(`document.querySelector("#stt-model-manage .status")?.textContent === ${JSON.stringify(IN_USE_TEXT)}`),
       "failed model removal did not appear in the row"
     );
     const removalAnnouncement = await js(`JSON.stringify({
@@ -1918,7 +1923,7 @@ app.whenReady().then(async () => {
       "failed model removals appear in the persistent live region",
       removalFailure === true &&
         removalAnnouncement.live === "polite" &&
-        removalAnnouncement.text.endsWith("model files are busy"),
+        removalAnnouncement.text.endsWith(IN_USE_TEXT),
       JSON.stringify(removalAnnouncement)
     );
 
@@ -2292,7 +2297,7 @@ app.whenReady().then(async () => {
     const removalHeld = new Promise((resolve) => (releaseRemoval = resolve));
     engines.remove = async () => {
       await removalHeld;
-      throw Object.assign(new Error("custom model files are busy"), { code: "MODEL_IN_USE" });
+      throw inUseError();
     };
     await js(`window.confirms = []; window.confirmDialog = async (m) => (window.confirms.push(m), true); true`);
     if (!(await clickRowButton("stt", "Remove"))) throw new Error("custom STT row has no Remove");
@@ -2311,7 +2316,7 @@ app.whenReady().then(async () => {
     );
     releaseRemoval();
     await waitFor(
-      () => rowState("stt").then((r) => r.status === "custom model files are busy"),
+      () => rowState("stt").then((r) => r.status === IN_USE_TEXT),
       "failed custom removal did not appear in the STT row"
     );
     const sttFailure = await rowState("stt");
@@ -2324,7 +2329,7 @@ app.whenReady().then(async () => {
       throw new Error("uninstalled custom row has no Remove from list");
     }
     await waitFor(
-      () => rowState("cleanup").then((r) => r.status === "custom model files are busy"),
+      () => rowState("cleanup").then((r) => r.status === IN_USE_TEXT),
       "failed Remove from list did not appear in the cleanup row"
     );
     const listedFailure = await rowState("cleanup");
@@ -2341,9 +2346,9 @@ app.whenReady().then(async () => {
       "failed custom model removals show the error and keep the entry",
       sttFailure.select === customStt.id &&
         sttFailure.enabled === true &&
-        sttFailure.announcement.endsWith("custom model files are busy") &&
+        sttFailure.announcement.endsWith(IN_USE_TEXT) &&
         listedFailure.select === customListed.id &&
-        listedFailure.announcement.endsWith("custom model files are busy") &&
+        listedFailure.announcement.endsWith(IN_USE_TEXT) &&
         [customStt.id, customCleanup.id, customListed.id].every((id) => definitionIds().includes(id)) &&
         settings.get().stt.builtin.model === customStt.id,
       JSON.stringify({ sttFailure, listedFailure, definitions: definitionIds() })
@@ -3290,6 +3295,60 @@ app.whenReady().then(async () => {
               savedJson().audio.maxRecordingSeconds === savedBefore,
             JSON.stringify({ refused, requests: requests.length })
           );
+          // A shared field saved elsewhere meanwhile (the correction window
+          // adding a word, twice in a row): each note joins the refusal
+          // instead of replacing it, Retry stays, and the line is the refusal
+          // alone again once the notes pass. The broadcasts don't count the
+          // refused value as saved.
+          {
+            const bare = "Could not save: Couldn't write the settings file (smoke)";
+            const note = "Dictionary updated with saved spellings.";
+            const addWord = (word) => {
+              const disk = settings.get();
+              settings.save({
+                ...disk,
+                cleanup: { ...disk.cleanup, dictionary: [...(disk.cleanup.dictionary || []), word] },
+              });
+            };
+            const clean = () => run(`import("./settings.js").then((m) => m.cleanSettings?.audio?.maxRecordingSeconds)`);
+            const inForm = (word) =>
+              run(`document.getElementById("cleanup-dictionary").value.includes(${JSON.stringify(word)})`);
+            addWord("refusalsmokeword");
+            const noted = await waitFor(
+              () => Promise.all([inForm("refusalsmokeword"), header()]).then(([merged, h]) => merged && h),
+              "a shared field saved elsewhere after a refusal never reached the form"
+            );
+            const cleanAfterFirst = await clean();
+            addWord("refusalsmoketwo");
+            const second = await waitFor(
+              () => Promise.all([inForm("refusalsmoketwo"), header()]).then(([merged, h]) => merged && h),
+              "a second word saved elsewhere after a refusal never reached the form"
+            );
+            // The note lasts four seconds: poll well past that.
+            const later = await waitFor(
+              () => header().then((h) => h.text === bare && h),
+              "the refusal never came back alone after the notes passed",
+              1500
+            );
+            const cleanMax = await clean();
+            check(
+              "changes saved elsewhere after a refusal keep the refusal and its Retry, and the refused value unsaved",
+              noted.err &&
+                noted.retry &&
+                noted.text === `${bare} ${note}` &&
+                second.err &&
+                second.retry &&
+                second.text === `${bare} ${note}` &&
+                later.err &&
+                later.retry &&
+                later.maxSeconds === refusedValue &&
+                cleanAfterFirst !== refusedValue &&
+                cleanMax !== refusedValue &&
+                requests.length === 1 &&
+                savedJson().audio.maxRecordingSeconds === savedBefore,
+              JSON.stringify({ noted, second, later, cleanAfterFirst, cleanMax, requests: requests.length })
+            );
+          }
           // A later change: the next request carries the refused value too.
           const idleValue = await change("idle-unload");
           await waitFor(() => Promise.resolve(requests.length >= 2), "a change after a refused save sent nothing");

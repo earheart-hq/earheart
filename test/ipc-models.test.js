@@ -1021,8 +1021,9 @@ test("a second download of the same model is refused and leaves the first runnin
 
   const second = await handlers["models:download"]({}, key);
 
-  // Settings matches this exact string to keep its row on the first transfer.
-  assert.deepStrictEqual(second, { ok: false, error: "Already downloading" });
+  // Settings and the wizard keep their row on the first transfer by `running`,
+  // not by the (translated) text.
+  assert.deepStrictEqual(second, { ok: false, running: true, error: "Already downloading" });
   assert.deepStrictEqual(events, ["download:cleanup:gemma-3-1b"], "only one transfer starts");
   assert.deepStrictEqual(
     broadcasts.filter((b) => b.channel === "models:done"),
@@ -1564,7 +1565,9 @@ test("wizard ownership token cannot cancel an independently started transfer", a
   );
   const key = { kind: "stt", modelId: "parakeet-tdt-0.6b-v3" };
   const task = handlers["models:download"]({}, key);
-  assert.equal((await handlers["models:download"]({}, { ...key, owner: "wizard" })).error, "Already downloading");
+  const again = await handlers["models:download"]({}, { ...key, owner: "wizard" });
+  assert.equal(again.error, "Already downloading");
+  assert.equal(again.running, true);
   await handlers["models:cancel"]({}, { ...key, owner: "wizard" });
   assert.equal(signal.aborted, false);
   finish();

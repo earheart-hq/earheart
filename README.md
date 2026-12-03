@@ -399,9 +399,11 @@ transcription; Earheart's separate cleanup step remains optional.
 See the [STT model benchmark](docs/stt-models.md) for an English subset comparison,
 observed CPU decoding times, and evaluation limitations.
 Settings has no Save button: every change applies on its own (switches and
-menus at once, typed text after a short pause or when you leave the field),
-and a line at the top of the window says *Saving…*, *Saved*, or what didn't
-apply. Close it with the window's own close button. Pick a model that isn't
+menus at once, typed text after a short pause or when you leave the field;
+numbers, server addresses and API keys when you press Enter or leave the
+field), and a line at the top of the window says *Saving…*, *Saved*, or what
+didn't apply. A save that failed stays on that line with **Retry** until it
+applies. Close it with the window's own close button. Pick a model that isn't
 downloaded yet and Earheart keeps using the current one while the new one
 downloads, with its progress and **Cancel** in the model row, then switches
 to it. If the download fails or you cancel it, Settings says why and your

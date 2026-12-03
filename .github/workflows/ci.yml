@@ -37,23 +37,27 @@ jobs:
       # Electron fetches its binary on first use; parallel test files that each
       # trigger that download race and fail, so fetch it once up front.
       - run: npx --no install-electron # make install
-      # Bound the step so a hang fails in minutes, not at the job limit. (On
-      # Windows a hung child can outlive this and the log is then lost.)
+      # The unit suite runs once per OS. Bound the step so a hang fails in
+      # minutes, not at the job limit. (On Windows a hung child can outlive
+      # this and the log is then lost.)
       - name: Unit tests
+        if: runner.os != 'Linux'
         timeout-minutes: 8
         run: npm test # make test
-      # Static checks and the coverage report are platform-independent, so
-      # they run once, on Linux. Coverage is informational: no threshold.
+      # On Linux the same suite runs with the coverage report (the same files
+      # and flags as npm test, so it fails the same way). Coverage is
+      # informational: no threshold.
+      - name: Unit tests with coverage
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: npm run test:coverage # make coverage
+      # Static checks are platform-independent, so they run once, on Linux.
       - name: Type-check
         if: runner.os == 'Linux'
         run: npm run typecheck # make typecheck
       - name: Lint
         if: runner.os == 'Linux'
         run: npm run lint # make lint
-      - name: Unit test coverage
-        if: runner.os == 'Linux'
-        timeout-minutes: 8
-        run: npm run test:coverage # make coverage
       # Electron needs a display; Linux runners are headless so wrap with xvfb.
       # make smoke
       - name: Smoke test (headless)

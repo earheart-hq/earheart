@@ -4,11 +4,9 @@
 
 const { test, before } = require("node:test");
 const assert = require("node:assert");
-let hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits, editableSettings;
+let hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits;
 before(async () => {
-  ({ hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits, editableSettings } = await import(
-    "../renderer/forms/settings-form.js"
-  ));
+  ({ hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits } = await import("../renderer/forms/settings-form.js"));
 });
 const { createTranslator } = require("../renderer/i18n");
 
@@ -61,27 +59,4 @@ test("unsavedEdits finds the hotkeys edited since the last load, and withEdits w
   assert.deepStrictEqual(out, { hotkey: "F9", pauseHotkey: "F6", commands: { hotkey: "F10", engine: "remote" } });
   assert.strictEqual(reloaded.hotkey, "F7", "the reloaded settings are not mutated");
   assert.deepStrictEqual(unsavedEdits(clean, clean), []);
-});
-
-test("editableSettings ignores the fields only main writes", () => {
-  const base = {
-    hotkey: "F8",
-    overlay: { x: 1 },
-    customModels: [],
-    updates: { autoCheck: true, skippedVersion: "1.0", lastSeenVersion: "1.0" },
-    cleanup: { model: "m", promptOfferDecided: "a" },
-  };
-  const moved = {
-    ...base,
-    overlay: { x: 2 },
-    customModels: [{ id: "x" }],
-    updates: { autoCheck: true, skippedVersion: "2.0" },
-    cleanup: { model: "m", promptOfferDecided: "b" },
-  };
-  assert.deepStrictEqual(editableSettings(moved), editableSettings(base));
-  assert.notDeepStrictEqual(editableSettings({ ...base, hotkey: "F9" }), editableSettings(base));
-  assert.notDeepStrictEqual(
-    editableSettings({ ...base, updates: { ...base.updates, autoCheck: false } }),
-    editableSettings(base)
-  );
 });

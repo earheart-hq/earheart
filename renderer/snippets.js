@@ -152,7 +152,7 @@ const SnippetsLib = (() => {
   // that has not changed is accepted even if it holds a tag a newer version
   // would refuse, so an old file can never block saving something else.
   // Every throw is a translated refusal, coded so main's IPC shows it as is
-  // (main/ipc.js USER_FACING_CODES).
+  // (main/error-text.js SHOWN_AS_THROWN).
   const refused = (message) => Object.assign(new Error(message), { code: "SETTINGS_REFUSED" });
   function validateSnippets(value, { trusted = [] } = {}) {
     const { t } = snippetsI18n();

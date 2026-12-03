@@ -195,6 +195,8 @@ interface IpcModelStatus {
 interface IpcDownloadResult {
   ok: boolean;
   cancelled?: boolean;
+  /** Refused because this model is already downloading (another window's transfer). */
+  running?: boolean;
   error?: string;
 }
 

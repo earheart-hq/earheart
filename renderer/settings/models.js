@@ -158,7 +158,7 @@ async function downloadModel(kind, modelId) {
   // trip). models:cancel aborts the in-flight transfer in the main process.
   try {
     const result = await earheart.invoke("models:download", { kind, modelId });
-    if (result.error === "Already downloading") {
+    if (result.running) {
       // Another window owns this transfer; keep this row bound to its broadcasts.
       const active = modelDownloads.get(key);
       if (active) active.message = i18n.t("download.downloading");

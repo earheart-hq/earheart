@@ -60,22 +60,3 @@ export function withEdits(settings, edits) {
   });
   return edits.reduce((out, [path, value]) => write(out, path, value), settings);
 }
-
-// What counts toward "unsaved": the settings without the fields only main
-// writes (withMainOwned in main/ipc/settings.js, and the prompt-offer answer
-// main saves on the spot). The form carries those along from `current`, but
-// main always keeps its own, so a change there (a dragged overlay, an added
-// model, the updater's bookkeeping) is never an edit to save.
-export function editableSettings(settings) {
-  if (!settings || typeof settings !== "object") return settings;
-  const { overlay, customModels, ...rest } = settings;
-  if (rest.updates) {
-    const { skippedVersion, lastSeenVersion, ...updates } = rest.updates;
-    rest.updates = updates;
-  }
-  if (rest.cleanup) {
-    const { promptOfferDecided, ...cleanup } = rest.cleanup;
-    rest.cleanup = cleanup;
-  }
-  return rest;
-}

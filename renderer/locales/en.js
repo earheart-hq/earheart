@@ -99,7 +99,6 @@
     "correction.transcriptLabel": "Transcript",
 
     // Settings → System: UI language and appearance
-    "settings.language.title": "Language",
     "settings.language.label": "Interface language",
     "settings.language.system": "System default",
     "settings.language.hint": "Menus, settings and notifications. Doesn't change the language you dictate in.",
@@ -235,6 +234,89 @@
       "The downloaded update isn't signed by Earheart's developer, so it was not installed. Download it from the releases page instead.",
     "error.updateSignatureTimeout":
       "Checking the downloaded update's signature timed out, so it was not installed. Try updating again.",
+    // Model downloads the user can act on (main/engines/model-manager.js,
+    // main/util/download-guard.js), keyed by error code in main/error-text.js.
+    "error.downloadNoSize":
+      "The server didn't say how large a file of this model is, so it can't be downloaded safely. Choose another version or model.",
+    "error.downloadNameClash":
+      "Two files of this model have the same name, so it can't be downloaded. Remove it and add another version.",
+    "error.downloadNotPermitted":
+      "Earheart isn't allowed to write to its models folder. Check the folder's permissions, then try again.",
+
+    // Refusals main words for the user (main/error-text.js userError and
+    // CODE_KEYS): the engines facade, the models and history IPC, service
+    // addresses and Hugging Face lookups. A code's own key covers a refusal
+    // thrown without one.
+    "error.modelInUse": "This model is in use right now. Try again once the current dictation or test finishes.",
+    "error.modelUnavailable": "This model isn't available. Download it, or choose another model in Settings → Models.",
+    "error.modelFamilyUnsupported":
+      '"{label}" is a {family} model, which Earheart can\'t run. Remove it in Settings → Models and add a Parakeet or Whisper model instead.',
+    "error.sttModelNotDownloaded": 'STT model "{model}" is not downloaded yet',
+    "error.cleanupModelNotDownloaded": 'Cleanup model "{model}" is not downloaded yet',
+    "error.modelBusy": "This model is already being changed",
+    "error.savedKeyElsewhere":
+      "The saved API key is only sent to the saved server. Enter the API key to test a different one.",
+    "error.alreadyDownloading": "Already downloading",
+    "error.modelBeingRemoved": "This model is being removed",
+    "error.unknownModelKind": "Unknown model kind: {kind}",
+    "error.versionGone": "That version is no longer available",
+    "error.modelFilesLocked": "The model's files are in use or locked. Close anything using the model, then try again.",
+    "error.requestRefused": "That request was refused. Try again.",
+    "error.finishDictationFirst": "Finish the current dictation before correcting a transcript.",
+    "error.transcriptGone": "This transcript is no longer in History.",
+    "error.selectWords": "Select the words to replace.",
+    "error.waitBeforeCopy": "Wait for the current dictation to finish processing before copying a transcript.",
+    "error.correctedPromptInvalid": "The corrected prompt must contain text and be at most 1 million characters.",
+    "error.settingsRefused": "That entry couldn't be saved. Check it, then try again.",
+    "error.noLogFile": "No log file yet.",
+    "error.invalidServiceUrl": "Enter a valid http or https base URL.",
+    "error.baseUrlRequired": "Base URL is required",
+    "error.baseUrlInvalid": "Invalid base URL: {url}",
+    "error.baseUrlProtocol": "Base URL must use http or https, got {protocol}",
+    "error.hfRefused": "Hugging Face couldn't be used for that model. Check the address, then try again.",
+    "error.hfPasteRepo": "Paste a Hugging Face URL or owner/model",
+    "error.hfNotRepo": "Not a Hugging Face URL or owner/model: {input}",
+    "error.hfHttpsOnly": "URL must start with https://",
+    "error.hfHostOnly": "Only huggingface.co URLs (or a bare owner/model) are supported",
+    "error.hfRepoPath": "URL must point to a model repo, e.g. huggingface.co/owner/model",
+    "error.hfTimeout": "Hugging Face request timed out",
+    "error.hfBadReply": "Unexpected response from Hugging Face",
+    "error.hfNoCommit": "Hugging Face did not report the repository's commit; try again later",
+    "error.hfListingTooLarge": "This repository's file listing is too large to read",
+    "error.hfListingUnexpected": "Hugging Face returned an unexpected file listing; try again later",
+    "error.hfNameClash":
+      "Two files of this version have the same name in different folders ({name}); Earheart keeps a model's files in one folder, so it can't download it",
+    "error.hfNoGguf": "No language-model GGUF files found in this repository",
+    "error.hfNoOnnx":
+      "No .onnx files found in this repository — Earheart needs a sherpa-onnx transducer bundle (encoder, decoder, joiner) or Whisper export (encoder, decoder), plus tokens.txt",
+    "error.hfNoRoleOnnx": {
+      one: "Found {count} .onnx file ({files}), but none of them is an encoder, decoder or joiner — Earheart can only run sherpa-onnx transducer bundles and Whisper exports for speech-to-text, not single-file ONNX models",
+      other:
+        "Found {count} .onnx files ({files}), but none of them is an encoder, decoder or joiner — Earheart can only run sherpa-onnx transducer bundles and Whisper exports for speech-to-text, not single-file ONNX models",
+    },
+    // {part} is the file role that is missing: "encoder" or "decoder".
+    "error.hfMissingRole": {
+      one: "Found {count} .onnx file ({files}), but no {part} — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+      other:
+        "Found {count} .onnx files ({files}), but no {part} — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfMissingEncoderDecoder": {
+      one: "Found {count} .onnx file ({files}), but no encoder or decoder — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+      other:
+        "Found {count} .onnx files ({files}), but no encoder or decoder — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
+    },
+    "error.hfUnsupportedFamily":
+      "This looks like a {family} model, which Earheart can't run yet. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+    "error.hfNoTokensTransducer":
+      "Found the encoder, decoder and joiner .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
+    "error.hfNoTokensWhisper":
+      "Found the encoder and decoder .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
+    "error.hfUnknownFamily":
+      "Couldn't tell which kind of speech model this is (found {files}). Encoder and decoder files alone don't identify a model family, and Earheart won't guess one. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+    "error.hfNoPrecisionTransducer":
+      "Could not assemble a complete model from this repository — encoder, decoder and joiner never share a precision ({files})",
+    "error.hfNoPrecisionWhisper":
+      "Could not assemble a complete model from this repository — encoder and decoder never share a precision ({files})",
 
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
@@ -384,18 +466,15 @@
     "settings.earheart": "Earheart",
     "settings.pressTheHotkeySpeakPress": "Press the hotkey, speak, press it again — your words appear where you type.",
     "settings.general": "General",
-    "settings.liveTranscript": "Live transcript",
     "settings.speechtotext": "Speech-to-text",
     "settings.cleanup": "Cleanup",
     "settings.history": "History",
     "settings.usage": "Usage",
-    "settings.advanced": "Advanced",
     "settings.snippets": "Snippets",
     "settings.commandsAllowApply": "Let me replace the selection from the result card",
     "settings.commandsAllowApplyHint":
       "Only when you press the button and the same window and selection are still there. Otherwise the result is copied.",
     "settings.wizardBannerDismiss": "Dismiss",
-    "settings.hotkeys": "Hotkeys",
     "settings.globalHotkey": "Global hotkey",
     "settings.hotkeyClear": "Reset",
     "settings.pauseHotkey": "Pause hotkey",
@@ -518,7 +597,6 @@
     "settings.yourTypingSpeedWpm": "Your typing speed (WPM)",
     "settings.usageDaysTitle": "Last 14 days",
     "settings.usageReset": "Reset statistics",
-    "settings.performance": "Performance",
     "settings.maxDictationLengthS": "Max dictation length (s)",
     "settings.unloadModelsAfterIdleMin": "Unload models after idle (min)",
     "settings.setupWizard": "Setup wizard",
@@ -535,8 +613,6 @@
     "settings.about": "About",
     "settings.openLogs": "Open error log",
     "settings.errorsAreWrittenHereAttach": "Errors are written here — attach it when reporting a problem.",
-    "settings.close": "Close",
-    "settings.save": "Save",
     "settings.tabsAriaLabel": "Settings sections",
     "settings.page.dictation": "Dictation",
     "settings.page.sound": "Microphone & sound",
@@ -698,7 +774,6 @@
     "settings.voiceCommandsHint":
       "Write or rewrite by voice: select text to rewrite it, or nothing to write something new. You review the result before it's used.",
     "settings.commandsHotkey": "Voice command hotkey",
-    "settings.optional": "Optional.",
     "settings.commandsInMenuBar": "Also in the menu bar icon's menu.",
     "settings.commandsInTray": "Also in the tray icon's menu.",
     "settings.commandsEngine": "Writing model",
@@ -746,7 +821,6 @@
     "settings.wordsCleanupOn": "Turn on cleanup",
     "settings.promptOfferKeep": "Keep mine",
     "settings.snippetDraftUnsaved": "Snippet draft not saved yet — add it to keep it",
-    "settings.savedSnippets": "Saved snippets",
     "settings.snippetsHint":
       "Say a trigger phrase to insert its saved text exactly as written. Matching ignores case and needs whole words; the longer trigger wins.",
     "settings.snippetSearch": "Search snippets",

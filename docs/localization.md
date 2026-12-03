@@ -127,5 +127,12 @@ shows a generic readable message. In development a one-time
 ### Error text
 
 `main/error-text.js` formats an error from its `i18n: { key, params }` (set by
-`main/services/transport-error.js`); any other error shows the generic message.
-Raw response bodies, exception strings and credentials are never interpolated.
+`main/services/transport-error.js`, the download guards, and `userError` for a
+refusal written for the user) or from its code (`CODE_KEYS`, which covers every
+code a window is told about); any other error shows the generic message. Only
+`SETTINGS_REFUSED`, worded with `t()` where it is thrown, is shown as thrown.
+Raw response bodies, exception strings and credentials are never interpolated,
+and string parameters are clipped (80 characters; 240 for a refusal, which may
+name file paths or a typed address). A new refusal gets its key
+in `KEYS` or `CODE_KEYS` and in every catalog; `test/i18n.test.js` fails on a
+missing one, and on a catalog key no code uses.

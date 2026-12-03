@@ -29,6 +29,7 @@ Common tasks are wrapped in a Makefile — run `make help` to list them:
 | `make coverage` | Run unit tests with Node's built-in coverage report (`npm run test:coverage`) |
 | `make smoke` | Boot the app headlessly and exit (CI-style sanity check) |
 | `make engine-smoke` | Boot the engine worker, round-trip a ping, and load both native addons |
+| `make net-smoke` | Run the HTTP client on Electron's `net.fetch` against local servers (retry classes, redirects, timeouts) |
 | `make overlay-smoke` | Drive the overlay with a fake mic and check capture/UI sync |
 | `make overlay-crash-smoke` | Crash the overlay's renderer and check the reload backoff, give-up notice and recovery |
 | `make double-tap-check` | Drive a real global shortcut with xdotool key events through the double-tap recognizer (Linux/X11, needs `xdotool`) |
@@ -73,6 +74,7 @@ placeholders, plurals and the review rules for adding a language are in
 npm test                       # unit tests (node --test, 30 s per-test timeout, no framework)
 make smoke                     # boots the full app with --smoke-test and exits
 make engine-smoke              # boot the engine worker, round-trip a ping
+make net-smoke                 # the HTTP client on Electron's net.fetch against local servers
 make overlay-smoke             # drive the overlay with a fake mic, check capture/UI sync
 make overlay-crash-smoke       # crash the overlay renderer, check reload backoff and recovery
 make double-tap-check          # real global shortcut via xdotool through the double-tap recognizer (Linux/X11)
@@ -109,8 +111,12 @@ The command-smoke step drives the real voice command card (#344)
 with the session's edges faked and asserts that it never takes focus, renders
 the selection, instruction and result as text, applies only a valid result to
 an unchanged target (otherwise Copy only), drops a late result after Cancel, and
-answers only its own window. The double-tap-check step drives a real global
-shortcut through xdotool and runs on Linux only. CI runs the unit tests and
+answers only its own window. The net-smoke step runs the app's HTTP client on
+Electron's `net.fetch` (what the app uses, for the system proxy and trust
+store) against local servers and checks its retry classes, redirects and
+timeouts; the unit tests only ever run it on Node's fetch. The double-tap-check
+step drives a real global shortcut through xdotool and runs on Linux only. CI
+runs the unit tests (once per platform, with the coverage report on Linux) and
 every check above (everything but double-tap-check on every platform); it cannot prove native selection capture
 or paste, which are checked by hand per OS ([docs/commands.md](docs/commands.md)).
 Built-in models download to Electron's `userData/models` on first use; the
@@ -208,7 +214,9 @@ conventional-commit prefix of the PR title
 The workflow bumps `package.json`, writes the PR title into `CHANGELOG.md`,
 commits both as `release: vX.Y.Z` to main, tags it, and dispatches the release
 builds. Each platform builds locally and boots its packaged app with native-engine
-checks before uploading installers to the draft release. Linux and Windows also
+checks, and reads its Electron fuses back against `electron-builder.yml`
+(`node scripts/check-fuses.js`, which also checks a local `dist/` build),
+before uploading installers to the draft release. Linux and Windows also
 check that files referenced by the updater feed exist. Installer uploads refuse
 an already-published release; use a fresh tag. The draft goes live only after all
 three platforms succeed — so a half-built release is never published.
@@ -367,7 +375,7 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   i18n.js, i18n-client.js, locales/   UI-language catalogs and the window-side translator
   snippets.js, vocab-packs.js         snippet records and starter vocabulary packs (shared with main)
   mic-policy.js          automatic microphone choice (Bluetooth/virtual rules)
-  settings.js            Settings window (ES module entry): form populate/collect, Save;
+  settings.js            Settings window (ES module entry): form populate/collect, live apply;
                          imports its sections and boots the page
   settings/state.js      the state the Settings sections share, one setter per binding
   settings/models.js     built-in engines, model downloads, connection tests, custom HF models
@@ -403,10 +411,17 @@ download's `error` until a new transfer starts, so a window opened after the
 `models:done` broadcast (the wizard's Settings handoff) still shows it. Main owns transfer lifetimes;
 wizard records survive step navigation and consume progress plus terminal
 events. `models:download` with `join: true` returns an in-flight transfer's
-own outcome instead of "Already downloading", without taking it over.
+own outcome instead of "Already downloading" (a reply with `running: true`),
+without taking it over.
 Settings' live apply uses it (`renderer/settings.js`, "live apply"). There is
 no Save button: `requestSave` calls `saveSettings` a beat after a switch, select
 or hotkey changes, and after a pause in typing or when a text field loses focus.
+Number, base URL and API key fields apply only when their edit ends (change,
+Enter, leaving the field, closing the window, a quit or an install); until
+then a save sends their saved value, so a half-typed limit, address or key is
+never stored. A lowered recordings limit also deletes nothing for two minutes
+(`main/recordings.js`). A refused save stays in the header line with its
+Retry until the edit is applied or reverted.
 `renderer/model-save.js` lists the built-in models the form would run that
 aren't downloaded; any the change newly selects go to `settings:save` held at
 the saved value, then `downloadThenSwitch` downloads each (one transfer per
