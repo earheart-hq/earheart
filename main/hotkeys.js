@@ -160,9 +160,11 @@ const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : register
 
 /**
  * One slot's outcome, as Settings reads it. `accelerator` is added by
- * toHotkeyResults (and by the voice command hotkey's status).
+ * toHotkeyResults (and by the voice command hotkey's status); `warning` only
+ * by the voice command hotkey's status (commandHotkeyNotice).
  *
- * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, cleared?: boolean, error?: string, accelerator?: string}} HotkeyResult
+ * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, cleared?: boolean, error?: string, accelerator?: string,
+ *   warning?: string}} HotkeyResult
  */
 
 /** @typedef {{record: HotkeyResult, pause: HotkeyResult}} PairResults */
