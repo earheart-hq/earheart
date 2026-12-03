@@ -22,7 +22,9 @@
 //   read(device?)        the default device (no argument) or that device:
 //                        { device, volume, muted, raw } — volume is 0..1
 //                        (above 1 when the OS over-amplifies), raw is whatever
-//                        write() takes back. Resolves null when `device` is
+//                        write() takes back; Windows adds `step`, one
+//                        hardware volume step as a scalar, when the
+//                        endpoint reports it. Resolves null when `device` is
 //                        gone, and { …, volume: null } when the device has no
 //                        volume control.
 //   scale(raw, fraction) the raw value for `fraction` of `raw`
@@ -34,6 +36,13 @@
 //                        write landing, within the tool's own rounding or
 //                        hardware steps — and not someone else's change in
 //                        between. `prior` is the level before the set.
+//   holds(read, asked, step)
+//                        optional: whether a reading taken long after
+//                        write(asked) (crash recovery, a set whose readback
+//                        never came) still shows that write, within the
+//                        device's hardware `step` (the read's `step`, when
+//                        the tool reports one). Defaults to
+//                        matches(read, asked), without the prior.
 //   write(device, raw)   sets it and resolves to read(device) afterwards, or
 //                        null when the device is gone. Not addressable
 //                        (macOS): it sets whichever device is the default,
@@ -332,6 +341,7 @@ interface IAudioEndpointVolume {
   int GetChannelVolumeLevelScalar(uint ch, out float level);
   int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
   int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+  int GetVolumeStepInfo(out uint step, out uint count);
 }
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
@@ -356,8 +366,13 @@ public static class EarheartVolume {
     float level; bool mute;
     Marshal.ThrowExceptionForHR(v.GetMasterVolumeLevelScalar(out level));
     Marshal.ThrowExceptionForHR(v.GetMute(out mute));
+    // The hardware step count, for judging a level read long after a set
+    // (holds() in JS); 0 when the endpoint won't say.
+    uint step, count;
+    if (v.GetVolumeStepInfo(out step, out count) != 0) count = 0;
     return "{\"device\":\"" + id.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\",\"volume\":" +
-      level.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"muted\":" + (mute ? "true" : "false") + "}";
+      level.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"muted\":" + (mute ? "true" : "false") +
+      ",\"steps\":" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
   }
   static IMMDevice Find(string id) {
     IMMDeviceEnumerator e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
@@ -436,7 +451,11 @@ function parseWinState(text) {
   if (typeof data.device !== "string" || !Number.isFinite(data.volume) || typeof data.muted !== "boolean") {
     throw new Error("unexpected PowerShell output");
   }
-  return { device: data.device, volume: data.volume, muted: data.muted, raw: data.volume };
+  const state = { device: data.device, volume: data.volume, muted: data.muted, raw: data.volume };
+  // One hardware step as a scalar (GetVolumeStepInfo's count spans 0..1),
+  // only when the endpoint reported a count.
+  if (Number.isInteger(data.steps) && data.steps >= 2) state.step = 1 / (data.steps - 1);
+  return state;
 }
 
 // The long-lived PowerShell behind the Windows backend (#369). Starting
@@ -558,9 +577,16 @@ function createWindowsBackend(helper) {
     // the asked-for level than the prior one is that set too. The helper
     // reads back in-process right after the set, so a user's change can
     // hardly land between the two; one that does and lands that near is
-    // taken as ours.
+    // taken as ours. Only for that immediate readback: see holds().
     matches: (got, asked, prior) =>
       Math.abs(got - asked) <= 1e-4 || (Number.isFinite(prior) && Math.abs(got - asked) < Math.abs(got - prior)),
+    // A level read long after the set (a crash marker, a set that timed out
+    // unread) is ours only while it is still the asked-for level, snapped to
+    // the nearest hardware step at most: half the endpoint's step (`step`,
+    // from parseWinState), or the tool's own rounding when it reports none.
+    // Never judged against the prior: a user who has since set a level
+    // nearer the lowered one keeps it.
+    holds: (got, asked, step) => Math.abs(got - asked) <= 1e-4 + (Number.isFinite(step) && step > 0 ? step / 2 : 0),
     probe: () => call("read"),
     // Start the helper (and compile the shim) ahead of the first take.
     warm: () => call("read").then(() => {}),
