@@ -77,6 +77,21 @@ const lastClean = (h) => cleans(h).at(-1);
 // this 5x margin — keep cleanupPauseMs well under tick if either is ever changed.
 const tick = () => new Promise((r) => setTimeout(r, 25));
 
+// The IPC guard lets any ArrayBuffer view through, not only an ArrayBuffer:
+// a typed array or DataView partway into its buffer is decoded from its own
+// bytes (Buffer.from copies a typed array's element values, refuses a DataView).
+test("a chunk sent as a view partway into its buffer is decoded from the view's own bytes", async () => {
+  const bytes = [82, 73, 70, 70, 250, 251, 252, 253];
+  const backing = new ArrayBuffer(16);
+  new Uint8Array(backing).set(bytes, 4);
+  for (const view of [new Int16Array(backing, 4, 4), new DataView(backing, 4, 8)]) {
+    const h = harness();
+    await h.lp.handleAudio(1, { seq: 0, final: true, fromSample: 0, hasSpeech: true, wav: view });
+    assert.strictEqual(h.transcribeCalls.length, 1, view.constructor.name);
+    assert.deepStrictEqual([...h.transcribeCalls[0][0]], bytes, view.constructor.name);
+  }
+});
+
 test("an in-progress chunk shows as the live raw tail", async () => {
   const h = harness();
   h.setTranscribe(async () => "the quick");

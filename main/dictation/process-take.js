@@ -14,7 +14,7 @@ const usage = require("../usage");
 const recordings = require("../recordings");
 const windows = require("../windows");
 const logger = require("../util/logger");
-const { wavDurationSec } = require("../util/wav");
+const { wavBytes, wavDurationSec } = require("../util/wav");
 const { withRetry } = require("../util/retry");
 const { vocabularyTerms } = require("../util/join-text");
 const { t } = require("../i18n");
@@ -173,7 +173,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
 
   /**
    * @param {number} sid the session the take belongs to
-   * @param {ArrayBuffer | Buffer} wavArrayBuffer the take's WAV (a retry's is the held Buffer)
+   * @param {IpcAudio} wavArrayBuffer the take's WAV as the overlay sent it (a retry's is the held Buffer)
    * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
    *   `formatting`: a retried take's frozen formatting decision (take-context.js)
    */
@@ -211,10 +211,9 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
     let formatting = DEFAULT_FORMATTING;
 
     try {
-      // A view over the captured ArrayBuffer, not a copy. A retry hands back the
-      // held take's Buffer, which Buffer.from would copy whole — nothing writes
-      // to it, so it is used as it is.
-      wav = Buffer.isBuffer(wavArrayBuffer) ? wavArrayBuffer : Buffer.from(wavArrayBuffer);
+      // A view over the captured bytes, not a copy (wavBytes). A retry hands
+      // back the held take's Buffer, which is used as it is: nothing writes to it.
+      wav = wavBytes(wavArrayBuffer);
       // The snippet tags' values (#334) are fixed here, as the take stops: the
       // clipboard is the user's own until delivery replaces it.
       const snippetValues = await snippetContext(cfg.snippets);

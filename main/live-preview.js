@@ -37,7 +37,7 @@
 //   getSettings() -> settings object
 //   isCurrent(sid) -> true iff sid is the active, still-recording session
 
-const { wavSampleFrames } = require("./util/wav");
+const { wavBytes, wavSampleFrames } = require("./util/wav");
 const { joinText, vocabularyTerms } = require("./util/join-text");
 
 // Words compared for content only: two decodes of the same audio agree on the
@@ -83,7 +83,7 @@ function residualTail(live, committed) {
 
 /**
  * One send of a live-preview chunk from the overlay (see handleAudio).
- * @typedef {{ seq?: number, final?: boolean, fromSample?: number, hasSpeech?: boolean, wav?: ArrayBuffer }} PartialAudio
+ * @typedef {{ seq?: number, final?: boolean, fromSample?: number, hasSpeech?: boolean, wav?: IpcAudio }} PartialAudio
  */
 
 /** @typedef {{from: number, to: number, text: string}} CommittedChunk a committed chunk's text and the samples it covers */
@@ -241,7 +241,7 @@ function createLivePreview({
     sttInFlight++;
     let wav;
     try {
-      wav = Buffer.from(/** @type {ArrayBuffer} */ (wavArrayBuffer));
+      wav = wavBytes(/** @type {IpcAudio} */ (wavArrayBuffer));
       const raw = await runTranscribe(wav, cfg.stt, signal);
       if (stale(sid, signal)) return;
       lastErrorLogged = ""; // a decode succeeded; let the next failure surface
