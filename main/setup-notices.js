@@ -15,6 +15,24 @@ const { trayOrMenuBar } = require("./util/tray-place");
 // can't push the fix path out of view.
 const BODY_MAX = 180;
 
+/**
+ * @typedef {{ title: string, body: string }} Notice
+ * @typedef {{ critical?: boolean }} NoticeOptions
+ * @typedef {(note: Notice, options?: NoticeOptions) => void} Notify
+ * @typedef {{ warn: (...args: unknown[]) => void, info?: (...args: unknown[]) => void }} NoticeLogger
+ * A main/engines getSttReadiness() / getCleanupReadiness() result. `reason`
+ * "missing" comes with `modelId` and `label`; "unknown" with `modelId`.
+ * @typedef {{ ok: boolean, reason?: string, modelId?: string, label?: string }} ModelReadiness
+ * One model a launch downloads (startupDownloads).
+ * @typedef {{ kind: string, modelId: string, label: string }} PlanItem
+ * A settings.cleanupPromptOffer() result.
+ * @typedef {{ id: string, kind: string }} PromptOffer
+ */
+
+/**
+ * @param {string} hotkey the record hotkey's accelerator
+ * @returns {Notice}
+ */
 function readyNotice(hotkey) {
   const combo = prettyHotkey(hotkey);
   return {
@@ -28,6 +46,8 @@ function readyNotice(hotkey) {
 /**
  * The notice for a getSttReadiness() result that is not ok. Names the model by
  * its registry label, never the internal id.
+ * @param {ModelReadiness} readiness
+ * @returns {Notice}
  */
 function sttNotReadyNotice(readiness) {
   if (readiness.reason === "unknown") {
@@ -42,6 +62,8 @@ function sttNotReadyNotice(readiness) {
 /**
  * The notice for a speech model Earheart started downloading at launch because
  * it wasn't on disk. Its click opens Settings, where the progress shows.
+ * @param {ModelReadiness} readiness
+ * @returns {Notice}
  */
 function sttDownloadingNotice(readiness) {
   return {
@@ -50,7 +72,12 @@ function sttDownloadingNotice(readiness) {
   };
 }
 
-/** The notice for a launch-time speech model download that failed. */
+/**
+ * The notice for a launch-time speech model download that failed.
+ * @param {string} label
+ * @param {string} [error]
+ * @returns {Notice}
+ */
 function sttDownloadFailedNotice(label, error) {
   const suffix = ` ${t("notice.hotkey.clickToOpen")}`;
   const head = t("notice.sttDownloadFailed.body", { model: label });
@@ -64,6 +91,8 @@ function sttDownloadFailedNotice(label, error) {
 /**
  * The notice for a new default cleanup prompt (settings.cleanupPromptOffer).
  * Its click opens Settings → Words → System prompt, where the offer is answered.
+ * @param {PromptOffer} offer
+ * @returns {Notice}
  */
 function promptOfferNotice(offer) {
   return {
@@ -72,7 +101,11 @@ function promptOfferNotice(offer) {
   };
 }
 
-/** The notice for a record hotkey that failed to register at launch. */
+/**
+ * The notice for a record hotkey that failed to register at launch.
+ * @param {IpcHotkeyResult} result
+ * @returns {Notice}
+ */
 function hotkeyFailureNotice(result) {
   const suffix = ` ${t("notice.hotkey.clickToOpen")}`;
   return {
@@ -98,19 +131,29 @@ const HELD_MAX = 8;
  * news is already on screen. A `critical` notice — one reporting that
  * dictation can't work — always falls back to Settings, also when it throws or
  * the OS reports it failed.
+ * @param {object} deps
+ * @param {typeof Electron.Notification} deps.Notification
+ * @param {() => unknown} deps.openSettings
+ * @param {NoticeLogger} deps.logger
+ * @param {boolean} [deps.settingsWhenUnsupported]
  */
 function createNotifier({ Notification, openSettings, logger, settingsWhenUnsupported = true }) {
+  /** @type {Set<Electron.Notification>} */
   const held = new Set();
+  /** @type {Electron.Notification | null} */
   let current = null;
+  /** @type {Notify} */
   function show(note, { critical = false } = {}) {
     if (!Notification.isSupported()) {
       if (critical || settingsWhenUnsupported) openSettings();
       return;
     }
+    /** @type {Electron.Notification | null} */
     let shown = null;
     try {
       shown = new Notification(note);
-      const release = () => held.delete(shown);
+      // Only registered as a handler once `shown` holds the notification.
+      const release = () => held.delete(/** @type {Electron.Notification} */ (shown));
       shown.on("click", () => {
         release();
         openSettings();
@@ -123,12 +166,12 @@ function createNotifier({ Notification, openSettings, logger, settingsWhenUnsupp
         });
       }
       held.add(shown);
-      if (held.size > HELD_MAX) held.delete(held.values().next().value);
+      if (held.size > HELD_MAX) held.delete(/** @type {Electron.Notification} */ (held.values().next().value));
       current = shown;
       shown.show();
     } catch (err) {
       if (shown) held.delete(shown);
-      logger.warn(`notification failed: ${err.message}`);
+      logger.warn(`notification failed: ${/** @type {Error} */ (err).message}`);
       if (critical) openSettings();
     }
   }
@@ -142,15 +185,25 @@ function createNotifier({ Notification, openSettings, logger, settingsWhenUnsupp
  * Nothing on the smoke test, and nothing on first run, where the wizard asks
  * before downloading. A model the registry doesn't know ("unknown") is left
  * to its notice: there is nothing to download.
+ * A "missing" readiness always carries `modelId` and `label` (main/engines).
+ * @param {object} launch
+ * @param {boolean} [launch.smokeTest]
+ * @param {boolean} [launch.firstRun]
+ * @param {ModelReadiness} [launch.sttReadiness]
+ * @param {ModelReadiness} [launch.cleanupReadiness]
+ * @returns {PlanItem[]}
  */
 function startupDownloads({ smokeTest, firstRun, sttReadiness, cleanupReadiness }) {
   if (smokeTest || firstRun) return [];
+  /** @type {PlanItem[]} */
   const plan = [];
   if (sttReadiness?.reason === "missing") {
-    plan.push({ kind: "stt", modelId: sttReadiness.modelId, label: sttReadiness.label });
+    plan.push(/** @type {PlanItem} */ ({ kind: "stt", modelId: sttReadiness.modelId, label: sttReadiness.label }));
   }
   if (cleanupReadiness?.reason === "missing") {
-    plan.push({ kind: "cleanup", modelId: cleanupReadiness.modelId, label: cleanupReadiness.label });
+    plan.push(
+      /** @type {PlanItem} */ ({ kind: "cleanup", modelId: cleanupReadiness.modelId, label: cleanupReadiness.label })
+    );
   }
   return plan;
 }
@@ -163,6 +216,15 @@ function startupDownloads({ smokeTest, firstRun, sttReadiness, cleanupReadiness 
  * transfer stays quiet. Cleanup announces itself when it lands
  * (pipeline.onCleanupDownloaded), and a failed one is only logged: cleanup is
  * optional and the first dictation without it says so. Never rejects.
+ * @param {object} opts
+ * @param {PlanItem[]} opts.plan
+ * @param {(request: { kind: string, modelId: string, join: boolean }) => Promise<IpcDownloadResult>} opts.download
+ * @param {Notify} opts.notify
+ * @param {NoticeLogger} opts.logger
+ * @param {string} opts.hotkey the record hotkey, for the "ready" notice
+ * @param {boolean} [opts.hotkeyOk]
+ * @param {(item: { kind: string, modelId: string }) => boolean} [opts.isSelected]
+ * @returns {Promise<Array<PlanItem & IpcDownloadResult>>}
  */
 async function runStartupDownloads({
   plan,
@@ -173,15 +235,17 @@ async function runStartupDownloads({
   hotkeyOk = true,
   isSelected = /** @type {(item: { kind: string, modelId: string }) => boolean} */ (() => true),
 }) {
+  /** @type {Array<PlanItem & IpcDownloadResult>} */
   const results = [];
   for (const item of plan) {
     // Settings may change while the preceding download is in flight.
     if (!isSelected(item)) continue;
+    /** @type {IpcDownloadResult} */
     let result;
     try {
       result = await download({ kind: item.kind, modelId: item.modelId, join: true });
     } catch (err) {
-      result = { ok: false, error: err?.message || String(err) };
+      result = { ok: false, error: /** @type {Error | undefined} */ (err)?.message || String(err) };
     }
     results.push({ ...item, ...result });
     if (!isSelected(item)) continue;
@@ -208,6 +272,17 @@ async function runStartupDownloads({
  *   hidden (autostart), healthy → nothing
  * A pause-only failure raises nothing here — dictation still works — and shows
  * under its field when Settings opens.
+ * @param {object} launch
+ * @param {IpcSettings} launch.cfg
+ * @param {boolean} launch.hidden
+ * @param {boolean} launch.smokeTest
+ * @param {boolean} launch.firstRun
+ * @param {IpcHotkeyStatus} launch.hotkeyStatus every slot's registration; `hotkey` is always present
+ * @param {ModelReadiness} launch.sttReadiness
+ * @param {boolean} [launch.sttDownloading]
+ * @param {() => unknown} launch.openWizard
+ * @param {() => unknown} launch.openSettings
+ * @param {Notify} launch.notify
  */
 function announceStartup({
   cfg,
@@ -253,6 +328,11 @@ function announceStartup({
  * the user hasn't decided on, while cleanup is on. `record(id)` remembers the
  * announcement, so later launches stay quiet; Settings keeps offering it.
  * Returns whether it announced.
+ * @param {object} opts
+ * @param {IpcSettings} opts.cfg
+ * @param {PromptOffer | null} opts.offer
+ * @param {Notify} opts.notify
+ * @param {(id: string) => void} opts.record
  */
 function announcePromptOffer({ cfg, offer, notify, record }) {
   if (!offer || !cfg.cleanup?.enabled || cfg.cleanup.promptOfferNotified === offer.id) return false;

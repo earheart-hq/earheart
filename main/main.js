@@ -46,6 +46,7 @@ const {
 const { installPermissionHandler, disableSpellchecker, appMenuTemplate } = require("./window-guard");
 
 const isSmokeTest = process.argv.includes("--smoke-test");
+/** @type {ReturnType<typeof import("./palette").createPalette> | null} */
 let palette = null;
 // --hidden: the Windows and Linux login items pass it. macOS ignores login
 // item arguments; startup asks autostart.wasOpenedAtLogin() there instead.
@@ -63,6 +64,7 @@ const gotLock = !debugSwitch && app.requestSingleInstanceLock();
 // instance can arrive before the pipeline, windows and hotkeys are wired. Its
 // request (the latest, if several) waits until startup is done.
 let started = false;
+/** @type {string[] | null} */
 let pendingLaunch = null;
 
 // Wired: answer a second instance that arrived during startup, and every
@@ -78,6 +80,7 @@ function answerSecondInstances() {
   }
 }
 
+/** @param {string[]} argv the second instance's command line */
 function onSecondInstance(argv) {
   if (argv.includes("--toggle")) {
     pipeline.toggle();
@@ -123,6 +126,7 @@ function recordPress() {
 
 // The result of the last applyHotkeys() call — launch, save, or a save's
 // rollback — kept so Settings can show it when it opens (settings:get).
+/** @type {ReturnType<typeof hotkeys.toHotkeyResults> | null} */
 let lastHotkeyStatus = null;
 
 function openLastCorrection() {
@@ -134,6 +138,7 @@ function openLastCorrection() {
 // (empty is a misconfiguration); the pause and discard hotkeys are optional
 // (empty simply leaves them unbound). Discard is only held while a dictation
 // is live — see the armDiscard wiring in main().
+/** @param {IpcSettings} cfg */
 function applyHotkeys(cfg) {
   const slots = hotkeys.applyAll({
     record: cfg.hotkey,
@@ -212,9 +217,10 @@ let coreStarted = false;
 // losing a working app over (as with updates.init below): log it and say so
 // in a notice. A smoke test always fails loudly. Plain English: i18n itself
 // may be what failed.
+/** @param {unknown} err whatever startup threw */
 function onStartupFailure(err) {
-  const detail = err?.stack || String(err);
-  const message = err?.message || String(err);
+  const detail = /** @type {Error | undefined} */ (err)?.stack || String(err);
+  const message = /** @type {Error | undefined} */ (err)?.message || String(err);
   const logPath = logger.getLogPath();
   const logLine = logPath ? `Details are in the log file:\n${logPath}` : "The log file could not be opened.";
   logger.error("startup failed:", err);
@@ -281,7 +287,7 @@ function main() {
       try {
         autostart.reconcile(cfg.startOnBoot);
       } catch (err) {
-        logger.warn(`could not apply start-on-boot: ${err.message}`);
+        logger.warn(`could not apply start-on-boot: ${/** @type {Error} */ (err).message}`);
       }
 
       // The renderer asks for microphone and clipboard access; grant those to
@@ -306,34 +312,38 @@ function main() {
       usage.init();
       // The discard hotkey is held only while there is a dictation to discard
       // (recording or processing); idle, the combination is the user's again.
-      pipeline.onStateChange((state) => {
-        hotkeys.armDiscard(state !== "idle");
-        syncEnterToStop();
-        // A pending first tap or settle check belongs to the state it saw.
-        doubleTap.reset();
-      });
+      pipeline.onStateChange(
+        /** @param {string} state */ (state) => {
+          hotkeys.armDiscard(state !== "idle");
+          syncEnterToStop();
+          // A pending first tap or settle check belongs to the state it saw.
+          doubleTap.reset();
+        }
+      );
       // Lower other apps' playback while the microphone is capturing (opt-in);
       // settles a lowering a crash left behind first.
       ducking.init();
       // Which inputs are Bluetooth/virtual (#339), cached; never blocks a take.
       micProbe.init(ipcMain);
-      pipeline.onCaptureChange((live) => {
-        ducking.setCapturing("dictation", live);
-        capturing = live;
-        syncEnterToStop();
-      });
+      pipeline.onCaptureChange(
+        /** @param {boolean} live */ (live) => {
+          ducking.setCapturing("dictation", live);
+          capturing = live;
+          syncEnterToStop();
+        }
+      );
       ipc.init({
         onCleanupDownloaded: pipeline.onCleanupDownloaded,
         onHistoryCleared: () => pipeline.clearUndelivered(),
-        onHistoryEntryDeleted: (id) => pipeline.clearUndelivered(id),
-        retranscribe: (id) => pipeline.retranscribe(id),
+        onHistoryEntryDeleted: /** @param {string} id */ (id) => pipeline.clearUndelivered(id),
+        retranscribe: /** @param {string} id */ (id) => pipeline.retranscribe(id),
         applyHotkeys,
         canCorrect: () => pipeline.getState() === "idle",
         canCopy: () => pipeline.getState() !== "processing",
         canUnloadModels: () => pipeline.getState() === "idle",
         // A binding another app took during capture is re-applied from the
         // saved settings, so the status Settings shows names the failure.
-        suspendHotkeys: (on) => {
+        suspendHotkeys: /** @param {boolean} on */ (on) => {
           if (hotkeys.suspend(on).length) applyHotkeys(settings.get());
           commands.suspend(on);
         },
@@ -347,28 +357,31 @@ function main() {
       // handlers): settings.save() emits, so none can skip them. Each is cheap
       // or keyed on the slice it depends on, since bookkeeping saves land here
       // too.
-      settings.onChanged(({ previous, current }) => {
-        const changed = (pick) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
-        pipeline.onSettingsChanged();
-        doubleTap.reset();
-        // Only a change to the update preferences re-arms the update timers: the
-        // updater's own bookkeeping saves must not restart its schedule.
-        if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
-        // New limits apply (#343), and History redraws so a recording they
-        // removed (even one playing) leaves the page. A lowered limit waits a
-        // little before it deletes anything (recordings.js LIMIT_SETTLE_MS).
-        if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current, previous).length) {
-          windows.sendToSettings("history:changed", { updated: true });
+      settings.onChanged(
+        /** @param {{ previous: IpcSettings, current: IpcSettings }} change */ ({ previous, current }) => {
+          const changed = /** @param {(cfg: IpcSettings) => unknown} pick */ (pick) =>
+            JSON.stringify(pick(previous)) !== JSON.stringify(pick(current));
+          pipeline.onSettingsChanged();
+          doubleTap.reset();
+          // Only a change to the update preferences re-arms the update timers: the
+          // updater's own bookkeeping saves must not restart its schedule.
+          if (changed((cfg) => [cfg.updates?.autoCheck, cfg.updates?.remind])) updates.onSettingsChanged();
+          // New limits apply (#343), and History redraws so a recording they
+          // removed (even one playing) leaves the page. A lowered limit waits a
+          // little before it deletes anything (recordings.js LIMIT_SETTLE_MS).
+          if (changed((cfg) => [cfg.recordings, cfg.history]) && recordings.prune(current, previous).length) {
+            windows.sendToSettings("history:changed", { updated: true });
+          }
+          ducking.refresh();
+          // The command hotkey binds first, and Enter-to-stop re-syncs against
+          // the key it holds now. A command key of Enter must find Enter free: a
+          // take's grab would make its registration fail, so it is released here
+          // and the re-sync then yields to the command key (main/hotkeys armEnter).
+          if (hotkeys.sameAccelerator(current.commands?.hotkey, "Enter")) hotkeys.armEnter(false);
+          commands.applyHotkey(current.commands?.hotkey);
+          syncEnterToStop();
         }
-        ducking.refresh();
-        // The command hotkey binds first, and Enter-to-stop re-syncs against
-        // the key it holds now. A command key of Enter must find Enter free: a
-        // take's grab would make its registration fail, so it is released here
-        // and the re-sync then yields to the command key (main/hotkeys armEnter).
-        if (hotkeys.sameAccelerator(current.commands?.hotkey, "Enter")) hotkeys.armEnter(false);
-        commands.applyHotkey(current.commands?.hotkey);
-        syncEnterToStop();
-      });
+      );
       // Kept recordings (#343) past their limits, or whose History entry is
       // gone, are deleted now and hourly — whether or not keeping is still on.
       recordings.startPruning(settings.get, () => windows.sendToSettings("history:changed", { updated: true }));
@@ -452,7 +465,7 @@ function main() {
             },
           });
         } catch (err) {
-          logger.warn(`update check setup failed: ${err.message}`);
+          logger.warn(`update check setup failed: ${/** @type {Error} */ (err).message}`);
         }
       }
 
@@ -548,7 +561,7 @@ function main() {
               const now = settings.get();
               settings.save({ ...now, cleanup: { ...now.cleanup, promptOfferNotified: id } });
             } catch (err) {
-              logger.warn(`could not record the prompt notice: ${err.message}`);
+              logger.warn(`could not record the prompt notice: ${/** @type {Error} */ (err).message}`);
             }
           },
         });
@@ -572,7 +585,7 @@ function main() {
               }
               console.log("[earheart] engine check OK (stt + cleanup)");
             } catch (err) {
-              console.error("[earheart] engine check failed:", err?.message ?? err);
+              console.error("[earheart] engine check failed:", /** @type {Error | undefined} */ (err)?.message ?? err);
               host.stop();
               app.exit(1);
               return;

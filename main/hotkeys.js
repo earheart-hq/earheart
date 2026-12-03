@@ -32,6 +32,24 @@ const logger = require("./util/logger");
 const { prettyHotkey, registrationHint } = require("./util/hotkey-label");
 const { t } = require("./i18n");
 
+/** @typedef {"record" | "pause" | "discard" | "correct" | "palette"} SlotId */
+/** @typedef {"record" | "pause"} PairId */
+/** @typedef {"record" | "pause" | "discard"} DictationId */
+/** @typedef {"onRecord" | "onPause" | "onDiscard" | "onCorrect" | "onPalette"} CallbackKey */
+/**
+ * @typedef {{id: SlotId, label: string, setting: string, callback: CallbackKey,
+ *   required?: boolean, whileLive?: boolean, optIn?: boolean}} Slot
+ */
+/**
+ * What an apply asks for: each slot's accelerator and handler, keyed like
+ * applyAll's argument. Internal steps pass partial requests along.
+ * @typedef {{record?: string, pause?: string, discard?: string, correct?: string, palette?: string,
+ *   command?: string, onRecord?: () => void, onPause?: () => void, onDiscard?: () => void,
+ *   onCorrect?: () => void, onPalette?: () => void}} HotkeyRequest
+ */
+/** An always-held slot's binding. @typedef {{accelerator: string, onTrigger?: () => void}} HotkeyEntry */
+/** `error`: what globalShortcut.register threw (Electron's parse error). @typedef {{ok: boolean, error?: Error}} Attempt */
+
 /**
  * The hotkey slots, in the order results are reported.
  * - `label`: how messages name the slot: the suffix of its hotkey.slot.*
@@ -44,6 +62,7 @@ const { t } = require("./i18n");
  * - `optIn`: takes part in an apply only when the caller passes its
  *   accelerator or handler.
  */
+/** @type {Slot[]} */
 const SLOTS = [
   { id: "record", label: "record", setting: "hotkey", callback: "onRecord", required: true },
   { id: "pause", label: "pause", setting: "pauseHotkey", callback: "onPause" },
@@ -54,8 +73,8 @@ const SLOTS = [
 const SLOT = Object.fromEntries(SLOTS.map((slot) => [slot.id, slot]));
 // The dictation slots are the ones every apply carries; the pair, the
 // always-held ones among them, move as one transaction.
-const DICTATION = SLOTS.filter((slot) => !slot.optIn).map((slot) => slot.id);
-const PAIR = SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) => slot.id);
+const DICTATION = /** @type {DictationId[]} */ (SLOTS.filter((slot) => !slot.optIn).map((slot) => slot.id));
+const PAIR = /** @type {PairId[]} */ (SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) => slot.id));
 // The voice command hotkey is bound by main/commands, not here (it has its own
 // suspension and status, and is applied after a save lands). It is named in
 // messages like a slot, and the two sides check each other: applyAll refuses
@@ -64,6 +83,7 @@ const PAIR = SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) =
 const COMMAND = { id: "command", label: "command" };
 
 // A slot's name in messages ("the {slot} hotkey"), in the UI language.
+/** @type {(id: string) => string} */
 const slotName = (id) => t(`hotkey.slot.${(SLOT[id] || COMMAND).label}`);
 
 // ---- accelerator identity
@@ -74,6 +94,7 @@ const slotName = (id) => t(`hotkey.slot.${(SLOT[id] || COMMAND).label}`);
 // discard key, which the OS cannot check because nothing holds it.
 // Beyond the display table: Electron reads Command/Cmd as Super/Meta off
 // macOS, where the table names them apart (checked against Electron's parser).
+/** @type {Record<string, string>} */
 const KEY_ALIASES = { return: "enter", esc: "escape", cmd: process.platform === "win32" ? "win" : "super" };
 
 /**
@@ -93,13 +114,23 @@ function acceleratorKey(accelerator) {
     .join("+");
 }
 
-/** Whether two bound accelerators are the same key (never true for an empty one). */
+/**
+ * Whether two bound accelerators are the same key (never true for an empty one).
+ * @param {string} [a]
+ * @param {string} [b]
+ * @returns {boolean}
+ */
 function sameAccelerator(a, b) {
   const key = acceleratorKey(a);
   return !!key && key === acceleratorKey(b);
 }
 
-/** Whether a slot holding `a` asked for `b` is unchanged (two empties are equal). */
+/**
+ * Whether a slot holding `a` asked for `b` is unchanged (two empties are equal).
+ * @param {string} [a]
+ * @param {string} [b]
+ * @returns {boolean}
+ */
 function sameBinding(a, b) {
   return acceleratorKey(a) === acceleratorKey(b);
 }
@@ -108,18 +139,21 @@ function sameBinding(a, b) {
 
 // Always-held slots ("record", "pause", "correct", "palette"), each holding at
 // most one accelerator and the callback needed to restore it on rollback.
+/** @type {Map<string, HotkeyEntry>} */
 const registered = new Map();
 
 // The discard slot (whileLive). Armed (registered with the OS) only while a
 // dictation is live — a third global grab held all day would shadow some app's
 // shortcut for nothing — so it is probed at Save, not held: `accelerator` is
 // the configured binding, `armed` whether the OS currently holds it for us.
+/** @type {{accelerator: string, onTrigger: (() => void) | null | undefined, armed: boolean, live: boolean}} */
 const discard = { accelerator: "", onTrigger: null, armed: false, live: false };
 
 // While Settings or the wizard captures a new combination, the global
 // shortcuts must not hold the keys (see suspend).
 let suspended = false;
 
+/** @type {(id: string) => string} */
 const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : registered.get(id)?.accelerator || "");
 
 // ---- results
@@ -128,22 +162,37 @@ const accelerator = (id) => (SLOT[id].whileLive ? discard.accelerator : register
  * One slot's outcome, as Settings reads it. `accelerator` is added by
  * toHotkeyResults (and by the voice command hotkey's status).
  *
- * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, error?: string, accelerator?: string}} HotkeyResult
+ * @typedef {{ok: boolean, empty?: boolean, unbound?: boolean, cleared?: boolean, error?: string, accelerator?: string}} HotkeyResult
  */
 
 /** @typedef {{record: HotkeyResult, pause: HotkeyResult}} PairResults */
+/** @typedef {PairResults & {discard: HotkeyResult}} LiveResults */
+/**
+ * @typedef {{record: HotkeyResult, pause: HotkeyResult, discard: HotkeyResult,
+ *   correct?: HotkeyResult, palette?: HotkeyResult}} AllResults
+ */
 
 /** @type {(key: string) => HotkeyResult} */
 const ok = (key) => (key ? { ok: true } : { ok: true, empty: true });
 
+/**
+ * @param {string} key
+ * @param {(() => void) | undefined} onTrigger
+ * @returns {Attempt}
+ */
 function attemptRegister(key, onTrigger) {
   try {
-    return globalShortcut.register(key, onTrigger) ? { ok: true } : { ok: false };
+    return globalShortcut.register(key, /** @type {() => void} */ (onTrigger)) ? { ok: true } : { ok: false };
   } catch (error) {
-    return { ok: false, error };
+    return /** @type {Attempt} */ ({ ok: false, error });
   }
 }
 
+/**
+ * @param {string} key
+ * @param {Attempt} attempt
+ * @returns {string}
+ */
 function registrationFailure(key, attempt) {
   // `detail` is Electron's own accelerator parse error: local, short, clipped.
   return attempt.error
@@ -151,20 +200,41 @@ function registrationFailure(key, attempt) {
     : t("hotkey.registerFailed", { key: prettyHotkey(key), hint: registrationHint() });
 }
 
+/**
+ * @param {string} id
+ * @param {string} key
+ * @returns {string}
+ */
 function usedBy(id, key) {
   return t("hotkey.usedBy", { key: prettyHotkey(key), slot: slotName(id) });
 }
 
+/**
+ * @param {string} id
+ * @returns {string}
+ */
 function notChanged(id) {
   return t("hotkey.notChanged", { slot: slotName(id) });
 }
 
+/**
+ * @param {string} error
+ * @param {string} sentence
+ * @returns {string}
+ */
 function withSentence(error, sentence) {
   return `${error}${/[.!?]$/.test(error) ? " " : ". "}${sentence}`;
 }
 
 // A rollback could not take a slot's previous key back: say so, and log it.
 // `saved`: the slot's saved key (not only an attempted one) is what is lost.
+/**
+ * @param {string} id
+ * @param {string} key
+ * @param {Attempt | null} attempt
+ * @param {{saved?: boolean}} [options]
+ * @returns {string}
+ */
 function lostOnRollback(id, key, attempt, { saved = false } = {}) {
   const pretty = prettyHotkey(key);
   const restore = attempt?.error
@@ -191,7 +261,7 @@ function lostOnRollback(id, key, attempt, { saved = false } = {}) {
  * Collisions are the caller's: the targets must already be distinct.
  *
  * @param {string[]} ids slot ids, in registration order
- * @param {Record<string, {accelerator: string, onTrigger: Function}>} target
+ * @param {Record<string, HotkeyEntry>} target
  * @returns {Record<string, HotkeyResult>}
  */
 function transact(ids, target) {
@@ -199,13 +269,20 @@ function transact(ids, target) {
   const changed = ids.filter((id) => !sameBinding(previous.get(id)?.accelerator, target[id].accelerator));
   const results = Object.fromEntries(ids.map((id) => [id, ok(target[id].accelerator)]));
   const held = ids.map((id) => previous.get(id)?.accelerator).filter(Boolean);
+  /** @param {string} key */
   const isHeld = (key) => held.some((heldKey) => sameAccelerator(heldKey, key));
   const nonEmpty = changed.filter((id) => target[id].accelerator);
   const free = nonEmpty.filter((id) => !isHeld(target[id].accelerator));
   const crossed = nonEmpty.filter((id) => isHeld(target[id].accelerator));
+  /** @type {string[]} */
   const added = [];
+  /** @type {[string, HotkeyEntry][]} */
   const released = [];
 
+  /**
+   * @param {string} id
+   * @returns {string | null} the failure message, or null once registered
+   */
   function tryRegister(id) {
     const { accelerator: key, onTrigger } = target[id];
     const attempt = attemptRegister(key, onTrigger);
@@ -214,6 +291,11 @@ function transact(ids, target) {
     return null;
   }
 
+  /**
+   * @param {string} failed
+   * @param {string} failure
+   * @returns {Record<string, HotkeyResult>}
+   */
   function rollBack(failed, failure) {
     // Older versions could persist a rejected pair. On a cold start, keep the
     // required slot if it alone registered, so dictation still has its
@@ -283,7 +365,7 @@ function transact(ids, target) {
  * hand-edited or older settings file) record is registered alone and pause
  * reports the clash.
  *
- * @param {{record?: string, pause?: string, onRecord: () => void, onPause: () => void}} next
+ * @param {HotkeyRequest} next
  * @returns {PairResults}
  */
 function applyPair(next) {
@@ -317,6 +399,11 @@ function applyPair(next) {
 // accelerator is registered once on the spot (a probe), so a combination
 // Electron rejects or another app holds fails at Save instead of silently
 // mid-dictation; unless a dictation is live it is released straight away.
+/**
+ * @param {string} key
+ * @param {(() => void) | undefined} onTrigger
+ * @returns {HotkeyResult}
+ */
 function setDiscard(key, onTrigger) {
   discard.onTrigger = onTrigger;
   if (sameBinding(key, discard.accelerator)) return ok(key);
@@ -377,21 +464,28 @@ function applyAll(next) {
   }
 }
 
+/** @type {(id: SlotId, next: HotkeyRequest) => boolean} */
 const takesPart = (id, next) => !SLOT[id].optIn || next[id] !== undefined || next[SLOT[id].callback] !== undefined;
 
 // The voice command hotkey's key is held outside this module, so it is never
 // handed over: a slot that changed onto it keeps its previous key and is
 // charged with the clash. A slot already holding it is left to main/commands,
 // which refuses the command key instead.
+/**
+ * @param {HotkeyRequest} next
+ * @returns {AllResults}
+ */
 function applyCommandClaim(next) {
   const claimed = next.command || "";
   if (!claimed) return applyPalette(next);
   const adjusted = { ...next };
+  /** @type {Partial<Record<SlotId, HotkeyResult>>} */
   const charged = {};
   for (const { id } of SLOTS) {
     if (!takesPart(id, next) || !sameAccelerator(next[id], claimed) || sameBinding(next[id], accelerator(id))) continue;
     adjusted[id] = accelerator(id);
-    charged[id] = { ok: false, error: usedBy(COMMAND.id, next[id]) };
+    // next[id] is set: it matched the claimed key above.
+    charged[id] = { ok: false, error: usedBy(COMMAND.id, /** @type {string} */ (next[id])) };
   }
   return { ...applyPalette(adjusted), ...charged };
 }
@@ -426,12 +520,18 @@ function commandHotkeyNotice(cfg, key) {
 // key another slot holds or asks for (an idle discard key included), and no
 // slot may take the key it holds. So it is its own one-slot transaction, and a
 // rejected convenience shortcut never changes a dictation binding.
+/**
+ * @param {HotkeyRequest} next
+ * @returns {AllResults}
+ */
 function applyPalette(next) {
   if (!takesPart("palette", next)) return applyCorrection(next);
+  /** @type {SlotId[]} */
   const others = ["record", "pause", "discard", "correct"];
   const held = accelerator("palette");
   const desired = next.palette || "";
   const adjusted = { ...next };
+  /** @type {Partial<Record<SlotId, HotkeyResult>>} */
   const charged = {};
   for (const id of others) {
     if (sameAccelerator(held, next[id])) {
@@ -449,7 +549,9 @@ function applyPalette(next) {
 // The handlers the record/pause slots run now, keyed like applyAll's
 // argument. A rollback restores each key with the handler it had, not the
 // one the refused save brought.
+/** @returns {HotkeyRequest} */
 function pairTriggers() {
+  /** @type {HotkeyRequest} */
   const triggers = {};
   for (const id of PAIR) {
     const entry = registered.get(id);
@@ -460,14 +562,19 @@ function pairTriggers() {
 
 // The accelerator each dictation slot holds now. Discard counts while idle
 // (configured, not armed): it re-grabs that key at the next dictation.
+/** @returns {Record<DictationId, string>} */
 function dictationAccelerators() {
-  return Object.fromEntries(DICTATION.map((id) => [id, accelerator(id)]));
+  return /** @type {Record<DictationId, string>} */ (Object.fromEntries(DICTATION.map((id) => [id, accelerator(id)])));
 }
 
 // The correction shortcut is always available, unlike the live-only discard
 // shortcut, so it takes part in the dictation slots' transaction: a clash is
 // charged to the slot that changed into it, and a swap or transfer with a
 // dictation slot either completes or leaves both bindings as they were.
+/**
+ * @param {HotkeyRequest} next
+ * @returns {AllResults}
+ */
 function applyCorrection(next) {
   if (!takesPart("correct", next)) return applyLive(next);
   const desired = next.correct || "";
@@ -475,26 +582,33 @@ function applyCorrection(next) {
   const held = previous?.accelerator || "";
   const before = dictationAccelerators();
   const triggers = pairTriggers();
-  const target = Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]));
+  const target = /** @type {Record<DictationId, string>} */ (
+    Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]))
+  );
   const dictation = { ...next };
+  /** @type {Partial<Record<DictationId, string>>} */
   const charged = {};
+  /** @type {(id: DictationId, error: string) => void} */
   const keep = (id, error) => {
     dictation[id] = before[id];
     charged[id] = error;
   };
+  /** @type {(key: string) => DictationId | undefined} */
   const holderOf = (key) => {
     const now = dictationAccelerators();
     return DICTATION.find((id) => sameAccelerator(now[id], key));
   };
+  /** @type {(applied: AllResults, correct: HotkeyResult) => AllResults} */
   const finish = (applied, correct) => {
     const out = { ...applied, correct };
-    for (const id of Object.keys(charged)) out[id] = { ok: false, error: charged[id] };
+    for (const id of /** @type {DictationId[]} */ (Object.keys(charged))) out[id] = { ok: false, error: charged[id] };
     return out;
   };
 
   // A clash in the requested settings goes to the slot that changed into it.
   // When both changed — or on a cold start, where nothing is held yet — the
   // optional correction key yields, so dictation keeps its shortcut.
+  /** @type {string | null} */
   let correctError = null;
   for (const id of DICTATION) {
     if (!sameAccelerator(target[id], desired)) continue;
@@ -541,7 +655,7 @@ function applyCorrection(next) {
     ? applied[blocker]?.ok === false
       ? notChanged(blocker)
       : usedBy(blocker, goal)
-    : registrationFailure(goal, attempt);
+    : registrationFailure(goal, /** @type {Attempt} */ (attempt));
   if (!releasedEarly) return finish(applied, { ok: false, error });
 
   // The swap failed halfway: a dictation slot may already hold the old
@@ -552,7 +666,8 @@ function applyCorrection(next) {
       if (applied[id]?.ok !== false) applied[id] = { ok: false, error: notChanged("correct") };
     }
   }
-  const back = attemptRegister(held, previous.onTrigger);
+  // `held` is non-empty here (takers matched it), so `previous` is set.
+  const back = attemptRegister(held, /** @type {HotkeyEntry} */ (previous).onTrigger);
   if (!back.ok) {
     registered.delete("correct");
     const lost = lostOnRollback("correct", held, back);
@@ -563,6 +678,13 @@ function applyCorrection(next) {
 
 // Undo the dictation units of a correction swap that failed halfway, through
 // the same path that applied them. Returns the dictation results to report.
+/**
+ * @param {HotkeyRequest} next
+ * @param {Record<DictationId, string>} before
+ * @param {Record<DictationId, string>} target
+ * @param {Partial<Record<DictationId, string>>} charged
+ * @returns {AllResults}
+ */
 function revertDictation(next, before, target, charged) {
   // A combined transfer may have armed discard on an old record/pause key.
   // Release that grab before restoring the pair, otherwise rollback rejects
@@ -581,6 +703,7 @@ function revertDictation(next, before, target, charged) {
     setDiscard("", next.onDiscard);
   }
   const restored = dictationAccelerators();
+  /** @type {AllResults} */
   const results = { ...reverted };
   for (const id of DICTATION) {
     if (!sameBinding(restored[id], before[id])) {
@@ -608,10 +731,18 @@ function revertDictation(next, before, target, charged) {
 // The record/pause pair and the discard probe. A pair slot and discard that
 // ask for one key: the one that changed into it is charged; when both
 // changed, discard — the optional, newest slot — yields.
+/**
+ * @param {HotkeyRequest} next
+ * @param {{vacate?: boolean, reserved?: string}} [options]
+ * @returns {LiveResults}
+ */
 function applyLive(next, { vacate = true, reserved = "" } = {}) {
-  const target = Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]));
+  const target = /** @type {Record<DictationId, string>} */ (
+    Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]))
+  );
   const previous = dictationAccelerators();
   const undo = { ...next, ...pairTriggers() };
+  /** @type {Partial<Record<DictationId, string>>} */
   const charged = {};
   for (const id of PAIR) {
     if (!sameAccelerator(target[id], target.discard)) continue;
@@ -660,6 +791,14 @@ function applyLive(next, { vacate = true, reserved = "" } = {}) {
 // at launch), discard — the optional slot — yields instead, so the bindings
 // always differ.
 // Returns the discard result to report when discard had to yield, else null.
+/**
+ * @param {PairResults} pair
+ * @param {Record<DictationId, string>} previous
+ * @param {HotkeyRequest} next
+ * @param {HotkeyResult} failure
+ * @param {string} [reserved]
+ * @returns {HotkeyResult | null}
+ */
 function vacateFailed(pair, previous, next, failure, reserved = "") {
   const taker = PAIR.find((id) => sameAccelerator(accelerator(id), discard.accelerator));
   if (!taker) return null;
@@ -668,8 +807,10 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
   const pairNow = { record: accelerator("record"), pause: accelerator("pause") };
   // An undo onto the key correction is taking would only trade one clash
   // for another (and set off correction's own rollback): yield instead.
+  /** @param {string} key */
   const free = (key) => !sameAccelerator(key, reserved);
-  let undo = { [taker]: { ok: false } };
+  // Holds `taker`'s result from the start, and `other`'s once both move.
+  let undo = /** @type {PairResults} */ ({ [taker]: { ok: false } });
   let both = false;
   if (free(previous[taker])) {
     undo = applyPair({ ...next, ...pairNow, [taker]: previous[taker] });
@@ -684,6 +825,7 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
     if (undo[id]?.unbound) pair[id] = undo[id];
   }
   if (undo[taker].ok && !sameAccelerator(accelerator(taker), kept)) {
+    /** @type {(id: PairId, key: string) => string} */
     const stillHeld = (id, key) =>
       t("hotkey.stillHeld", { key: prettyHotkey(key), slot: slotName(id === taker ? "discard" : taker) });
     pair[taker] = { ok: false, error: stillHeld(taker, kept) };
@@ -696,7 +838,10 @@ function vacateFailed(pair, previous, next, failure, reserved = "") {
   return {
     ok: false,
     cleared: true,
-    error: withSentence(failure.error, t("hotkey.discardMoved", { key: prettyHotkey(kept), slot: slotName(taker) })),
+    error: withSentence(
+      /** @type {string} */ (failure.error),
+      t("hotkey.discardMoved", { key: prettyHotkey(kept), slot: slotName(taker) })
+    ),
   };
 }
 
@@ -726,6 +871,7 @@ function armDiscard(live) {
 // requested: the OS consumes the key (RegisterHotKey / Carbon / XGrabKey), so
 // Enter never reaches the destination app, and a held key cannot repeat into
 // a second stop. Nothing is synthesized.
+/** @type {{want: boolean, onTrigger: (() => void) | null, commandKey: () => string, armed: boolean}} */
 const enter = { want: false, onTrigger: null, commandKey: () => "", armed: false };
 
 // Whether the user's own hotkeys already use plain Enter (or Return),
@@ -794,6 +940,7 @@ function suspend(on) {
     releaseEnter();
     return [];
   }
+  /** @type {string[]} */
   const lost = [];
   for (const [id, entry] of [...registered]) {
     const attempt = attemptRegister(entry.accelerator, entry.onTrigger);
@@ -826,8 +973,10 @@ function unregisterAll() {
  *
  * @param {Record<string, HotkeyResult>} results applyPair or applyAll output
  * @param {Record<string, string>} [accelerators] the settings that were applied
+ * @returns {Record<string, HotkeyResult>}
  */
 function toHotkeyResults(results, accelerators) {
+  /** @type {Record<string, HotkeyResult>} */
   const out = {};
   for (const slot of SLOTS) {
     let result = results[slot.id];

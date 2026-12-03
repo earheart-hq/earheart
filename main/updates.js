@@ -61,6 +61,17 @@ const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 // introducing itself rather than something that beat the app to the screen.
 const WHATSNEW_DELAY_MS = 4_000;
 
+/** @typedef {{ path: string, version: string, sha512: string, size: number }} UpdateInfo parsed latest*.yml entry */
+/** @typedef {IpcUpdateState["notes"]} ReleaseNotes */
+/** @typedef {{ lastSeenVersion?: string, remind?: boolean, skippedVersion?: string }} UpdateBookkeeping */
+/**
+ * @typedef {object} InitCallbacks
+ * @property {(state: IpcUpdateState) => void} [onStateChange]
+ * @property {() => boolean} [confirmInstall]
+ * @property {() => boolean} [confirmHandoff]
+ */
+
+/** @type {IpcUpdateState} */
 let state = {
   status: "idle", // idle | checking | available | downloading | ready | installing | error
   current: "",
@@ -77,6 +88,7 @@ let state = {
 };
 
 let installKind = "dev";
+/** @type {((state: IpcUpdateState) => void) | null} */
 let onStateChange = null;
 // Asked once before an install starts anything it can't take back (the
 // installer, the quit): false keeps the update at "ready". main.js wires it
@@ -90,13 +102,19 @@ let confirmHandoff = () => true;
 // Set once the installer or swap script is running and the quit is on its
 // way: from then on no window may cancel the quit (installHandedOff()).
 let handedOff = false;
+/** @type {NodeJS.Timeout | null} */
 let startupTimer = null;
+/** @type {NodeJS.Timeout | null} */
 let intervalTimer = null;
+/** @type {AbortController | null} */
 let downloadController = null;
+/** @type {string | null} */
 let notifiedVersion = null;
+/** @type {UpdateInfo | null} */
 let pendingInfo = null; // parsed feed entry for `latest`
 // The verified asset waiting to be installed, and the sha512 it was verified
 // against: installNow re-checks it, since the user may click restart hours later.
+/** @type {{ path: string, sha512: string } | null} */
 let staged = null; // { path, sha512 }
 
 // The overlay update prompt: a banner on the always-on-top card (an OS toast
@@ -117,16 +135,20 @@ let promptKind = "update";
 // Notes for the version we're now running, when this launch is the first after
 // an update. Read from the CHANGELOG.md inside our own bundle, so the card
 // works with no network at all.
+/** @type {ReleaseNotes} */
 let whatsNew = [];
+/** @type {NodeJS.Timeout | null} */
 let whatsNewTimer = null;
 // The version the banner has already had its say about this run: dismissing it
 // (or starting another dictation) must not make it pop back on the next poll.
+/** @type {string | null} */
 let promptedVersion = null;
 let remindWasOn = true;
 
 // The feed to read, after resolveFeedBase's gate on EARHEART_UPDATE_FEED
 // (dev builds only; https, loopback http or file). Read on each use, like the
 // environment variable it replaces; an ignored override is logged once.
+/** @type {string | null} */
 let loggedIgnoredFeed = null;
 function feedSource() {
   const source = feed.resolveFeedBase({ env: process.env, isPackaged: app.isPackaged });
@@ -141,11 +163,13 @@ const feedOverridden = () => feedSource().overridden;
 
 // Save update bookkeeping onto fresh settings (never an older snapshot), so
 // a write here can't roll back what another writer saved meanwhile.
+/** @param {UpdateBookkeeping} fields */
 function saveUpdates(fields) {
   const cfg = settings.get();
   settings.save({ ...cfg, updates: { ...cfg.updates, ...fields } });
 }
 
+/** @param {Partial<IpcUpdateState>} patch */
 function setState(patch) {
   state = { ...state, ...patch };
   try {
@@ -169,6 +193,7 @@ function getState() {
   return { ...state };
 }
 
+/** @type {Record<string, string>} */
 const HINTS = {
   "mac-translocated":
     "macOS is running Earheart from a temporary location. Move Earheart.app to " +
@@ -178,6 +203,7 @@ const HINTS = {
   "linux-pkg": "Earheart was installed as a package — download the new .deb from the releases page.",
 };
 
+/** @param {InitCallbacks} [callbacks] */
 function init(callbacks = {}) {
   onStateChange = callbacks.onStateChange || null;
   confirmInstall = callbacks.confirmInstall || (() => true);
@@ -195,7 +221,7 @@ function init(callbacks = {}) {
     hint: HINTS[installKind] || null,
   });
 
-  sweepLeftovers().catch((err) => logger.warn(`update sweep failed: ${err.message}`));
+  sweepLeftovers().catch((err) => logger.warn(`update sweep failed: ${/** @type {Error} */ (err).message}`));
 
   remindWasOn = settings.get().updates.remind !== false;
 
@@ -220,7 +246,7 @@ function localNotes() {
       releaseNotes.parseChangelog(fs.readFileSync(path.join(app.getAppPath(), "CHANGELOG.md"), "utf8"))
     );
   } catch (err) {
-    logger.info(`no packaged changelog to read: ${err.message}`);
+    logger.info(`no packaged changelog to read: ${/** @type {Error} */ (err).message}`);
     return [];
   }
 }
@@ -250,7 +276,7 @@ function armWhatsNew() {
     try {
       saveUpdates({ lastSeenVersion: current });
     } catch (err) {
-      logger.warn(`could not record the last-seen version: ${err.message}`);
+      logger.warn(`could not record the last-seen version: ${/** @type {Error} */ (err).message}`);
     }
   }
   if (!seen || feed.compareVersions(current, seen) <= 0) return;
@@ -341,11 +367,11 @@ async function check({ manual = false } = {}) {
     }
     maybePrompt();
   } catch (err) {
-    logger.warn(`update check failed: ${err.message}`);
+    logger.warn(`update check failed: ${/** @type {Error} */ (err).message}`);
     pendingInfo = null;
     // Don't alarm the user over a failed background poll; surface errors only
     // for a check they asked for.
-    if (manual) setState({ status: "error", error: err.message });
+    if (manual) setState({ status: "error", error: /** @type {Error} */ (err).message });
     else setState({ status: "idle" });
   }
 }
@@ -357,6 +383,7 @@ const systemVersion = () => (typeof process.getSystemVersion === "function" ? pr
 const macosTooOld = () => feed.macosTooOld({ platform: process.platform, systemVersion: systemVersion() });
 
 // The version the too-old-macOS notice has already been shown for this run.
+/** @type {string | null} */
 let osNoticeVersion = null;
 
 /**
@@ -364,6 +391,9 @@ let osNoticeVersion = null;
  * LSMinimumSystemVersion), so it is never offered, downloaded or installed:
  * the app the user has keeps working. Said once per version — a toast for a
  * background check, Settings' status line for a manual one.
+ *
+ * @param {string} version
+ * @param {boolean} manual
  */
 function refuseForOldMacos(version, manual) {
   const min = feed.MIN_MACOS.replace(/\.0$/, "");
@@ -382,7 +412,7 @@ function refuseForOldMacos(version, manual) {
   try {
     updateNotifier.show({ title: `This update needs macOS ${min} or later`, body: message });
   } catch (err) {
-    logger.warn(`update notification failed: ${err.message}`);
+    logger.warn(`update notification failed: ${/** @type {Error} */ (err).message}`);
   }
 }
 
@@ -391,6 +421,9 @@ function refuseForOldMacos(version, manual) {
  * one on offer, from the release-notes.json CI publishes next to latest*.yml.
  * Optional by design — a feed without it (or an unreachable one) just means no
  * notes, never a failed check.
+ *
+ * @param {string} latest
+ * @returns {Promise<ReleaseNotes>}
  */
 async function fetchNotes(latest) {
   try {
@@ -398,7 +431,7 @@ async function fetchNotes(latest) {
     const entries = releaseNotes.parseFeed(await fetchUpdateText(url));
     return releaseNotes.notesBetween(entries, state.current, latest);
   } catch (err) {
-    logger.info(`no release notes for ${latest}: ${err.message}`);
+    logger.info(`no release notes for ${latest}: ${/** @type {Error} */ (err).message}`);
     return [];
   }
 }
@@ -413,6 +446,7 @@ const updateNotifier = createNotifier({
   settingsWhenUnsupported: false,
 });
 
+/** @param {string} version */
 function notifyAvailable(version) {
   if (settings.get().updates.remind === false) return;
   try {
@@ -429,7 +463,7 @@ function notifyAvailable(version) {
           : "Download it from the releases page (see Settings → System)."),
     });
   } catch (err) {
-    logger.warn(`update notification failed: ${err.message}`);
+    logger.warn(`update notification failed: ${/** @type {Error} */ (err).message}`);
   }
 }
 
@@ -455,6 +489,7 @@ function sendPrompt() {
   });
 }
 
+/** @param {string} kind "update" | "whatsnew" */
 function summarizeFor(kind) {
   return releaseNotes.summarize(kind === "whatsnew" ? whatsNew : state.notes, PROMPT_NOTES);
 }
@@ -468,7 +503,11 @@ function maybePrompt() {
   raisePrompt("update");
 }
 
-/** Raise a banner of either kind, or queue it if the user is mid-dictation. */
+/**
+ * Raise a banner of either kind, or queue it if the user is mid-dictation.
+ *
+ * @param {string} kind "update" | "whatsnew"
+ */
 function raisePrompt(kind) {
   // An update supersedes a what's-new card that's still up: one is news about
   // the version they're running, the other is a decision to make.
@@ -510,6 +549,7 @@ function hidePrompt() {
   if (dictation.getState() === "idle") windows.hideOverlay();
 }
 
+/** @param {string} next pipeline state */
 function onDictationState(next) {
   // A new dictation takes the card back. The banner has had its say; the tray
   // and Settings still carry the update.
@@ -560,12 +600,14 @@ async function startUpdate() {
   try {
     staged = { path: await downloadAsset(info, downloadController.signal), sha512: info.sha512 };
   } catch (err) {
-    const aborted = downloadController.signal.aborted;
+    const aborted = /** @type {AbortController} */ (downloadController).signal.aborted;
     downloadController = null;
     setState(
-      aborted ? { status: "available", progress: null } : { status: "error", error: err.message, progress: null }
+      aborted
+        ? { status: "available", progress: null }
+        : { status: "error", error: /** @type {Error} */ (err).message, progress: null }
     );
-    if (!aborted) logger.error(`update download failed: ${err.message}`);
+    if (!aborted) logger.error(`update download failed: ${/** @type {Error} */ (err).message}`);
     return;
   }
   downloadController = null;
@@ -601,10 +643,12 @@ const updateDirPath = () => path.join(app.getPath("userData"), "updates");
 const hasUid = () => typeof process.getuid === "function";
 
 // Without uids every entry counts as ours.
-const ownedByUs = (st) => !hasUid() || st.uid === process.getuid();
+const ownedByUs = (/** @type {fs.Stats} */ st) =>
+  !hasUid() || st.uid === /** @type {() => number} */ (process.getuid)();
 
 // A real directory (not a symlink), ours, and closed to group/other.
-const isPrivateDir = (st) => st.isDirectory() && ownedByUs(st) && (!hasUid() || !(st.mode & 0o077));
+const isPrivateDir = (/** @type {fs.Stats} */ st) =>
+  st.isDirectory() && ownedByUs(st) && (!hasUid() || !(st.mode & 0o077));
 
 /**
  * The staging dir, created 0700. Anything else found at its path — a symlink
@@ -614,11 +658,12 @@ const isPrivateDir = (st) => st.isDirectory() && ownedByUs(st) && (!hasUid() || 
  */
 function ensureUpdateDir() {
   const dir = updateDirPath();
+  /** @type {fs.Stats | null} */
   let st = null;
   try {
     st = fs.lstatSync(dir);
   } catch (err) {
-    if (err.code !== "ENOENT") throw err;
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== "ENOENT") throw err;
   }
   if (st && !isPrivateDir(st)) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -632,6 +677,10 @@ function ensureUpdateDir() {
  * Write a file without following a symlink planted at its path: remove
  * whatever is there, then create exclusively ("wx" fails on anything that
  * reappeared in between).
+ *
+ * @param {string} file
+ * @param {string} content
+ * @param {number} mode
  */
 function writeFresh(file, content, mode) {
   fs.rmSync(file, { recursive: true, force: true });
@@ -644,6 +693,10 @@ function writeFresh(file, content, mode) {
  * up front when it won't fit on the disk; a transfer that receives nothing for
  * DOWNLOAD_IDLE_MS fails as stalled (an error, not a cancel), and a disk that
  * fills mid-stream is reported in plain words.
+ *
+ * @param {UpdateInfo} info
+ * @param {AbortSignal} signal
+ * @returns {Promise<string>} path of the verified file
  */
 async function downloadAsset(info, signal) {
   const dir = ensureUpdateDir();
@@ -728,6 +781,10 @@ async function streamAsset(info, dest, watchdog) {
   }
 }
 
+/**
+ * @param {string} file
+ * @param {string} sha512
+ */
 async function isVerified(file, sha512) {
   try {
     // A symlink (or anything but a plain file) is never ours: refuse it
@@ -761,7 +818,7 @@ async function installNow() {
   try {
     confirmed = confirmInstall() === true;
   } catch (err) {
-    logger.warn(`update install confirmation failed: ${err.message}`);
+    logger.warn(`update install confirmation failed: ${/** @type {Error} */ (err).message}`);
   }
   if (!confirmed) {
     logger.info("update install postponed: not confirmed (an uncopied correction or a Settings change still applying)");
@@ -789,10 +846,10 @@ async function installNow() {
       setState({ status: "ready" });
     }
   } catch (err) {
-    logger.error(`update install failed: ${err.message}`);
+    logger.error(`update install failed: ${/** @type {Error} */ (err).message}`);
     // A coded failure (a refused signature) is shown translated, its raw
     // detail only logged above; the others are our own sentences.
-    setState({ status: "error", error: codedText(err) ?? err.message });
+    setState({ status: "error", error: codedText(err) ?? /** @type {Error} */ (err).message });
   }
 }
 
@@ -804,7 +861,7 @@ function handoffConfirmed() {
   try {
     confirmed = confirmHandoff() === true;
   } catch (err) {
-    logger.warn(`update hand-off confirmation failed: ${err.message}`);
+    logger.warn(`update hand-off confirmation failed: ${/** @type {Error} */ (err).message}`);
   }
   if (!confirmed) {
     logger.info("update install postponed before the installer started: not confirmed (an uncopied correction)");
@@ -829,6 +886,7 @@ function installHandedOff() {
 
 // The same flags electron-updater passes to the NSIS installer: silent
 // upgrade over the existing install, relaunch when done.
+/** @param {string} setupExe */
 async function installWindows(setupExe) {
   if (!handoffConfirmed()) return;
   await spawnDetached(setupExe, ["/S", "--force-run"], { detached: true, stdio: "ignore" });
@@ -838,6 +896,12 @@ async function installWindows(setupExe) {
 // Start a detached child and resolve once it is running, or reject if it can't
 // start (antivirus quarantined it, the file vanished): quitting first would
 // leave the app closed and not updated, with the failure an uncaught 'error'.
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {import("node:child_process").SpawnOptions} options
+ * @returns {Promise<void>}
+ */
 function spawnDetached(command, args, options) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, options);
@@ -879,6 +943,7 @@ open "$OLD"
 // Generous: execFileAsync's 10 s default would read a slow disk as a failure.
 const EXTRACT_TIMEOUT_MS = 5 * 60 * 1000;
 
+/** @param {string} zipPath */
 async function installMac(zipPath) {
   const bundle = path.resolve(process.execPath, "..", "..", "..");
   if (!bundle.endsWith(".app")) {
@@ -898,7 +963,7 @@ async function installMac(zipPath) {
   try {
     await execFileAsync("/usr/bin/ditto", ["-xk", zipPath, staging], { timeout: EXTRACT_TIMEOUT_MS });
   } catch (err) {
-    throw new Error(`Could not extract the update: ${err.message}`);
+    throw new Error(`Could not extract the update: ${/** @type {Error} */ (err).message}`);
   }
   const newBundle = path.join(staging, path.basename(bundle));
   if (!fs.existsSync(path.join(newBundle, "Contents", "MacOS"))) {
@@ -943,6 +1008,7 @@ done
 exec "$APP"
 `;
 
+/** @param {string} newAppImage */
 async function installLinux(newAppImage) {
   const target = process.env.APPIMAGE;
   if (!target) throw new Error("APPIMAGE is not set");
@@ -962,7 +1028,9 @@ async function installLinux(newAppImage) {
     try {
       fs.rmSync(part, { force: true });
     } catch {}
-    throw new Error(`Can't replace ${target} (${err.message}) — download the update manually from the releases page`);
+    throw new Error(
+      `Can't replace ${target} (${/** @type {Error} */ (err).message}) — download the update manually from the releases page`
+    );
   }
 
   await runDetachedScript(path.dirname(newAppImage), "relaunch.sh", LINUX_RELAUNCH_SCRIPT, [target]);
@@ -971,6 +1039,12 @@ async function installLinux(newAppImage) {
 
 // Write `content` to dir/name and run it detached as `sh script <pid> ...args`,
 // logging to userData/update.log, so it can outlive this process.
+/**
+ * @param {string} dir
+ * @param {string} name
+ * @param {string} content
+ * @param {string[]} args
+ */
 async function runDetachedScript(dir, name, content, args) {
   const script = path.join(dir, name);
   writeFresh(script, content, 0o755);
@@ -1005,12 +1079,13 @@ async function sweepLeftovers() {
 // deleting through a symlink or inside someone else's dir. Installers are
 // 100-200 MB and this dir, unlike the system temp dir, is never pruned by the
 // OS, so once a version is running its download goes too.
+/** @param {string} dir */
 async function sweepUpdateDir(dir) {
   let st;
   try {
     st = await fsp.lstat(dir);
   } catch (err) {
-    if (err.code === "ENOENT") return;
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") return;
     throw err;
   }
   if (!isPrivateDir(st)) return;
@@ -1022,18 +1097,19 @@ async function sweepUpdateDir(dir) {
     // One at a time: a just-finished Windows installer may still be running.
     await fsp
       .rm(path.join(dir, entry.name), { recursive: true, force: true })
-      .catch((err) => logger.warn(`could not remove ${entry.name}: ${err.message}`));
+      .catch((err) => logger.warn(`could not remove ${entry.name}: ${/** @type {Error} */ (err).message}`));
   }
 }
 
 // Before #186 updates staged in <temp>/earheart-update. Remove it if it is
 // ours; a symlink there is unlinked, never followed; another user's is left.
+/** @param {string} dir */
 async function sweepLegacyDir(dir) {
   let st;
   try {
     st = await fsp.lstat(dir);
   } catch (err) {
-    if (err.code === "ENOENT") return;
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") return;
     throw err;
   }
   if (st.isSymbolicLink()) {
