@@ -10,7 +10,8 @@
 // outranks a tidier transcript:
 //   - fillers: the "um" / "uh" / "erm" families only, never words that can
 //     be meaningful ("like", "you know", "so", "right"), and a bare "um" only
-//     in a text that reads as English (it is a word in German and Portuguese);
+//     in a text that shows it is English (it is a word in German and
+//     Portuguese);
 //   - repeats: an immediately re-spoken word only, and never one whose
 //     doubling can be deliberate ("had had", "very very", "two two",
 //     "dot dot slash").
@@ -34,12 +35,15 @@ function isStrippableFiller(match) {
 // auto-detects and reports no language; stt.language is empty by default and
 // the cleanup config never sees it), so the text has to tell. Neither its
 // position nor its punctuation can: both languages fence it with commas too
-// ("Deutsch, um zu arbeiten"). So a text that shows any sign of being other
-// than English keeps every "um" — a letter outside A–Z, or one of the
-// German/Portuguese function words below. Judged over the whole text, not the
-// sentence, because a short sentence ("Um carro novo.") carries no evidence of
-// its own, and leaving an English filler in is the cheap mistake. "umm",
-// "uhm", "uh" and "erm" are not words in any of these languages and still go.
+// ("Deutsch, um zu arbeiten"). So a bare "um" is cut only from a text that
+// shows it is English (looksEnglish: enough of its words are English function
+// words) and shows no sign of being anything else — a letter outside A–Z, or
+// one of the German/Portuguese function words below. A text with no signal
+// either way keeps it: "Comprei um livro novo." and "Er rief um Hilfe." hold
+// no listed word and no diacritic, and leaving an English filler in is the
+// cheap mistake. Judged over the whole text, not the sentence, because a short
+// sentence ("Um carro novo.") carries no evidence of its own. "umm", "uhm",
+// "uh" and "erm" are not words in any of these languages and still go.
 const AMBIGUOUS_FILLER = /^um$/i;
 const NON_ENGLISH_LETTER = /(?![A-Za-z])\p{L}/u;
 // ASCII-only function words, so "tenho um carro" and "wir treffen uns um acht"
@@ -189,6 +193,133 @@ function umMayBeAWord(text) {
   return false;
 }
 
+// English function words, and the everyday words a short English dictation
+// may consist of ("line one um", "wait, um!"). None is also a German,
+// Portuguese or Romanian word, so a text in one of those languages can't lend
+// its evidence: "in", "am", "are", "an", "as", "do", "no", "so", "was",
+// "will", "me", "see", "her", "not", "just", "to" ("tô"), "a" and "e" are left
+// out for that reason. "I" counts only as a capital standing alone (the
+// Romanian clitic is "i-").
+const ENGLISH_WORD = new Set([
+  "the",
+  "and",
+  "of",
+  "we",
+  "you",
+  "it",
+  "its",
+  "is",
+  "isn",
+  "that",
+  "this",
+  "these",
+  "those",
+  "with",
+  "have",
+  "has",
+  "had",
+  "been",
+  "be",
+  "but",
+  "they",
+  "them",
+  "he",
+  "she",
+  "him",
+  "his",
+  "my",
+  "your",
+  "our",
+  "their",
+  "us",
+  "what",
+  "which",
+  "who",
+  "how",
+  "why",
+  "when",
+  "where",
+  "there",
+  "here",
+  "can",
+  "could",
+  "would",
+  "should",
+  "shall",
+  "if",
+  "or",
+  "at",
+  "on",
+  "by",
+  "from",
+  "about",
+  "into",
+  "than",
+  "then",
+  "now",
+  "very",
+  "really",
+  "think",
+  "know",
+  "want",
+  "need",
+  "going",
+  "get",
+  "got",
+  "let",
+  "make",
+  "did",
+  "does",
+  "don",
+  "doesn",
+  "didn",
+  "won",
+  "wait",
+  "one",
+  "two",
+  "three",
+  "line",
+  "step",
+  "well",
+  "like",
+  "some",
+  "any",
+  "out",
+  "up",
+  "go",
+  "new",
+  "send",
+]);
+// English that German and Portuguese speakers borrow ("Okay, er rief um
+// Hilfe."): evidence only in a text made of nothing else ("um... okay").
+const BORROWED_WORD = new Set(["ok", "okay", "hello", "yes", "yeah", "thanks", "thank", "please"]);
+const FILLER_WORD = /^(?:u[mh]+|erm+)$/i;
+
+/**
+ * Positive evidence that `text` is English: one of its words is a common
+ * English word (ENGLISH_WORD), or every word but the fillers is borrowed
+ * English (BORROWED_WORD). One word is enough, because technical dictation
+ * runs on nouns ("add star star slash star dot test dot js to the jest
+ * config"); that is why the list holds no word a German, Portuguese or
+ * Romanian sentence would use.
+ * @param {string} text
+ * @returns {boolean}
+ */
+function looksEnglish(text) {
+  let borrowed = false;
+  let other = false;
+  for (const match of text.matchAll(TEXT_WORD)) {
+    const word = match[0];
+    const lower = word.toLowerCase();
+    const standaloneI = word === "I" && text[match.index + 1] !== "-";
+    if (standaloneI || ENGLISH_WORD.has(lower)) return true;
+    if (FILLER_WORD.test(word)) continue;
+    if (BORROWED_WORD.has(lower)) borrowed = true;
+    else other = true;
+  }
+  return borrowed && !other;
+}
+
 /**
  * Which FILLER matches in `text` the backstop removes: one rule, shared with
  * the cleanup benchmark (scripts/cleanup-metrics.js) so it counts exactly
@@ -197,7 +328,7 @@ function umMayBeAWord(text) {
  * @returns {(match: string) => boolean}
  */
 function fillerFilter(text) {
-  const keepUm = umMayBeAWord(text);
+  const keepUm = umMayBeAWord(text) || !looksEnglish(text);
   return (m) => isStrippableFiller(m) && !(keepUm && AMBIGUOUS_FILLER.test(m));
 }
 
@@ -538,6 +669,7 @@ function stripStumbles(text) {
 // this backstop strips and so must use the same rules, not a copy of them.
 module.exports = {
   looksNonEnglish: umMayBeAWord,
+  looksEnglish,
   stripStumbles,
   stripFillers,
   collapseRepeats,

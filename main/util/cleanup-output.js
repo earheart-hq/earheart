@@ -63,6 +63,14 @@ const PREAMBLES = [
 // How far into the input a preamble word may sit and still be the speaker's:
 // cleanup may drop a few fillers before it ("um so sure").
 const PREAMBLE_WINDOW_WORDS = 8;
+// Past that window the preamble is still the speaker's when the reply goes on
+// as the speaker did: the preamble and the reply's next words (up to this
+// many) appear together in the input, fillers aside. Cleanup deletes long
+// run-ups and false starts ("okay so um basically what I wanted to say is sure
+// we can do that" → "Sure, we can do that."), while a model's "Sure, here is…"
+// doesn't continue the "make sure the tests pass" it found deep in the input.
+const PREAMBLE_FOLLOW_WORDS = 2;
+const PREAMBLE_FILLERS = new Set("um uh uhm umm uhh er erm ah ahh eh hmm hm mm mhm".split(" "));
 
 /** @type {Array<[RegExp, string]>} */
 const CONTRACTIONS = [
@@ -224,6 +232,28 @@ function preambleOf(output) {
   return PREAMBLES.find((p) => text === p || text.startsWith(`${p} `)) || null;
 }
 
+// Whether the reply's opening `preamble` is the speaker's own: near the start
+// of the input, or anywhere in it followed by what follows it in the reply
+// (PREAMBLE_FOLLOW_WORDS), with the reply ending in words the speaker said
+// too, so an answer can't borrow a few of them after its "Sure!". Words with a
+// digit are left out of that ending: cleanup writes numbers as digits. A
+// reply that is only the preamble ("Sure.") needs the input to end with it.
+function spokenPreamble(raw, out, preamble) {
+  const said = normalize(raw).split(" ");
+  const head = said.slice(0, PREAMBLE_WINDOW_WORDS).join(" ");
+  if (` ${head} `.includes(` ${preamble} `)) return true;
+  const spoken = ` ${said.filter((w) => !PREAMBLE_FILLERS.has(w)).join(" ")} `;
+  const rest = normalize(out).slice(preamble.length).trim();
+  if (!rest) return spoken.endsWith(` ${preamble} `);
+  const words = rest.split(" ");
+  const follow = words.slice(0, PREAMBLE_FOLLOW_WORDS).join(" ");
+  const ending = words
+    .filter((w) => !/\p{N}/u.test(w))
+    .slice(-PREAMBLE_FOLLOW_WORDS)
+    .join(" ");
+  return spoken.includes(` ${preamble} ${follow} `) && (!ending || spoken.includes(` ${ending} `));
+}
+
 function outputRatioOf(outputRatio) {
   const ratio = Number.isFinite(outputRatio) ? Math.min(MAX_OUTPUT_RATIO, Math.max(1, outputRatio)) : 1;
   return Math.max(LENGTH_RATIO, ratio);
@@ -252,10 +282,7 @@ function cleanupOutputProblem(input, output, { outputRatio = 1, style, formattin
   }
 
   const preamble = preambleOf(out);
-  if (preamble) {
-    const head = normalize(raw).split(" ").slice(0, PREAMBLE_WINDOW_WORDS).join(" ");
-    if (!` ${head} `.includes(` ${preamble} `)) return "preamble";
-  }
+  if (preamble && !spokenPreamble(raw, out, preamble)) return "preamble";
 
   if (!codeSafe && out.includes("```") && !raw.includes("```") && !SPOKEN_FENCE.test(raw)) return "code-fence";
 

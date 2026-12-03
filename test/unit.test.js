@@ -389,9 +389,11 @@ test("stripFillers repairs the seam only, leaving the rest of the spacing alone"
   assert.strictEqual(stripFillers("um, hello\n  step one\n  step two"), "Hello\n  step one\n  step two");
   assert.strictEqual(stripFillers("uh okay\nfoo    bar"), "Okay\nfoo    bar");
   assert.strictEqual(stripFillers("um, hello\n"), "Hello\n");
-  assert.strictEqual(stripFillers("a  b um c"), "a  b c");
+  // "uh", not "um": these placeholders show no language, and a bare "um" is
+  // kept in text that isn't shown to be English (stumble-strip.test.js).
+  assert.strictEqual(stripFillers("a  b uh c"), "a  b c");
   // A line break the filler did not own survives the comma that fenced it.
-  assert.strictEqual(stripFillers("foo\n, um bar"), "foo\nbar");
+  assert.strictEqual(stripFillers("foo\n, uh bar"), "foo\nbar");
   // A run of fillers is one cut, so the next word still takes the capital.
   assert.strictEqual(stripFillers("um um hello"), "Hello");
   assert.strictEqual(stripFillers("um, uh, hello"), "Hello");

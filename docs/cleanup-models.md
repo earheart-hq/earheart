@@ -814,14 +814,32 @@ a caller's AbortSignal cancels only its own clean, including work waiting for
 a cold model load. Native model loading finishes before that cancellation can
 release the queue.
 
+A built-in cleanup that stops making progress is given up after a bounded
+wait, and the raw transcript is delivered (`cleaned: false`). While a clean
+has nothing to show (a cold load, the prompt's prefill, a model thinking
+before its first word) the worker sends heartbeats, but a stuck llama.cpp call
+sends them too. They are honoured for a budget sized to the request
+(`cleanWaitBudgetMs` in `main/util/clean-budget.js`): one minute, plus three
+for a cold load, plus the instructions and transcript at 15 prompt tokens a
+second, plus the output limit at 5 tokens a second, at most 20 minutes. The
+request then times out 180 s later and is not retried. Visible output counts
+as progress and restarts the budget, so a slow but steady cleanup is never
+cut off. A short dictation on a warm model falls back after about 5 minutes,
+or 8 cold, and the longest dictations after at most 23. Before, every clean
+had the 20-minute ceiling and one retry after the timeout, so a stuck clean
+held the dictation in "processing" for about 46 minutes.
+
 A remote cleanup service can't be asked to stop reasoning, so its limit adds
 1,024 tokens of room for it, and 25,000 once the model is known to reason (a
 reply showed reasoning, or the server asked for `max_completion_tokens`). The
 first reply cut off while reasoning is sent once more with that room. A server
 that refuses `max_tokens` with a 400 (OpenAI's reasoning models) is sent
 `max_completion_tokens` instead, or no limit if it refuses both, and the
-spelling it took is remembered until the app quits
-(`main/services/token-cap.js`; voice commands use the same).
+spelling it took is remembered for that server and model until the app quits
+(`main/services/token-cap.js`; voice commands use the same). A 400 saying the
+limit is too large (vLLM, when it exceeds the context left after the input)
+keeps the spelling and is sent again with a smaller limit, the one the server
+states or else half, never with none.
 
 An empty, thought-only, or output-limited answer fails cleanup explicitly.
 The dictation pipeline keeps the raw transcript, records `cleaned: false`, and

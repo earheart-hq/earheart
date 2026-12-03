@@ -26,7 +26,10 @@
 // only earns another refusal, and the user is waiting on this dictation.
 //
 // A worker timeout already cost the user its whole deadline, so it gets one
-// retry, not two.
+// retry, not two. One whose worker stayed alive (heartbeats) and silent for the
+// request's whole budget (`outlivedBudget`, engines/host.js) gets none: that is
+// a native call that never returned, and a second attempt would make the user
+// wait the whole budget out again before the same fallback.
 
 const MAX_ATTEMPTS = 3;
 const MAX_ATTEMPTS_AFTER_TIMEOUT = 2;
@@ -47,7 +50,7 @@ const PASSING_STATUSES = new Set([429, 503]);
  * @returns {number}
  */
 function attemptsFor(err) {
-  if (TIMEOUT_CODES.has(err?.code)) return MAX_ATTEMPTS_AFTER_TIMEOUT;
+  if (TIMEOUT_CODES.has(err?.code)) return err.outlivedBudget ? 1 : MAX_ATTEMPTS_AFTER_TIMEOUT;
   if (PASSING_CODES.has(err?.code)) return MAX_ATTEMPTS;
   if (PASSING_STATUSES.has(err?.status)) {
     return err.retryAfterMs > MAX_RETRY_AFTER_MS ? 1 : MAX_ATTEMPTS;

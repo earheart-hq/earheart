@@ -36,7 +36,7 @@ function loadFacadeWith({ host, manager: managerStub, app: appExtra }) {
 
 // The host module loadFacadeWith takes: every worker host answers `request`.
 function fakeHost(request) {
-  return { createHost: () => ({ request, stop() {}, onExit() {} }) };
+  return { createHost: () => ({ request, getLoadedModel: () => null, stop() {}, onExit() {} }) };
 }
 
 // A model manager stub that reports every model installed.
@@ -2151,6 +2151,7 @@ function loadTwoHostFacade() {
         busy() {
           return this.inFlight > 0;
         },
+        getLoadedModel: () => null,
         // Mirrors the real host: killing the worker notifies its exit
         // listeners, which is what makes the facade forget what that worker
         // had resident.

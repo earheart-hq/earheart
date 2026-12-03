@@ -1108,6 +1108,29 @@ test("pipeline: a cleanup failure a retry can't fix falls back at once", async (
   assert.strictEqual(rig.log.notifications[0].title, "Earheart: cleanup failed, used raw transcript");
 });
 
+test("pipeline: a local cleanup that outlived its wait budget falls back to the raw text at once", async () => {
+  // engines/host.js: a stuck llama call heartbeated to its ceiling. A second
+  // attempt would only make the user wait the whole budget out again.
+  let attempts = 0;
+  const rig = dictationRig({
+    cleanup: true,
+    transcribe: async () => "Keep these words.",
+    clean: async () => {
+      attempts++;
+      throw Object.assign(new Error("engine request 'clean' timed out"), {
+        code: "ENGINE_TIMEOUT",
+        outlivedBudget: true,
+      });
+    },
+  });
+  await rig.dictate(speechWav(1));
+  assert.strictEqual(attempts, 1);
+  assert.deepStrictEqual(rig.log.retries, []);
+  assert.deepStrictEqual(rig.log.delivered, ["Keep these words."]);
+  assert.strictEqual(rig.log.history[0].cleaned, false);
+  assert.strictEqual(rig.log.notifications[0].title, "Earheart: cleanup failed, used raw transcript");
+});
+
 test("pipeline: a cancel while cleanup waits to retry delivers nothing and retries nothing", async () => {
   let attempts = 0;
   let rig;

@@ -27,7 +27,12 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 180000;
 // that its native work does — a wedged llama.cpp call keeps the loop free —
 // so heartbeats alone keep a request open only this long after it started or
 // last made real progress. Generous: a 16k-token prefill of a large model on
-// a slow CPU, behind a cold load, has to fit.
+// a slow CPU, behind a cold load, has to fit. A caller that knows its request
+// passes its own (`heartbeatCeilingMs`; a cleanup's scales with its input,
+// clean-budget.js cleanWaitBudgetMs). Either way a request kept open by
+// heartbeats alone ends at most its ceiling + timeoutMs after its start or
+// last progress, and that ENGINE_TIMEOUT carries `outlivedBudget`, so
+// util/retry.js doesn't wait the whole budget out a second time.
 const HEARTBEAT_CEILING_MS = 20 * 60 * 1000;
 // Longest stop() waits for a killed worker's exit before resolving anyway.
 const STOP_WAIT_MS = 5000;
@@ -245,13 +250,17 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
     lastRequest = { type, at: Date.now() };
     return new Promise((resolve, reject) => {
       let timer = null;
+      // Set once a heartbeat arrives past the ceiling: the worker was alive
+      // and silent for the request's whole budget (see retry.js).
+      let outlivedBudget = false;
       const arm = () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
           if (pending.has(id)) {
-            logger.warn("engine worker timed out:", { serviceName, type, timeoutMs });
+            logger.warn("engine worker timed out:", { serviceName, type, timeoutMs, outlivedBudget });
             pending.delete(id);
-            reject(engineError(`engine request '${type}' timed out`, "ENGINE_TIMEOUT"));
+            const extra = outlivedBudget ? { outlivedBudget } : undefined;
+            reject(engineError(`engine request '${type}' timed out`, "ENGINE_TIMEOUT", extra));
             // Silence this long means the worker is wedged (a native call that
             // never returns), and every later request would queue behind it.
             // Retire it: its other requests fail as ENGINE_EXITED so their
@@ -268,10 +277,12 @@ function createHost({ serviceName = "earheart-engines", describe } = {}) {
         onProgress,
         progressed: () => {
           progressAt = Date.now();
+          outlivedBudget = false;
           arm();
         },
         keepAlive: () => {
           if (Date.now() - progressAt < heartbeatCeilingMs) arm();
+          else outlivedBudget = true;
         },
         resolve: (v) => {
           clearTimeout(timer);

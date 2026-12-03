@@ -254,7 +254,68 @@ function cleanContextFor(maxRecordingSeconds) {
   return cleanContextSize(CLEAN_PROMPT_TOKENS, cleanTranscriptBudget(maxRecordingSeconds));
 }
 
+// How long one local cleanup may wait on a worker that is alive but silent.
+//
+// The worker heartbeats while a request has nothing to report (engines/
+// host.js): a cold model load, the prompt's prefill, a reasoning model's
+// thoughts. That keeps a slow CPU from being retired mid-load, but a wedged
+// llama.cpp call heartbeats too, because it leaves the worker's event loop
+// free. The heartbeats are honoured only up to a ceiling, and the request then
+// times out one silence deadline (180 s) later. Under the old fixed ceiling of
+// 20 minutes, with one retry after ENGINE_TIMEOUT, a stuck cleanup held a
+// dictation in "processing" for (20 + 3) x 2 = 46 minutes before the raw
+// transcript was used.
+//
+// The ceiling is now this budget, sized for the request at hand at the speeds
+// of a slow CPU, and a request that outlives it is not retried (util/retry.js):
+//   base       queueing behind a cancelled preview, a context rebuild
+//   + load     when the model isn't loaded in the worker yet
+//   + prefill  instructions + transcript, at CLEAN_WAIT_PREFILL_TPS
+//   + output   the generation cap, at CLEAN_WAIT_DECODE_TPS, for a model that
+//              thinks before its first visible word
+// capped at CLEAN_WAIT_MAX_MS, the old fixed ceiling, which the longest
+// dictations on the slowest machines still get. Visible output is progress,
+// and progress restarts the clock, so a slow but steady generation is never
+// cut off. The total wait before the fallback is at most the budget + 180 s
+// after the last progress: about 5 minutes for a short dictation on a warm
+// model, 8 cold, 23 at the very most (docs/cleanup-models.md).
+const CLEAN_WAIT_BASE_MS = 60 * 1000;
+// A 7.5 GB model from a slow disk (~50 MB/s), plus the context.
+const CLEAN_WAIT_COLD_LOAD_MS = 3 * 60 * 1000;
+// Prompt tokens a second: a 12B model on a slow CPU (the benchmark's 12-thread
+// CPU prefilled gemma-3-12b at ~70; docs/cleanup-models.md).
+const CLEAN_WAIT_PREFILL_TPS = 15;
+// Generated tokens a second for the same machine and model (the benchmark
+// decoded 12B models at 2-5 tok/s under load).
+const CLEAN_WAIT_DECODE_TPS = 5;
+// Characters per token, erring towards more tokens (as REMOTE_CHARS_PER_TOKEN).
+const CLEAN_WAIT_CHARS_PER_TOKEN = 3;
+const CLEAN_WAIT_MAX_MS = 20 * 60 * 1000;
+
+/**
+ * How long a local cleanup may go without visible progress before it is
+ * given up and the raw transcript is used (see above).
+ * @param {{promptChars?: number, transcriptChars?: number, outputRatio?: number, cold?: boolean}} turn
+ *   the instructions' and the transcript's length in characters, the style's
+ *   output ratio, and whether the worker still has to load the model
+ * @returns {number} milliseconds, at most CLEAN_WAIT_MAX_MS
+ */
+function cleanWaitBudgetMs({ promptChars, transcriptChars, outputRatio = 1, cold = false } = {}) {
+  const chars = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
+  const tokens = (n) => Math.ceil(chars(n) / CLEAN_WAIT_CHARS_PER_TOKEN);
+  const prefill = tokens(promptChars) + tokens(transcriptChars);
+  const output = cleanMaxTokens(tokens(transcriptChars), outputRatio);
+  const ms =
+    CLEAN_WAIT_BASE_MS +
+    (cold ? CLEAN_WAIT_COLD_LOAD_MS : 0) +
+    (prefill / CLEAN_WAIT_PREFILL_TPS) * 1000 +
+    (output / CLEAN_WAIT_DECODE_TPS) * 1000;
+  return Math.min(CLEAN_WAIT_MAX_MS, Math.ceil(ms));
+}
+
 module.exports = {
+  CLEAN_WAIT_MAX_MS,
+  cleanWaitBudgetMs,
   CLEAN_CONTEXT_SLACK_TOKENS,
   CLEAN_CONTEXT_MIN,
   CLEAN_CONTEXT_MAX,
