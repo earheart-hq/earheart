@@ -284,15 +284,23 @@ const displayLevels = new Array(24).fill(0);
 /** @type {number | null} */
 let meterRaf = null;
 
-// The waveform: the dictation's voice drawn as it lands. One column is
-// written per WAVE_PUSH_MS of session time, newest flush at the area's right
-// edge and carried left, so the whole area shows the take's most recent
-// history. History survives stop/processing — the frozen waveform IS the
-// take — and resets when the next session starts.
-const WAVE_COL_PX = 2.5; // CSS px per written column
-const WAVE_PUSH_MS = 80; // ms of audio per column (≈31px/s scroll speed)
+// The waveform: the dictation's voice drawn as it lands. One bar is written
+// per WAVE_PUSH_MS of session time, newest flush at the area's right edge and
+// carried left, so the whole area shows the take's most recent history.
+// History survives stop/processing — the frozen waveform IS the take — and
+// resets when the next session starts.
+//
+// Every bar edge lands on a whole DEVICE pixel (see waveGeometry): at 125% or
+// 150% display scaling a fractional bar is anti-aliased differently at every
+// position, so identical bars render visibly different widths. Integer
+// geometry is what keeps them identical at any scale factor.
+const WAVE_BAR_PX = 3; // CSS px per bar (rounded to whole device px)
+const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
+const WAVE_PUSH_MS = 160; // ms of audio per bar (≈31px/s scroll speed)
 const WAVE_MAX_COLS = 600; // plenty to outrun any window width
-const WAVE_GAIN = 6; // level → amplitude gain, shared by both paint sites
+const WAVE_GAIN = 5; // level → loudness before the perceptual curve
+const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
+const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
 // The wave is drawn in the palette's --accent (tokens.css), read from the
 // stylesheet rather than duplicated so it can't drift and follows the
 // appearance. Re-read when the scheme flips; a frozen take repaints at once.
@@ -307,7 +315,16 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 });
 /** @type {number[]} */
 let waveHistory = []; // newest first: waveHistory[0] sits at the right edge
-let wavePushAt = 0; // rAF timestamp of the last written column
+let wavePushAt = 0; // rAF timestamp of the last written bar
+// Loudest eased level heard since the last write: each bar carries the peak of
+// its span, so a short syllable between two writes still shows.
+let wavePeak = 0;
+// Progress (0..1) toward the next write: how far the strip has scrolled. It
+// is kept across a pause and after stop, so neither makes the strip jump.
+let waveFrac = 0;
+// Whether this session has captured any audio yet, i.e. whether there is a
+// bar being written to draw.
+let waveStarted = false;
 
 // With reduced motion the waveform updates in steps (state, not decoration):
 // no per-frame glide between writes. Read live, so flipping the OS setting
@@ -323,21 +340,26 @@ function meterFrame(now) {
     if (Math.abs(next - displayLevels[i]) > 0.0005) moved = true;
     displayLevels[i] = next;
   }
-  // Write the waveform while audio is actually being captured, sampling the
-  // eased head level so the drawn trace matches what was heard. A paused take
-  // holds the waveform entirely.
-  let frac = 0;
+  // Write the waveform while audio is actually being captured, carrying the
+  // peak of the eased head level over each bar's span so the drawn trace
+  // matches what was heard. A paused take holds the waveform entirely.
   if (recording?.startedAt && !recording.pausedAt) {
-    if (wavePushAt === 0) wavePushAt = now;
+    const head = displayLevels[displayLevels.length - 1];
+    waveStarted = true;
+    // (Re-)anchor the write clock where the strip stands, so resuming a
+    // paused take continues the glide instead of snapping it back.
+    if (wavePushAt === 0) wavePushAt = now - waveFrac * WAVE_PUSH_MS;
+    wavePeak = Math.max(wavePeak, head);
     while (now - wavePushAt >= WAVE_PUSH_MS) {
-      waveHistory.unshift(displayLevels[displayLevels.length - 1]);
+      waveHistory.unshift(wavePeak);
       if (waveHistory.length > WAVE_MAX_COLS) waveHistory.pop();
       wavePushAt += WAVE_PUSH_MS;
+      wavePeak = head;
       moved = true;
     }
-    if (!REDUCED_MOTION.matches) frac = (now - wavePushAt) / WAVE_PUSH_MS;
+    waveFrac = REDUCED_MOTION.matches ? 0 : (now - wavePushAt) / WAVE_PUSH_MS;
   }
-  drawMeter(frac);
+  drawMeter();
   // Keep animating while a take is live; once levels settle after stop — or
   // while a take is paused, when nothing on the wave moves — let it idle.
   // Resume restarts the loop (togglePause).
@@ -462,15 +484,28 @@ function resetProgress() {
   progressFill.style.width = "0";
 }
 
-// The meter now flexes to fill the control row, so its rendered width varies with
-// the card size and device pixel ratio. Keep the canvas backing store matched to
-// its CSS box (× dpr) so the bars stay crisp and un-stretched at any width; a
-// ResizeObserver (wired up below) calls this whenever that box changes.
-function resizeMeter() {
-  const rect = meter.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  const w = Math.max(1, Math.round(rect.width * dpr));
-  const h = Math.max(1, Math.round(rect.height * dpr));
+// The meter flexes to fill the control row, so its rendered width varies with
+// the card size and the display scale. The backing store must match the
+// device pixels Chromium actually paints the box at: rounding
+// width × devicePixelRatio ourselves can land one pixel off at 125%/175%,
+// and then the whole bitmap is resampled and every bar edge goes soft. The
+// observer reports the true device-pixel box where the engine supports it.
+/** @param {ResizeObserverEntry[]} [entries] */
+function resizeMeter(entries) {
+  const box = entries?.[0]?.devicePixelContentBoxSize?.[0];
+  let w;
+  let h;
+  if (box) {
+    w = box.inlineSize;
+    h = box.blockSize;
+  } else {
+    const rect = meter.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    w = Math.round(rect.width * dpr);
+    h = Math.round(rect.height * dpr);
+  }
+  w = Math.max(1, w);
+  h = Math.max(1, h);
   if (meter.width !== w || meter.height !== h) {
     meter.width = w;
     meter.height = h;
@@ -478,55 +513,72 @@ function resizeMeter() {
   }
 }
 
-// The waveform: mirrored rounded coral bars on the bare surface — the voice
-// drawn as it lands. The newest column is written flush at the right edge and
-// carried left, so the area is filled with history rather than reserving a
-// blank run-in. `frac` (0..1) is the sub-column scroll offset between writes,
-// so the wave glides instead of stepping. Columns ride at FLOAT coordinates:
-// sub-pixel positions are what make the glide smooth (the canvas anti-aliases
-// the edges, which at this scale reads as softness, not blur). Quiet spans
-// bottom out at round dots, so silence draws itself as a dotted baseline.
-function drawMeter(frac = 0) {
+// Bar width and pitch (bar + gap) in whole device pixels for the current
+// display scale.
+function waveGeometry() {
+  const dpr = window.devicePixelRatio || 1;
+  const bar = Math.max(2, Math.round(WAVE_BAR_PX * dpr));
+  const gap = Math.max(2, Math.round(WAVE_GAP_PX * dpr));
+  return { dpr, bar, pitch: bar + gap };
+}
+
+// A level (worklet RMS) as a bar height in whole device pixels. Bars taller
+// than they are wide share the canvas height's parity, so they are centred
+// exactly on the strip's midline and their two rounded caps are mirror
+// images. Silence bottoms out at a round dot exactly one bar wide and tall,
+// so quiet spans draw a dotted baseline; when its parity differs from the
+// canvas's, the dot sits half a device pixel above the midline (paintBar
+// floors its top) rather than stretching into a pill.
+/**
+ * @param {number} level
+ * @param {number} h canvas height in device px
+ * @param {number} bar bar width in device px
+ * @param {number} maxAmp tallest bar in device px
+ */
+function waveBarHeight(level, h, bar, maxAmp) {
+  const loud = Math.min(1, Math.max(0, level) * WAVE_GAIN) ** WAVE_CURVE;
+  let amp = Math.max(bar, Math.round(loud * maxAmp));
+  if (amp > bar && (h - amp) % 2) amp += amp < maxAmp ? 1 : -1;
+  return amp;
+}
+
+// The waveform: evenly spaced, fully rounded coral bars on the bare surface —
+// the voice drawn as it lands. The bar being written sits at the right edge,
+// always whole, rising with the live peak; written bars stand one pitch apart
+// to its left. Between writes the whole strip glides left by waveFrac of one
+// pitch, snapped to a whole device pixel so no bar edge ever falls between
+// pixels, until the live bar lands exactly where bar 0 is drawn once it is
+// written (and a new live bar starts at the edge). The fade on the oldest bars
+// at the left edge is a CSS mask on #meter.
+function drawMeter() {
   const w = meter.width;
   const h = meter.height;
   if (!w || !h) return;
-  const dpr = window.devicePixelRatio || 1;
-  const px = Math.max(1, Math.round(dpr));
+  const { dpr, bar, pitch } = waveGeometry();
   meterCtx.clearRect(0, 0, w, h);
-  const colW = WAVE_COL_PX * dpr;
-  const gapW = colW * 0.32;
-  const barW = colW - gapW;
-  const maxAmp = h - 2 * px;
+  const headroom = Math.round(WAVE_HEADROOM_PX * dpr);
+  let maxAmp = Math.max(bar, h - 2 * headroom);
+  if ((h - maxAmp) % 2) maxAmp -= 1;
   meterCtx.fillStyle = waveColor;
   meterCtx.beginPath();
-  // One painter for both sites below. The amp floor closes over barW (never
-  // the bar's own width): the growing live column must keep the full-height
-  // minimum, or its floor would shrink on every sub-column frame.
   /**
    * @param {number} x
-   * @param {number} width
    * @param {number} level
    */
-  const paintBar = (x, width, level) => {
-    const amp = Math.max(barW, Math.min(1, level * WAVE_GAIN) * maxAmp);
-    meterCtx.roundRect(x, (h - amp) / 2, width, amp, Math.min(width, barW) / 2);
+  const paintBar = (x, level) => {
+    const amp = waveBarHeight(level, h, bar, maxAmp);
+    // Floored so a dot whose parity differs from the canvas's still starts on
+    // a whole pixel; every other bar divides evenly.
+    meterCtx.roundRect(x, Math.floor((h - amp) / 2), bar, amp, bar / 2);
   };
+  // Under reduced motion waveFrac stays 0: the live bar holds the edge and
+  // the written bars step one pitch per write, as intended.
+  const liveX = w - bar - Math.round(waveFrac * pitch);
+  if (waveStarted) paintBar(liveX, wavePeak);
   for (let i = 0; i < waveHistory.length; i++) {
-    // The inter-column gap sits on each bar's LEFT, so column 0's right edge
-    // lands exactly on w — which is where the live column below hands off.
-    const x = w - (i + 1 + frac) * colW + gapW;
-    if (x + barW < 0) break;
-    paintBar(x, barW, waveHistory[i]);
-  }
-  // The column being written right now: it grows leftward from the right edge
-  // at the live level and freezes into waveHistory on the next commit, so the
-  // voice flows onto the screen continuously instead of appearing in 80ms
-  // pops. At frac → 1 it exactly fills the slot column 0 takes after the
-  // commit. (Under reduced motion frac stays 0 and the wave steps, as
-  // intended.)
-  if (recording?.startedAt && frac > 0) {
-    const liveW = Math.max(0, frac * colW - gapW);
-    if (liveW > 0) paintBar(w - liveW, liveW, displayLevels[displayLevels.length - 1]);
+    const x = liveX - (i + 1) * pitch;
+    if (x + bar <= 0) break;
+    paintBar(x, waveHistory[i]);
   }
   meterCtx.fill();
 }
@@ -1004,6 +1056,9 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   // cleared and the write clock re-anchors on the first frame of capture.
   waveHistory = [];
   wavePushAt = 0;
+  wavePeak = 0;
+  waveFrac = 0;
+  waveStarted = false;
   drawMeter(); // repaint blank; the rAF loop starts once mic is live
   timerEl.textContent = "0:00";
   card.removeAttribute("data-cap-warning");
@@ -1586,7 +1641,8 @@ function togglePause() {
     }
     recording.maxTimerId = setTimeout(() => stopRecording(), remainingMs);
     // Re-anchor the waveform's write clock: the wave didn't move while paused,
-    // matching the capture — no gap is written for the gap.
+    // matching the capture — no gap is written for the gap. meterFrame picks
+    // the glide up where the strip stood.
     wavePushAt = 0;
     startMeter(); // the loop idled while paused
     setStatus("recording", listeningTitle(recording), recording.microphoneNotice || "");
@@ -1929,7 +1985,14 @@ earheart.on("overlay:hide", () => card.classList.remove("visible"));
 // Keep the waveform canvas's backing store matched to its flexed CSS box. The
 // observer fires once on observe() (sizing the canvas before the first draw) and
 // again on any later change (window/DPR/layout), so the bars are always crisp.
-new ResizeObserver(resizeMeter).observe(meter);
+// device-pixel-content-box reports the exact painted size (see resizeMeter);
+// fall back to the content box where the engine doesn't support it.
+const meterObserver = new ResizeObserver(resizeMeter);
+try {
+  meterObserver.observe(meter, { box: "device-pixel-content-box" });
+} catch {
+  meterObserver.observe(meter);
+}
 
 // Any press on the overlay (a button, a drag) can bring Earheart to the front
 // on macOS, so the paste would land in Earheart. Tell main, which then hands

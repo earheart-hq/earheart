@@ -30,12 +30,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The overlay mid-dictation, as the README's hero shot shows it. setStatus/
 // waveHistory/drawMeter/timerEl are top-level bindings in overlay.js.
 const STAGE_RECORDING = `
-    // Stage a written waveform: a speech-like burst pattern, newest at the
-    // right edge. 120 columns × 2.5px overruns the area, so it shows the
-    // filled-edge-to-edge state a take reaches after ~7s.
-    waveHistory = Array.from({ length: 120 }, (_, i) =>
-      0.02 + 0.13 * Math.abs(Math.sin(i * 0.7 + 1)) * (0.4 + ((i * 7919) % 13) / 13)
+    // Stage a written waveform: speech-like phrases with short silences
+    // between them, newest at the right edge. 60 bars × 5px overruns the
+    // area, so it shows the filled-edge-to-edge state a take reaches after
+    // ~10s.
+    waveHistory = Array.from({ length: 60 }, (_, i) =>
+      i % 17 > 13
+        ? 0.002
+        : 0.01 + 0.15 * Math.abs(Math.sin(i * 0.55 + 1)) * (0.35 + ((i * 7919) % 13) / 20)
     );
+    // The bar being written at the right edge, mid-word.
+    waveStarted = true;
+    wavePeak = 0.06;
     drawMeter();
     timerEl.textContent = "0:07";
     setStatus("recording", "Listening…");

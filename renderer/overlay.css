@@ -404,6 +404,10 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
+  /* The oldest bars fade into the surface over the last 24px instead of being
+     cut mid-bar at the left edge. A mask reads only alpha, so any opaque
+     token will do. */
+  mask-image: linear-gradient(to right, transparent, var(--text) 24px);
   transition: opacity 0.15s ease;
 }
 

@@ -143,6 +143,7 @@ kbd {
   box-shadow: 0 0 5px rgb(var(--accent-rgb) / 0.5);
 }
 
+/* The overlay waveform's proportions: 3px bars, 2px gaps, fully rounded. */
 .mini-wave {
   display: flex;
   align-items: center;
@@ -151,8 +152,8 @@ kbd {
 }
 
 .mini-wave i {
-  width: 2.5px;
-  border-radius: 1.25px;
+  width: 3px;
+  border-radius: 1.5px;
   background: var(--accent);
   animation: mini-signal 1s ease-in-out infinite;
 }

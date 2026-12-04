@@ -914,10 +914,43 @@ app.whenReady().then(async () => {
       return n;
     })()`);
     check("waveform paints while recording", litPixels > 0, `lit=${litPixels}`);
+    // Every bar is the same whole number of device pixels wide in every frame,
+    // mid-glide included, and so is every gap: fractional bars anti-alias
+    // differently at each position, which read as uneven lines at 125%/150%
+    // display scaling. Read the strip's midline across 20 live frames; the
+    // leftmost run may be clipped by the edge, so skip it.
+    const waveRuns = await win.webContents.executeJavaScript(`(async () => {
+      const c = document.getElementById("meter");
+      const ctx = c.getContext("2d");
+      const widths = new Set();
+      const gaps = new Set();
+      for (let f = 0; f < 20; f++) {
+        await new Promise((r) => requestAnimationFrame(() => r(true)));
+        const row = ctx.getImageData(0, (c.height >> 1) - 1, c.width, 1).data;
+        const runs = [];
+        let on = row[3] > 127;
+        let n = 0;
+        for (let x = 0; x < c.width; x++) {
+          const lit = row[x * 4 + 3] > 127;
+          if (lit === on) n++;
+          else { runs.push([on, n]); on = lit; n = 1; }
+        }
+        runs.push([on, n]);
+        // Drop the edge-clipped first run and the trailing run at the right edge.
+        for (const [lit, len] of runs.slice(1, -1)) (lit ? widths : gaps).add(len);
+      }
+      return { widths: [...widths], gaps: [...gaps], dpr: devicePixelRatio };
+    })()`);
+    check(
+      "every waveform bar and gap is one whole-pixel width in every live frame",
+      waveRuns.widths.length === 1 && waveRuns.gaps.length === 1,
+      JSON.stringify(waveRuns)
+    );
     // The wave is painted in the palette's --accent (read from tokens.css, no
-    // copy in overlay.js). The bars are thinner than two pixels, so every
-    // pixel is anti-aliased: take the most opaque one, whose un-premultiplied
-    // colour is the fill to within rounding.
+    // copy in overlay.js). Rounded caps leave their edge pixels partly
+    // transparent (the left-edge fade is a CSS mask, not in the canvas):
+    // take the most opaque pixel, whose un-premultiplied colour is the fill
+    // to within rounding.
     const wavePaint = () =>
       win.webContents.executeJavaScript(`(() => {
       const c = document.getElementById("meter");
@@ -962,8 +995,8 @@ app.whenReady().then(async () => {
     // without catching anything the lower bound doesn't.
     check(
       "waveform write clock runs while live",
-      wave1 - wave0 >= 3,
-      `columns=${wave1 - wave0} over ~500ms (one per 80ms expected; 0 means the frame clock is not running)`
+      wave1 - wave0 >= 2,
+      `columns=${wave1 - wave0} over ~500ms (one per 160ms expected; 0 means the frame clock is not running)`
     );
     // The paused key must SAY it resumes: play glyph shown, pause glyph
     // hidden, aria-pressed latched — and the hint's detail line takes the
@@ -1014,8 +1047,8 @@ app.whenReady().then(async () => {
     const wave3 = await waveColumns();
     check(
       "waveform write clock resumes with the take",
-      wave3 - wave2 >= 3,
-      `columns=${wave3 - wave2} over ~500ms resumed`
+      wave3 - wave2 >= 2,
+      `columns=${wave3 - wave2} over ~500ms resumed (one per 160ms expected)`
     );
     const captured6P = waitForMessage("audio:captured");
     win.webContents.send("record:stop");
