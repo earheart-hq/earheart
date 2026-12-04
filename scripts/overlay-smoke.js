@@ -914,37 +914,88 @@ app.whenReady().then(async () => {
       return n;
     })()`);
     check("waveform paints while recording", litPixels > 0, `lit=${litPixels}`);
-    // Every bar is the same whole number of device pixels wide in every frame,
-    // mid-glide included, and so is every gap: fractional bars anti-alias
-    // differently at each position, which read as uneven lines at 125%/150%
-    // display scaling. Read the strip's midline across 20 live frames; the
-    // leftmost run may be clipped by the edge, so skip it.
-    const waveRuns = await win.webContents.executeJavaScript(`(async () => {
+    // The glide, drawn at 24 evenly spaced phases of one write (synchronously,
+    // so the rAF loop can't interleave). Two contracts:
+    //   - Every bar is identical in every frame: the same ink across its
+    //     midline row and one pitch from its neighbour. Bar width and pitch
+    //     are whole device pixels and the glide offset is shared, so all bars
+    //     anti-alias alike; fractional widths read as uneven bars at 125%/150%.
+    //   - The strip moves the same distance at every phase step. An offset
+    //     snapped to whole device pixels moves 0 or 1px per step instead,
+    //     which read as a stutter (about 0.5px a frame at 100% scaling).
+    // Bars are found by ink on the midline row and measured by coverage
+    // centroid, so anti-aliased edges count by how much they cover.
+    const glide = await win.webContents.executeJavaScript(`(() => {
       const c = document.getElementById("meter");
       const ctx = c.getContext("2d");
-      const widths = new Set();
-      const gaps = new Set();
-      for (let f = 0; f < 20; f++) {
-        await new Promise((r) => requestAnimationFrame(() => r(true)));
+      const { bar, pitch } = waveGeometry();
+      const STEPS = 24;
+      const saved = waveFrac;
+      const savedHistory = waveHistory;
+      // The fake mic is near-silent, so stage tall bars between silence dots:
+      // both shapes must hold their contract through the glide.
+      waveHistory = Array.from({ length: 120 }, (_, i) => (i % 3 ? 0.15 : 0.001));
+      const frames = [];
+      for (let k = 0; k <= STEPS; k++) {
+        waveFrac = k / STEPS;
+        drawMeter();
+        const liveX = c.width - bar - waveFrac * pitch;
         const row = ctx.getImageData(0, (c.height >> 1) - 1, c.width, 1).data;
         const runs = [];
-        let on = row[3] > 127;
-        let n = 0;
+        let cur = null;
         for (let x = 0; x < c.width; x++) {
-          const lit = row[x * 4 + 3] > 127;
-          if (lit === on) n++;
-          else { runs.push([on, n]); on = lit; n = 1; }
+          const a = row[x * 4 + 3] / 255;
+          if (a > 0) {
+            cur ??= { ink: 0, moment: 0 };
+            cur.ink += a;
+            cur.moment += a * (x + 0.5);
+          } else if (cur) {
+            runs.push(cur);
+            cur = null;
+          }
         }
-        runs.push([on, n]);
-        // Drop the edge-clipped first run and the trailing run at the right edge.
-        for (const [lit, len] of runs.slice(1, -1)) (lit ? widths : gaps).add(len);
+        if (cur) runs.push(cur);
+        // Written bars only: the live bar fades in, and the leftmost run may
+        // be clipped by the canvas edge.
+        const bars = runs
+          .map((r) => ({ ink: r.ink, at: r.moment / r.ink }))
+          .filter((r) => r.at < liveX)
+          .slice(1);
+        frames.push(bars);
       }
-      return { widths: [...widths], gaps: [...gaps], dpr: devicePixelRatio };
+      waveFrac = saved;
+      waveHistory = savedHistory;
+      drawMeter();
+      return { bar, pitch, dpr: devicePixelRatio, frames };
     })()`);
+    const near = (a, b, eps = 0.15) => Math.abs(a - b) <= eps;
+    // Neighbouring bars sit a whole number of pitches apart.
+    const onPitch = (d) => near(d / glide.pitch, Math.round(d / glide.pitch), 0.04);
+    const spacingOk = glide.frames.every((bars) => bars.slice(1).every((r, i) => onPitch(r.at - bars[i].at)));
+    // A bar taller than it is wide crosses the midline row as a full-width
+    // band, so its ink there is exactly the bar width; a silence dot is round
+    // and carries less. Within a frame every band must carry the bar width and
+    // every dot the same ink as the other dots.
+    const inkOk = glide.frames.every((bars) => {
+      const dots = bars.filter((r) => !near(r.ink, glide.bar, 0.05)).map((r) => r.ink);
+      return dots.every((ink) => ink < glide.bar && near(ink, dots[0], 0.05));
+    });
+    const inks = glide.frames.flat().map((r) => r.ink);
+    const bands = inks.filter((ink) => near(ink, glide.bar, 0.05)).length;
     check(
-      "every waveform bar and gap is one whole-pixel width in every live frame",
-      waveRuns.widths.length === 1 && waveRuns.gaps.length === 1,
-      JSON.stringify(waveRuns)
+      "every waveform bar matches the others in every glide phase",
+      spacingOk && inkOk && bands > 0 && bands < inks.length,
+      `dpr=${glide.dpr} bar=${glide.bar} pitch=${glide.pitch} spacing=${spacingOk} ink=${inkOk} ` +
+        `(${Math.min(...inks).toFixed(2)}..${Math.max(...inks).toFixed(2)})`
+    );
+    // Follow the newest written bar (bar 0) through the glide.
+    const newest = glide.frames.map((bars) => bars[bars.length - 1]?.at ?? Number.NaN);
+    const steps = newest.slice(1).map((x, i) => newest[i] - x);
+    const expected = glide.pitch / (newest.length - 1);
+    check(
+      "the waveform glides an even distance every frame",
+      steps.every((d) => near(d, expected, 0.1)),
+      `expected ${expected.toFixed(3)}px per step, got ${steps.map((d) => d.toFixed(2)).join(" ")}`
     );
     // The wave is painted in the palette's --accent (read from tokens.css, no
     // copy in overlay.js). Rounded caps leave their edge pixels partly
@@ -1028,6 +1079,10 @@ app.whenReady().then(async () => {
     await sleep(600);
     const wave2 = await waveColumns();
     check("waveform holds while paused", wave2 === wave1, `columns grew ${wave2 - wave1} across a 600ms pause`);
+    // A pause that lands while the newest bar is still fading in must not
+    // hold it half-faded: the fade finishes on its own clock.
+    const pausedEnter = await win.webContents.executeJavaScript("waveEnter");
+    check("the newest waveform bar is whole while paused", pausedEnter === 1, `waveEnter=${pausedEnter}`);
     win.webContents.send("record:pause-toggle");
     const resumedAt6 = await waitForStatus(win, "recording");
     // Resume must clear the latch and the detail line in lockstep — a
