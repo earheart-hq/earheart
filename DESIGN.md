@@ -756,11 +756,22 @@ square, not a glyph.
   When reduced motion stops the pulse, the warming ring dims to 55% instead.
 
 ### Waveform (signature component)
-- A live canvas trace in Coral Voice. Columns are 2.5px wide, one for every
-  80ms of audio, with the newest at the right, gliding left at sub-pixel
-  positions. The canvas follows devicePixelRatio so the bars stay crisp. After
-  capture the trace dims to 0.25 opacity, and to 0.07 when the detail line
-  needs the space.
+- A live canvas trace in Coral Voice: fully rounded 3px bars on a 2px gap,
+  one for every 160ms of audio, each carrying the peak level of its span on a
+  perceptual curve that lifts quiet speech. The bar being written sits whole
+  at the right edge and rises with the live peak; between writes the strip
+  glides left until it lands as the newest written bar. Silence bottoms out at
+  round dots, a dotted baseline. Bars stop 4px short of the strip's top and
+  bottom, and the oldest fade out over the last 24px on the left.
+- **Named rule — The Whole Pixel Rule.** Bar width, gap and scroll offset are
+  rounded to whole device pixels at every display scale, bar heights share the
+  canvas height's parity so caps are mirror images (a silence dot stays round
+  and may sit half a device pixel above the midline), and the backing store is
+  sized from the device-pixel content box. A fractional bar anti-aliases
+  differently at each position, which is how identical bars came to look
+  uneven at 125% and 150% scaling on Windows.
+- After capture the trace dims to 0.25 opacity, and to 0.07 when the detail
+  line needs the space.
 
 ### Progress fills
 - Overlay tracks are 3px Track with a 2px radius. Dictation progress fills in
