@@ -382,11 +382,12 @@ function waveOnset(loud, now, dt) {
  * as a soft bump at its travelled distance, fading towards the edges.
  * @param {number} count bars in the row (odd)
  * @param {number} pitchCss bar pitch in CSS px
+ * @param {boolean} [reduced] reduced motion: one broad swell, no crests
  */
-function waveTargets(count, pitchCss) {
+function waveTargets(count, pitchCss, reduced = REDUCED_MOTION.matches) {
   const mid = (count - 1) / 2;
   const out = new Array(count).fill(0);
-  if (REDUCED_MOTION.matches) {
+  if (reduced) {
     for (let i = 0; i < count; i++) {
       const d = mid ? Math.abs(i - mid) / mid : 0;
       out[i] = waveGlow * (0.35 + 0.65 * Math.cos((d * Math.PI) / 2));

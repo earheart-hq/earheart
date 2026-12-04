@@ -944,7 +944,9 @@ app.whenReady().then(async () => {
       const runs = [];
       for (let age = 0; age <= 240; age += 40) {
         waveCrests = [{ age, amp: 0.9 }];
-        waveBars = waveTargets(count, pitch / dpr);
+        // Motion pinned on: CI runners may report reduced motion, which sends
+        // no crests (checked separately below).
+        waveBars = waveTargets(count, pitch / dpr, false);
         const right = waveBars.slice(mid);
         const left = waveBars.slice(0, mid + 1).reverse();
         ages.push({
@@ -963,9 +965,19 @@ app.whenReady().then(async () => {
         }
         runs.push(centres);
       }
+      // Reduced motion: no crest travels, the row swells as a whole.
+      waveGlow = 0.8;
+      waveCrests = [{ age: 120, amp: 0.9 }];
+      const still = waveTargets(count, pitch / dpr, true);
+      const stillPeak = still.indexOf(Math.max(...still));
+      const reduced = {
+        peakAtCentre: stillPeak === mid,
+        falling: still.slice(mid).every((v, k, a) => k === 0 || v <= a[k - 1] + 1e-9),
+        edge: still[0] > 0,
+      };
       ({ waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars } = saved);
       drawMeter();
-      return { syllables, tone, silence, ages, runs, count, bar, pitch };
+      return { syllables, tone, silence, ages, runs, count, bar, pitch, reduced };
     })()`);
     check(
       "the waveform starts one crest per syllable onset, none for a held tone's sustain or silence",
@@ -977,6 +989,11 @@ app.whenReady().then(async () => {
       "a crest travels outward from the centre, the same on both sides",
       travel.every((at, k) => k === 0 || at > travel[k - 1]) && pulses.ages.every((a) => a.mirrored),
       JSON.stringify(pulses.ages)
+    );
+    check(
+      "under reduced motion the row swells as a whole, with no travelling crest",
+      pulses.reduced.peakAtCentre && pulses.reduced.falling && pulses.reduced.edge,
+      JSON.stringify(pulses.reduced)
     );
     // The bars never move: every frame finds the same bar centres, one pitch
     // apart, whatever the crest is doing.
