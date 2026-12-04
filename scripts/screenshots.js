@@ -39,9 +39,11 @@ const STAGE_RECORDING = `
         ? 0.002
         : 0.01 + 0.15 * Math.abs(Math.sin(i * 0.55 + 1)) * (0.35 + ((i * 7919) % 13) / 20)
     );
-    // The bar being written at the right edge, mid-word.
+    // The bar being written at the right edge, mid-word: far enough into its
+    // span that it has finished fading in.
     waveStarted = true;
     wavePeak = 0.06;
+    waveFrac = 0.4;
     drawMeter();
     timerEl.textContent = "0:07";
     setStatus("recording", "Listening…");

@@ -290,10 +290,11 @@ let meterRaf = null;
 // History survives stop/processing — the frozen waveform IS the take — and
 // resets when the next session starts.
 //
-// Every bar edge lands on a whole DEVICE pixel (see waveGeometry): at 125% or
-// 150% display scaling a fractional bar is anti-aliased differently at every
-// position, so identical bars render visibly different widths. Integer
-// geometry is what keeps them identical at any scale factor.
+// Bar width, gap and height are whole DEVICE pixels (see waveGeometry): at
+// 125% or 150% display scaling a fractional bar is anti-aliased differently at
+// every position, so identical bars render visibly different widths. Integer
+// geometry is what keeps them identical at any scale factor. Only the glide
+// offset, shared by every bar, is sub-pixel (see drawMeter).
 const WAVE_BAR_PX = 3; // CSS px per bar (rounded to whole device px)
 const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
 const WAVE_PUSH_MS = 160; // ms of audio per bar (≈31px/s scroll speed)
@@ -301,6 +302,7 @@ const WAVE_MAX_COLS = 600; // plenty to outrun any window width
 const WAVE_GAIN = 5; // level → loudness before the perceptual curve
 const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
 const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
+const WAVE_ENTER = 0.4; // share of a bar's span (≈64ms) the live bar takes to fade in
 // The wave is drawn in the palette's --accent (tokens.css), read from the
 // stylesheet rather than duplicated so it can't drift and follows the
 // appearance. Re-read when the scheme flips; a frozen take repaints at once.
@@ -544,12 +546,20 @@ function waveBarHeight(level, h, bar, maxAmp) {
 
 // The waveform: evenly spaced, fully rounded coral bars on the bare surface —
 // the voice drawn as it lands. The bar being written sits at the right edge,
-// always whole, rising with the live peak; written bars stand one pitch apart
-// to its left. Between writes the whole strip glides left by waveFrac of one
-// pitch, snapped to a whole device pixel so no bar edge ever falls between
-// pixels, until the live bar lands exactly where bar 0 is drawn once it is
-// written (and a new live bar starts at the edge). The fade on the oldest bars
-// at the left edge is a CSS mask on #meter.
+// rising with the live peak; written bars stand one pitch apart to its left.
+// Between writes the whole strip glides left by waveFrac of one pitch until
+// the live bar lands exactly where bar 0 is drawn once it is written, and a
+// new live bar fades in at the edge.
+//
+// The glide offset is the one coordinate NOT on a whole device pixel: the
+// strip moves about half a device pixel per frame at 100% scaling, so a
+// snapped offset stepped 1px every other frame and read as a stutter. Bar
+// width, pitch and heights stay whole, so every bar shares the same sub-pixel
+// phase in a frame and they all anti-alias identically (the uneven-bar bug at
+// 125%/150% came from fractional widths, not from a shared offset). A strip
+// that is holding still (paused, stopped, reduced motion) snaps to a whole
+// pixel so it rests crisp. The fade on the oldest bars at the left edge is a
+// CSS mask on #meter.
 function drawMeter() {
   const w = meter.width;
   const h = meter.height;
@@ -560,7 +570,6 @@ function drawMeter() {
   let maxAmp = Math.max(bar, h - 2 * headroom);
   if ((h - maxAmp) % 2) maxAmp -= 1;
   meterCtx.fillStyle = waveColor;
-  meterCtx.beginPath();
   /**
    * @param {number} x
    * @param {number} level
@@ -571,16 +580,30 @@ function drawMeter() {
     // a whole pixel; every other bar divides evenly.
     meterCtx.roundRect(x, Math.floor((h - amp) / 2), bar, amp, bar / 2);
   };
+  const gliding = Boolean(recording?.startedAt && !recording.pausedAt);
+  const offset = waveFrac * pitch;
   // Under reduced motion waveFrac stays 0: the live bar holds the edge and
   // the written bars step one pitch per write, as intended.
-  const liveX = w - bar - Math.round(waveFrac * pitch);
-  if (waveStarted) paintBar(liveX, wavePeak);
+  const liveX = w - bar - (gliding ? offset : Math.round(offset));
+  meterCtx.beginPath();
   for (let i = 0; i < waveHistory.length; i++) {
     const x = liveX - (i + 1) * pitch;
     if (x + bar <= 0) break;
     paintBar(x, waveHistory[i]);
   }
   meterCtx.fill();
+  if (waveStarted) {
+    // The live bar fades in over the first WAVE_ENTER of its span (ease-out)
+    // rather than popping in whole at the edge on every write. Keyed on
+    // waveFrac, so a held strip keeps the fade it had; reduced motion shows it
+    // whole.
+    const t = REDUCED_MOTION.matches ? 1 : Math.min(1, waveFrac / WAVE_ENTER);
+    meterCtx.globalAlpha = 1 - (1 - t) * (1 - t);
+    meterCtx.beginPath();
+    paintBar(liveX, wavePeak);
+    meterCtx.fill();
+    meterCtx.globalAlpha = 1;
+  }
 }
 
 // Milliseconds of audio actually captured: wall time since the first samples,

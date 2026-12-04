@@ -758,18 +758,23 @@ square, not a glyph.
 ### Waveform (signature component)
 - A live canvas trace in Coral Voice: fully rounded 3px bars on a 2px gap,
   one for every 160ms of audio, each carrying the peak level of its span on a
-  perceptual curve that lifts quiet speech. The bar being written sits whole
-  at the right edge and rises with the live peak; between writes the strip
-  glides left until it lands as the newest written bar. Silence bottoms out at
+  perceptual curve that lifts quiet speech. The bar being written fades in at
+  the right edge over its first ~64ms and rises with the live peak; between
+  writes the strip glides left, at sub-pixel steps every frame, until it lands
+  as the newest written bar. Silence bottoms out at
   round dots, a dotted baseline. Bars stop 4px short of the strip's top and
   bottom, and the oldest fade out over the last 24px on the left.
-- **Named rule — The Whole Pixel Rule.** Bar width, gap and scroll offset are
-  rounded to whole device pixels at every display scale, bar heights share the
+- **Named rule — The Whole Pixel Rule.** Bar width and gap are rounded to
+  whole device pixels at every display scale, bar heights share the
   canvas height's parity so caps are mirror images (a silence dot stays round
   and may sit half a device pixel above the midline), and the backing store is
   sized from the device-pixel content box. A fractional bar anti-aliases
   differently at each position, which is how identical bars came to look
-  uneven at 125% and 150% scaling on Windows.
+  uneven at 125% and 150% scaling on Windows. The glide offset is the one
+  exception: it is shared by every bar, so all bars keep the same sub-pixel
+  phase and still match each other in each frame. Snapping it made the strip
+  step a whole pixel every other frame, which read as a stutter. A strip that is
+  holding still (paused, after stop, reduced motion) rests on a whole pixel.
 - After capture the trace dims to 0.25 opacity, and to 0.07 when the detail
   line needs the space.
 
