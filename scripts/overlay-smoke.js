@@ -283,7 +283,9 @@ app.whenReady().then(async () => {
       window.__micTest = state;
     })()`);
 
-    const waveColumns = () => win.webContents.executeJavaScript("waveHistory.length");
+    // Frames the waveform's rAF loop has drawn: it grows while a take is live
+    // and stops once the row comes to rest.
+    const waveFrames = () => win.webContents.executeJavaScript("waveFrames");
 
     // ---- Session 0: missing saved device falls back once, and notice persists ----
     await win.webContents.executeJavaScript("window.__micTest.failSaved = true");
@@ -901,7 +903,7 @@ app.whenReady().then(async () => {
     // one — so the expectation stretches with the runner.
     start(win, 6);
     const liveAt6 = await waitForStatus(win, "recording");
-    const wave0 = await waveColumns();
+    const wave0 = await waveFrames();
     await sleep(500);
     // The waveform is the bar's proof of hearing: while live, the canvas must
     // actually carry paint (a drawMeter throw would kill the rAF loop
@@ -914,88 +916,77 @@ app.whenReady().then(async () => {
       return n;
     })()`);
     check("waveform paints while recording", litPixels > 0, `lit=${litPixels}`);
-    // The glide, drawn at 24 evenly spaced phases of one write (synchronously,
-    // so the rAF loop can't interleave). Two contracts:
-    //   - Every bar is identical in every frame: the same ink across its
-    //     midline row and one pitch from its neighbour. Bar width and pitch
-    //     are whole device pixels and the glide offset is shared, so all bars
-    //     anti-alias alike; fractional widths read as uneven bars at 125%/150%.
-    //   - The strip moves the same distance at every phase step. An offset
-    //     snapped to whole device pixels moves 0 or 1px per step instead,
-    //     which read as a stutter (about 0.5px a frame at 100% scaling).
-    // Bars are found by ink on the midline row and measured by coverage
-    // centroid, so anti-aliased edges count by how much they cover.
-    const glide = await win.webContents.executeJavaScript(`(() => {
+    // Ripple · Pulses, driven deterministically (synchronously, so the rAF
+    // loop can't interleave; the detector and row state are put back after).
+    const pulses = await win.webContents.executeJavaScript(`(() => {
+      const saved = { waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars };
       const c = document.getElementById("meter");
       const ctx = c.getContext("2d");
-      const { bar, pitch } = waveGeometry();
-      const STEPS = 24;
-      const saved = waveFrac;
-      const savedHistory = waveHistory;
-      // The fake mic is near-silent, so stage tall bars between silence dots:
-      // both shapes must hold their contract through the glide.
-      waveHistory = Array.from({ length: 120 }, (_, i) => (i % 3 ? 0.15 : 0.001));
-      const frames = [];
-      for (let k = 0; k <= STEPS; k++) {
-        waveFrac = k / STEPS;
+      const { dpr, bar, pitch } = waveGeometry();
+      const count = waveBarCount();
+      const mid = (count - 1) / 2;
+      // Onsets: three syllables, then one held tone, then silence, at 60fps.
+      const onsets = (frames) => {
+        waveSlow = 0;
+        waveArmed = true;
+        waveOnsetAt = -Infinity;
+        let n = 0;
+        frames.forEach((loud, k) => { if (waveOnset(loud, k * 16, 16)) n++; });
+        return n;
+      };
+      const syllable = [...Array(9).fill(0.7), ...Array(5).fill(0)];
+      const syllables = onsets([...syllable, ...syllable, ...syllable]);
+      const tone = onsets(Array(60).fill(0.6));
+      const silence = onsets(Array(60).fill(0.02));
+      // One crest at increasing ages: where is it, and are the bars fixed?
+      waveGlow = 0;
+      const ages = [];
+      const runs = [];
+      for (let age = 0; age <= 240; age += 40) {
+        waveCrests = [{ age, amp: 0.9 }];
+        waveBars = waveTargets(count, pitch / dpr);
+        const right = waveBars.slice(mid);
+        const left = waveBars.slice(0, mid + 1).reverse();
+        ages.push({
+          age,
+          at: right.indexOf(Math.max(...right)),
+          mirrored: right.every((v, k) => Math.abs(v - left[k]) < 1e-9),
+        });
         drawMeter();
-        const liveX = c.width - bar - waveFrac * pitch;
         const row = ctx.getImageData(0, (c.height >> 1) - 1, c.width, 1).data;
-        const runs = [];
-        let cur = null;
-        for (let x = 0; x < c.width; x++) {
-          const a = row[x * 4 + 3] / 255;
-          if (a > 0) {
-            cur ??= { ink: 0, moment: 0 };
-            cur.ink += a;
-            cur.moment += a * (x + 0.5);
-          } else if (cur) {
-            runs.push(cur);
-            cur = null;
-          }
+        const centres = [];
+        let start = -1;
+        for (let x = 0; x <= c.width; x++) {
+          const lit = x < c.width && row[x * 4 + 3] > 0;
+          if (lit && start < 0) start = x;
+          if (!lit && start >= 0) { centres.push((start + x) / 2); start = -1; }
         }
-        if (cur) runs.push(cur);
-        // Written bars only: the live bar fades in, and the leftmost run may
-        // be clipped by the canvas edge.
-        const bars = runs
-          .map((r) => ({ ink: r.ink, at: r.moment / r.ink }))
-          .filter((r) => r.at < liveX)
-          .slice(1);
-        frames.push(bars);
+        runs.push(centres);
       }
-      waveFrac = saved;
-      waveHistory = savedHistory;
+      ({ waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars } = saved);
       drawMeter();
-      return { bar, pitch, dpr: devicePixelRatio, frames };
+      return { syllables, tone, silence, ages, runs, count, bar, pitch };
     })()`);
-    const near = (a, b, eps = 0.15) => Math.abs(a - b) <= eps;
-    // Neighbouring bars sit a whole number of pitches apart.
-    const onPitch = (d) => near(d / glide.pitch, Math.round(d / glide.pitch), 0.04);
-    const spacingOk = glide.frames.every((bars) => bars.slice(1).every((r, i) => onPitch(r.at - bars[i].at)));
-    // A bar taller than it is wide crosses the midline row as a full-width
-    // band, so its ink there is exactly the bar width; a silence dot is round
-    // and carries less. Within a frame every band must carry the bar width and
-    // every dot the same ink as the other dots.
-    const inkOk = glide.frames.every((bars) => {
-      const dots = bars.filter((r) => !near(r.ink, glide.bar, 0.05)).map((r) => r.ink);
-      return dots.every((ink) => ink < glide.bar && near(ink, dots[0], 0.05));
-    });
-    const inks = glide.frames.flat().map((r) => r.ink);
-    const bands = inks.filter((ink) => near(ink, glide.bar, 0.05)).length;
     check(
-      "every waveform bar matches the others in every glide phase",
-      spacingOk && inkOk && bands > 0 && bands < inks.length,
-      `dpr=${glide.dpr} bar=${glide.bar} pitch=${glide.pitch} spacing=${spacingOk} ink=${inkOk} ` +
-        `(${Math.min(...inks).toFixed(2)}..${Math.max(...inks).toFixed(2)})`
+      "the waveform starts one crest per syllable onset, none for a held tone's sustain or silence",
+      pulses.syllables === 3 && pulses.tone === 1 && pulses.silence === 0,
+      `syllables=${pulses.syllables} tone=${pulses.tone} silence=${pulses.silence}`
     );
-    // Follow the newest written bar (bar 0) through the glide.
-    const newest = glide.frames.map((bars) => bars[bars.length - 1]?.at ?? Number.NaN);
-    const steps = newest.slice(1).map((x, i) => newest[i] - x);
-    const expected = glide.pitch / (newest.length - 1);
+    const travel = pulses.ages.map((a) => a.at);
     check(
-      "the waveform glides an even distance every frame",
-      steps.every((d) => near(d, expected, 0.1)),
-      `expected ${expected.toFixed(3)}px per step, got ${steps.map((d) => d.toFixed(2)).join(" ")}`
+      "a crest travels outward from the centre, the same on both sides",
+      travel.every((at, k) => k === 0 || at > travel[k - 1]) && pulses.ages.every((a) => a.mirrored),
+      JSON.stringify(pulses.ages)
+    );
+    // The bars never move: every frame finds the same bar centres, one pitch
+    // apart, whatever the crest is doing.
+    const firstRun = JSON.stringify(pulses.runs[0]);
+    check(
+      "the waveform's bars stay in place, one pitch apart, in every frame",
+      pulses.runs[0].length === pulses.count &&
+        pulses.runs.every((r) => JSON.stringify(r) === firstRun) &&
+        pulses.runs[0].slice(1).every((x, k) => x - pulses.runs[0][k] === pulses.pitch),
+      `bars=${pulses.runs.map((r) => r.length).join(",")} expected ${pulses.count}, pitch=${pulses.pitch}`
     );
     // The wave is painted in the palette's --accent (read from tokens.css, no
     // copy in overlay.js). Rounded caps leave their edge pixels partly
@@ -1018,7 +1009,7 @@ app.whenReady().then(async () => {
     // exercised.
     win.webContents.send("record:pause-toggle");
     const pausedAt6 = await waitForStatus(win, "paused");
-    const wave1 = await waveColumns();
+    const wave1 = await waveFrames();
     // Paused, the take's frozen wave must recolour on a scheme flip too (the
     // overlay repaints on prefers-color-scheme change, not only per frame).
     // Paused time is not recorded, so this costs the measured spans nothing.
@@ -1045,9 +1036,9 @@ app.whenReady().then(async () => {
     // would trip on descheduled CI runners (see WAV_LAG_ALLOWANCE_SEC above)
     // without catching anything the lower bound doesn't.
     check(
-      "waveform write clock runs while live",
-      wave1 - wave0 >= 2,
-      `columns=${wave1 - wave0} over ~500ms (one per 160ms expected; 0 means the frame clock is not running)`
+      "waveform frame clock runs while live",
+      wave1 - wave0 >= 10,
+      `frames=${wave1 - wave0} over ~500ms (0 means the frame clock is not running)`
     );
     // The paused key must SAY it resumes: play glyph shown, pause glyph
     // hidden, aria-pressed latched — and the hint's detail line takes the
@@ -1077,12 +1068,23 @@ app.whenReady().then(async () => {
       `title=${JSON.stringify(pausedUi.cancelTitle)} aria=${JSON.stringify(pausedUi.cancelAria)}`
     );
     await sleep(600);
-    const wave2 = await waveColumns();
-    check("waveform holds while paused", wave2 === wave1, `columns grew ${wave2 - wave1} across a 600ms pause`);
-    // A pause that lands while the newest bar is still fading in must not
-    // hold it half-faded: the fade finishes on its own clock.
-    const pausedEnter = await win.webContents.executeJavaScript("waveEnter");
-    check("the newest waveform bar is whole while paused", pausedEnter === 1, `waveEnter=${pausedEnter}`);
+    // Paused, the row comes to rest: the crests in flight finish, the glow
+    // falls, and the loop idles until resume.
+    const restState = () =>
+      win.webContents.executeJavaScript("({ idle: meterRaf === null, crests: waveCrests.length, glow: waveGlow })");
+    let pausedRest = await restState();
+    for (let i = 0; i < 50 && !pausedRest.idle; i++) {
+      await sleep(20);
+      pausedRest = await restState();
+    }
+    const wave2 = await waveFrames();
+    await sleep(150);
+    const wave2b = await waveFrames();
+    check(
+      "waveform comes to rest while paused",
+      pausedRest.idle && pausedRest.crests === 0 && wave2b === wave2,
+      `${JSON.stringify(pausedRest)} frames grew ${wave2b - wave2} while resting`
+    );
     win.webContents.send("record:pause-toggle");
     const resumedAt6 = await waitForStatus(win, "recording");
     // Resume must clear the latch and the detail line in lockstep — a
@@ -1099,11 +1101,11 @@ app.whenReady().then(async () => {
       `pause=${resumedUi.pauseDisplay} resume=${resumedUi.resumeDisplay} aria-pressed=${resumedUi.ariaPressed} data-detail=${resumedUi.dataDetail}`
     );
     await sleep(500);
-    const wave3 = await waveColumns();
+    const wave3 = await waveFrames();
     check(
-      "waveform write clock resumes with the take",
-      wave3 - wave2 >= 2,
-      `columns=${wave3 - wave2} over ~500ms resumed (one per 160ms expected)`
+      "waveform frame clock resumes with the take",
+      wave3 - wave2b >= 10,
+      `frames=${wave3 - wave2b} over ~500ms resumed`
     );
     const captured6P = waitForMessage("audio:captured");
     win.webContents.send("record:stop");

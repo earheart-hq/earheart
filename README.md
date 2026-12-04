@@ -478,11 +478,12 @@ and the distinction between output limits and context are explained in
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
 
-The bar's pause key (or your pause hotkey) holds a take: the timer and the
-waveform freeze, and nothing is captured until you resume.
+The bar's pause key (or your pause hotkey) holds a take: the timer stops,
+the waveform settles to a row of dots, and nothing is captured until you
+resume.
 
 <p align="center">
-  <img src="docs/screenshots/overlay-paused.png" width="500" alt="Earheart overlay paused mid-dictation, with a resume key and a frozen waveform" />
+  <img src="docs/screenshots/overlay-paused.png" width="500" alt="Earheart overlay paused mid-dictation, with a resume key and the waveform at rest" />
 </p>
 
 The overlay never takes focus, so its keys have global hotkeys instead: the

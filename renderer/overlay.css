@@ -404,14 +404,13 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  /* The oldest bars fade into the surface over the last 24px instead of being
-     cut mid-bar at the left edge. A mask reads only alpha, so any opaque
-     token will do. */
-  mask-image: linear-gradient(to right, transparent, var(--text) 24px);
+  /* Both ends of the row fade into the surface over 24px, so crests die out
+     softly at the edges. A mask reads only alpha, so any opaque token will do. */
+  mask-image: linear-gradient(to right, transparent, var(--text) 24px, var(--text) calc(100% - 24px), transparent);
   transition: opacity 0.15s ease;
 }
 
-/* Outside capture the waveform dims to a ghost of the take; when a detail line
+/* Outside capture the resting row of dots dims back; when a detail line
    needs the space (paste preview, error message) it steps almost fully back so
    the text sits on quiet ground. */
 #card:not([data-status="recording"]) #meter {
@@ -634,8 +633,9 @@ button:focus-visible {
   [data-status="starting"] #status-dot {
     opacity: 0.55;
   }
-  /* The waveform still updates (state, not decoration) but overlay.js stops
-     the glide; collapse everything else to effectively instant. */
+  /* The waveform still answers the loudness (state, not decoration) but
+     overlay.js sends no crests; collapse everything else to effectively
+     instant. */
   #meter,
   #progress-fill,
   #update-bar-fill,
