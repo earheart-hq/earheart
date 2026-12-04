@@ -969,9 +969,9 @@ app.whenReady().then(async () => {
       return { bar, pitch, dpr: devicePixelRatio, frames };
     })()`);
     const near = (a, b, eps = 0.15) => Math.abs(a - b) <= eps;
-    const spacingOk = glide.frames.every((bars) =>
-      bars.slice(1).every((r, i) => near((r.at - bars[i].at) / glide.pitch, Math.round((r.at - bars[i].at) / glide.pitch), 0.04))
-    );
+    // Neighbouring bars sit a whole number of pitches apart.
+    const onPitch = (d) => near(d / glide.pitch, Math.round(d / glide.pitch), 0.04);
+    const spacingOk = glide.frames.every((bars) => bars.slice(1).every((r, i) => onPitch(r.at - bars[i].at)));
     // A bar taller than it is wide crosses the midline row as a full-width
     // band, so its ink there is exactly the bar width; a silence dot is round
     // and carries less. Within a frame every band must carry the bar width and
@@ -1079,6 +1079,10 @@ app.whenReady().then(async () => {
     await sleep(600);
     const wave2 = await waveColumns();
     check("waveform holds while paused", wave2 === wave1, `columns grew ${wave2 - wave1} across a 600ms pause`);
+    // A pause that lands while the newest bar is still fading in must not
+    // hold it half-faded: the fade finishes on its own clock.
+    const pausedEnter = await win.webContents.executeJavaScript("waveEnter");
+    check("the newest waveform bar is whole while paused", pausedEnter === 1, `waveEnter=${pausedEnter}`);
     win.webContents.send("record:pause-toggle");
     const resumedAt6 = await waitForStatus(win, "recording");
     // Resume must clear the latch and the detail line in lockstep — a

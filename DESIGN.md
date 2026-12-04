@@ -773,8 +773,9 @@ square, not a glyph.
   uneven at 125% and 150% scaling on Windows. The glide offset is the one
   exception: it is shared by every bar, so all bars keep the same sub-pixel
   phase and still match each other in each frame. Snapping it made the strip
-  step a whole pixel every other frame, which read as a stutter. A strip that is
-  holding still (paused, after stop, reduced motion) rests on a whole pixel.
+  step a whole pixel every other frame, which read as a stutter. A held strip
+  (paused, after stop) keeps its offset rather than snapping, so holding never
+  nudges it, and a bar caught mid-fade finishes fading in.
 - After capture the trace dims to 0.25 opacity, and to 0.07 when the detail
   line needs the space.
 

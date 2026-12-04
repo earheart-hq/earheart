@@ -327,6 +327,11 @@ let waveFrac = 0;
 // Whether this session has captured any audio yet, i.e. whether there is a
 // bar being written to draw.
 let waveStarted = false;
+// Fade-in progress (0..1) of the bar being written. While the strip glides it
+// follows waveFrac; once the strip holds (pause, stop) it finishes on its own
+// clock, so a held take never keeps a half-faded bar.
+let waveEnter = 0;
+let waveFrameAt = 0; // rAF timestamp of the previous meter frame (0 = loop idle)
 
 // With reduced motion the waveform updates in steps (state, not decoration):
 // no per-frame glide between writes. Read live, so flipping the OS setting
@@ -336,6 +341,8 @@ const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 /** @param {number} now */
 function meterFrame(now) {
   let moved = false;
+  const dt = waveFrameAt ? now - waveFrameAt : 0;
+  waveFrameAt = now;
   for (let i = 0; i < levels.length; i++) {
     // Ease ~18% of the remaining distance per frame for a gentle ramp.
     const next = displayLevels[i] + (levels[i] - displayLevels[i]) * 0.18;
@@ -357,9 +364,14 @@ function meterFrame(now) {
       if (waveHistory.length > WAVE_MAX_COLS) waveHistory.pop();
       wavePushAt += WAVE_PUSH_MS;
       wavePeak = head;
+      waveEnter = 0;
       moved = true;
     }
     waveFrac = REDUCED_MOTION.matches ? 0 : (now - wavePushAt) / WAVE_PUSH_MS;
+    waveEnter = Math.max(waveEnter, Math.min(1, waveFrac / WAVE_ENTER));
+  } else if (waveStarted && waveEnter < 1) {
+    waveEnter = Math.min(1, waveEnter + dt / (WAVE_ENTER * WAVE_PUSH_MS));
+    moved = true;
   }
   drawMeter();
   // Keep animating while a take is live; once levels settle after stop — or
@@ -369,6 +381,7 @@ function meterFrame(now) {
     meterRaf = requestAnimationFrame(meterFrame);
   } else {
     meterRaf = null;
+    waveFrameAt = 0;
   }
 }
 
@@ -380,6 +393,7 @@ function stopMeter() {
   if (meterRaf !== null) {
     cancelAnimationFrame(meterRaf);
     meterRaf = null;
+    waveFrameAt = 0;
   }
 }
 
@@ -556,10 +570,9 @@ function waveBarHeight(level, h, bar, maxAmp) {
 // snapped offset stepped 1px every other frame and read as a stutter. Bar
 // width, pitch and heights stay whole, so every bar shares the same sub-pixel
 // phase in a frame and they all anti-alias identically (the uneven-bar bug at
-// 125%/150% came from fractional widths, not from a shared offset). A strip
-// that is holding still (paused, stopped, reduced motion) snaps to a whole
-// pixel so it rests crisp. The fade on the oldest bars at the left edge is a
-// CSS mask on #meter.
+// 125%/150% came from fractional widths, not from a shared offset). A held
+// strip (paused, stopped) keeps the offset it had, so holding never nudges
+// it. The fade on the oldest bars at the left edge is a CSS mask on #meter.
 function drawMeter() {
   const w = meter.width;
   const h = meter.height;
@@ -580,11 +593,9 @@ function drawMeter() {
     // a whole pixel; every other bar divides evenly.
     meterCtx.roundRect(x, Math.floor((h - amp) / 2), bar, amp, bar / 2);
   };
-  const gliding = Boolean(recording?.startedAt && !recording.pausedAt);
-  const offset = waveFrac * pitch;
   // Under reduced motion waveFrac stays 0: the live bar holds the edge and
   // the written bars step one pitch per write, as intended.
-  const liveX = w - bar - (gliding ? offset : Math.round(offset));
+  const liveX = w - bar - waveFrac * pitch;
   meterCtx.beginPath();
   for (let i = 0; i < waveHistory.length; i++) {
     const x = liveX - (i + 1) * pitch;
@@ -594,10 +605,9 @@ function drawMeter() {
   meterCtx.fill();
   if (waveStarted) {
     // The live bar fades in over the first WAVE_ENTER of its span (ease-out)
-    // rather than popping in whole at the edge on every write. Keyed on
-    // waveFrac, so a held strip keeps the fade it had; reduced motion shows it
-    // whole.
-    const t = REDUCED_MOTION.matches ? 1 : Math.min(1, waveFrac / WAVE_ENTER);
+    // rather than popping in whole at the edge on every write (see
+    // waveEnter); reduced motion shows it whole.
+    const t = REDUCED_MOTION.matches ? 1 : waveEnter;
     meterCtx.globalAlpha = 1 - (1 - t) * (1 - t);
     meterCtx.beginPath();
     paintBar(liveX, wavePeak);
@@ -1082,6 +1092,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   wavePeak = 0;
   waveFrac = 0;
   waveStarted = false;
+  waveEnter = 0;
   drawMeter(); // repaint blank; the rAF loop starts once mic is live
   timerEl.textContent = "0:00";
   card.removeAttribute("data-cap-warning");
@@ -1519,6 +1530,9 @@ function teardown({ collectTail = false } = {}) {
   if (!recording) return null;
   const rec = recording;
   recording = null;
+  // A take stopped while its newest bar was still fading in finishes the fade
+  // (the loop idles again once it is whole).
+  if (waveStarted && waveEnter < 1) startMeter();
   clearTimeout(rec.clockProbeId ?? undefined);
   clearInterval(rec.timerId);
   if (rec.maxTimerId) clearTimeout(rec.maxTimerId);
