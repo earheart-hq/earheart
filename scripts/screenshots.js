@@ -240,7 +240,7 @@ async function main() {
   await shootPalette("palette-dark");
   if (comparisonDir) await shootDialogs();
 
-  // Overlay: staged recording and done states. setStatus/waveHistory/
+  // Overlay: staged recording and done states. setStatus/waveBars/
   // drawMeter/timerEl are top-level bindings in overlay.js, reachable from
   // executeJavaScript.
   const overlay = windows.createOverlay();
