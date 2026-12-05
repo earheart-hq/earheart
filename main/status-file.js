@@ -217,7 +217,7 @@ let live = null;
 /** @type {NodeJS.Timeout | null} */
 let poll = null;
 
-// Electron wiring: the file in userData, written durably, fed by the engines,
+// Electron wiring: the file in userData, replaced atomically, fed by the engines,
 // the pipeline and the usage counts. main/main.js calls these; the factory and
 // the two section builders above are what the tests drive.
 function init() {

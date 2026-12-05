@@ -158,7 +158,8 @@ function createController({
    * @param {Key} key
    */
   function releaseUsage(context, key) {
-    const held = key.downAt !== null && now() - key.downAt >= HOLD_MS;
+    if (key.downAt === null) return;
+    const held = now() - key.downAt >= HOLD_MS;
     key.downAt = null;
     if (held) return press(context, key.uuid);
     key.view = USAGE_VIEWS[(USAGE_VIEWS.indexOf(key.view) + 1) % USAGE_VIEWS.length];

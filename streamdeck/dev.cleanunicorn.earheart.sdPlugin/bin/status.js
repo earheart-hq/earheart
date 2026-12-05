@@ -33,7 +33,7 @@ const NOT_RUNNING = Object.freeze({ running: false, phase: null, version: null, 
 
 /**
  * Earheart's process is running, but it writes no status: a version from
- * before the status file (0.59.2 and older). Presses still work; the live keys
+ * before the status file (0.61.0 and older). Presses still work; the live keys
  * can only say to update.
  * @type {Status}
  */

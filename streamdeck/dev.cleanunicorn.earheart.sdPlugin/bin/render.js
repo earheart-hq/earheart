@@ -1,6 +1,6 @@
 // The Models and Usage keys, drawn as SVG from the status Earheart publishes
-// (status.js). Pure: a status and the time in, markup out, so the tests and
-// scripts/streamdeck-preview.js can render every state.
+// (status.js). Pure: a status and the time in, markup out, so the tests can
+// render every state.
 //
 // Stream Deck's SVG support isn't documented beyond "SVG is recommended", so
 // this keeps to the basics: rect, circle, path, text and linear gradients. No

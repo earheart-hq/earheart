@@ -53,7 +53,7 @@ A key shows a warning triangle if Earheart wasn't found or couldn't be started.
   - Windows: `%LOCALAPPDATA%\Programs\Earheart\Earheart.exe` (the installer's
     default), or `Earheart` under Program Files
 - For the live keys (Record's picture, Models, Usage), an Earheart release
-  newer than 0.59.2. Older versions still respond to every key, but they
+  newer than 0.61.0. Older versions still respond to every key, but they
   don't publish their state: Record stays a plain coral heart, and Models
   and Usage show a dim heart with **Update Earheart**.
 

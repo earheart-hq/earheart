@@ -259,3 +259,15 @@ test("a Usage key with a stored view it doesn't know starts on Today", () => {
   h.c.handle({ event: "willAppear", action: USAGE, context: "u", payload: { settings: { view: "weekly" } } });
   assert.match(decodeURIComponent(images(h, "u").at(-1).payload.image), />TODAY</);
 });
+
+test("an orphaned Usage keyUp without a prior keyDown does not cycle the view", async () => {
+  const h = harness();
+  const status = live({ usage });
+  h.c.setStatus(status);
+  h.c.handle({ event: "willAppear", action: USAGE, context: "u", payload: { settings: { view: "streak" } } });
+  h.clear();
+
+  await h.c.handle({ event: "keyUp", action: USAGE, context: "u" });
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.runs, []);
+});
