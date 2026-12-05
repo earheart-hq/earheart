@@ -39,6 +39,6 @@
   },
   "dependencies": {
     "node-llama-cpp": "^3.22.4",
-    "sherpa-onnx-node": "^1.13.3"
+    "sherpa-onnx-node": "^2.0.3"
   }
 }
