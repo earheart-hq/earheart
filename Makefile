@@ -74,6 +74,19 @@ net-smoke: ## Run the HTTP client under Electron's net.fetch against local serve
 icons: ## Regenerate app/tray icons into assets/
 	node scripts/gen-icons.js
 
+.PHONY: streamdeck-icons
+streamdeck-icons: ## Regenerate the Stream Deck plugin's images (streamdeck/*.sdPlugin/imgs)
+	node scripts/gen-streamdeck-icons.js
+
+.PHONY: streamdeck-smoke
+streamdeck-smoke: ## Run the Stream Deck plugin against a stand-in Stream Deck and a fake Earheart
+	node scripts/streamdeck-smoke.js
+
+.PHONY: streamdeck-pack
+streamdeck-pack: ## Validate and pack the Stream Deck plugin into dist/ (needs: npm i -g @elgato/cli)
+	streamdeck validate streamdeck/dev.cleanunicorn.earheart.sdPlugin --no-update-check
+	streamdeck pack streamdeck/dev.cleanunicorn.earheart.sdPlugin --output dist --force --no-update-check
+
 .PHONY: screenshots
 screenshots: ## Regenerate README screenshots into docs/screenshots/
 	xvfb-run -a npx electron scripts/screenshots.js --no-sandbox

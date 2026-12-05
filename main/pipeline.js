@@ -423,6 +423,9 @@ module.exports = {
   onOverlayRendererGone,
   // The public phase: "idle", "recording" or "processing".
   getState: () => session.phase(),
+  // When idle eviction unloads the built-in models (ms since the epoch), or
+  // null when nothing is armed (main/status-file.js).
+  unloadAt: () => idleEviction.unloadAt(),
   getUndelivered: () => processor.getUndelivered(),
   /** @param {string | null} [historyId] */
   clearUndelivered: (historyId) => processor.clearUndelivered(historyId),

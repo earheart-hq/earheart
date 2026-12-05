@@ -204,15 +204,7 @@ const RED = [
   [0xff, 0x5a, 0x63],
 ];
 
-const out = path.join(__dirname, "..", "assets");
-fs.mkdirSync(out, { recursive: true });
-
-fs.writeFileSync(path.join(out, "icon.png"), render(512, { bg: [0x16, 0x12, 0x1f], grad: CORAL }));
-fs.writeFileSync(path.join(out, "tray.png"), render(32, { grad: CORAL }));
-fs.writeFileSync(path.join(out, "tray-recording.png"), render(32, { grad: RED, dot: true }));
-// macOS tray works best with a 2x variant.
-fs.writeFileSync(path.join(out, "tray@2x.png"), render(64, { grad: CORAL }));
-fs.writeFileSync(path.join(out, "tray-recording@2x.png"), render(64, { grad: RED, dot: true }));
+const BG = [0x16, 0x12, 0x1f];
 
 // Windows uses a multi-resolution ICO of the same artwork. Render each size
 // directly so the small waveform is not blurred by downscaling a larger PNG.
@@ -234,7 +226,24 @@ function encodeIco(opts) {
   });
   return Buffer.concat([header, ...images]);
 }
-fs.writeFileSync(path.join(out, "tray.ico"), encodeIco({ grad: CORAL }));
-fs.writeFileSync(path.join(out, "tray-recording.ico"), encodeIco({ grad: RED, dot: true }));
 
-console.log("Icons written to assets/");
+function main() {
+  const out = path.join(__dirname, "..", "assets");
+  fs.mkdirSync(out, { recursive: true });
+
+  fs.writeFileSync(path.join(out, "icon.png"), render(512, { bg: BG, grad: CORAL }));
+  fs.writeFileSync(path.join(out, "tray.png"), render(32, { grad: CORAL }));
+  fs.writeFileSync(path.join(out, "tray-recording.png"), render(32, { grad: RED, dot: true }));
+  // macOS tray works best with a 2x variant.
+  fs.writeFileSync(path.join(out, "tray@2x.png"), render(64, { grad: CORAL }));
+  fs.writeFileSync(path.join(out, "tray-recording@2x.png"), render(64, { grad: RED, dot: true }));
+  fs.writeFileSync(path.join(out, "tray.ico"), encodeIco({ grad: CORAL }));
+  fs.writeFileSync(path.join(out, "tray-recording.ico"), encodeIco({ grad: RED, dot: true }));
+
+  console.log("Icons written to assets/");
+}
+
+// scripts/gen-streamdeck-icons.js draws the plugin's icons with the same mark.
+module.exports = { render, CORAL, RED, BG };
+
+if (require.main === module) main();

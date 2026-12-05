@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Earheart</title>
+    <link rel="stylesheet" href="inspector.css" />
+  </head>
+  <body>
+    <div class="row">
+      <span class="label">Earheart</span>
+      <span class="value" id="state">Checking…</span>
+    </div>
+    <div class="row">
+      <label class="label" for="executable">App path</label>
+      <input class="value" id="executable" type="text" spellcheck="false" placeholder="Found automatically" />
+    </div>
+    <p class="hint" id="found"></p>
+    <p class="hint">
+      The same path is used by every Earheart key. Leave it empty to use the standard install location.
+    </p>
+    <script src="inspector.js"></script>
+  </body>
+</html>

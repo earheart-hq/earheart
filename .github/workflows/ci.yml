@@ -58,6 +58,12 @@ jobs:
       - name: Lint
         if: runner.os == 'Linux'
         run: npm run lint # make lint
+      # The Stream Deck plugin against a stand-in Stream Deck: plain Node, no
+      # Electron. Not on Windows: the stand-in Earheart is a shell script.
+      - name: Stream Deck plugin smoke
+        if: runner.os != 'Windows'
+        timeout-minutes: 2
+        run: node scripts/streamdeck-smoke.js # make streamdeck-smoke
       # Electron needs a display; Linux runners are headless so wrap with xvfb.
       # make smoke
       - name: Smoke test (headless)

@@ -132,6 +132,28 @@ test("pipeline: idle unload fires once the configured window elapses", (t) => {
   assert.strictEqual(engines.calls.length, 1, "a complete unload must not retry");
 });
 
+test("pipeline: unloadAt reports the armed deadline, and null once it fired or with a window of 0", (t) => {
+  // The Stream Deck's Models key counts down to this (main/status-file.js).
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const engines = fakeEngines([false, true]);
+  const settings = fakeSettings();
+  const pipeline = loadPipelineWith({ engines, settings });
+  assert.strictEqual(pipeline.unloadAt(), null, "nothing armed yet");
+
+  pipeline.onSettingsChanged();
+  assert.strictEqual(pipeline.unloadAt(), 1_000_000 + WINDOW_MS);
+
+  // A busy worker: the short retry is the new deadline.
+  t.mock.timers.tick(WINDOW_MS);
+  assert.strictEqual(pipeline.unloadAt(), 1_000_000 + WINDOW_MS + RETRY_MS);
+  t.mock.timers.tick(RETRY_MS);
+  assert.strictEqual(pipeline.unloadAt(), null, "unloaded: no deadline");
+
+  settings.idleUnloadMinutes = 0;
+  pipeline.onSettingsChanged();
+  assert.strictEqual(pipeline.unloadAt(), null, "0 never arms");
+});
+
 test("pipeline: a busy worker retries in seconds, not another full window", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   // First call finds a worker busy (a Settings "test transcribe"), then it drains.
