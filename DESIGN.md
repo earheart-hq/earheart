@@ -759,15 +759,18 @@ square, not a glyph.
 - **Ripple · Pulses.** A fixed row of fully rounded 3px Coral Voice bars on a
   2px gap, centred in the strip. The bars never move sideways. The middle bars
   swell with the live loudness (a perceptual curve that lifts quiet speech),
-  and every syllable onset sends one crest out to both edges, fading as it
-  travels at 200px/s, like rings from a stone dropped in water. Fast speech
-  sends a train of crests; silence settles the row to round dots, a dotted
-  line. Bars stop 4px short of the strip's top and bottom, and both ends of
-  the row fade out over 24px.
-- An onset is the loudness jumping clearly above a slow follower of itself
-  (re-armed once it falls back, at most one every 90ms), so a held tone sends
-  one crest, not a stream. A new crest takes the syllable's peak over its
-  first 80ms.
+  and every 120ms of captured audio sends one crest out to both edges at
+  140px/s, like rings from a stone dropped in water. Each crest is about three
+  bars wide and as tall as the loudest moment of its 120ms, so the voice's
+  rhythm reads as a train of evenly spaced rings of different heights; they
+  shrink as they near the edges. Room tone below a gate sends nothing, so
+  silence settles the row to round dots, a dotted line. Bars stop 4px short
+  of the strip's top and bottom, and both ends of the row fade out over 24px.
+- The crests run on a steady clock, not syllable detection, and are drawn
+  where they are, unsmoothed. A detector either missed most syllables or
+  fired constantly depending on the microphone, and wide, eased crests merged
+  into one solid band. Crests 17px apart with a 5.5px half-width always leave
+  a dip between them. Only the centre swell is smoothed.
 - Nothing is kept per take. On pause or stop the crests in flight finish, the
   glow falls, and the row comes to rest as dots; outside capture those dots dim
   to 0.25 opacity, and to 0.07 when the detail line needs the space.

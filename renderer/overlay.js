@@ -302,20 +302,14 @@ const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
 const WAVE_GAIN = 5; // level → loudness before the perceptual curve
 const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
 const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
-const WAVE_GLOW_PX = 12; // CSS px: how far the centre glow reaches each way
-const WAVE_CREST_SPEED = 200; // CSS px per second a crest travels outward
-const WAVE_CREST_PX = 11; // CSS px: half-width of a crest
-const WAVE_CREST_GROW_MS = 80; // a new crest keeps taking the syllable's peak this long
-const WAVE_RISE_MS = 35; // bar height time constant going up
+const WAVE_EMIT_MS = 120; // one crest per this much captured audio
+const WAVE_CREST_SPEED = 140; // CSS px per second a crest travels outward
+const WAVE_CREST_PX = 5.5; // CSS px: crest half-width, about a bar either side; crests 17px apart never merge
+const WAVE_SOURCE_PX = 4; // CSS px: half-width of the live swell at the centre
+const WAVE_GATE = 0.1; // loudness below this sends no crest (room tone, breath)
+const WAVE_FULL = 0.4; // loudness that reaches full height (ordinary speech peaks)
+const WAVE_RISE_MS = 35; // centre swell time constant going up
 const WAVE_FALL_MS = 120; // ... and coming down
-// Onset detection on the loudness: a syllable starts when the fast level
-// jumps clearly above a slow follower of it. Re-armed once the level falls
-// back near the follower, and never more often than WAVE_ONSET_GAP_MS.
-const WAVE_SLOW_MS = 250;
-const WAVE_ONSET_RISE = 0.12;
-const WAVE_ONSET_FLOOR = 0.15;
-const WAVE_ONSET_REARM = 0.04;
-const WAVE_ONSET_GAP_MS = 90;
 // The wave is drawn in the palette's --accent (tokens.css), read from the
 // stylesheet rather than duplicated so it can't drift and follows the
 // appearance. Re-read when the scheme flips; a resting row repaints at once.
@@ -332,11 +326,10 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 // with the first samples (The Filled Dot Contract) and stays through stop.
 let waveStarted = false;
 let waveGlow = 0; // eased loudness (0..1) driving the centre bars
-let waveSlow = 0; // slow follower of the loudness, for onset detection
-let waveArmed = true; // whether the next rise counts as an onset
-let waveOnsetAt = -Infinity; // rAF timestamp of the last onset
+let waveSpan = 0; // ms of captured audio since the last crest
+let waveSpanPeak = 0; // loudest moment of that span
 /** @type {{ age: number; amp: number }[]} */
-let waveCrests = []; // in flight; age in ms since the onset
+let waveCrests = []; // in flight; age in ms since emitted
 /** @type {number[]} */
 let waveBars = []; // displayed height (0..1) per bar, index 0 at the left
 let waveFrameAt = 0; // rAF timestamp of the previous meter frame (0 = loop idle)
@@ -354,32 +347,28 @@ function waveLoudness(level) {
 }
 
 /**
- * Advance the onset detector by one frame and return whether a syllable just
- * started. Pure apart from the detector state above, so the smoke test can
- * drive it with a synthetic level sequence.
+ * Advance the crest clock by one live frame. Every WAVE_EMIT_MS of captured
+ * audio one crest leaves the centre carrying the loudest moment of that span
+ * (gated, so room tone sends nothing). Returns the new crest's amplitude, or
+ * 0 when no crest leaves this frame. A steady clock rather than syllable
+ * detection: crests stay evenly spaced whatever the microphone, and the
+ * voice's rhythm reads as their heights.
  * @param {number} loud loudness 0..1
- * @param {number} now ms
  * @param {number} dt ms since the previous frame
  */
-function waveOnset(loud, now, dt) {
-  waveSlow += (loud - waveSlow) * (1 - Math.exp(-dt / WAVE_SLOW_MS));
-  if (!waveArmed && loud < waveSlow + WAVE_ONSET_REARM) waveArmed = true;
-  if (
-    waveArmed &&
-    loud > WAVE_ONSET_FLOOR &&
-    loud - waveSlow > WAVE_ONSET_RISE &&
-    now - waveOnsetAt >= WAVE_ONSET_GAP_MS
-  ) {
-    waveArmed = false;
-    waveOnsetAt = now;
-    return true;
-  }
-  return false;
+function waveEmit(loud, dt) {
+  waveSpanPeak = Math.max(waveSpanPeak, loud);
+  waveSpan += dt;
+  if (waveSpan < WAVE_EMIT_MS) return 0;
+  waveSpan -= WAVE_EMIT_MS;
+  const amp = Math.min(1, Math.max(0, (waveSpanPeak - WAVE_GATE) / (WAVE_FULL - WAVE_GATE)));
+  waveSpanPeak = loud;
+  return amp;
 }
 
 /**
- * Bar heights (0..1) the row is heading for: the centre glow, and each crest
- * as a soft bump at its travelled distance, fading towards the edges.
+ * Bar heights (0..1): the live swell at the centre, and each crest as a
+ * narrow bump at its travelled distance, shrinking as it nears the edges.
  * @param {number} count bars in the row (odd)
  * @param {number} pitchCss bar pitch in CSS px
  * @param {boolean} [reduced] reduced motion: one broad swell, no crests
@@ -394,13 +383,13 @@ function waveTargets(count, pitchCss, reduced = REDUCED_MOTION.matches) {
     }
     return out;
   }
-  const reach = (mid + 2) * pitchCss; // CSS px to just past the edge
+  const reach = (mid + 1) * pitchCss; // CSS px to the edge
   for (let i = 0; i < count; i++) {
     const r = Math.abs(i - mid) * pitchCss;
-    let v = waveGlow * Math.exp(-((r / WAVE_GLOW_PX) ** 2));
+    let v = waveGlow * Math.exp(-((r / WAVE_SOURCE_PX) ** 2));
     for (const crest of waveCrests) {
       const front = (crest.age / 1000) * WAVE_CREST_SPEED;
-      const fade = Math.max(0, 1 - front / reach) ** 0.6;
+      const fade = Math.max(0, 1 - front / reach) ** 0.5;
       v = Math.max(v, crest.amp * fade * Math.exp(-(((r - front) / WAVE_CREST_PX) ** 2)));
     }
     out[i] = v;
@@ -425,27 +414,22 @@ function meterFrame(now) {
   const live = Boolean(recording?.startedAt && !recording.pausedAt);
   if (live) waveStarted = true;
   const loud = live ? waveLoudness(displayLevels[displayLevels.length - 1]) : 0;
-  waveGlow += (loud - waveGlow) * (1 - Math.exp(-dt / (loud > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
+  const swell = Math.min(1, loud / WAVE_FULL);
+  waveGlow += (swell - waveGlow) * (1 - Math.exp(-dt / (swell > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
   if (!live && waveGlow < 0.005) waveGlow = 0;
-  for (const crest of waveCrests) {
-    crest.age += dt;
-    if (crest.age <= WAVE_CREST_GROW_MS) crest.amp = Math.max(crest.amp, loud);
+  for (const crest of waveCrests) crest.age += dt;
+  if (live && !REDUCED_MOTION.matches) {
+    const amp = waveEmit(loud, dt);
+    if (amp > 0.02) waveCrests.push({ age: 0, amp });
   }
-  if (live && waveOnset(loud, now, dt) && !REDUCED_MOTION.matches) waveCrests.push({ age: 0, amp: loud });
   const { dpr, pitch } = waveGeometry();
   const count = waveBarCount();
   const pitchCss = pitch / dpr;
-  const reachMs = ((((count - 1) / 2 + 2) * pitchCss) / WAVE_CREST_SPEED) * 1000;
+  const reachMs = ((((count - 1) / 2 + 1) * pitchCss) / WAVE_CREST_SPEED) * 1000;
   waveCrests = waveCrests.filter((crest) => crest.age < reachMs);
-  const targets = waveTargets(count, pitchCss);
-  if (waveBars.length !== count) waveBars = new Array(count).fill(0);
-  const rise = 1 - Math.exp(-dt / WAVE_RISE_MS);
-  const fall = 1 - Math.exp(-dt / WAVE_FALL_MS);
-  for (let i = 0; i < count; i++) {
-    const diff = targets[i] - waveBars[i];
-    waveBars[i] += diff * (diff > 0 ? rise : fall);
-    if (Math.abs(diff) > 0.005) moved = true;
-  }
+  // Crests are drawn where they are, not eased: easing smeared a train of
+  // them into one solid band. Only the centre swell (waveGlow) is smoothed.
+  waveBars = waveTargets(count, pitchCss);
   if (waveCrests.length || waveGlow > 0) moved = true;
   drawMeter();
   // Keep animating while a take is open and not paused, including the moments
@@ -1117,9 +1101,8 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   // A new take starts a fresh row: blank until the first samples arrive.
   waveStarted = false;
   waveGlow = 0;
-  waveSlow = 0;
-  waveArmed = true;
-  waveOnsetAt = -Infinity;
+  waveSpan = 0;
+  waveSpanPeak = 0;
   waveCrests = [];
   waveBars = [];
   drawMeter(); // repaint blank; the rAF loop starts once mic is live

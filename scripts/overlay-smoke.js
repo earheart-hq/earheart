@@ -919,25 +919,42 @@ app.whenReady().then(async () => {
     // Ripple · Pulses, driven deterministically (synchronously, so the rAF
     // loop can't interleave; the detector and row state are put back after).
     const pulses = await win.webContents.executeJavaScript(`(() => {
-      const saved = { waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars };
+      const saved = { waveGlow, waveSpan, waveSpanPeak, waveCrests, waveBars };
       const c = document.getElementById("meter");
       const ctx = c.getContext("2d");
       const { dpr, bar, pitch } = waveGeometry();
       const count = waveBarCount();
       const mid = (count - 1) / 2;
-      // Onsets: three syllables, then one held tone, then silence, at 60fps.
-      const onsets = (frames) => {
-        waveSlow = 0;
-        waveArmed = true;
-        waveOnsetAt = -Infinity;
-        let n = 0;
-        frames.forEach((loud, k) => { if (waveOnset(loud, k * 16, 16)) n++; });
-        return n;
+      // The crest clock: one second of loudness at 60fps, three levels.
+      const emit = (loud) => {
+        waveSpan = 0;
+        waveSpanPeak = 0;
+        const amps = [];
+        for (let k = 0; k < 60; k++) {
+          const amp = waveEmit(loud, 1000 / 60);
+          if (amp > 0.02) amps.push(+amp.toFixed(3));
+        }
+        return amps;
       };
-      const syllable = [...Array(9).fill(0.7), ...Array(5).fill(0)];
-      const syllables = onsets([...syllable, ...syllable, ...syllable]);
-      const tone = onsets(Array(60).fill(0.6));
-      const silence = onsets(Array(60).fill(0.02));
+      const loudAmps = emit(0.6);
+      const quietAmps = emit(0.25);
+      const roomAmps = emit(0.05);
+      // A train of crests one emit apart stays a train of separate bumps:
+      // between two neighbours the row dips well below either.
+      waveGlow = 0;
+      waveCrests = [0, 1, 2, 3].map((k) => ({ age: k * WAVE_EMIT_MS, amp: 1 }));
+      const train = waveTargets(count, pitch / dpr, false).slice(mid);
+      // Peaks (bars higher than both neighbours, the centre included), and
+      // the lowest bar between each pair of neighbouring peaks.
+      const peakAt = [];
+      for (let k = 0; k < train.length - 1; k++) {
+        if ((k === 0 || train[k] >= train[k - 1]) && train[k] > train[k + 1]) peakAt.push(k);
+      }
+      const peaks = peakAt.map((k) => train[k]);
+      const gaps = peakAt.slice(1).map((k, j) => ({
+        dip: Math.min(...train.slice(peakAt[j], k + 1)),
+        lower: Math.min(train[peakAt[j]], train[k]),
+      }));
       // One crest at increasing ages: where is it, and are the bars fixed?
       waveGlow = 0;
       const ages = [];
@@ -975,14 +992,25 @@ app.whenReady().then(async () => {
         falling: still.slice(mid).every((v, k, a) => k === 0 || v <= a[k - 1] + 1e-9),
         edge: still[0] > 0,
       };
-      ({ waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars } = saved);
+      ({ waveGlow, waveSpan, waveSpanPeak, waveCrests, waveBars } = saved);
       drawMeter();
-      return { syllables, tone, silence, ages, runs, count, bar, pitch, reduced };
+      return { loudAmps, quietAmps, roomAmps, peaks, gaps, ages, runs, count, bar, pitch, reduced };
     })()`);
+    // One crest per 120ms of captured audio, sized by its loudest moment;
+    // room tone below the gate sends none.
     check(
-      "the waveform starts one crest per syllable onset, none for a held tone's sustain or silence",
-      pulses.syllables === 3 && pulses.tone === 1 && pulses.silence === 0,
-      `syllables=${pulses.syllables} tone=${pulses.tone} silence=${pulses.silence}`
+      "the waveform sends a crest every 120ms, sized by loudness, and none for room tone",
+      pulses.loudAmps.length === 8 &&
+        pulses.quietAmps.length === 8 &&
+        pulses.roomAmps.length === 0 &&
+        pulses.loudAmps.every((a) => a === 1) &&
+        pulses.quietAmps.every((a) => a > 0.2 && a < 0.7),
+      `loud=${JSON.stringify(pulses.loudAmps)} quiet=${JSON.stringify(pulses.quietAmps)} room=${pulses.roomAmps.length}`
+    );
+    check(
+      "a train of crests stays separate bumps rather than one solid band",
+      pulses.peaks.length >= 3 && pulses.gaps.every((g) => g.dip < 0.5 * g.lower),
+      `peaks=${pulses.peaks.map((v) => v.toFixed(2))} dips=${pulses.gaps.map((g) => g.dip.toFixed(2))}`
     );
     const travel = pulses.ages.map((a) => a.at);
     check(

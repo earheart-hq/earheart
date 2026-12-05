@@ -30,12 +30,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The overlay mid-dictation, as the README's hero shot shows it. setStatus/
 // waveBars/drawMeter/timerEl are top-level bindings in overlay.js.
 const STAGE_RECORDING = `
-    // Stage the row mid-word: the centre bars swelling with the voice and two
-    // crests from earlier syllables travelling out, the older one further
-    // along and fainter.
+    // Stage the row mid-sentence: the centre swelling with the voice and the
+    // last half-second's crests travelling out, one per 120ms, sized by how
+    // loud each slice was (the oldest furthest out and fading).
     waveStarted = true;
-    waveGlow = 0.75;
-    waveCrests = [{ age: 120, amp: 0.85 }, { age: 290, amp: 0.7 }];
+    waveGlow = 0.8;
+    waveCrests = [0.95, 0.55, 0.85, 0.3, 0.7].map((amp, k) => ({ age: 40 + k * WAVE_EMIT_MS, amp }));
     {
       const { dpr, pitch } = waveGeometry();
       waveBars = waveTargets(waveBarCount(), pitch / dpr);
