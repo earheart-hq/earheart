@@ -222,8 +222,12 @@ function follow({
   /** @type {string} */
   let last = "";
   // With no status file, whether an Earheart process is running anyway (an
-  // older version): asked at most every probeMs, answered asynchronously.
-  let silentRunning = false;
+  // older version): asked at most every probeMs, answered asynchronously. It
+  // takes two answers in a row: a current Earheart has no file for a moment
+  // while it starts and after it removes the file on quit, and that isn't
+  // the moment to ask for an update.
+  const SILENT_AFTER = 2;
+  let alive = 0;
   let probedAt = Number.NEGATIVE_INFINITY;
   let probing = false;
   let closed = false;
@@ -235,17 +239,18 @@ function follow({
       .catch(() => false)
       .then((running) => {
         probing = false;
-        if (closed || running === silentRunning) return;
-        silentRunning = running;
-        check();
+        if (closed) return;
+        const was = alive >= SILENT_AFTER;
+        alive = running ? alive + 1 : 0;
+        if (alive >= SILENT_AFTER !== was) check();
       });
   }
   const check = () => {
     let status = read(dirs);
-    if (status.running) silentRunning = false;
+    if (status.running) alive = 0;
     else {
       askProbe();
-      if (silentRunning) status = SILENT;
+      if (alive >= SILENT_AFTER) status = SILENT;
     }
     const key = JSON.stringify(status);
     if (key === last) return;

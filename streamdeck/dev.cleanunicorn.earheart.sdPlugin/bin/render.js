@@ -167,7 +167,7 @@ function level(side, label, model) {
 const BAR = { top: 12, bottom: 114, w: 12 };
 
 /** @param {import("./status").Models | null} m */
-const lamps = (m) => level("left", "Speech", m?.stt ?? null) + level("right", "Clean", m?.cleanup ?? null);
+const modelBars = (m) => level("left", "Speech", m?.stt ?? null) + level("right", "Clean", m?.cleanup ?? null);
 
 // The bottom line on a live key when Earheart is too old to report.
 const UPDATE = text(72, 130, "Update Earheart", { size: 14, color: C.amber, weight: 700 });
@@ -197,10 +197,10 @@ function renderModels(status, now) {
   // Running, but too old to say what's loaded.
   if (status.silent) return withMark(track + UPDATE, inRing(PALETTES.dim, 0.1));
   if (!status.running)
-    return withMark(track + text(cx, cy + 16, "Off", { size: 24, color: C.faint }) + lamps(null), badge);
+    return withMark(track + text(cx, cy + 16, "Off", { size: 24, color: C.faint }) + modelBars(null), badge);
   const m = status.models;
   // An Earheart that doesn't publish models yet.
-  if (!m) return withMark(track + text(cx, cy + 16, "—", { size: 26, color: C.dim }) + lamps(null), badge);
+  if (!m) return withMark(track + text(cx, cy + 16, "—", { size: 26, color: C.dim }) + modelBars(null), badge);
   const anyLoaded = m.stt.loaded || m.cleanup.loaded;
   const anyLocal = m.stt.engine === "builtin" || m.cleanup.engine === "builtin";
   if (anyLoaded && m.unloadAt !== null && m.idleUnloadMinutes > 0) {
@@ -209,7 +209,7 @@ function renderModels(status, now) {
     const value = countdown(left);
     const ring = arc(cx, cy, r, left / (m.idleUnloadMinutes * 60000), "url(#warm)", w);
     return withMark(
-      track + ring + text(cx, cy + 16, value, { size: fit(value, 28, 62), weight: 700 }) + lamps(m),
+      track + ring + text(cx, cy + 16, value, { size: fit(value, 28, 62), weight: 700 }) + modelBars(m),
       badge
     );
   }
@@ -217,18 +217,18 @@ function renderModels(status, now) {
     // Loaded and staying. Dictating: the heart in the recording red. Never
     // unloading: ∞. Otherwise loaded and waiting: the heart lit teal.
     const ring = arc(cx, cy, r, 1, "url(#cool)", w);
-    if (status.phase !== "idle") return withMark(track + ring + lamps(m), inRing(PALETTES.red));
+    if (status.phase !== "idle") return withMark(track + ring + modelBars(m), inRing(PALETTES.red));
     if (m.idleUnloadMinutes === 0) {
       return withMark(
-        track + ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }) + lamps(m),
+        track + ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }) + modelBars(m),
         badge
       );
     }
-    return withMark(track + ring + lamps(m), inRing(PALETTES.teal));
+    return withMark(track + ring + modelBars(m), inRing(PALETTES.teal));
   }
   // Unloaded: the heart, asleep; the models load again on the next dictation.
-  if (anyLocal) return withMark(track + lamps(m), inRing(PALETTES.dim, 0.1));
-  return withMark(track + text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }) + lamps(m), badge);
+  if (anyLocal) return withMark(track + modelBars(m), inRing(PALETTES.dim, 0.1));
+  return withMark(track + text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }) + modelBars(m), badge);
 }
 
 /* ---------- Usage ---------- */

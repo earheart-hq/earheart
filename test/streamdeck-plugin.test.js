@@ -375,10 +375,16 @@ test("follow reports SILENT while an Earheart without a status file runs, and st
     clearInterval: () => {},
   });
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(seen, ["off", "silent"]);
+  // One answer isn't enough: a current Earheart starting up has no file yet.
+  assert.deepEqual(seen, ["off"]);
   // Not asked again within probeMs.
   follower.check();
   assert.equal(asks, 1);
+  t = 5000;
+  follower.check();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asks, 2);
+  assert.deepEqual(seen, ["off", "silent"]);
   // The new Earheart starts reporting: its status wins.
   current = { running: true, phase: "idle", version: "1", models: null, usage: null };
   follower.check();
@@ -386,10 +392,38 @@ test("follow reports SILENT while an Earheart without a status file runs, and st
   // It quits and nothing else runs: off again after the next ask.
   current = status.NOT_RUNNING;
   running = false;
-  t = 6000;
+  t = 11_000;
   follower.check();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(seen.at(-1), "off");
+  follower.close();
+});
+
+test("follow doesn't ask for an update while a current Earheart quits or starts", async () => {
+  let current = { running: true, phase: "idle", version: "1", models: null, usage: null };
+  let t = 0;
+  const seen = [];
+  const follower = status.follow({
+    dirs: ["/a"],
+    onChange: (s) => seen.push(s.silent ? "silent" : s.running ? s.phase : "off"),
+    read: () => current,
+    watch: () => null,
+    // The process lingers a moment after removing its file.
+    probe: async () => true,
+    probeMs: 5000,
+    now: () => t,
+    setInterval: () => "timer",
+    clearInterval: () => {},
+  });
+  current = status.NOT_RUNNING;
+  follower.check();
+  await new Promise((r) => setImmediate(r));
+  // Back before the second answer (a restart): never silent.
+  current = { running: true, phase: "idle", version: "1", models: null, usage: null };
+  t = 5000;
+  follower.check();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(seen, ["idle", "off", "idle"]);
   follower.close();
 });
 

@@ -233,7 +233,9 @@ function init() {
   live = createStatusFile({
     file: path.join(app.getPath("userData"), FILE_NAME),
     version: app.getVersion(),
-    write: (file, data) => writeFileAtomic(file, data),
+    // Replaced whole, but not forced to disk: it only matters while the app
+    // runs, and is removed on quit.
+    write: (file, data) => writeFileAtomic(file, data, { durable: false }),
     remove: (file) => fs.rmSync(file, { force: true }),
     extras: () => {
       const cfg = settings.peek();
