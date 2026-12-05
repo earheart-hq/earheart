@@ -28,7 +28,7 @@ Two keys show live stats instead of running a command:
 
 | Key | What it shows | Press |
 | --- | --- | --- |
-| **Models** | A ring around a countdown to when the built-in models unload to free memory (Settings → Models → App statistics → *Unload models after idle*). The ring drains as time runs out. Under it, a teal light for each model in memory: **Speech** and **Clean** (cleanup). In the ring, the Earheart heart turns red while you dictate, glows teal when the models are loaded with no countdown, and dims once they're unloaded; **∞** means they never unload, and **Cloud** or **Off** marks a job done by a remote service or turned off. | Opens Settings → Usage |
+| **Models** | A ring around a countdown to when the built-in models unload to free memory (Settings → Models → App statistics → *Unload models after idle*). The ring drains as time runs out. Beside it, a tall bar for each model, full and glowing teal while it is in memory: **Speech** on the left, **Clean** (cleanup) on the right. In the ring, the Earheart heart turns red while you dictate, glows teal when the models are loaded with no countdown, and dims once they're unloaded; **∞** means they never unload, and **Cloud** or **Off** marks a job done by a remote service or turned off. | Opens Settings → Usage |
 | **Usage** | Four views: **Today** (words, speaking time and a bar for each of the last 7 days), **All time** (words, speaking time, takes), **Streak** (days in a row you've dictated, and your best), **Time saved** (against typing, at your typing speed from Settings → Usage). Dots at the top show which view you're on. | Tap for the next view; hold for half a second to open Settings → Usage |
 
 The Usage key remembers its view, so you can put two Usage keys side by side,

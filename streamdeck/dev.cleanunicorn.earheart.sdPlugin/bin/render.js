@@ -56,6 +56,7 @@ function frame(body, defs = "") {
     `<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.bgTop}"/><stop offset="1" stop-color="${C.bgBottom}"/></linearGradient>` +
     `<linearGradient id="warm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.amber}"/><stop offset="1" stop-color="${C.coral}"/></linearGradient>` +
     `<linearGradient id="cool" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.tealSoft}"/><stop offset="1" stop-color="${C.teal}"/></linearGradient>` +
+    `<linearGradient id="level" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.teal}"/><stop offset="1" stop-color="${C.tealSoft}"/></linearGradient>` +
     `<linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.amber}"/></linearGradient>` +
     `${defs}</defs>` +
     `<rect width="${SIZE}" height="${SIZE}" fill="url(#bg)"/>` +
@@ -134,40 +135,46 @@ function arc(cx, cy, r, fraction, stroke, width) {
 }
 
 /**
- * A model's light along the bottom: a glowing teal dot when it is in memory,
- * an empty ring when not, a dash when a remote service does that job or
- * cleanup is off (the word says which).
- * @param {number} x left edge
+ * A model's level: a tall bar beside the ring, full and glowing teal when the
+ * model is in memory, an empty track when not. Its name sits under it, or
+ * Cloud / Off when a remote service does that job or cleanup is off.
+ * @param {"left" | "right"} side
  * @param {string} label
  * @param {{ engine: string, loaded: boolean } | null} model
  */
-function lamp(x, label, model) {
-  const cy = 124;
+function level(side, label, model) {
+  const { top, bottom, w } = BAR;
+  const x = side === "left" ? 6 : SIZE - 6 - w;
+  const h = bottom - top;
   const lit = Boolean(model?.loaded);
   const local = !model || model.engine === "builtin";
-  let dot;
+  let bar = `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="${w / 2}" fill="${C.track}"/>`;
   if (lit) {
-    dot =
-      `<circle cx="${x + 6}" cy="${cy}" r="8" fill="${C.teal}" fill-opacity="0.28"/>` +
-      `<circle cx="${x + 6}" cy="${cy}" r="5" fill="${C.tealSoft}"/>`;
-  } else if (local) {
-    dot = `<circle cx="${x + 6}" cy="${cy}" r="4.5" fill="none" stroke="${C.faint}" stroke-width="2"/>`;
-  } else {
-    dot = `<path d="M ${x + 1} ${cy} h 10" stroke="${C.faint}" stroke-width="2.5" stroke-linecap="round"/>`;
+    bar +=
+      `<rect x="${x - 3}" y="${top - 3}" width="${w + 6}" height="${h + 6}" rx="${w / 2 + 3}" fill="${C.teal}" fill-opacity="0.22"/>` +
+      `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="${w / 2}" fill="url(#level)"/>`;
+  } else if (!local) {
+    // Not ours to load: a dashed outline, not an empty slot.
+    bar = `<rect x="${x + 1}" y="${top + 1}" width="${w - 2}" height="${h - 2}" rx="${w / 2 - 1}" fill="none" stroke="${C.faint}" stroke-width="2" stroke-dasharray="4 5"/>`;
   }
   const name = local ? label : model.engine === "remote" ? "Cloud" : "Off";
-  return dot + text(x + 16, cy + 5, name, { size: 14, color: lit ? C.text : C.dim, weight: 600, anchor: "start" });
+  const anchor = side === "left" ? "start" : "end";
+  const tx = side === "left" ? 3 : SIZE - 3;
+  return bar + text(tx, 136, name, { size: 14, color: lit ? C.text : C.dim, weight: 700, anchor });
 }
 
+// The model bars' place: the full height beside the ring, names below.
+const BAR = { top: 12, bottom: 114, w: 12 };
+
 /** @param {import("./status").Models | null} m */
-const lamps = (m) => lamp(3, "Speech", m?.stt ?? null) + lamp(79, "Clean", m?.cleanup ?? null);
+const lamps = (m) => level("left", "Speech", m?.stt ?? null) + level("right", "Clean", m?.cleanup ?? null);
 
 // The bottom line on a live key when Earheart is too old to report.
 const UPDATE = text(72, 130, "Update Earheart", { size: 14, color: C.amber, weight: 700 });
 
 /* ---------- Models ---------- */
 
-const RING = { cx: 72, cy: 56, r: 40, w: 9 };
+const RING = { cx: 72, cy: 62, r: 40, w: 9 };
 
 /**
  * @param {import("./status").Status} status
@@ -176,11 +183,11 @@ const RING = { cx: 72, cy: 56, r: 40, w: 9 };
 function renderModels(status, now) {
   const { cx, cy, r, w } = RING;
   const track = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.track}" stroke-width="${w}"/>`;
-  // The Earheart mark: in the ring when the picture is about the models'
-  // state, as a corner badge when the ring holds text.
+  // The Earheart mark: filling the ring when the picture is about the
+  // models' state, small at the top of the ring when the ring holds text.
   /** @param {readonly string[]} palette @param {number} [tint] */
   const inRing = (palette, tint) => mark({ x: cx - 30, y: cy - 31, size: 60, palette, id: "mk", tint });
-  const badge = mark({ x: -2, y: -1, size: 30, id: "mk" });
+  const badge = mark({ x: cx - 12, y: cy - 34, size: 24, id: "mk" });
   /**
    * @param {string} body
    * @param {{ defs: string, svg: string }} m the mark
@@ -190,10 +197,10 @@ function renderModels(status, now) {
   // Running, but too old to say what's loaded.
   if (status.silent) return withMark(track + UPDATE, inRing(PALETTES.dim, 0.1));
   if (!status.running)
-    return withMark(track + text(cx, cy + 9, "Off", { size: 26, color: C.faint }) + lamps(null), badge);
+    return withMark(track + text(cx, cy + 16, "Off", { size: 24, color: C.faint }) + lamps(null), badge);
   const m = status.models;
   // An Earheart that doesn't publish models yet.
-  if (!m) return withMark(track + text(cx, cy + 10, "—", { size: 30, color: C.dim }) + lamps(null), badge);
+  if (!m) return withMark(track + text(cx, cy + 16, "—", { size: 26, color: C.dim }) + lamps(null), badge);
   const anyLoaded = m.stt.loaded || m.cleanup.loaded;
   const anyLocal = m.stt.engine === "builtin" || m.cleanup.engine === "builtin";
   if (anyLoaded && m.unloadAt !== null && m.idleUnloadMinutes > 0) {
@@ -202,7 +209,7 @@ function renderModels(status, now) {
     const value = countdown(left);
     const ring = arc(cx, cy, r, left / (m.idleUnloadMinutes * 60000), "url(#warm)", w);
     return withMark(
-      track + ring + text(cx, cy + 10, value, { size: fit(value, 30, 66), weight: 700 }) + lamps(m),
+      track + ring + text(cx, cy + 16, value, { size: fit(value, 28, 62), weight: 700 }) + lamps(m),
       badge
     );
   }
@@ -213,7 +220,7 @@ function renderModels(status, now) {
     if (status.phase !== "idle") return withMark(track + ring + lamps(m), inRing(PALETTES.red));
     if (m.idleUnloadMinutes === 0) {
       return withMark(
-        track + ring + text(cx, cy + 13, "∞", { size: 40, weight: 600, color: C.tealSoft }) + lamps(m),
+        track + ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }) + lamps(m),
         badge
       );
     }
@@ -221,7 +228,7 @@ function renderModels(status, now) {
   }
   // Unloaded: the heart, asleep; the models load again on the next dictation.
   if (anyLocal) return withMark(track + lamps(m), inRing(PALETTES.dim, 0.1));
-  return withMark(track + text(cx, cy + 7, "Cloud", { size: 19, weight: 700, color: C.dim }) + lamps(m), badge);
+  return withMark(track + text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }) + lamps(m), badge);
 }
 
 /* ---------- Usage ---------- */

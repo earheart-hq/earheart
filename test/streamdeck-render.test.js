@@ -75,7 +75,7 @@ test("Models: a countdown while loaded models wait to unload", () => {
   const svg = R.renderModels(run({ models: models({ unloadAt: NOW + 272_000 }) }), NOW);
   assert.deepEqual(texts(svg), ["4:32", "Speech", "Clean"]);
   // The ring drains: a partial arc, not a full circle.
-  assert.match(svg, /<path d="M 72 16 A 40 40 0 [01] 1 /);
+  assert.match(svg, /<path d="M 72 22 A 40 40 0 [01] 1 /);
 });
 
 test("Models: the countdown never goes below zero", () => {
