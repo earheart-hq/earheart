@@ -758,13 +758,22 @@ square, not a glyph.
 ### Waveform (signature component)
 - **Ripple · Pulses.** A fixed row of fully rounded 3px Coral Voice bars on a
   2px gap, centred in the strip. The bars never move sideways. The middle bars
-  swell with the live loudness (a perceptual curve that lifts quiet speech),
-  and every 120ms of captured audio sends one crest out to both edges at
-  140px/s, like rings from a stone dropped in water. Each crest is about three
-  bars wide and as tall as the loudest moment of its 120ms, so the voice's
-  rhythm reads as a train of evenly spaced rings of different heights; they
-  shrink as they near the edges. Room tone below a gate sends nothing, so
-  silence settles the row to round dots, a dotted line. Bars stop 4px short
+  swell with the voice, and every 120ms of speech sends one crest out to both
+  edges at 140px/s, like rings from a stone dropped in water. Each crest is
+  about three bars wide and as tall as the strongest voice of its 120ms, so
+  the voice's rhythm reads as a train of evenly spaced rings of different
+  heights, broken by the gaps between words; they shrink as they near the
+  edges. Room tone sends nothing, so silence settles the row to round dots, a
+  dotted line.
+- **The voice is loudness above the room**, not raw loudness. An adaptive
+  noise floor follows the quietest moments (down within ~300ms, up 3dB a
+  second, quickly during a take's first 600ms), so the gaps between words
+  keep it at the room and a fan, hum or hiss at any level reads as nothing.
+  Height is measured in dB from 4dB above the floor up to the voice's recent
+  peaks (at least 12dB, relaxing 4dB a second), so a quiet microphone and a
+  hot one both span the full height. A fixed gate failed on real Windows
+  microphones: their noise sat above it and kept the row busy whether or not
+  anyone spoke. Bars stop 4px short
   of the strip's top and bottom, and both ends of the row fade out over 24px.
 - The crests run on a steady clock, not syllable detection, and are drawn
   where they are, unsmoothed. A detector either missed most syllables or
@@ -815,7 +824,7 @@ square, not a glyph.
   working, 1s while warming.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
   0.01ms and run infinite animations once. On the overlay, the pulses stop and
-  the waveform sends no crests: the bars still answer the loudness, as one
+  the waveform sends no crests: the bars still answer the voice, as one
   broad swell across the row.
 
 ## Do's and Don'ts

@@ -919,26 +919,46 @@ app.whenReady().then(async () => {
     // Ripple · Pulses, driven deterministically (synchronously, so the rAF
     // loop can't interleave; the detector and row state are put back after).
     const pulses = await win.webContents.executeJavaScript(`(() => {
-      const saved = { waveGlow, waveSpan, waveSpanPeak, waveCrests, waveBars };
+      const saved = { waveGlow, waveFloor, waveHeardMs, waveCeilDb, waveSpan, waveSpanPeak, waveCrests, waveBars };
       const c = document.getElementById("meter");
       const ctx = c.getContext("2d");
       const { dpr, bar, pitch } = waveGeometry();
       const count = waveBarCount();
       const mid = (count - 1) / 2;
-      // The crest clock: one second of loudness at 60fps, three levels.
-      const emit = (loud) => {
+      // The crest clock fed worklet levels at 60fps: the crests that leave
+      // while a level is held for some milliseconds.
+      const feed = (level, ms) => {
         waveSpan = 0;
         waveSpanPeak = 0;
         const amps = [];
-        for (let k = 0; k < 60; k++) {
-          const amp = waveEmit(loud, 1000 / 60);
+        for (let t = 0; t < ms; t += 1000 / 60) {
+          const amp = waveEmit(waveVoice(level, 1000 / 60), 1000 / 60);
           if (amp > 0.02) amps.push(+amp.toFixed(3));
         }
         return amps;
       };
-      const loudAmps = emit(0.6);
-      const quietAmps = emit(0.25);
-      const roomAmps = emit(0.05);
+      const take = () => {
+        waveFloor = 0;
+        waveHeardMs = 0;
+        waveCeilDb = WAVE_FULL_DB;
+        waveSpan = 0;
+        waveSpanPeak = 0;
+      };
+      // A quiet room, then a voice well above it (20 dB), then a softer one
+      // (9 dB; held steady it slowly sinks into the floor, as a hum would).
+      take();
+      const quietRoomAmps = feed(0.005, 2000);
+      const loudAmps = feed(0.05, 1000);
+      feed(0.005, 1000);
+      const quietAmps = feed(0.014, 1000);
+      // A loud fan from the first frame: steady noise at any level is not a voice.
+      take();
+      const fanAmps = feed(0.04, 3000);
+      // The fan switched on mid-take is learnt within seconds.
+      take();
+      feed(0.005, 1000);
+      feed(0.04, 7000);
+      const fanLaterAmps = feed(0.04, 2000);
       // A train of crests one emit apart stays a train of separate bumps:
       // between two neighbours the row dips well below either.
       waveGlow = 0;
@@ -992,20 +1012,24 @@ app.whenReady().then(async () => {
         falling: still.slice(mid).every((v, k, a) => k === 0 || v <= a[k - 1] + 1e-9),
         edge: still[0] > 0,
       };
-      ({ waveGlow, waveSpan, waveSpanPeak, waveCrests, waveBars } = saved);
+      ({ waveGlow, waveFloor, waveHeardMs, waveCeilDb, waveSpan, waveSpanPeak, waveCrests, waveBars } = saved);
       drawMeter();
-      return { loudAmps, quietAmps, roomAmps, peaks, gaps, ages, runs, count, bar, pitch, reduced };
+      return { quietRoomAmps, loudAmps, quietAmps, fanAmps, fanLaterAmps, peaks, gaps, ages, runs, count, bar, pitch, reduced };
     })()`);
-    // One crest per 120ms of captured audio, sized by its loudest moment;
-    // room tone below the gate sends none.
+    // One crest per 120ms of voice, sized by how far it stands above the
+    // room; room tone, however loud, sends none.
     check(
-      "the waveform sends a crest every 120ms, sized by loudness, and none for room tone",
+      "the waveform sends a crest every 120ms of voice, sized by how far it stands above the room",
       pulses.loudAmps.length === 8 &&
         pulses.quietAmps.length === 8 &&
-        pulses.roomAmps.length === 0 &&
         pulses.loudAmps.every((a) => a === 1) &&
         pulses.quietAmps.every((a) => a > 0.2 && a < 0.7),
-      `loud=${JSON.stringify(pulses.loudAmps)} quiet=${JSON.stringify(pulses.quietAmps)} room=${pulses.roomAmps.length}`
+      `loud=${JSON.stringify(pulses.loudAmps)} quiet=${JSON.stringify(pulses.quietAmps)}`
+    );
+    check(
+      "room tone sends no crests: a quiet room, a loud fan, or a fan switched on mid-take",
+      pulses.quietRoomAmps.length === 0 && pulses.fanAmps.length === 0 && pulses.fanLaterAmps.length === 0,
+      `quietRoom=${pulses.quietRoomAmps.length} fan=${pulses.fanAmps.length} fanLater=${pulses.fanLaterAmps.length}`
     );
     check(
       "a train of crests stays separate bumps rather than one solid band",

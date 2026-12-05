@@ -285,11 +285,13 @@ const displayLevels = new Array(24).fill(0);
 let meterRaf = null;
 
 // The waveform ("Ripple · Pulses"): a fixed row of bars centred in the strip
-// that never moves sideways. The middle bars swell with the live loudness, and
-// every syllable onset sends one crest outward to both edges, fading as it
-// travels, like rings from a stone dropped in water. Silence settles the row
-// to round dots. Nothing is kept per take: on pause or stop the crests in
-// flight finish and the row comes to rest.
+// that never moves sideways. The middle bars swell with the voice, and while
+// it speaks crests leave the centre for both edges, fading as they travel,
+// like rings from a stone dropped in water. "The voice" is loudness above the
+// room: an adaptive noise floor follows the quietest moments, so a fan, hum
+// or hiss settles the row to round dots instead of keeping it busy. Nothing
+// is kept per take: on pause or stop the crests in flight finish and the row
+// comes to rest.
 //
 // Bar width and gap are whole DEVICE pixels and every bar sits on a whole
 // pixel (see waveGeometry): at 125% or 150% display scaling a fractional bar
@@ -299,15 +301,18 @@ let meterRaf = null;
 // height change is smooth rather than a 1px step.
 const WAVE_BAR_PX = 3; // CSS px per bar (rounded to whole device px)
 const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
-const WAVE_GAIN = 5; // level → loudness before the perceptual curve
-const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
 const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
 const WAVE_EMIT_MS = 120; // one crest per this much captured audio
 const WAVE_CREST_SPEED = 140; // CSS px per second a crest travels outward
 const WAVE_CREST_PX = 5.5; // CSS px: crest half-width, about a bar either side; crests 17px apart never merge
 const WAVE_SOURCE_PX = 4; // CSS px: half-width of the live swell at the centre
-const WAVE_GATE = 0.1; // loudness below this sends no crest (room tone, breath)
-const WAVE_FULL = 0.4; // loudness that reaches full height (ordinary speech peaks)
+const WAVE_FLOOR_MIN = 0.003; // RMS: the floor never drops below this, so a near-silent mic doesn't magnify breath
+const WAVE_FLOOR_FALL_MS = 300; // noise floor time constant following a quieter room
+const WAVE_FLOOR_RISE_DB_S = 3; // dB per second it climbs to a louder room (slow, so speech doesn't become the floor)
+const WAVE_FLOOR_WARMUP_MS = 600; // the first moments of a take learn the room quickly
+const WAVE_GATE_DB = 4; // dB above the floor before anything moves (room tone wobble)
+const WAVE_FULL_DB = 12; // dB above the floor that reaches full height, at least
+const WAVE_CEIL_FALL_DB_S = 4; // dB per second the full-height mark relaxes after a loud moment
 const WAVE_RISE_MS = 35; // centre swell time constant going up
 const WAVE_FALL_MS = 120; // ... and coming down
 // The wave is drawn in the palette's --accent (tokens.css), read from the
@@ -325,7 +330,10 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 // Whether this session has captured any audio yet: the row of dots appears
 // with the first samples (The Filled Dot Contract) and stays through stop.
 let waveStarted = false;
-let waveGlow = 0; // eased loudness (0..1) driving the centre bars
+let waveGlow = 0; // eased voice (0..1) driving the centre bars
+let waveFloor = 0; // RMS of the room without the voice (0 = not yet heard)
+let waveHeardMs = 0; // ms of captured audio this take, for the floor's warm-up
+let waveCeilDb = WAVE_FULL_DB; // dB above the floor of the voice's recent peaks: full height
 let waveSpan = 0; // ms of captured audio since the last crest
 let waveSpanPeak = 0; // loudest moment of that span
 /** @type {{ age: number; amp: number }[]} */
@@ -341,28 +349,52 @@ let waveFrames = 0; // frames drawn
 // flipping the OS setting mid-take takes effect on the next frame.
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-/** @param {number} level worklet RMS */
-function waveLoudness(level) {
-  return Math.min(1, Math.max(0, level) * WAVE_GAIN) ** WAVE_CURVE;
+/**
+ * How far the voice stands above the room, 0..1, advancing the noise floor
+ * by one live frame. The floor follows quieter moments fast and louder ones
+ * slowly, a few dB a second: the gaps between words keep pulling it back to
+ * the room, so speech never becomes the floor, while a fan switched on is
+ * learnt within seconds. Measured in dB above the floor, so steady noise at any level
+ * reads as nothing, and against the voice's own recent peaks (which jump up
+ * at once and relax a few dB a second), so a quiet mic and a hot one both
+ * span the full height and a softer word stands lower than a louder one.
+ * @param {number} level worklet RMS
+ * @param {number} dt ms since the previous frame
+ */
+function waveVoice(level, dt) {
+  const rms = Math.max(0, level);
+  if (!rms && !waveFloor) return 0; // no samples yet: learn nothing
+  waveHeardMs += dt;
+  if (!waveFloor) waveFloor = Math.max(rms, WAVE_FLOOR_MIN);
+  if (rms < waveFloor || waveHeardMs < WAVE_FLOOR_WARMUP_MS) {
+    const tau = rms < waveFloor ? WAVE_FLOOR_FALL_MS : 150;
+    waveFloor += (rms - waveFloor) * (1 - Math.exp(-dt / tau));
+  } else {
+    waveFloor = Math.min(rms, waveFloor * 10 ** ((WAVE_FLOOR_RISE_DB_S * dt) / 1000 / 20));
+  }
+  waveFloor = Math.max(WAVE_FLOOR_MIN, waveFloor);
+  const db = 20 * Math.log10(Math.max(rms, 1e-6) / waveFloor);
+  waveCeilDb = Math.max(db, WAVE_FULL_DB, waveCeilDb - (WAVE_CEIL_FALL_DB_S * dt) / 1000);
+  return Math.min(1, Math.max(0, (db - WAVE_GATE_DB) / (waveCeilDb - WAVE_GATE_DB)));
 }
 
 /**
  * Advance the crest clock by one live frame. Every WAVE_EMIT_MS of captured
- * audio one crest leaves the centre carrying the loudest moment of that span
- * (gated, so room tone sends nothing). Returns the new crest's amplitude, or
- * 0 when no crest leaves this frame. A steady clock rather than syllable
+ * audio a crest leaves the centre carrying the strongest voice of that span;
+ * a span of room tone alone carries nothing, so no crest leaves. Returns the
+ * new crest's amplitude, or 0. A steady clock rather than syllable
  * detection: crests stay evenly spaced whatever the microphone, and the
- * voice's rhythm reads as their heights.
- * @param {number} loud loudness 0..1
+ * voice's rhythm reads as their heights and the gaps between words.
+ * @param {number} voice voice above the room, 0..1
  * @param {number} dt ms since the previous frame
  */
-function waveEmit(loud, dt) {
-  waveSpanPeak = Math.max(waveSpanPeak, loud);
+function waveEmit(voice, dt) {
+  waveSpanPeak = Math.max(waveSpanPeak, voice);
   waveSpan += dt;
   if (waveSpan < WAVE_EMIT_MS) return 0;
   waveSpan -= WAVE_EMIT_MS;
-  const amp = Math.min(1, Math.max(0, (waveSpanPeak - WAVE_GATE) / (WAVE_FULL - WAVE_GATE)));
-  waveSpanPeak = loud;
+  const amp = waveSpanPeak;
+  waveSpanPeak = voice;
   return amp;
 }
 
@@ -413,13 +445,14 @@ function meterFrame(now) {
   // paused or stopped take lets the glow fall and the crests run out.
   const live = Boolean(recording?.startedAt && !recording.pausedAt);
   if (live) waveStarted = true;
-  const loud = live ? waveLoudness(displayLevels[displayLevels.length - 1]) : 0;
-  const swell = Math.min(1, loud / WAVE_FULL);
-  waveGlow += (swell - waveGlow) * (1 - Math.exp(-dt / (swell > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
+  // The newest level, not the eased one: the floor and the swell do their
+  // own smoothing, and easing first would blur the gaps between words.
+  const voice = live ? waveVoice(levels[levels.length - 1], dt) : 0;
+  waveGlow += (voice - waveGlow) * (1 - Math.exp(-dt / (voice > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
   if (!live && waveGlow < 0.005) waveGlow = 0;
   for (const crest of waveCrests) crest.age += dt;
   if (live && !REDUCED_MOTION.matches) {
-    const amp = waveEmit(loud, dt);
+    const amp = waveEmit(voice, dt);
     if (amp > 0.02) waveCrests.push({ age: 0, amp });
   }
   const { dpr, pitch } = waveGeometry();
@@ -1101,6 +1134,9 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   // A new take starts a fresh row: blank until the first samples arrive.
   waveStarted = false;
   waveGlow = 0;
+  waveFloor = 0;
+  waveHeardMs = 0;
+  waveCeilDb = WAVE_FULL_DB;
   waveSpan = 0;
   waveSpanPeak = 0;
   waveCrests = [];
