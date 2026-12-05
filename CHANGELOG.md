@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.61.0 — 2026-12-05
+
+- Check for updates once a week (#439)
+
 ## v0.60.0 — 2026-12-05
 
 - Ripple · Pulses, a waveform that stays in place (#437)
