@@ -65,15 +65,18 @@ Earheart is running.
 
 ## Install
 
-Until the plugin is in the Elgato Marketplace, build it from this repository:
+Until the plugin is in the Elgato Marketplace, download
+`dev.cleanunicorn.earheart.streamDeckPlugin` from the
+[latest GitHub Release](https://github.com/earheart-hq/earheart/releases/latest)
+and double-click it to install. Then drag the actions from the **Earheart**
+category onto keys.
+
+To build the bundle from this repository instead:
 
 ```bash
 npm install -g @elgato/cli@latest   # Elgato's plugin tool (needs Node 24+)
 make streamdeck-pack                # writes dist/dev.cleanunicorn.earheart.streamDeckPlugin
 ```
-
-Double-click the `.streamDeckPlugin` file to install it. Then drag the actions
-from the **Earheart** category onto keys.
 
 For development, `streamdeck link streamdeck/dev.cleanunicorn.earheart.sdPlugin`
 installs the folder itself, so changes apply after `streamdeck restart

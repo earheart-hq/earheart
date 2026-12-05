@@ -338,16 +338,56 @@ jobs:
             dist/latest*.yml
           if-no-files-found: ignore
 
+  # Validate and pack the Stream Deck plugin with Elgato's CLI (needs Node 24,
+  # separate from the Node 22 app builds above), then upload the installer into
+  # the draft release so publish-release includes it in SHA256SUMS and SLSA
+  # provenance.
+  streamdeck:
+    needs: create-release
+    if: ${{ always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Validate and pack Stream Deck plugin
+        run: |
+          npx --yes @elgato/cli@latest validate streamdeck/dev.cleanunicorn.earheart.sdPlugin --no-update-check
+          npx --yes @elgato/cli@latest pack streamdeck/dev.cleanunicorn.earheart.sdPlugin --output dist --force --no-update-check
+      - name: Upload Stream Deck plugin to draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft)" != true ]]; then
+            echo "::error::release $GITHUB_REF_NAME is already published; re-run from a fresh tag"
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/dev.cleanunicorn.earheart.streamDeckPlugin --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: earheart-streamdeck-plugin
+          path: dist/dev.cleanunicorn.earheart.streamDeckPlugin
+
   # Flip the draft release live once every platform has uploaded its installers,
   # so users never see a release with a missing platform mid-build. Runs only on
   # a tag push (create-release ran) and only if all build jobs succeeded — a
   # failed platform leaves the release as a draft to fix rather than shipping a
   # partial release.
   publish-release:
-    needs: [create-release, build]
+    needs: [create-release, build, streamdeck]
     # always() so this is evaluated explicitly (mirrors the build job); the
-    # success-of-both gate then publishes only when every platform uploaded.
-    if: ${{ always() && needs.create-release.result == 'success' && needs.build.result == 'success' }}
+    # success-of-all gate then publishes only when every platform and the
+    # Stream Deck plugin uploaded.
+    if: ${{ always() && needs.create-release.result == 'success' && needs.build.result == 'success' && needs.streamdeck.result == 'success' }}
     runs-on: ubuntu-latest
     # contents: write uploads SHA256SUMS and flips the draft live. id-token and
     # attestations let this job, and only this job, sign build provenance: it
