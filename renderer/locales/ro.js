@@ -548,8 +548,7 @@
       "Pornește din nou configurarea de la început. Nimic nu se schimbă până nu termini.",
     "settings.updates": "Actualizări",
     "settings.checkForUpdatesAutomatically": "Verifică automat actualizările",
-    "settings.looksAtGithubReleasesOn":
-      "Verifică GitHub la pornire și de două ori pe zi. Nimic nu se instalează fără tine.",
+    "settings.looksAtGithubReleasesOn": "Verifică GitHub o dată pe săptămână. Nimic nu se instalează fără tine.",
     "settings.tellMeWhenANew": "Anunță-mă când apare o versiune nouă",
     "settings.aPromptOnTheDictation":
       "Un mesaj pe bara de dictare între dictări, plus o notificare de sistem. Oprit: doar aici și în meniul pictogramei Earheart.",

@@ -94,13 +94,13 @@ test("main-owned fields are taken from a change; the form's own are left alone",
   const saved = {
     overlay: { x: 1 },
     customModels: [{ id: "m" }],
-    updates: { autoCheck: true, remind: false, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0" },
+    updates: { autoCheck: true, remind: false, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0", lastCheckedAt: 42 },
   };
   takeMainOwned(current, saved);
   assert.deepStrictEqual(current, {
     overlay: { x: 1 },
     customModels: [{ id: "m" }],
-    updates: { autoCheck: false, remind: true, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0" },
+    updates: { autoCheck: false, remind: true, skippedVersion: "1.2.3", lastSeenVersion: "1.2.0", lastCheckedAt: 42 },
   });
 });
 

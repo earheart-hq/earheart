@@ -69,6 +69,7 @@ export function takeMainOwned(current, saved) {
     ...current.updates,
     skippedVersion: saved.updates.skippedVersion,
     lastSeenVersion: saved.updates.lastSeenVersion,
+    lastCheckedAt: saved.updates.lastCheckedAt,
   };
 }
 

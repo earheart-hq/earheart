@@ -55,7 +55,13 @@ const { verifyMacSignature } = require("./util/mac-signature");
 const { execFileAsync } = require("./util/exec-file");
 
 const CHECK_DELAY_MS = 10_000;
-const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+// Automatic checks run at most once a week. The time of the last successful
+// check is saved (updates.lastCheckedAt), so a relaunch inside the week
+// doesn't check again. The timer only asks whether a check is due: it runs
+// every few hours, so a week that passes while the machine sleeps is caught
+// soon after it wakes.
+const CHECK_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+const DUE_POLL_MS = 6 * 60 * 60 * 1000;
 // The "what's new" card after an update lands: shown a beat after launch, once
 // the app has settled and the tray icon is up, so it reads as Earheart
 // introducing itself rather than something that beat the app to the screen.
@@ -63,7 +69,7 @@ const WHATSNEW_DELAY_MS = 4_000;
 
 /** @typedef {{ path: string, version: string, sha512: string, size: number }} UpdateInfo parsed latest*.yml entry */
 /** @typedef {IpcUpdateState["notes"]} ReleaseNotes */
-/** @typedef {{ lastSeenVersion?: string, remind?: boolean, skippedVersion?: string }} UpdateBookkeeping */
+/** @typedef {{ lastSeenVersion?: string, remind?: boolean, skippedVersion?: string, lastCheckedAt?: number }} UpdateBookkeeping */
 /**
  * @typedef {object} InitCallbacks
  * @property {(state: IpcUpdateState) => void} [onStateChange]
@@ -300,8 +306,23 @@ function armWhatsNew() {
 function armTimers() {
   disarmTimers();
   if (settings.get().updates.autoCheck === false) return;
-  startupTimer = setTimeout(() => check().catch(() => {}), CHECK_DELAY_MS);
-  intervalTimer = setInterval(() => check().catch(() => {}), CHECK_INTERVAL_MS);
+  startupTimer = setTimeout(checkIfDue, CHECK_DELAY_MS);
+  intervalTimer = setInterval(checkIfDue, DUE_POLL_MS);
+}
+
+// When a check last reached the feed in this run. Kept beside the saved
+// updates.lastCheckedAt so a settings file that can't be written still gets
+// weekly checks for as long as the app runs, not one every poll.
+let checkedThisRun = 0;
+
+// An automatic check, when a week has passed since the last one that reached
+// the feed. A stamp from the future (a clock set back) counts as due.
+function checkIfDue() {
+  // This run's own check is the freshest answer; before it, the saved one.
+  const last = checkedThisRun || settings.get().updates.lastCheckedAt;
+  const elapsed = Date.now() - last;
+  if (elapsed >= 0 && elapsed < CHECK_EVERY_MS) return;
+  check().catch(() => {});
 }
 
 function disarmTimers() {
@@ -335,6 +356,16 @@ async function check({ manual = false } = {}) {
   try {
     const url = `${feedBase().replace(/\/$/, "")}/${feed.feedFileFor(process.platform, process.arch)}`;
     const info = feed.parseLatestYml(await fetchUpdateText(url), { platform: process.platform, arch: process.arch });
+    // Stamped only once the feed answered: a failed check (offline at launch)
+    // must not hold off the next one for a week. Bookkeeping only: if it can't
+    // be written, checkedThisRun still holds off this run's next check, and
+    // this check goes on.
+    checkedThisRun = Date.now();
+    try {
+      saveUpdates({ lastCheckedAt: checkedThisRun });
+    } catch (err) {
+      logger.warn(`could not record the update check time: ${/** @type {Error} */ (err).message}`);
+    }
     if (feed.compareVersions(info.version, state.current) <= 0) {
       pendingInfo = null;
       setState({ status: "idle", latest: null, progress: null, notes: [] });

@@ -609,7 +609,7 @@
       "Runs setup again from the start. Nothing changes until you finish.",
     "settings.updates": "Updates",
     "settings.checkForUpdatesAutomatically": "Check for updates automatically",
-    "settings.looksAtGithubReleasesOn": "Checks GitHub on startup and twice a day. Nothing installs without you.",
+    "settings.looksAtGithubReleasesOn": "Checks GitHub once a week. Nothing installs without you.",
     "settings.tellMeWhenANew": "Tell me when a new version is out",
     "settings.aPromptOnTheDictation":
       "A prompt on the dictation bar between dictations, plus a system notification. Off: only here and in the Earheart icon's menu.",

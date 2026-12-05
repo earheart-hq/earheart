@@ -173,8 +173,8 @@ session (`main/window-guard.js`), so Chromium never downloads dictionaries.
 
 `main/updates.js` reads the `latest*.yml` feed that CI publishes with each
 GitHub release (`main/services/update-feed.js`) instead of using
-electron-updater. It checks shortly after launch and then periodically unless
-automatic checks are off, downloads the installer into `userData/updates`
+electron-updater. It checks at most once a week (the last successful check is saved, so
+relaunching doesn't check again) unless automatic checks are off, downloads the installer into `userData/updates`
 while hashing it, re-verifies the SHA-512 right before installing, and
 installs per platform: NSIS setup on Windows, a Developer ID–checked bundle
 swap on macOS, an in-place AppImage replacement on Linux. Other install types

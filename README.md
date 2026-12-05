@@ -287,10 +287,10 @@ wizard downloads the speech and cleanup models for you.
 
 ### Updates
 
-Earheart checks GitHub releases for a new version on startup and twice a day
-(toggle under Settings → System → Updates) and shows a notification plus an
-**Update to vX.Y.Z** entry in the tray menu when one is out. It tells you what
-you'd be getting: the prompt on the dictation bar lists the top changes (every
+Earheart checks GitHub releases for a new version once a week, shortly after
+launch when a week has passed since the last check (toggle under Settings →
+System → Updates), and shows a notification plus an **Update to vX.Y.Z** entry
+in the tray menu when one is out. It tells you what you'd be getting: the prompt on the dictation bar lists the top changes (every
 version between yours and the new one — Settings → System → Updates shows the
 full list), and after it updates itself the bar says what changed. The prompt
 appears under a dictation that has just finished, never mid-sentence, or on
@@ -873,8 +873,8 @@ checksum-verified. Only add models from repos you trust.
     reading that repository's file list from the Hugging Face API.
   - **GitHub Releases** — the update check (`latest*.yml` and
     `release-notes.json`) and, when you accept an update, the installer
-    itself, verified against the feed's SHA-512. Automatic checks run shortly
-    after launch and then periodically; turn them off in Settings → System →
+    itself, verified against the feed's SHA-512. Automatic checks run at most
+    once a week; turn them off in Settings → System →
     Updates (a manual **Check for updates** still works).
   - **Services you configure** — a remote speech-to-text, cleanup or voice
     command endpoint you set up in Settings. It receives audio or text only

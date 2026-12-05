@@ -26,7 +26,7 @@ function feedWith(latest) {
   };
 }
 
-function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
+function loadUpdates(t, { stored, latest = "0.0.1", feedUrl, fetchFails = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const userData = path.join(root, "userData");
@@ -37,6 +37,7 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
   if (stored) fs.writeFileSync(file, JSON.stringify(stored));
 
   const warnings = [];
+  const fetches = [];
   const stubs = {
     [resolveFrom("electron")]: {
       app: {
@@ -57,7 +58,13 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
     },
     [resolveFrom("./services/update-feed")]: feedWith(latest),
     [resolveFrom("./pipeline")]: { onStateChange() {}, getState: () => "idle" },
-    [resolveFrom("./services/update-fetch")]: { fetchUpdateText: async () => "" },
+    [resolveFrom("./services/update-fetch")]: {
+      fetchUpdateText: async (url) => {
+        fetches.push(url);
+        if (fetchFails) throw new Error("offline");
+        return "";
+      },
+    },
     [resolveFrom("./util/mac-signature")]: { async verifyMacSignature() {} },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
@@ -77,13 +84,16 @@ function loadUpdates(t, { stored, latest = "0.0.1" } = {}) {
     updates = require(updatesPath);
   });
   const feed = process.env.EARHEART_UPDATE_FEED;
-  delete process.env.EARHEART_UPDATE_FEED; // dev install: no network checks
+  // A dev install checks only against a test feed; without one, no checks.
+  if (feedUrl) process.env.EARHEART_UPDATE_FEED = feedUrl;
+  else delete process.env.EARHEART_UPDATE_FEED;
   t.after(() => {
     updates.dispose();
     if (feed !== undefined) process.env.EARHEART_UPDATE_FEED = feed;
+    else delete process.env.EARHEART_UPDATE_FEED;
   });
   const readFile = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
-  return { updates, settings, warnings, readFile };
+  return { updates, settings, warnings, readFile, fetches };
 }
 
 // Current-format files, so loading them writes nothing (an older format is
@@ -185,4 +195,119 @@ test("skipVersion with nothing on offer leaves the file alone", (t) => {
   updates.skipVersion();
 
   assert.deepStrictEqual(readFile(), before);
+});
+
+// --- weekly automatic checks -------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = Date.UTC(2026, 11, 5, 12);
+
+// Let check()'s awaited fetch and saves settle under mocked timers.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function weeklyCheck(t, { lastCheckedAt, fetchFails = false } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+  const stored = {
+    ...fullProfile,
+    updates: { ...fullProfile.updates, ...(lastCheckedAt === undefined ? {} : { lastCheckedAt }) },
+  };
+  const loaded = loadUpdates(t, { stored, feedUrl: "file:///earheart-test-feed", fetchFails });
+  loaded.updates.init();
+  return loaded;
+}
+
+test("a launch checks for updates when no check has run yet, and stamps it", async (t) => {
+  const { fetches, settings } = weeklyCheck(t);
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+  assert.strictEqual(settings.get().updates.lastCheckedAt, NOW + 10_000);
+});
+
+test("a launch inside the week does not check again", async (t) => {
+  const { fetches } = weeklyCheck(t, { lastCheckedAt: NOW - 6 * DAY_MS });
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 0);
+});
+
+test("a running app checks once the week since the last check is up", async (t) => {
+  const { fetches } = weeklyCheck(t, { lastCheckedAt: NOW - 6 * DAY_MS });
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 0);
+  t.mock.timers.tick(DAY_MS);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+});
+
+test("a last check stamped in the future (clock set back) counts as due", async (t) => {
+  const { fetches } = weeklyCheck(t, { lastCheckedAt: NOW + 30 * DAY_MS });
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+});
+
+test("a failed check is not stamped, so the next poll tries again", async (t) => {
+  const { fetches, settings } = weeklyCheck(t, { lastCheckedAt: NOW - 8 * DAY_MS, fetchFails: true });
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+  assert.strictEqual(settings.get().updates.lastCheckedAt, NOW - 8 * DAY_MS);
+  t.mock.timers.tick(6 * 60 * 60 * 1000);
+  await settle();
+  assert.strictEqual(fetches.length, 2);
+});
+
+test("a manual check ignores the weekly gate and stamps", async (t) => {
+  const { fetches, settings, updates } = weeklyCheck(t, { lastCheckedAt: NOW - DAY_MS });
+  await updates.check({ manual: true });
+  assert.strictEqual(fetches.length, 1);
+  assert.strictEqual(settings.get().updates.lastCheckedAt, NOW);
+});
+
+test("automatic checks stay off when the user turned them off", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+  const stored = { ...fullProfile, updates: { ...fullProfile.updates, autoCheck: false } };
+  const { fetches, updates } = loadUpdates(t, { stored, feedUrl: "file:///earheart-test-feed" });
+  updates.init();
+  t.mock.timers.tick(30 * DAY_MS);
+  await settle();
+  assert.strictEqual(fetches.length, 0);
+});
+
+test("a check whose time can't be saved still completes", async (t) => {
+  const { updates, warnings } = weeklyCheck(t);
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  };
+  t.after(() => {
+    fs.renameSync = originalRename;
+  });
+  await updates.check({ manual: true });
+  assert.notStrictEqual(updates.getState().status, "error");
+  assert.ok(warnings.some((w) => w.includes("could not record the update check time")));
+});
+
+test("a check time that can't be saved still holds off checks for the week", async (t) => {
+  const { fetches, warnings } = weeklyCheck(t);
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  };
+  t.after(() => {
+    fs.renameSync = originalRename;
+  });
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+  assert.ok(warnings.some((w) => w.includes("could not record the update check time")));
+  // Every 6-hour poll for the rest of the week finds nothing due.
+  t.mock.timers.tick(6 * DAY_MS);
+  await settle();
+  assert.strictEqual(fetches.length, 1);
+  t.mock.timers.tick(DAY_MS);
+  await settle();
+  assert.strictEqual(fetches.length, 2);
 });
