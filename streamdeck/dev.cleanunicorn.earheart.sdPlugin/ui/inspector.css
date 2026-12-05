@@ -1,0 +1,49 @@
+/* Stream Deck's property inspector: dark, small, matching its own controls. */
+body {
+  margin: 0;
+  padding: 8px 12px;
+  background: #2d2d2d;
+  color: #d8d8d8;
+  font:
+    9pt -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.label {
+  flex: 0 0 90px;
+  text-align: right;
+  color: #969696;
+}
+
+.value {
+  flex: 1;
+  min-width: 0;
+}
+
+input.value {
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 3px;
+  background: #3d3d3d;
+  color: #d8d8d8;
+  font: inherit;
+}
+
+.hint {
+  margin: 6px 0 0 98px;
+  color: #969696;
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  color: #ff8a8a;
+}

@@ -178,6 +178,35 @@ test("writeFileAtomic flushes the directory except on Windows", (t) => {
   }
 });
 
+test("writeFileAtomic with durable: false renames whole but forces nothing to disk and never waits", (t) => {
+  for (const platform of ["win32", "linux"]) {
+    const dir = tmpDir(t);
+    const file = path.join(dir, "status.json");
+    const { fsImpl, names } = recording();
+    writeFileAtomic(file, "data", { fs: fsImpl, platform, durable: false });
+    assert.equal(fs.readFileSync(file, "utf8"), "data");
+    assert.ok(!names().includes("fsyncSync"), platform);
+    assert.ok(names().includes("renameSync"), `${platform}: still replaced by a rename`);
+    // A refused rename on Windows fails at once instead of sleeping.
+    const rename = flakyRename(Number.POSITIVE_INFINITY, "EBUSY");
+    const slept = [];
+    assert.throws(
+      () =>
+        writeFileAtomic(file, "new", {
+          fs: recording({ renameSync: rename.renameSync }).fsImpl,
+          platform,
+          durable: false,
+          sleep: (ms) => slept.push(ms),
+        }),
+      { code: "EBUSY" }
+    );
+    assert.equal(rename.calls(), 1, platform);
+    assert.deepEqual(slept, [], platform);
+    assert.equal(fs.readFileSync(file, "utf8"), "data");
+    assert.deepEqual(fs.readdirSync(dir), ["status.json"], `${platform}: the temp file is removed`);
+  }
+});
+
 // Every small store in userData replaces its file through writeFileAtomic:
 // driven for real, each one's file is flushed (fsync of the temp file it
 // renames) before it is renamed into place. The spies sit on the shared

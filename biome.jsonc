@@ -5,8 +5,18 @@
     "clientKind": "git",
     "useIgnoreFile": true
   },
+  // The Stream Deck plugin's images are generated (scripts/gen-streamdeck-icons.js)
+  // and shown as key images, never inline in a page.
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!stt-server", "!docs/videos", "!.claude"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!stt-server",
+      "!docs/videos",
+      "!.claude",
+      "!streamdeck/*.sdPlugin/imgs"
+    ]
   },
   // Matches the hand-written style: 2-space indent, double quotes,
   // semicolons, trailing commas where ES5 allows them, and 120 columns (the

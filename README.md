@@ -98,6 +98,7 @@ do not collide with your editor — live in **[docs/agents.md](docs/agents.md)**
 | **Cursor, VS Code, JetBrains chat** | Nothing special — click the chat box and dictate. |
 | **claude.ai, ChatGPT, agent web UIs** | Same. The overlay never steals focus, so the composer keeps it. |
 | **Anywhere via a shortcut** | Bind a system shortcut, mouse button or foot pedal to `earheart --toggle` instead of using the built-in hotkey (Earheart must already be running). |
+| **Stream Deck** | The [Earheart plugin](docs/stream-deck.md) puts Record, Pause, Discard and more on keys, and the Record key shows when Earheart is recording. |
 
 A few settings are worth a minute for agent work:
 
@@ -154,6 +155,7 @@ Each row says where to turn it on and where the details are.
 | **Automatic microphone choice** | Settings → Microphone & sound → Microphone ▸ *Choose automatically*, with Bluetooth and virtual-device switches. | [microphone-selection.md](docs/microphone-selection.md) |
 | **Interface language** | Settings → System → Interface language. Independent of the language you dictate in. | [localization.md](docs/localization.md) |
 | **Quieter background audio** | Settings → Microphone & sound → Background audio. | [audio-ducking.md](docs/audio-ducking.md) |
+| **Stream Deck** | Install the Earheart plugin, then drag Record, Pause, Discard and the other actions onto keys. The Record key shows when Earheart is recording; live Models and Usage keys show what's loaded and how much you've dictated. | [stream-deck.md](docs/stream-deck.md) |
 
 ### All features
 
@@ -859,6 +861,11 @@ checksum-verified. Only add models from repos you trust.
   the Linux Secret Service such as GNOME Keyring or KWallet). On Linux without
   a keyring they are saved unencrypted, and Settings says so under each API key
   field — set up a keyring and restart Earheart to encrypt them.
+- For the [Stream Deck plugin](docs/stream-deck.md), Earheart keeps a small
+  `status.json` in the same folder while it runs: whether it is recording,
+  which built-in models are in memory and when they unload, and your usage
+  counts (no counts when usage stats are off). It never holds audio, text or
+  model names, and it is deleted when Earheart quits.
 - A settings file damaged by a crash or a bad hand-edit is kept as
   `settings.json.corrupt-<timestamp>` next to the fresh one, so nothing is
   silently thrown away.
