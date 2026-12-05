@@ -276,20 +276,20 @@ let livePreview = null; // { intervalMs, maxSeconds } when enabled this session
 let partialRaw = "";
 let partialClean = "";
 
-// The audio worklet posts levels far faster than the screen refreshes, so we
-// don't redraw the wave per message. Instead each frame eases the displayed
-// head level toward the latest levels on a requestAnimationFrame loop: fewer
-// canvas redraws (one per frame, not per audio chunk) and a smoother write.
-const displayLevels = new Array(24).fill(0);
+// The audio worklet posts levels on its own cadence (~32ms), so we don't
+// redraw the wave per message. Instead each animation frame reads the newest
+// level and advances the ripple model on a requestAnimationFrame loop.
 /** @type {number | null} */
 let meterRaf = null;
 
 // The waveform ("Ripple · Pulses"): a fixed row of bars centred in the strip
-// that never moves sideways. The middle bars swell with the live loudness, and
-// every syllable onset sends one crest outward to both edges, fading as it
-// travels, like rings from a stone dropped in water. Silence settles the row
-// to round dots. Nothing is kept per take: on pause or stop the crests in
-// flight finish and the row comes to rest.
+// that never moves sideways. The middle bars swell with the voice, and every
+// word or phrase burst sends a crest outward to both edges, fading as it
+// travels, like rings from a stone dropped in water. "The voice" is loudness
+// above the room: an adaptive noise floor follows the quietest moments, so a
+// fan, hum or hiss settles the row to round dots instead of keeping it busy.
+// Nothing is kept per take: on pause or stop the crests in flight finish and
+// the row comes to rest.
 //
 // Bar width and gap are whole DEVICE pixels and every bar sits on a whole
 // pixel (see waveGeometry): at 125% or 150% display scaling a fractional bar
@@ -299,23 +299,30 @@ let meterRaf = null;
 // height change is smooth rather than a 1px step.
 const WAVE_BAR_PX = 3; // CSS px per bar (rounded to whole device px)
 const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
-const WAVE_GAIN = 5; // level → loudness before the perceptual curve
-const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
 const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
-const WAVE_GLOW_PX = 12; // CSS px: how far the centre glow reaches each way
-const WAVE_CREST_SPEED = 200; // CSS px per second a crest travels outward
-const WAVE_CREST_PX = 11; // CSS px: half-width of a crest
-const WAVE_CREST_GROW_MS = 80; // a new crest keeps taking the syllable's peak this long
-const WAVE_RISE_MS = 35; // bar height time constant going up
-const WAVE_FALL_MS = 120; // ... and coming down
-// Onset detection on the loudness: a syllable starts when the fast level
-// jumps clearly above a slow follower of it. Re-armed once the level falls
-// back near the follower, and never more often than WAVE_ONSET_GAP_MS.
-const WAVE_SLOW_MS = 250;
-const WAVE_ONSET_RISE = 0.12;
-const WAVE_ONSET_FLOOR = 0.15;
-const WAVE_ONSET_REARM = 0.04;
-const WAVE_ONSET_GAP_MS = 90;
+const WAVE_CREST_SPEED = 100; // CSS px per second a crest travels outward
+const WAVE_CREST_PX = 8.5; // CSS px: half-width of a crest
+const WAVE_CREST_FADE_EXP = 0.65; // fade exponent as a crest travels to the edge
+const WAVE_CREST_GROW_MS = 120; // a new crest keeps taking the burst's peak this long
+const WAVE_BURST_MS = 240; // minimum interval between sustained bursts (rising bursts fire at 0.65×)
+const WAVE_BURST_SLOW_MS = 260; // slow follower of voice used to re-arm burst detection
+const WAVE_BURST_FLOOR = 0.14; // voice level required to emit a crest
+const WAVE_BURST_MIN_AMP = 0.28; // minimum initial amplitude for an emitted crest
+const WAVE_SOURCE_GAIN = 0.85; // centre swell strength
+const WAVE_SOURCE_PX = 10; // CSS px: half-width of the live swell at the centre
+const WAVE_GLOW_RISE_MS = 35; // centre swell time constant going up
+const WAVE_GLOW_FALL_MS = 140; // ... and coming down
+const WAVE_BAR_RISE_MS = 15; // bar smoothing time constant going up
+const WAVE_BAR_FALL_MS = 35; // ... and coming down
+// Adaptive noise floor in dB: follows quiet moments quickly and louder room
+// tone slowly so steady noise settles to dots while speech spans full height.
+const WAVE_FLOOR_MIN = 0.003; // RMS floor minimum so a near-silent mic doesn't magnify breath
+const WAVE_FLOOR_FALL_MS = 300; // noise floor time constant following a quieter room
+const WAVE_FLOOR_RISE_DB_S = 3; // dB per second the floor climbs to a louder room
+const WAVE_FLOOR_WARMUP_MS = 600; // the first moments of a take learn the room quickly
+const WAVE_GATE_DB = 5; // dB above the floor before anything moves
+const WAVE_FULL_DB = 6; // dB above the floor that reaches full height, at least
+const WAVE_CEIL_FALL_DB_S = 4; // dB per second the full-height ceiling relaxes after a loud peak
 // The wave is drawn in the palette's --accent (tokens.css), read from the
 // stylesheet rather than duplicated so it can't drift and follows the
 // appearance. Re-read when the scheme flips; a resting row repaints at once.
@@ -331,76 +338,82 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 // Whether this session has captured any audio yet: the row of dots appears
 // with the first samples (The Filled Dot Contract) and stays through stop.
 let waveStarted = false;
-let waveGlow = 0; // eased loudness (0..1) driving the centre bars
-let waveSlow = 0; // slow follower of the loudness, for onset detection
-let waveArmed = true; // whether the next rise counts as an onset
-let waveOnsetAt = -Infinity; // rAF timestamp of the last onset
+let waveGlow = 0; // eased voice (0..1) driving the centre bars
+let waveFloor = 0; // RMS of the room without the voice (0 = not yet heard)
+let waveHeardMs = 0; // ms of captured audio this take, for the floor's warm-up
+let waveCeilDb = WAVE_FULL_DB; // dB above the floor of the voice's recent peaks
+let waveBurstSinceMs = WAVE_BURST_MS; // ms since the last emitted burst crest
+let waveBurstArmed = true; // whether a dip has re-armed an early rising burst
+let waveBurstSlow = 0; // slow follower of voice for burst re-arming
 /** @type {{ age: number; amp: number }[]} */
-let waveCrests = []; // in flight; age in ms since the onset
+let waveCrests = []; // in flight; age in ms since the burst
 /** @type {number[]} */
 let waveBars = []; // displayed height (0..1) per bar, index 0 at the left
 let waveFrameAt = 0; // rAF timestamp of the previous meter frame (0 = loop idle)
 // biome-ignore lint/correctness/noUnusedVariables: read by the overlay smoke test's frame-clock checks
 let waveFrames = 0; // frames drawn
 
-// With reduced motion no crest travels: the bars still answer the loudness
-// (state, not decoration) as one broad swell across the row. Read live, so
-// flipping the OS setting mid-take takes effect on the next frame.
-const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-/** @param {number} level worklet RMS */
-function waveLoudness(level) {
-  return Math.min(1, Math.max(0, level) * WAVE_GAIN) ** WAVE_CURVE;
-}
-
 /**
- * Advance the onset detector by one frame and return whether a syllable just
- * started. Pure apart from the detector state above, so the smoke test can
- * drive it with a synthetic level sequence.
- * @param {number} loud loudness 0..1
- * @param {number} now ms
+ * How far the voice stands above the room, 0..1, advancing the adaptive noise
+ * floor by one live frame.
+ * @param {number} level worklet RMS
  * @param {number} dt ms since the previous frame
  */
-function waveOnset(loud, now, dt) {
-  waveSlow += (loud - waveSlow) * (1 - Math.exp(-dt / WAVE_SLOW_MS));
-  if (!waveArmed && loud < waveSlow + WAVE_ONSET_REARM) waveArmed = true;
-  if (
-    waveArmed &&
-    loud > WAVE_ONSET_FLOOR &&
-    loud - waveSlow > WAVE_ONSET_RISE &&
-    now - waveOnsetAt >= WAVE_ONSET_GAP_MS
-  ) {
-    waveArmed = false;
-    waveOnsetAt = now;
-    return true;
+function waveVoice(level, dt) {
+  const rms = Math.max(0, level);
+  if (!rms && !waveFloor) return 0; // no samples yet: learn nothing
+  waveHeardMs += dt;
+  if (!waveFloor) waveFloor = Math.max(rms, WAVE_FLOOR_MIN);
+  if (rms < waveFloor || waveHeardMs < WAVE_FLOOR_WARMUP_MS) {
+    const tau = rms < waveFloor ? WAVE_FLOOR_FALL_MS : 150;
+    waveFloor += (rms - waveFloor) * (1 - Math.exp(-dt / tau));
+  } else {
+    waveFloor = Math.min(rms, waveFloor * 10 ** ((WAVE_FLOOR_RISE_DB_S * dt) / 1000 / 20));
   }
-  return false;
+  waveFloor = Math.max(WAVE_FLOOR_MIN, waveFloor);
+  const db = 20 * Math.log10(Math.max(rms, 1e-6) / waveFloor);
+  waveCeilDb = Math.max(db, WAVE_FULL_DB, waveCeilDb - (WAVE_CEIL_FALL_DB_S * dt) / 1000);
+  return Math.min(1, Math.max(0, (db - WAVE_GATE_DB) / Math.max(1, waveCeilDb - WAVE_GATE_DB)));
 }
 
 /**
- * Bar heights (0..1) the row is heading for: the centre glow, and each crest
+ * Advance the burst detector by one live frame and return the amplitude of a
+ * newly emitted crest, or 0. Emits on a fresh speech rise after a dip (with a
+ * minimum spacing of 0.65× WAVE_BURST_MS) or periodically every WAVE_BURST_MS
+ * during sustained speech.
+ * @param {number} voice voice above the room, 0..1
+ * @param {number} dt ms since the previous frame
+ */
+function waveBurst(voice, dt) {
+  waveBurstSinceMs += dt;
+  waveBurstSlow += (voice - waveBurstSlow) * (1 - Math.exp(-dt / WAVE_BURST_SLOW_MS));
+  if (voice < 0.08 || voice < waveBurstSlow * 0.7) waveBurstArmed = true;
+  const risingBurst = waveBurstArmed && voice > WAVE_BURST_FLOOR && waveBurstSinceMs >= WAVE_BURST_MS * 0.65;
+  const sustainedBurst = voice > WAVE_BURST_FLOOR && waveBurstSinceMs >= WAVE_BURST_MS;
+  if (risingBurst || sustainedBurst) {
+    waveBurstSinceMs = 0;
+    waveBurstArmed = false;
+    return Math.max(WAVE_BURST_MIN_AMP, voice);
+  }
+  return 0;
+}
+
+/**
+ * Bar heights (0..1) the row is heading for: the centre swell, and each crest
  * as a soft bump at its travelled distance, fading towards the edges.
  * @param {number} count bars in the row (odd)
  * @param {number} pitchCss bar pitch in CSS px
- * @param {boolean} [reduced] reduced motion: one broad swell, no crests
  */
-function waveTargets(count, pitchCss, reduced = REDUCED_MOTION.matches) {
+function waveTargets(count, pitchCss) {
   const mid = (count - 1) / 2;
   const out = new Array(count).fill(0);
-  if (reduced) {
-    for (let i = 0; i < count; i++) {
-      const d = mid ? Math.abs(i - mid) / mid : 0;
-      out[i] = waveGlow * (0.35 + 0.65 * Math.cos((d * Math.PI) / 2));
-    }
-    return out;
-  }
-  const reach = (mid + 2) * pitchCss; // CSS px to just past the edge
+  const reach = (mid + 1) * pitchCss; // CSS px to the edge
   for (let i = 0; i < count; i++) {
     const r = Math.abs(i - mid) * pitchCss;
-    let v = waveGlow * Math.exp(-((r / WAVE_GLOW_PX) ** 2));
+    let v = WAVE_SOURCE_GAIN * waveGlow * Math.exp(-((r / WAVE_SOURCE_PX) ** 2));
     for (const crest of waveCrests) {
       const front = (crest.age / 1000) * WAVE_CREST_SPEED;
-      const fade = Math.max(0, 1 - front / reach) ** 0.6;
+      const fade = Math.max(0, 1 - front / reach) ** WAVE_CREST_FADE_EXP;
       v = Math.max(v, crest.amp * fade * Math.exp(-(((r - front) / WAVE_CREST_PX) ** 2)));
     }
     out[i] = v;
@@ -414,33 +427,30 @@ function meterFrame(now) {
   const dt = waveFrameAt ? Math.min(now - waveFrameAt, 50) : 0;
   waveFrameAt = now;
   waveFrames++;
-  for (let i = 0; i < levels.length; i++) {
-    // Ease ~18% of the remaining distance per frame for a gentle ramp.
-    const next = displayLevels[i] + (levels[i] - displayLevels[i]) * 0.18;
-    if (Math.abs(next - displayLevels[i]) > 0.0005) moved = true;
-    displayLevels[i] = next;
-  }
   // The voice drives the row only while audio is actually being captured; a
   // paused or stopped take lets the glow fall and the crests run out.
   const live = Boolean(recording?.startedAt && !recording.pausedAt);
   if (live) waveStarted = true;
-  const loud = live ? waveLoudness(displayLevels[displayLevels.length - 1]) : 0;
-  waveGlow += (loud - waveGlow) * (1 - Math.exp(-dt / (loud > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
+  const voice = live ? waveVoice(levels[levels.length - 1], dt) : 0;
+  waveGlow += (voice - waveGlow) * (1 - Math.exp(-dt / (voice > waveGlow ? WAVE_GLOW_RISE_MS : WAVE_GLOW_FALL_MS)));
   if (!live && waveGlow < 0.005) waveGlow = 0;
   for (const crest of waveCrests) {
     crest.age += dt;
-    if (crest.age <= WAVE_CREST_GROW_MS) crest.amp = Math.max(crest.amp, loud);
+    if (crest.age <= WAVE_CREST_GROW_MS) crest.amp = Math.max(crest.amp, voice);
   }
-  if (live && waveOnset(loud, now, dt) && !REDUCED_MOTION.matches) waveCrests.push({ age: 0, amp: loud });
+  if (live) {
+    const amp = waveBurst(voice, dt);
+    if (amp > 0) waveCrests.push({ age: 0, amp });
+  }
   const { dpr, pitch } = waveGeometry();
   const count = waveBarCount();
   const pitchCss = pitch / dpr;
-  const reachMs = ((((count - 1) / 2 + 2) * pitchCss) / WAVE_CREST_SPEED) * 1000;
+  const reachMs = ((((count - 1) / 2 + 1) * pitchCss) / WAVE_CREST_SPEED) * 1000;
   waveCrests = waveCrests.filter((crest) => crest.age < reachMs);
   const targets = waveTargets(count, pitchCss);
   if (waveBars.length !== count) waveBars = new Array(count).fill(0);
-  const rise = 1 - Math.exp(-dt / WAVE_RISE_MS);
-  const fall = 1 - Math.exp(-dt / WAVE_FALL_MS);
+  const rise = 1 - Math.exp(-dt / WAVE_BAR_RISE_MS);
+  const fall = 1 - Math.exp(-dt / WAVE_BAR_FALL_MS);
   for (let i = 0; i < count; i++) {
     const diff = targets[i] - waveBars[i];
     waveBars[i] += diff * (diff > 0 ? rise : fall);
@@ -1113,13 +1123,15 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   setStatus("starting", tr("overlay.startingMic"));
   clearTranscript();
   levels.fill(0);
-  displayLevels.fill(0);
   // A new take starts a fresh row: blank until the first samples arrive.
   waveStarted = false;
   waveGlow = 0;
-  waveSlow = 0;
-  waveArmed = true;
-  waveOnsetAt = -Infinity;
+  waveFloor = 0;
+  waveHeardMs = 0;
+  waveCeilDb = WAVE_FULL_DB;
+  waveBurstSinceMs = WAVE_BURST_MS;
+  waveBurstArmed = true;
+  waveBurstSlow = 0;
   waveCrests = [];
   waveBars = [];
   drawMeter(); // repaint blank; the rAF loop starts once mic is live
@@ -1706,6 +1718,12 @@ function togglePause() {
       return;
     }
     recording.maxTimerId = setTimeout(() => stopRecording(), remainingMs);
+    // Drop the stale pre-pause RMS and re-arm burst detection so resuming
+    // neither replays a pre-pause spike nor delays the first resumed word.
+    levels.fill(0);
+    waveBurstSinceMs = WAVE_BURST_MS;
+    waveBurstArmed = true;
+    waveBurstSlow = 0;
     startMeter(); // the loop idled once the row came to rest
     setStatus("recording", listeningTitle(recording), recording.microphoneNotice || "");
     reportCapture(true);
