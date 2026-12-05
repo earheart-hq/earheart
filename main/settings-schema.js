@@ -234,6 +234,8 @@ const NUMBERS = {
   // Settings → History's recording limits (#recordings-days, #recordings-mb).
   "recordings.maxAgeDays": { min: 1, max: 365 },
   "recordings.maxMegabytes": { min: 50, max: 10240 },
+  // main/updates.js bookkeeping: a timestamp, never edited by hand.
+  "updates.lastCheckedAt": { min: 0, max: Number.MAX_SAFE_INTEGER },
 };
 
 // The allowed values of each enumerated string. A function decides for

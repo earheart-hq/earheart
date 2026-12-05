@@ -306,6 +306,7 @@ function registerSettingsIpc(deps, hooks) {
         ...next.updates,
         skippedVersion: live.updates.skippedVersion,
         lastSeenVersion: live.updates.lastSeenVersion,
+        lastCheckedAt: live.updates.lastCheckedAt,
       };
     }
     for (const field of sharedFields) {

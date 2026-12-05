@@ -294,8 +294,9 @@ const DEFAULTS = {
     maxMegabytes: 1024,
   },
   updates: {
-    // Check GitHub releases on startup and twice a day. Manual "Check for
-    // updates" in Settings works regardless of this toggle.
+    // Check GitHub releases once a week (shortly after launch when a week has
+    // passed). Manual "Check for updates" in Settings works regardless of this
+    // toggle.
     autoCheck: true,
     // Surface an available update where the user can't miss it: a prompt on the
     // overlay card (plus a system notification). Turned off by the prompt's
@@ -311,6 +312,9 @@ const DEFAULTS = {
     // install — there's no "what's new" for someone who has never seen the old
     // version.
     lastSeenVersion: "",
+    // When an update check last reached the feed (ms since the epoch; 0 =
+    // never). Automatic checks wait a week from it. Written by main/updates.js.
+    lastCheckedAt: 0,
   },
   // Where the user last dragged the recording overlay: `{ x, y }` screen
   // coordinates of the base-height card's top-left corner. Empty until the

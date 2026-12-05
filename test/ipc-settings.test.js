@@ -172,6 +172,7 @@ function writeMainSide(settings) {
   const save = (patch) => settings.save({ ...settings.get(), ...patch(settings.get()) });
   save((cur) => ({ updates: { ...cur.updates, skippedVersion: "0.34.0" } }));
   save((cur) => ({ updates: { ...cur.updates, lastSeenVersion: "0.34.0" } }));
+  save((cur) => ({ updates: { ...cur.updates, lastCheckedAt: 1_700_000_000_000 } }));
   save((cur) => ({ updates: { ...cur.updates, remind: false } }));
   save((cur) => ({ output: { ...cur.output, mode: "clipboard" } }));
   save(() => ({ overlay: { x: 10, y: 20 } }));
@@ -196,6 +197,7 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     const disk = readFile();
     assert.strictEqual(disk.updates.skippedVersion, "0.34.0");
     assert.strictEqual(disk.updates.lastSeenVersion, "0.34.0");
+    assert.strictEqual(disk.updates.lastCheckedAt, 1_700_000_000_000);
     assert.strictEqual(disk.updates.remind, false);
     assert.strictEqual(disk.output.mode, "clipboard");
     assert.deepStrictEqual(disk.overlay, { x: 10, y: 20 });
