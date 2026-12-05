@@ -284,28 +284,41 @@ const displayLevels = new Array(24).fill(0);
 /** @type {number | null} */
 let meterRaf = null;
 
-// The waveform: the dictation's voice drawn as it lands. One bar is written
-// per WAVE_PUSH_MS of session time, newest flush at the area's right edge and
-// carried left, so the whole area shows the take's most recent history.
-// History survives stop/processing — the frozen waveform IS the take — and
-// resets when the next session starts.
+// The waveform ("Ripple · Pulses"): a fixed row of bars centred in the strip
+// that never moves sideways. The middle bars swell with the live loudness, and
+// every syllable onset sends one crest outward to both edges, fading as it
+// travels, like rings from a stone dropped in water. Silence settles the row
+// to round dots. Nothing is kept per take: on pause or stop the crests in
+// flight finish and the row comes to rest.
 //
-// Bar width, gap and height are whole DEVICE pixels (see waveGeometry): at
-// 125% or 150% display scaling a fractional bar is anti-aliased differently at
-// every position, so identical bars render visibly different widths. Integer
-// geometry is what keeps them identical at any scale factor. Only the glide
-// offset, shared by every bar, is sub-pixel (see drawMeter).
+// Bar width and gap are whole DEVICE pixels and every bar sits on a whole
+// pixel (see waveGeometry): at 125% or 150% display scaling a fractional bar
+// is anti-aliased differently at every position, so identical bars would
+// render visibly different widths. Heights are fractional but centred on the
+// strip's midline, so each bar's two caps anti-alias as mirror images and a
+// height change is smooth rather than a 1px step.
 const WAVE_BAR_PX = 3; // CSS px per bar (rounded to whole device px)
 const WAVE_GAP_PX = 2; // CSS px between bars (rounded to whole device px)
-const WAVE_PUSH_MS = 160; // ms of audio per bar (≈31px/s scroll speed)
-const WAVE_MAX_COLS = 600; // plenty to outrun any window width
 const WAVE_GAIN = 5; // level → loudness before the perceptual curve
 const WAVE_CURVE = 0.75; // < 1 lifts quiet speech so it reads without clipping loud speech
 const WAVE_HEADROOM_PX = 4; // CSS px kept clear above and below the tallest bar
-const WAVE_ENTER = 0.4; // share of a bar's span (≈64ms) the live bar takes to fade in
+const WAVE_GLOW_PX = 12; // CSS px: how far the centre glow reaches each way
+const WAVE_CREST_SPEED = 200; // CSS px per second a crest travels outward
+const WAVE_CREST_PX = 11; // CSS px: half-width of a crest
+const WAVE_CREST_GROW_MS = 80; // a new crest keeps taking the syllable's peak this long
+const WAVE_RISE_MS = 35; // bar height time constant going up
+const WAVE_FALL_MS = 120; // ... and coming down
+// Onset detection on the loudness: a syllable starts when the fast level
+// jumps clearly above a slow follower of it. Re-armed once the level falls
+// back near the follower, and never more often than WAVE_ONSET_GAP_MS.
+const WAVE_SLOW_MS = 250;
+const WAVE_ONSET_RISE = 0.12;
+const WAVE_ONSET_FLOOR = 0.15;
+const WAVE_ONSET_REARM = 0.04;
+const WAVE_ONSET_GAP_MS = 90;
 // The wave is drawn in the palette's --accent (tokens.css), read from the
 // stylesheet rather than duplicated so it can't drift and follows the
-// appearance. Re-read when the scheme flips; a frozen take repaints at once.
+// appearance. Re-read when the scheme flips; a resting row repaints at once.
 let waveColor = "";
 function readWaveColor() {
   waveColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
@@ -315,68 +328,130 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
   readWaveColor();
   drawMeter();
 });
-/** @type {number[]} */
-let waveHistory = []; // newest first: waveHistory[0] sits at the right edge
-let wavePushAt = 0; // rAF timestamp of the last written bar
-// Loudest eased level heard since the last write: each bar carries the peak of
-// its span, so a short syllable between two writes still shows.
-let wavePeak = 0;
-// Progress (0..1) toward the next write: how far the strip has scrolled. It
-// is kept across a pause and after stop, so neither makes the strip jump.
-let waveFrac = 0;
-// Whether this session has captured any audio yet, i.e. whether there is a
-// bar being written to draw.
+// Whether this session has captured any audio yet: the row of dots appears
+// with the first samples (The Filled Dot Contract) and stays through stop.
 let waveStarted = false;
-// Fade-in progress (0..1) of the bar being written. While the strip glides it
-// follows waveFrac; once the strip holds (pause, stop) it finishes on its own
-// clock, so a held take never keeps a half-faded bar.
-let waveEnter = 0;
+let waveGlow = 0; // eased loudness (0..1) driving the centre bars
+let waveSlow = 0; // slow follower of the loudness, for onset detection
+let waveArmed = true; // whether the next rise counts as an onset
+let waveOnsetAt = -Infinity; // rAF timestamp of the last onset
+/** @type {{ age: number; amp: number }[]} */
+let waveCrests = []; // in flight; age in ms since the onset
+/** @type {number[]} */
+let waveBars = []; // displayed height (0..1) per bar, index 0 at the left
 let waveFrameAt = 0; // rAF timestamp of the previous meter frame (0 = loop idle)
+// biome-ignore lint/correctness/noUnusedVariables: read by the overlay smoke test's frame-clock checks
+let waveFrames = 0; // frames drawn
 
-// With reduced motion the waveform updates in steps (state, not decoration):
-// no per-frame glide between writes. Read live, so flipping the OS setting
-// mid-take takes effect on the next frame, as the CSS media block does.
+// With reduced motion no crest travels: the bars still answer the loudness
+// (state, not decoration) as one broad swell across the row. Read live, so
+// flipping the OS setting mid-take takes effect on the next frame.
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+/** @param {number} level worklet RMS */
+function waveLoudness(level) {
+  return Math.min(1, Math.max(0, level) * WAVE_GAIN) ** WAVE_CURVE;
+}
+
+/**
+ * Advance the onset detector by one frame and return whether a syllable just
+ * started. Pure apart from the detector state above, so the smoke test can
+ * drive it with a synthetic level sequence.
+ * @param {number} loud loudness 0..1
+ * @param {number} now ms
+ * @param {number} dt ms since the previous frame
+ */
+function waveOnset(loud, now, dt) {
+  waveSlow += (loud - waveSlow) * (1 - Math.exp(-dt / WAVE_SLOW_MS));
+  if (!waveArmed && loud < waveSlow + WAVE_ONSET_REARM) waveArmed = true;
+  if (
+    waveArmed &&
+    loud > WAVE_ONSET_FLOOR &&
+    loud - waveSlow > WAVE_ONSET_RISE &&
+    now - waveOnsetAt >= WAVE_ONSET_GAP_MS
+  ) {
+    waveArmed = false;
+    waveOnsetAt = now;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Bar heights (0..1) the row is heading for: the centre glow, and each crest
+ * as a soft bump at its travelled distance, fading towards the edges.
+ * @param {number} count bars in the row (odd)
+ * @param {number} pitchCss bar pitch in CSS px
+ * @param {boolean} [reduced] reduced motion: one broad swell, no crests
+ */
+function waveTargets(count, pitchCss, reduced = REDUCED_MOTION.matches) {
+  const mid = (count - 1) / 2;
+  const out = new Array(count).fill(0);
+  if (reduced) {
+    for (let i = 0; i < count; i++) {
+      const d = mid ? Math.abs(i - mid) / mid : 0;
+      out[i] = waveGlow * (0.35 + 0.65 * Math.cos((d * Math.PI) / 2));
+    }
+    return out;
+  }
+  const reach = (mid + 2) * pitchCss; // CSS px to just past the edge
+  for (let i = 0; i < count; i++) {
+    const r = Math.abs(i - mid) * pitchCss;
+    let v = waveGlow * Math.exp(-((r / WAVE_GLOW_PX) ** 2));
+    for (const crest of waveCrests) {
+      const front = (crest.age / 1000) * WAVE_CREST_SPEED;
+      const fade = Math.max(0, 1 - front / reach) ** 0.6;
+      v = Math.max(v, crest.amp * fade * Math.exp(-(((r - front) / WAVE_CREST_PX) ** 2)));
+    }
+    out[i] = v;
+  }
+  return out;
+}
 
 /** @param {number} now */
 function meterFrame(now) {
   let moved = false;
-  const dt = waveFrameAt ? now - waveFrameAt : 0;
+  const dt = waveFrameAt ? Math.min(now - waveFrameAt, 50) : 0;
   waveFrameAt = now;
+  waveFrames++;
   for (let i = 0; i < levels.length; i++) {
     // Ease ~18% of the remaining distance per frame for a gentle ramp.
     const next = displayLevels[i] + (levels[i] - displayLevels[i]) * 0.18;
     if (Math.abs(next - displayLevels[i]) > 0.0005) moved = true;
     displayLevels[i] = next;
   }
-  // Write the waveform while audio is actually being captured, carrying the
-  // peak of the eased head level over each bar's span so the drawn trace
-  // matches what was heard. A paused take holds the waveform entirely.
-  if (recording?.startedAt && !recording.pausedAt) {
-    const head = displayLevels[displayLevels.length - 1];
-    waveStarted = true;
-    // (Re-)anchor the write clock where the strip stands, so resuming a
-    // paused take continues the glide instead of snapping it back.
-    if (wavePushAt === 0) wavePushAt = now - waveFrac * WAVE_PUSH_MS;
-    wavePeak = Math.max(wavePeak, head);
-    while (now - wavePushAt >= WAVE_PUSH_MS) {
-      waveHistory.unshift(wavePeak);
-      if (waveHistory.length > WAVE_MAX_COLS) waveHistory.pop();
-      wavePushAt += WAVE_PUSH_MS;
-      wavePeak = head;
-      waveEnter = 0;
-      moved = true;
-    }
-    waveFrac = REDUCED_MOTION.matches ? 0 : (now - wavePushAt) / WAVE_PUSH_MS;
-    waveEnter = Math.max(waveEnter, Math.min(1, waveFrac / WAVE_ENTER));
-  } else if (waveStarted && waveEnter < 1) {
-    waveEnter = Math.min(1, waveEnter + dt / (WAVE_ENTER * WAVE_PUSH_MS));
-    moved = true;
+  // The voice drives the row only while audio is actually being captured; a
+  // paused or stopped take lets the glow fall and the crests run out.
+  const live = Boolean(recording?.startedAt && !recording.pausedAt);
+  if (live) waveStarted = true;
+  const loud = live ? waveLoudness(displayLevels[displayLevels.length - 1]) : 0;
+  waveGlow += (loud - waveGlow) * (1 - Math.exp(-dt / (loud > waveGlow ? WAVE_RISE_MS : WAVE_FALL_MS)));
+  if (!live && waveGlow < 0.005) waveGlow = 0;
+  for (const crest of waveCrests) {
+    crest.age += dt;
+    if (crest.age <= WAVE_CREST_GROW_MS) crest.amp = Math.max(crest.amp, loud);
   }
+  if (live && waveOnset(loud, now, dt) && !REDUCED_MOTION.matches) waveCrests.push({ age: 0, amp: loud });
+  const { dpr, pitch } = waveGeometry();
+  const count = waveBarCount();
+  const pitchCss = pitch / dpr;
+  const reachMs = ((((count - 1) / 2 + 2) * pitchCss) / WAVE_CREST_SPEED) * 1000;
+  waveCrests = waveCrests.filter((crest) => crest.age < reachMs);
+  const targets = waveTargets(count, pitchCss);
+  if (waveBars.length !== count) waveBars = new Array(count).fill(0);
+  const rise = 1 - Math.exp(-dt / WAVE_RISE_MS);
+  const fall = 1 - Math.exp(-dt / WAVE_FALL_MS);
+  for (let i = 0; i < count; i++) {
+    const diff = targets[i] - waveBars[i];
+    waveBars[i] += diff * (diff > 0 ? rise : fall);
+    if (Math.abs(diff) > 0.005) moved = true;
+  }
+  if (waveCrests.length || waveGlow > 0) moved = true;
   drawMeter();
-  // Keep animating while a take is live; once levels settle after stop — or
-  // while a take is paused, when nothing on the wave moves — let it idle.
-  // Resume restarts the loop (togglePause).
+  // Keep animating while a take is open and not paused, including the moments
+  // before its first samples (the loop can start before startedAt is set);
+  // once the row has come to rest after stop, or while a take is paused, let
+  // it idle. Resume restarts the loop (togglePause).
   if ((recording && !recording.pausedAt) || moved) {
     meterRaf = requestAnimationFrame(meterFrame);
   } else {
@@ -538,82 +613,36 @@ function waveGeometry() {
   return { dpr, bar, pitch: bar + gap };
 }
 
-// A level (worklet RMS) as a bar height in whole device pixels. Bars taller
-// than they are wide share the canvas height's parity, so they are centred
-// exactly on the strip's midline and their two rounded caps are mirror
-// images. Silence bottoms out at a round dot exactly one bar wide and tall,
-// so quiet spans draw a dotted baseline; when its parity differs from the
-// canvas's, the dot sits half a device pixel above the midline (paintBar
-// floors its top) rather than stretching into a pill.
-/**
- * @param {number} level
- * @param {number} h canvas height in device px
- * @param {number} bar bar width in device px
- * @param {number} maxAmp tallest bar in device px
- */
-function waveBarHeight(level, h, bar, maxAmp) {
-  const loud = Math.min(1, Math.max(0, level) * WAVE_GAIN) ** WAVE_CURVE;
-  let amp = Math.max(bar, Math.round(loud * maxAmp));
-  if (amp > bar && (h - amp) % 2) amp += amp < maxAmp ? 1 : -1;
-  return amp;
+// How many bars fit the strip: odd, so one bar sits exactly in the middle.
+function waveBarCount() {
+  const { bar, pitch } = waveGeometry();
+  const count = Math.max(1, Math.floor((meter.width - bar) / pitch) + 1);
+  return count % 2 ? count : count - 1;
 }
 
-// The waveform: evenly spaced, fully rounded coral bars on the bare surface —
-// the voice drawn as it lands. The bar being written sits at the right edge,
-// rising with the live peak; written bars stand one pitch apart to its left.
-// Between writes the whole strip glides left by waveFrac of one pitch until
-// the live bar lands exactly where bar 0 is drawn once it is written, and a
-// new live bar fades in at the edge.
-//
-// The glide offset is the one coordinate NOT on a whole device pixel: the
-// strip moves about half a device pixel per frame at 100% scaling, so a
-// snapped offset stepped 1px every other frame and read as a stutter. Bar
-// width, pitch and heights stay whole, so every bar shares the same sub-pixel
-// phase in a frame and they all anti-alias identically (the uneven-bar bug at
-// 125%/150% came from fractional widths, not from a shared offset). A held
-// strip (paused, stopped) keeps the offset it had, so holding never nudges
-// it. The fade on the oldest bars at the left edge is a CSS mask on #meter.
+// The row: evenly spaced, fully rounded coral bars on the bare surface,
+// centred in the strip on whole device pixels. A bar's height is its
+// waveBars value on the full strip height (less headroom), never shorter than
+// its width, so a quiet bar is a round dot and silence draws a dotted line.
+// Both ends of the row fade into the surface over 24px via a CSS mask on
+// #meter.
 function drawMeter() {
   const w = meter.width;
   const h = meter.height;
   if (!w || !h) return;
   const { dpr, bar, pitch } = waveGeometry();
   meterCtx.clearRect(0, 0, w, h);
-  const headroom = Math.round(WAVE_HEADROOM_PX * dpr);
-  let maxAmp = Math.max(bar, h - 2 * headroom);
-  if ((h - maxAmp) % 2) maxAmp -= 1;
+  if (!waveStarted) return;
+  const count = waveBarCount();
+  const maxAmp = Math.max(bar, h - 2 * Math.round(WAVE_HEADROOM_PX * dpr));
+  const x0 = Math.floor((w - ((count - 1) * pitch + bar)) / 2);
   meterCtx.fillStyle = waveColor;
-  /**
-   * @param {number} x
-   * @param {number} level
-   */
-  const paintBar = (x, level) => {
-    const amp = waveBarHeight(level, h, bar, maxAmp);
-    // Floored so a dot whose parity differs from the canvas's still starts on
-    // a whole pixel; every other bar divides evenly.
-    meterCtx.roundRect(x, Math.floor((h - amp) / 2), bar, amp, bar / 2);
-  };
-  // Under reduced motion waveFrac stays 0: the live bar holds the edge and
-  // the written bars step one pitch per write, as intended.
-  const liveX = w - bar - waveFrac * pitch;
   meterCtx.beginPath();
-  for (let i = 0; i < waveHistory.length; i++) {
-    const x = liveX - (i + 1) * pitch;
-    if (x + bar <= 0) break;
-    paintBar(x, waveHistory[i]);
+  for (let i = 0; i < count; i++) {
+    const amp = Math.max(bar, (waveBars[i] ?? 0) * maxAmp);
+    meterCtx.roundRect(x0 + i * pitch, (h - amp) / 2, bar, amp, bar / 2);
   }
   meterCtx.fill();
-  if (waveStarted) {
-    // The live bar fades in over the first WAVE_ENTER of its span (ease-out)
-    // rather than popping in whole at the edge on every write (see
-    // waveEnter); reduced motion shows it whole.
-    const t = REDUCED_MOTION.matches ? 1 : waveEnter;
-    meterCtx.globalAlpha = 1 - (1 - t) * (1 - t);
-    meterCtx.beginPath();
-    paintBar(liveX, wavePeak);
-    meterCtx.fill();
-    meterCtx.globalAlpha = 1;
-  }
 }
 
 // Milliseconds of audio actually captured: wall time since the first samples,
@@ -1085,14 +1114,14 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   clearTranscript();
   levels.fill(0);
   displayLevels.fill(0);
-  // A new take starts a fresh waveform: the previous session's trace is
-  // cleared and the write clock re-anchors on the first frame of capture.
-  waveHistory = [];
-  wavePushAt = 0;
-  wavePeak = 0;
-  waveFrac = 0;
+  // A new take starts a fresh row: blank until the first samples arrive.
   waveStarted = false;
-  waveEnter = 0;
+  waveGlow = 0;
+  waveSlow = 0;
+  waveArmed = true;
+  waveOnsetAt = -Infinity;
+  waveCrests = [];
+  waveBars = [];
   drawMeter(); // repaint blank; the rAF loop starts once mic is live
   timerEl.textContent = "0:00";
   card.removeAttribute("data-cap-warning");
@@ -1530,9 +1559,9 @@ function teardown({ collectTail = false } = {}) {
   if (!recording) return null;
   const rec = recording;
   recording = null;
-  // A take stopped while its newest bar was still fading in finishes the fade
-  // (the loop idles again once it is whole).
-  if (waveStarted && waveEnter < 1) startMeter();
+  // The row comes to rest after stop: crests in flight finish and the glow
+  // falls (the loop idles again once nothing moves).
+  if (waveStarted) startMeter();
   clearTimeout(rec.clockProbeId ?? undefined);
   clearInterval(rec.timerId);
   if (rec.maxTimerId) clearTimeout(rec.maxTimerId);
@@ -1677,11 +1706,7 @@ function togglePause() {
       return;
     }
     recording.maxTimerId = setTimeout(() => stopRecording(), remainingMs);
-    // Re-anchor the waveform's write clock: the wave didn't move while paused,
-    // matching the capture — no gap is written for the gap. meterFrame picks
-    // the glide up where the strip stood.
-    wavePushAt = 0;
-    startMeter(); // the loop idled while paused
+    startMeter(); // the loop idled once the row came to rest
     setStatus("recording", listeningTitle(recording), recording.microphoneNotice || "");
     reportCapture(true);
   }

@@ -756,28 +756,29 @@ square, not a glyph.
   When reduced motion stops the pulse, the warming ring dims to 55% instead.
 
 ### Waveform (signature component)
-- A live canvas trace in Coral Voice: fully rounded 3px bars on a 2px gap,
-  one for every 160ms of audio, each carrying the peak level of its span on a
-  perceptual curve that lifts quiet speech. The bar being written fades in at
-  the right edge over its first ~64ms and rises with the live peak; between
-  writes the strip glides left, at sub-pixel steps every frame, until it lands
-  as the newest written bar. Silence bottoms out at
-  round dots, a dotted baseline. Bars stop 4px short of the strip's top and
-  bottom, and the oldest fade out over the last 24px on the left.
+- **Ripple · Pulses.** A fixed row of fully rounded 3px Coral Voice bars on a
+  2px gap, centred in the strip. The bars never move sideways. The middle bars
+  swell with the live loudness (a perceptual curve that lifts quiet speech),
+  and every syllable onset sends one crest out to both edges, fading as it
+  travels at 200px/s, like rings from a stone dropped in water. Fast speech
+  sends a train of crests; silence settles the row to round dots, a dotted
+  line. Bars stop 4px short of the strip's top and bottom, and both ends of
+  the row fade out over 24px.
+- An onset is the loudness jumping clearly above a slow follower of itself
+  (re-armed once it falls back, at most one every 90ms), so a held tone sends
+  one crest, not a stream. A new crest takes the syllable's peak over its
+  first 80ms.
+- Nothing is kept per take. On pause or stop the crests in flight finish, the
+  glow falls, and the row comes to rest as dots; outside capture those dots dim
+  to 0.25 opacity, and to 0.07 when the detail line needs the space.
 - **Named rule — The Whole Pixel Rule.** Bar width and gap are rounded to
-  whole device pixels at every display scale, bar heights share the
-  canvas height's parity so caps are mirror images (a silence dot stays round
-  and may sit half a device pixel above the midline), and the backing store is
-  sized from the device-pixel content box. A fractional bar anti-aliases
-  differently at each position, which is how identical bars came to look
-  uneven at 125% and 150% scaling on Windows. The glide offset is the one
-  exception: it is shared by every bar, so all bars keep the same sub-pixel
-  phase and still match each other in each frame. Snapping it made the strip
-  step a whole pixel every other frame, which read as a stutter. A held strip
-  (paused, after stop) keeps its offset rather than snapping, so holding never
-  nudges it, and a bar caught mid-fade finishes fading in.
-- After capture the trace dims to 0.25 opacity, and to 0.07 when the detail
-  line needs the space.
+  whole device pixels at every display scale, every bar sits on a whole
+  device pixel, and the backing store is sized from the device-pixel content
+  box. A fractional bar anti-aliases differently at each position, which is
+  how identical bars came to look uneven at 125% and 150% scaling on Windows.
+  Heights are the one fractional measure: each bar is centred on the
+  midline, so its two caps anti-alias as mirror images and a height change
+  reads as smooth rather than as 1px steps.
 
 ### Progress fills
 - Overlay tracks are 3px Track with a 2px radius. Dictation progress fills in
@@ -811,7 +812,8 @@ square, not a glyph.
   working, 1s while warming.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
   0.01ms and run infinite animations once. On the overlay, the pulses stop and
-  the waveform keeps updating without gliding.
+  the waveform sends no crests: the bars still answer the loudness, as one
+  broad swell across the row.
 
 ## Do's and Don'ts
 

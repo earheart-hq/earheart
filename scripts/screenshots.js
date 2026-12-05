@@ -28,21 +28,18 @@ const { installPermissionHandler } = require(path.join(ROOT, "main", "window-gua
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The overlay mid-dictation, as the README's hero shot shows it. setStatus/
-// waveHistory/drawMeter/timerEl are top-level bindings in overlay.js.
+// waveBars/drawMeter/timerEl are top-level bindings in overlay.js.
 const STAGE_RECORDING = `
-    // Stage a written waveform: speech-like phrases with short silences
-    // between them, newest at the right edge. 60 bars × 5px overruns the
-    // area, so it shows the filled-edge-to-edge state a take reaches after
-    // ~10s.
-    waveHistory = Array.from({ length: 60 }, (_, i) =>
-      i % 17 > 13
-        ? 0.002
-        : 0.01 + 0.15 * Math.abs(Math.sin(i * 0.55 + 1)) * (0.35 + ((i * 7919) % 13) / 20)
-    );
-    // The bar being written at the right edge, mid-word, fully faded in.
+    // Stage the row mid-word: the centre bars swelling with the voice and two
+    // crests from earlier syllables travelling out, the older one further
+    // along and fainter.
     waveStarted = true;
-    wavePeak = 0.06;
-    waveEnter = 1;
+    waveGlow = 0.75;
+    waveCrests = [{ age: 120, amp: 0.85 }, { age: 290, amp: 0.7 }];
+    {
+      const { dpr, pitch } = waveGeometry();
+      waveBars = waveTargets(waveBarCount(), pitch / dpr);
+    }
     drawMeter();
     timerEl.textContent = "0:07";
     setStatus("recording", "Listening…");
@@ -243,7 +240,7 @@ async function main() {
   await shootPalette("palette-dark");
   if (comparisonDir) await shootDialogs();
 
-  // Overlay: staged recording and done states. setStatus/waveHistory/
+  // Overlay: staged recording and done states. setStatus/waveBars/
   // drawMeter/timerEl are top-level bindings in overlay.js, reachable from
   // executeJavaScript.
   const overlay = windows.createOverlay();
@@ -267,9 +264,14 @@ async function main() {
   await sleep(400);
   await shot(overlay, "overlay-microphone-fallback");
 
-  // Paused mid-take: everything holds — held pause key showing the resume
-  // glyph, steady hollow status ring, frozen waveform.
+  // Paused mid-take: held pause key showing the resume glyph, steady hollow
+  // status ring, and the waveform come to rest as a row of dots (as it does
+  // in the app once capture stops; every later state keeps it).
   await overlay.webContents.executeJavaScript(`
+    waveGlow = 0;
+    waveCrests = [];
+    waveBars = [];
+    drawMeter();
     setStatus("paused", "Paused", "Press play to resume");
     "";
   `);
