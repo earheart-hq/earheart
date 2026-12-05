@@ -758,16 +758,16 @@ square, not a glyph.
 ### Waveform (signature component)
 - **Ripple · Pulses.** A fixed row of fully rounded 3px Coral Voice bars on a
   2px gap, centred in the strip. The bars never move sideways. The middle bars
-  swell with the live loudness (a perceptual curve that lifts quiet speech),
-  and every syllable onset sends one crest out to both edges, fading as it
-  travels at 200px/s, like rings from a stone dropped in water. Fast speech
-  sends a train of crests; silence settles the row to round dots, a dotted
-  line. Bars stop 4px short of the strip's top and bottom, and both ends of
-  the row fade out over 24px.
-- An onset is the loudness jumping clearly above a slow follower of itself
-  (re-armed once it falls back, at most one every 90ms), so a held tone sends
-  one crest, not a stream. A new crest takes the syllable's peak over its
-  first 80ms.
+  swell with the voice (an adaptive noise floor in dB follows the quietest
+  moments, so room tone settles the row to round dots while speech spans full
+  height), and every word or phrase burst sends a crest out to both edges,
+  fading as it travels at 100px/s, like rings from a stone dropped in water.
+  Silence settles the row to round dots, a dotted line. Bars stop 4px short of
+  the strip's top and bottom, and both ends of the row fade out over 24px.
+- A burst crest emits when the voice rises above the noise gate after a dip
+  (at most one every 156ms) or at a 240ms cadence during sustained speech, and
+  grows to the burst's peak over its first 120ms. The waveform always ripples
+  while capturing, regardless of `prefers-reduced-motion`.
 - Nothing is kept per take. On pause or stop the crests in flight finish, the
   glow falls, and the row comes to rest as dots; outside capture those dots dim
   to 0.25 opacity, and to 0.07 when the detail line needs the space.
@@ -811,9 +811,9 @@ square, not a glyph.
 - Dot pulses fade opacity from 1 to 0.45: 2s while recording, 1.2s while
   working, 1s while warming.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
-  0.01ms and run infinite animations once. On the overlay, the pulses stop and
-  the waveform sends no crests: the bars still answer the loudness, as one
-  broad swell across the row.
+  0.01ms and run infinite animations once. On the overlay, the dot pulses stop
+  and transitions collapse, while the waveform keeps rippling as live capture
+  feedback.
 
 ## Do's and Don'ts
 

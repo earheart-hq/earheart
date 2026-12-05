@@ -919,34 +919,54 @@ app.whenReady().then(async () => {
     // Ripple · Pulses, driven deterministically (synchronously, so the rAF
     // loop can't interleave; the detector and row state are put back after).
     const pulses = await win.webContents.executeJavaScript(`(() => {
-      const saved = { waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars };
+      const saved = {
+        waveGlow,
+        waveFloor,
+        waveHeardMs,
+        waveCeilDb,
+        waveBurstSinceMs,
+        waveBurstArmed,
+        waveBurstSlow,
+        waveCrests,
+        waveBars,
+      };
       const c = document.getElementById("meter");
       const ctx = c.getContext("2d");
       const { dpr, bar, pitch } = waveGeometry();
       const count = waveBarCount();
       const mid = (count - 1) / 2;
-      // Onsets: three syllables, then one held tone, then silence, at 60fps.
-      const onsets = (frames) => {
-        waveSlow = 0;
-        waveArmed = true;
-        waveOnsetAt = -Infinity;
+      // Adaptive noise floor: steady room tone settles to 0, speech above it
+      // lifts clearly, and returning to room tone settles back to 0.
+      waveFloor = 0;
+      waveHeardMs = 0;
+      waveCeilDb = WAVE_FULL_DB;
+      let roomVoice = 0;
+      for (let k = 0; k < 60; k++) roomVoice = waveVoice(0.02, 16);
+      let speechVoice = 0;
+      for (let k = 0; k < 12; k++) speechVoice = Math.max(speechVoice, waveVoice(0.08, 16));
+      let afterVoice = 0;
+      for (let k = 0; k < 10; k++) afterVoice = waveVoice(0.02, 16);
+      // Burst emission: three spaced words emit 3 crests, silence emits 0, and
+      // 1s of sustained speech emits at the ~240ms burst cadence (not every frame).
+      const bursts = (frames) => {
+        waveBurstSinceMs = WAVE_BURST_MS;
+        waveBurstArmed = true;
+        waveBurstSlow = 0;
         let n = 0;
-        frames.forEach((loud, k) => { if (waveOnset(loud, k * 16, 16)) n++; });
+        frames.forEach((voice) => { if (waveBurst(voice, 16) > 0) n++; });
         return n;
       };
-      const syllable = [...Array(9).fill(0.7), ...Array(5).fill(0)];
-      const syllables = onsets([...syllable, ...syllable, ...syllable]);
-      const tone = onsets(Array(60).fill(0.6));
-      const silence = onsets(Array(60).fill(0.02));
+      const word = [...Array(10).fill(0.75), ...Array(10).fill(0)];
+      const words = bursts([...word, ...word, ...word]);
+      const sustained = bursts(Array(60).fill(0.6));
+      const silence = bursts(Array(60).fill(0.02));
       // One crest at increasing ages: where is it, and are the bars fixed?
       waveGlow = 0;
       const ages = [];
       const runs = [];
-      for (let age = 0; age <= 240; age += 40) {
+      for (let age = 0; age <= 480; age += 80) {
         waveCrests = [{ age, amp: 0.9 }];
-        // Motion pinned on: CI runners may report reduced motion, which sends
-        // no crests (checked separately below).
-        waveBars = waveTargets(count, pitch / dpr, false);
+        waveBars = waveTargets(count, pitch / dpr);
         const right = waveBars.slice(mid);
         const left = waveBars.slice(0, mid + 1).reverse();
         ages.push({
@@ -965,35 +985,35 @@ app.whenReady().then(async () => {
         }
         runs.push(centres);
       }
-      // Reduced motion: no crest travels, the row swells as a whole.
-      waveGlow = 0.8;
-      waveCrests = [{ age: 120, amp: 0.9 }];
-      const still = waveTargets(count, pitch / dpr, true);
-      const stillPeak = still.indexOf(Math.max(...still));
-      const reduced = {
-        peakAtCentre: stillPeak === mid,
-        falling: still.slice(mid).every((v, k, a) => k === 0 || v <= a[k - 1] + 1e-9),
-        edge: still[0] > 0,
-      };
-      ({ waveGlow, waveSlow, waveArmed, waveOnsetAt, waveCrests, waveBars } = saved);
+      ({
+        waveGlow,
+        waveFloor,
+        waveHeardMs,
+        waveCeilDb,
+        waveBurstSinceMs,
+        waveBurstArmed,
+        waveBurstSlow,
+        waveCrests,
+        waveBars,
+      } = saved);
       drawMeter();
-      return { syllables, tone, silence, ages, runs, count, bar, pitch, reduced };
+      return { roomVoice, speechVoice, afterVoice, words, sustained, silence, ages, runs, count, bar, pitch };
     })()`);
     check(
-      "the waveform starts one crest per syllable onset, none for a held tone's sustain or silence",
-      pulses.syllables === 3 && pulses.tone === 1 && pulses.silence === 0,
-      `syllables=${pulses.syllables} tone=${pulses.tone} silence=${pulses.silence}`
+      "the adaptive noise floor ignores steady room tone and lifts on speech",
+      pulses.roomVoice === 0 && pulses.speechVoice > 0.5 && pulses.afterVoice === 0,
+      `room=${pulses.roomVoice} speech=${pulses.speechVoice} after=${pulses.afterVoice}`
+    );
+    check(
+      "the waveform emits crests on word bursts and sustained cadence, none on silence",
+      pulses.words === 3 && pulses.sustained >= 3 && pulses.sustained <= 5 && pulses.silence === 0,
+      `words=${pulses.words} sustained=${pulses.sustained} silence=${pulses.silence}`
     );
     const travel = pulses.ages.map((a) => a.at);
     check(
       "a crest travels outward from the centre, the same on both sides",
       travel.every((at, k) => k === 0 || at > travel[k - 1]) && pulses.ages.every((a) => a.mirrored),
       JSON.stringify(pulses.ages)
-    );
-    check(
-      "under reduced motion the row swells as a whole, with no travelling crest",
-      pulses.reduced.peakAtCentre && pulses.reduced.falling && pulses.reduced.edge,
-      JSON.stringify(pulses.reduced)
     );
     // The bars never move: every frame finds the same bar centres, one pitch
     // apart, whatever the crest is doing.
