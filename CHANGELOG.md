@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.62.0 — 2026-12-05
+
+- Stream Deck plugin, Ripple · Pulses waveform tuning, and dependency updates (#442)
+
 ## v0.61.0 — 2026-12-05
 
 - Check for updates once a week (#439)
