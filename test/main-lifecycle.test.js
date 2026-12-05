@@ -272,6 +272,11 @@ async function loadMain({
       onOverlayRendererGone: () => {},
     },
     "./usage": { init: () => {} },
+    "./status-file": {
+      init: () => events.push("statusFile.init"),
+      set: (phase) => events.push(`statusFile.set:${phase}`),
+      dispose: () => events.push("statusFile.dispose"),
+    },
     "./tray": {
       init: () => events.push("tray.init"),
       refresh: () => {},
@@ -758,7 +763,22 @@ test("quitting destroys the overlay, then releases hotkeys, engines, updates and
     "engines.stop",
     "updates.dispose",
     "ducking.close",
+    "statusFile.dispose",
   ]);
+});
+
+test("the Stream Deck status file starts with the current phase and follows every change", async () => {
+  const { events, changeState } = await loadMain({ pipelineState: "processing" });
+  const at = events.indexOf("statusFile.init");
+  assert.ok(at >= 0, "statusFile.init should happen");
+  assert.equal(events[at + 1], "statusFile.set:processing");
+  events.length = 0;
+  changeState("recording");
+  changeState("idle");
+  assert.deepStrictEqual(
+    events.filter((e) => e.startsWith("statusFile.")),
+    ["statusFile.set:recording", "statusFile.set:idle"]
+  );
 });
 
 test("the pipeline's capture signal drives ducking, and saving settings refreshes it", async () => {

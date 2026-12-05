@@ -1,0 +1,194 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "dev.cleanunicorn.earheart",
+  "Name": "Earheart",
+  "Author": "Earheart contributors",
+  "Version": "1.0.0.0",
+  "Description": "Control Earheart voice dictation from Stream Deck: record, pause, discard, retry and more, with live keys for recording, loaded models and how much you've dictated.",
+  "URL": "https://github.com/earheart-hq/earheart",
+  "SupportURL": "https://github.com/earheart-hq/earheart/blob/main/docs/stream-deck.md",
+  "Icon": "imgs/plugin",
+  "Category": "Earheart",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "PropertyInspectorPath": "ui/inspector.html",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "dev.cleanunicorn.earheart.toggle",
+      "Name": "Record",
+      "Tooltip": "Start dictation, or stop it and paste. The key shows whether Earheart is recording or working.",
+      "Icon": "imgs/actions/record",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/idle",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.tap",
+      "Name": "Record (hotkey)",
+      "Tooltip": "Press like the record hotkey, so double-tap activation applies when it is on.",
+      "Icon": "imgs/actions/record",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/idle",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.pause",
+      "Name": "Pause",
+      "Tooltip": "Pause or resume the dictation in progress.",
+      "Icon": "imgs/actions/pause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/pause",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.discard",
+      "Name": "Discard",
+      "Tooltip": "Throw away the dictation in progress.",
+      "Icon": "imgs/actions/discard",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/discard",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.retry",
+      "Name": "Retry",
+      "Tooltip": "Transcribe the last failed recording again.",
+      "Icon": "imgs/actions/retry",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/retry",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.command",
+      "Name": "Voice command",
+      "Tooltip": "Speak an instruction that rewrites the selected text.",
+      "Icon": "imgs/actions/command",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/command",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.correct-last",
+      "Name": "Correct last",
+      "Tooltip": "Open the last dictation to fix a spelling.",
+      "Icon": "imgs/actions/correct",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/correct",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.palette",
+      "Name": "Commands",
+      "Tooltip": "Open Commands: search settings, actions and History.",
+      "Icon": "imgs/actions/palette",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/palette",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.models",
+      "Name": "Models",
+      "Tooltip": "Whether the speech and cleanup models are loaded, and a countdown to when they unload. Press to open the stats in Earheart.",
+      "Icon": "imgs/actions/models",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/keys/models",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.usage",
+      "Name": "Usage",
+      "Tooltip": "How much you've dictated: today, all time, your streak and time saved. Tap for the next view; hold to open the stats in Earheart.",
+      "Icon": "imgs/actions/usage",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/keys/usage",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ]
+}

@@ -34,6 +34,7 @@ const ducking = require("./ducking");
 const micProbe = require("./mic-probe");
 const logger = require("./util/logger");
 const deliver = require("./output/deliver");
+const statusFile = require("./status-file");
 const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
 const {
@@ -310,6 +311,9 @@ function main() {
       pipeline.init({ isDownloading: ipc.isDownloading });
       commands.init({ pipeline });
       usage.init();
+      // The phase, for the Stream Deck plugin (main/status-file.js).
+      statusFile.init();
+      statusFile.set(/** @type {import("./status-file").Phase} */ (pipeline.getState()));
       // The discard hotkey is held only while there is a dictation to discard
       // (recording or processing); idle, the combination is the user's again.
       pipeline.onStateChange(
@@ -318,6 +322,7 @@ function main() {
           syncEnterToStop();
           // A pending first tap or settle check belongs to the state it saw.
           doubleTap.reset();
+          statusFile.set(/** @type {import("./status-file").Phase} */ (state));
         }
       );
       // Lower other apps' playback while the microphone is capturing (opt-in);
@@ -645,6 +650,7 @@ function main() {
     engines.stop();
     updates.dispose();
     ducking.close();
+    statusFile.dispose();
   });
 }
 

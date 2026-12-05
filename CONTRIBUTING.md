@@ -327,6 +327,7 @@ main/                    Electron main process
   tray.js                tray icon + menu
   windows.js             overlay, settings, wizard, correction, Commands and command-card windows (one factory)
   window-guard.js        navigation lock + permission policy for app windows
+  status-file.js         userData/status.json for the Stream Deck plugin: phase, models, usage counts (docs/stream-deck.md)
   wake.js                macOS sleep/unlock: re-join the hidden overlay to all Spaces (#353)
   updates.js             in-app updater: check, download to userData/updates, verify, re-verify, install
   services/update-feed.js     latest*.yml parsing + install-kind detection
@@ -397,6 +398,7 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   confirm-dialog.js, hotkey-names.js, platform-context.js   small shared UI helpers
   ducking-status.js      "Lower other audio" status line (settings + wizard)
 stt-server/              Python: FastAPI + onnx-asr Parakeet server (optional)
+streamdeck/              Stream Deck plugin: CLI flags on keys, phase from status.json (docs/stream-deck.md)
 ```
 
 The pipeline routes each stage to the in-process engine or the HTTP client

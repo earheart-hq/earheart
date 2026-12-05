@@ -35,7 +35,7 @@ const STAGE_RECORDING = `
     // along and fainter.
     waveStarted = true;
     waveGlow = 0.75;
-    waveCrests = [{ age: 120, amp: 0.85 }, { age: 290, amp: 0.7 }];
+    waveCrests = [{ age: 280, amp: 0.88 }, { age: 620, amp: 0.72 }];
     {
       const { dpr, pitch } = waveGeometry();
       waveBars = waveTargets(waveBarCount(), pitch / dpr);

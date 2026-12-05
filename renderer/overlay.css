@@ -633,9 +633,8 @@ button:focus-visible {
   [data-status="starting"] #status-dot {
     opacity: 0.55;
   }
-  /* The waveform still answers the loudness (state, not decoration) but
-     overlay.js sends no crests; collapse everything else to effectively
-     instant. */
+  /* The waveform keeps rippling as live capture feedback; collapse CSS
+     transitions to effectively instant. */
   #meter,
   #progress-fill,
   #update-bar-fill,

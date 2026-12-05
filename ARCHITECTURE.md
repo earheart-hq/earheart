@@ -67,6 +67,8 @@ renderer/             window pages: Settings and the wizard as ES modules
                       (settings/, forms/), the rest classic scripts, some
                       shared with main (aliases.js, snippets.js, vocab-packs.js, i18n.js)
 stt-server/           optional Python STT server
+streamdeck/           the Stream Deck plugin (plain Node, no dependencies):
+                      runs the CLI flags, reads status.json
 scripts/              smoke checks, evaluations, release and asset tooling
 test/                 node:test unit and contract tests
 ```
@@ -137,6 +139,7 @@ goes to the platform's logs directory (`main/util/logger.js`).
 | `models/` | `main/engines/model-manager.js` | Downloaded models, checksum-verified. |
 | `updates/` | `main/updates.js` | Staged update downloads (`0700`). |
 | `stt-rtf.json` | `main/dictation/transcribe.js` | Measured decode speed, for progress estimates. |
+| `status.json` | `main/status-file.js` | For the Stream Deck plugin ([docs/stream-deck.md](docs/stream-deck.md)): the dictation phase, the pid and version, which models are in memory and when they unload, and the usage counts. No audio, text or model names. Removed on quit. |
 
 `settings.get()` returns a copy, and only `settings.save()` changes anything.
 Form saves from Settings and the wizard go through `commitSettings` in
