@@ -323,8 +323,12 @@ test("the committed images are what the generator draws now", () => {
         .filter((f) => fs.statSync(path.join(d, f)).isFile())
         .sort();
     assert.deepEqual(list(dir), list(path.join(PLUGIN_DIR, "imgs")));
+    // A Windows checkout gives the text files CRLF line endings; the
+    // generator writes LF. The PNGs are compared byte for byte.
+    const read = (/** @type {string} */ file) =>
+      /\.(svg|txt)$/.test(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : fs.readFileSync(file);
     for (const f of list(dir)) {
-      assert.ok(fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(PLUGIN_DIR, "imgs", f))), f);
+      assert.deepEqual(read(path.join(dir, f)), read(path.join(PLUGIN_DIR, "imgs", f)), f);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
