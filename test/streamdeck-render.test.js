@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const R = require(path.join(__dirname, "..", "streamdeck", "dev.cleanunicorn.earheart.sdPlugin", "bin", "render"));
-const { OUTER, PALETTES } = require(
+const { OUTER, COLORS, mark } = require(
   path.join(__dirname, "..", "streamdeck", "dev.cleanunicorn.earheart.sdPlugin", "bin", "mark")
 );
 const { NOT_RUNNING } = require(
@@ -86,16 +86,16 @@ test("Models: in use, ready, kept loaded, unloaded, cloud and off", () => {
   // Dictating: the Earheart heart in the recording red, inside a full ring.
   const inUse = R.renderModels(run({ phase: "processing", models: models() }), NOW);
   assert.deepEqual(texts(inUse), ["Speech", "Clean"]);
-  assert.match(inUse, new RegExp(`stop-color="${PALETTES.red[0]}"`));
+  assert.match(inUse, new RegExp(`fill="${COLORS.red}"`));
   // Loaded and waiting: the heart lit teal.
   const ready = R.renderModels(run({ models: models() }), NOW);
   assert.deepEqual(texts(ready), ["Speech", "Clean"]);
-  assert.match(ready, new RegExp(`stop-color="${PALETTES.teal[0]}"`));
+  assert.match(ready, new RegExp(`fill="${COLORS.teal}"`));
   assert.equal(texts(R.renderModels(run({ models: models({ idleUnloadMinutes: 0 }) }), NOW))[0], "∞");
   // Unloaded: the heart dimmed, both lamps empty, no ring.
   const asleep = R.renderModels(run({ models: models({ stt: U, cleanup: U, unloadAt: NOW + 1 }) }), NOW);
   assert.deepEqual(texts(asleep), ["Speech", "Clean"]);
-  assert.match(asleep, new RegExp(`stop-color="${PALETTES.dim[0]}"`));
+  assert.match(asleep, new RegExp(`fill="${COLORS.dim}"`));
   assert.doesNotMatch(asleep, /url\(#(warm|cool)\)" stroke-width/);
   const cloud = R.renderModels(
     run({ models: models({ stt: { engine: "remote", loaded: false }, cleanup: { engine: "off", loaded: false } }) }),
@@ -110,16 +110,11 @@ test("every live picture carries the Earheart mark", () => {
   for (const svg of everyPicture()) assert.ok(svg.includes(OUTER), svg.slice(0, 200));
 });
 
-test("the mark traces the app icon's heart curve (scripts/gen-icons.js)", () => {
-  // Each outline point, mapped back to heart space, lies on
-  // (x² + y² − 1)³ − x²y³ = 0.
-  const points = [...OUTER.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  assert.ok(points.length >= 120);
-  for (const [bx, by] of points) {
-    const x = (bx / 50 - 1) / 0.62;
-    const y = (1 - by / 50 + 0.06) / 0.62;
-    assert.ok(Math.abs((x * x + y * y - 1) ** 3 - x * x * y ** 3) < 0.02, `${bx},${by}`);
-  }
+test("the flat mark has three waveform cutouts and works on transparent backgrounds", () => {
+  const svg = mark({ x: 0, y: 0, size: 16 });
+  assert.match(svg, /fill-rule="evenodd"/);
+  assert.equal(svg.split(OUTER)[1].split('"/>')[0].match(/M/g).length, 3);
+  assert.doesNotMatch(svg, /gradient|opacity|mask/i);
 });
 
 test("Usage: each view says what it counts", () => {
