@@ -65,6 +65,10 @@ function render(size, { color = COLORS.coral, bg, dot = false } = {}) {
   const ink = rgb(color);
   const tile = bg && rgb(bg);
   const badge = rgb(RECORDING_DOT);
+  // The heart spans y=20..90 in the mark box. Centre those visible bounds
+  // on the app tile and leave a little room around the lobes.
+  const scale = tile ? 0.9 : 1;
+  const centerY = tile ? 55 : 50;
   const grid = 4;
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
@@ -76,11 +80,13 @@ function render(size, { color = COLORS.coral, bg, dot = false } = {}) {
         for (let sx = 0; sx < grid; sx++) {
           const x = ((px + (sx + 0.5) / grid) * 100) / size;
           const y = ((py + (sy + 0.5) / grid) * 100) / size;
+          const markX = (x - 50) / scale + 50;
+          const markY = (y - 50) / scale + centerY;
           let sample;
           const badgeDistance = dot ? (x - 79) ** 2 + (y - 79) ** 2 : Infinity;
           if (badgeDistance <= 15 ** 2) sample = badge;
           else if (badgeDistance <= 21 ** 2) continue;
-          else if (inHeart(x, y) && !inWave(x, y)) sample = ink;
+          else if (inHeart(markX, markY) && !inWave(markX, markY)) sample = ink;
           else if (tile) {
             // Rounded tile, with an 18-unit corner radius.
             const dx = Math.max(Math.abs(x - 50) - 32, 0);
