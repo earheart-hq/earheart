@@ -7,7 +7,7 @@
 // filters, masks, clip paths, <style> or emoji. Colours follow DESIGN.md: the
 // app's coral voice colour, the Models section's teal, the chart orange.
 
-const { mark, PALETTES } = require("./mark");
+const { mark, COLORS } = require("./mark");
 
 const SIZE = 144;
 const FONT = "Segoe UI, -apple-system, Helvetica Neue, Helvetica, Arial, sans-serif";
@@ -47,9 +47,8 @@ function text(x, y, value, { size = 12, color = C.text, weight = 600, anchor = "
 
 /**
  * @param {string} body
- * @param {string} [defs] more gradients (a mark's)
  */
-function frame(body, defs = "") {
+function frame(body) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">` +
     "<defs>" +
@@ -58,7 +57,7 @@ function frame(body, defs = "") {
     `<linearGradient id="cool" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.tealSoft}"/><stop offset="1" stop-color="${C.teal}"/></linearGradient>` +
     `<linearGradient id="level" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.teal}"/><stop offset="1" stop-color="${C.tealSoft}"/></linearGradient>` +
     `<linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.amber}"/></linearGradient>` +
-    `${defs}</defs>` +
+    "</defs>" +
     `<rect width="${SIZE}" height="${SIZE}" fill="url(#bg)"/>` +
     `${body}</svg>`
   );
@@ -185,17 +184,17 @@ function renderModels(status, now) {
   const track = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.track}" stroke-width="${w}"/>`;
   // The Earheart mark: filling the ring when the picture is about the
   // models' state, small at the top of the ring when the ring holds text.
-  /** @param {readonly string[]} palette @param {number} [tint] */
-  const inRing = (palette, tint) => mark({ x: cx - 30, y: cy - 31, size: 60, palette, id: "mk", tint });
-  const badge = mark({ x: cx - 12, y: cy - 34, size: 24, id: "mk" });
+  /** @param {string} color */
+  const inRing = (color) => mark({ x: cx - 30, y: cy - 31, size: 60, color });
+  const badge = mark({ x: cx - 12, y: cy - 34, size: 24 });
   /**
    * @param {string} body
-   * @param {{ defs: string, svg: string }} m the mark
+   * @param {string} m the mark
    */
-  const withMark = (body, m) => frame(body + m.svg, m.defs);
+  const withMark = (body, m) => frame(body + m);
 
   // Running, but too old to say what's loaded.
-  if (status.silent) return withMark(track + UPDATE, inRing(PALETTES.dim, 0.1));
+  if (status.silent) return withMark(track + UPDATE, inRing(COLORS.dim));
   if (!status.running)
     return withMark(track + text(cx, cy + 16, "Off", { size: 24, color: C.faint }) + modelBars(null), badge);
   const m = status.models;
@@ -217,17 +216,17 @@ function renderModels(status, now) {
     // Loaded and staying. Dictating: the heart in the recording red. Never
     // unloading: ∞. Otherwise loaded and waiting: the heart lit teal.
     const ring = arc(cx, cy, r, 1, "url(#cool)", w);
-    if (status.phase !== "idle") return withMark(track + ring + modelBars(m), inRing(PALETTES.red));
+    if (status.phase !== "idle") return withMark(track + ring + modelBars(m), inRing(COLORS.red));
     if (m.idleUnloadMinutes === 0) {
       return withMark(
         track + ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }) + modelBars(m),
         badge
       );
     }
-    return withMark(track + ring + modelBars(m), inRing(PALETTES.teal));
+    return withMark(track + ring + modelBars(m), inRing(COLORS.teal));
   }
   // Unloaded: the heart, asleep; the models load again on the next dictation.
-  if (anyLocal) return withMark(track + modelBars(m), inRing(PALETTES.dim, 0.1));
+  if (anyLocal) return withMark(track + modelBars(m), inRing(COLORS.dim));
   return withMark(track + text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }) + modelBars(m), badge);
 }
 
@@ -281,23 +280,21 @@ function renderUsage(status, view) {
   const title = titles[which];
   const titleWidth = title.length * 15 * 0.66 + (title.length - 1) * 1.2;
   const markBox = 28;
-  const markWidth = markBox * 0.62;
+  const markWidth = markBox * 0.8;
   const start = 72 - (markWidth + 5 + titleWidth) / 2;
-  const badge = mark({ x: start - markBox * 0.19, y: 2, size: markBox, id: "mk" });
+  const badge = mark({ x: start - markBox * 0.1, y: 2, size: markBox });
   const head =
-    badge.svg +
+    badge +
     text(start + markWidth + 5, 24, title, { size: 15, color: C.dim, weight: 700, spacing: 1.2, anchor: "start" }) +
     pager(index);
-  /** @param {string} body */
-  const frameU = (body) => frame(body, badge.defs);
   if (status.silent) {
-    const heart = mark({ x: 42, y: 36, size: 60, palette: PALETTES.dim, id: "mk2", tint: 0.1 });
-    return frame(head + heart.svg + UPDATE, badge.defs + heart.defs);
+    const heart = mark({ x: 42, y: 36, size: 60, color: COLORS.dim });
+    return frame(head + heart + UPDATE);
   }
-  if (!status.running) return frameU(head + text(72, 90, "Off", { size: 28, color: C.faint }));
+  if (!status.running) return frame(head + text(72, 90, "Off", { size: 28, color: C.faint }));
   const u = status.usage;
   if (!u) {
-    return frameU(
+    return frame(
       head +
         text(72, 86, "Stats off", { size: 21, color: C.dim }) +
         text(72, 112, "in Settings", { size: 15, color: C.faint })
@@ -321,7 +318,7 @@ function renderUsage(status, view) {
   if (which === "today") {
     const caption = u.today.speechMs > 0 ? `words · ${duration(u.today.speechMs)}` : "words";
     // The week's bars sit where the foot line goes on the other views.
-    return frameU(
+    return frame(
       head +
         text(72, 78, compact(u.today.words), { size: fit(compact(u.today.words), 44, 132), weight: 700 }) +
         text(72, 99, caption, { size: 15, color: C.dim }) +
@@ -329,7 +326,7 @@ function renderUsage(status, view) {
     );
   }
   if (which === "total") {
-    return frameU(
+    return frame(
       head +
         big(compact(u.totals.words), `words · ${duration(u.totals.speechMs)}`) +
         foot(`${compact(u.totals.takes)} takes`)
@@ -338,7 +335,7 @@ function renderUsage(status, view) {
   if (which === "streak") {
     const n = u.streak.current;
     if (n === 0) {
-      return frameU(
+      return frame(
         head +
           `<g transform="translate(54 44) scale(1.5)"><path d="${FLAME}" fill="none" stroke="${C.faint}" stroke-width="1.6" stroke-linejoin="round"/></g>` +
           text(72, 102, "Start today", { size: 17, color: C.dim }) +
@@ -346,7 +343,7 @@ function renderUsage(status, view) {
       );
     }
     const best = n >= u.streak.longest;
-    return frameU(
+    return frame(
       head +
         `<g transform="translate(14 46) scale(1.75)"><path d="${FLAME}" fill="url(#flame)"/></g>` +
         text(94, 88, String(n), { size: fit(String(n), 46, 74), weight: 700 }) +
@@ -356,10 +353,8 @@ function renderUsage(status, view) {
   }
   // saved
   if (u.timeSavedMs === null)
-    return frameU(head + text(72, 92, "—", { size: 34, color: C.dim }) + foot("dictate first", C.faint));
-  return frameU(
-    head + big(duration(u.timeSavedMs), "vs typing", C.coralSoft) + foot(u.avgWpm ? `${u.avgWpm} wpm` : "")
-  );
+    return frame(head + text(72, 92, "—", { size: 34, color: C.dim }) + foot("dictate first", C.faint));
+  return frame(head + big(duration(u.timeSavedMs), "vs typing", C.coralSoft) + foot(u.avgWpm ? `${u.avgWpm} wpm` : ""));
 }
 
 module.exports = { renderModels, renderUsage, USAGE_VIEWS, compact, duration, countdown, SIZE };
