@@ -3,6 +3,8 @@
 declare module "sherpa-onnx-node" {
   interface OfflineStream {
     acceptWaveform(input: { sampleRate: number; samples: Float32Array }): void;
+    /** A per-stream decoding option, e.g. "language" for Cohere Transcribe. */
+    setOption(key: string, value: string): void;
   }
   class OfflineRecognizer {
     /** The recognizer config (featConfig, modelConfig, …), passed through as built. */

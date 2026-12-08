@@ -728,6 +728,13 @@ Anything that implements the OpenAI API shapes works out of the box:
 | Speech-to-text | `{base URL}/audio/transcriptions` | `earheart-stt` (local Parakeet), [speaches](https://github.com/speaches-ai/speaches), Groq (`https://api.groq.com/openai/v1`), OpenAI (`https://api.openai.com/v1`) |
 | Cleanup | `{base URL}/chat/completions` | Ollama, llama.cpp server, LM Studio, vLLM, OpenRouter, OpenAI, … |
 
+For example, [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+(450M parameters, 14 languages, Apache 2.0) has no sherpa-onnx export yet, so it
+can't run built in. You can still use it from a GPU machine: serve
+[`CohereLabs/cohere-transcribe-2.0-nano-vllm`](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano-vllm)
+with vLLM, choose **OpenAI-compatible** as the speech-to-text engine, and set the base URL
+to the vLLM server's `/v1` and the model to the served model name.
+
 The reverse is also true: `earheart-stt` is a standalone OpenAI-compatible
 transcription server, usable from any other dictation app that supports custom
 endpoints (e.g. OpenWhispr) or from scripts via the OpenAI SDK. See
@@ -740,8 +747,13 @@ straight from a Hugging Face repo:
 
 - **Speech-to-text** (Settings → Models → Speech-to-text): a sherpa-onnx transducer
   bundle (encoder, decoder, joiner + `tokens.txt`, e.g. the Parakeet TDT
-  exports) or a sherpa-onnx Whisper export (encoder, decoder + `tokens.txt`,
-  e.g. `csukuangfj/sherpa-onnx-whisper-turbo`). Other families, such as NeMo
+  exports), a sherpa-onnx Whisper export (encoder, decoder + `tokens.txt`,
+  e.g. `csukuangfj/sherpa-onnx-whisper-turbo`), or a sherpa-onnx Cohere
+  Transcribe export (encoder, decoder + `tokens.txt`, e.g.
+  `csukuangfj2/sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01`, ≈ 2.9 GB).
+  Cohere Transcribe doesn't detect the language: set **Language** under
+  Speech-to-text to one of `ar de el en es fr it ja ko nl pl pt vi zh`, or a
+  take is refused with a message saying so. Other families, such as NeMo
   Canary, are refused.
 - **Cleanup** (Settings → Models → Cleanup): a GGUF chat model, e.g.
   `unsloth/gemma-3-1b-it-GGUF`. Smaller models clean up faster.

@@ -18,6 +18,7 @@
 // reproducible, and we surface gated/private/404 errors clearly.
 
 const { userError } = require("../error-text");
+const { COHERE_MODEL_TYPE } = require("../engines/cohere");
 
 const HF_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
@@ -586,15 +587,17 @@ function buildCleanupModel(repoFull, variant) {
 
 /* ---------------- STT: sherpa-onnx model bundles ---------------- */
 
-// The in-process STT engine runs two sherpa-onnx offline model families:
+// The in-process STT engine runs three sherpa-onnx offline model families:
 //   - transducer  encoder/decoder/joiner .onnx + tokens.txt — the shape of the
 //                 csukuangfj/sherpa-onnx-* bundles the built-in Parakeet
 //                 models come from
 //   - whisper     encoder/decoder .onnx + tokens.txt, no joiner — the
 //                 csukuangfj/sherpa-onnx-whisper-* exports
-// A joiner marks a transducer. A missing joiner does NOT mark Whisper: other
+//   - cohere      encoder/decoder .onnx + tokens.txt, no joiner — the
+//                 sherpa-onnx-cohere-transcribe-* exports (main/engines/cohere.js)
+// A joiner marks a transducer. A missing joiner does NOT mark Whisper or Cohere: other
 // encoder-decoder families (NeMo Canary, FireRedASR …) ship the same files, so
-// Whisper needs its own positive marker (see assertSttFamily) and everything else is
+// Whisper and Cohere need their own positive markers (see assertSttFamily) and everything else is
 // rejected rather than guessed. Each variant's `sherpa` map carries the
 // family's explicit modelType, which is what the engine routes on.
 //
@@ -722,6 +725,9 @@ function tokensFor(candidates, encoder) {
 /** @param {string} word */
 const markerRe = (word) => new RegExp(`(^|[^a-z0-9])${word}([^a-z0-9]|$)`, "i");
 const WHISPER_RE = markerRe("whisper");
+// Only sherpa's own Cohere exports carry a tokens.txt; the onnx-community and
+// other conversions keep tokenizer.json and are refused for that below.
+const COHERE_RE = markerRe("cohere");
 
 // Encoder-decoder families sherpa-onnx ships that Earheart has no config for,
 // by the marker their exports carry. The label is what the user is told.
@@ -762,11 +768,11 @@ function samplePaths(files, limit = 3) {
 // Check the repo holds a speech model family Earheart can run, and say what's
 // wrong when it doesn't. `byDepth` is the repo's files, shallowest first.
 // Returns the role .onnx files, the tokens.txt candidates and the family
-// ("transducer" | "whisper"); throws a readable error for anything else.
+// ("transducer" | "whisper" | "cohere"); throws a readable error for anything else.
 /**
  * @param {string} repoFull
  * @param {TreeFile[]} byDepth
- * @returns {{ onnx: TreeFile[], tokensFiles: TreeFile[], family: "transducer" | "whisper" }}
+ * @returns {{ onnx: TreeFile[], tokensFiles: TreeFile[], family: "transducer" | "whisper" | "cohere" }}
  */
 function assertSttFamily(repoFull, byDepth) {
   const allOnnx = byDepth.filter((f) => ONNX_RE.test(f.name));
@@ -810,7 +816,13 @@ function assertSttFamily(repoFull, byDepth) {
     const prefix = bundlePrefix(f.name);
     return WHISPER_PREFIX_RE.test(prefix) && tokensFiles.some((t) => tokensPrefix(t.name) === prefix);
   });
-  const family = hasJoiner ? "transducer" : WHISPER_RE.test(markerText) || whisperPrefixed ? "whisper" : null;
+  const family = hasJoiner
+    ? "transducer"
+    : WHISPER_RE.test(markerText) || whisperPrefixed
+      ? "whisper"
+      : COHERE_RE.test(markerText)
+        ? "cohere"
+        : null;
   if (!family) throw refused("error.hfUnknownFamily", { files: samplePaths(onnx) });
   return { onnx, tokensFiles, family };
 }
@@ -871,7 +883,7 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
       sherpa: {
         encoder: encoder.name,
         decoder: decoder.name,
-        // Omitted for Whisper. The engine routes on modelType, and rejects a
+        // Omitted for Whisper and Cohere. The engine routes on modelType, and rejects a
         // map whose joiner and modelType disagree.
         ...(joiner ? { joiner: joiner.name } : {}),
         tokens: tokens.name,
@@ -913,7 +925,13 @@ async function listSttVariants({ owner, repo, ref }, fetchImpl, options = {}) {
   // bundles (the Parakeet family this feature targets) say so in their repo
   // names.
   const modelType =
-    family === "whisper" ? "whisper" : /nemo|parakeet/i.test(`${owner}/${repo}`) ? "nemo_transducer" : "transducer";
+    family === "whisper"
+      ? "whisper"
+      : family === "cohere"
+        ? COHERE_MODEL_TYPE
+        : /nemo|parakeet/i.test(`${owner}/${repo}`)
+          ? "nemo_transducer"
+          : "transducer";
 
   const variants = assembleVariants({
     byDepth,

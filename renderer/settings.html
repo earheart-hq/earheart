@@ -520,16 +520,10 @@
                 </div>
                 <p id="stt-key-storage" class="hint" aria-live="polite"></p>
               </div>
-              <div class="field grid-2" data-keywords="speech model language">
-                <div>
-                  <label for="stt-model" data-i18n="settings.model2">Model</label>
-                  <input id="stt-model" placeholder="parakeet" list="stt-model-list" data-i18n-attr="placeholder:settings.sttModelPlaceholder" />
-                  <datalist id="stt-model-list"></datalist>
-                </div>
-                <div>
-                  <label for="stt-language"><span data-i18n="settings.sttLanguage">Language</span> <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
-                  <input id="stt-language" placeholder="auto" data-i18n-attr="placeholder:settings.sttLanguagePlaceholder" />
-                </div>
+              <div class="field" data-keywords="speech model">
+                <label for="stt-model" data-i18n="settings.model2">Model</label>
+                <input id="stt-model" placeholder="parakeet" list="stt-model-list" data-i18n-attr="placeholder:settings.sttModelPlaceholder" />
+                <datalist id="stt-model-list"></datalist>
               </div>
               <div class="field actions" data-keywords="test connection fetch models">
                 <div class="row">
@@ -541,6 +535,13 @@
                   <span id="stt-test-result" class="status" aria-live="polite"></span>
                 </div>
               </div>
+            </div>
+            <!-- Shared by both engines: remote services take it as a hint; built-in
+                 Cohere Transcribe models need it (main/engines/cohere.js). -->
+            <div class="field" data-keywords="speech language">
+              <label for="stt-language"><span data-i18n="settings.sttLanguage">Language</span> <span class="muted" data-i18n="settings.optionalEgEn">(optional, e.g. en)</span></label>
+              <input id="stt-language" placeholder="auto" data-i18n-attr="placeholder:settings.sttLanguagePlaceholder" />
+              <p class="hint" data-i18n="settings.sttLanguageHint">Parakeet and Whisper detect the language themselves. Cohere Transcribe models need it set: ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi or zh.</p>
             </div>
           </div>
         </section>

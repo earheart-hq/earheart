@@ -28,6 +28,7 @@ const KEYS = new Set([
   "error.modelInUse",
   "error.modelFamilyUnsupported",
   "error.sttModelNotDownloaded",
+  "error.sttLanguageRequired",
   "error.cleanupModelNotDownloaded",
   "error.finishDictationFirst",
   "error.transcriptGone",

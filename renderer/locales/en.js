@@ -254,8 +254,10 @@
     "error.modelInUse": "This model is in use right now. Try again once the current dictation or test finishes.",
     "error.modelUnavailable": "This model isn't available. Download it, or choose another model in Settings → Models.",
     "error.modelFamilyUnsupported":
-      '"{label}" is a {family} model, which Earheart can\'t run. Remove it in Settings → Models and add a Parakeet or Whisper model instead.',
+      '"{label}" is a {family} model, which Earheart can\'t run. Remove it in Settings → Models and add a Parakeet, Whisper or Cohere Transcribe model instead.',
     "error.sttModelNotDownloaded": 'STT model "{model}" is not downloaded yet',
+    "error.sttLanguageRequired":
+      '"{label}" needs to know which language you speak. Set Language in Settings → Speech-to-text to one of: {languages}.',
     "error.cleanupModelNotDownloaded": 'Cleanup model "{model}" is not downloaded yet',
     "error.modelBusy": "This model is already being changed",
     "error.savedKeyElsewhere":
@@ -310,13 +312,13 @@
         "Found {count} .onnx files ({files}), but no encoder or decoder — Earheart can only run sherpa-onnx transducer bundles (encoder, decoder, joiner) and Whisper exports (encoder, decoder), plus tokens.txt",
     },
     "error.hfUnsupportedFamily":
-      "This looks like a {family} model, which Earheart can't run yet. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+      "This looks like a {family} model, which Earheart can't run yet. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper and Cohere Transcribe exports (encoder, decoder + tokens.txt).",
     "error.hfNoTokensTransducer":
       "Found the encoder, decoder and joiner .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
     "error.hfNoTokensWhisper":
       "Found the encoder and decoder .onnx files, but no tokens.txt — sherpa-onnx needs the bundle's symbol table. Hugging Face / optimum ONNX exports keep the vocabulary in tokenizer.json instead; look for a sherpa-onnx conversion of the same model (csukuangfj/sherpa-onnx-…)",
     "error.hfUnknownFamily":
-      "Couldn't tell which kind of speech model this is (found {files}). Encoder and decoder files alone don't identify a model family, and Earheart won't guess one. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper exports (encoder, decoder + tokens.txt).",
+      "Couldn't tell which kind of speech model this is (found {files}). Encoder and decoder files alone don't identify a model family, and Earheart won't guess one. Earheart supports sherpa-onnx transducer bundles (encoder, decoder, joiner + tokens.txt), such as Parakeet, and sherpa-onnx Whisper and Cohere Transcribe exports (encoder, decoder + tokens.txt).",
     "error.hfNoPrecisionTransducer":
       "Could not assemble a complete model from this repository — encoder, decoder and joiner never share a precision ({files})",
     "error.hfNoPrecisionWhisper":
@@ -528,6 +530,8 @@
     "settings.optionalForLocalServers": "(optional for local servers)",
     "settings.model2": "Model",
     "settings.optionalEgEn": "(optional, e.g. en)",
+    "settings.sttLanguageHint":
+      "Parakeet and Whisper detect the language themselves. Cohere Transcribe models need it set: ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi or zh.",
     "settings.sttFetchModels": "Fetch models",
     "settings.sttTest": "Test connection",
     "settings.cleanUpTranscriptsAutomatically": "Clean up transcripts automatically",
@@ -792,7 +796,8 @@
     "settings.sttExternalBadge": "Sends audio to the endpoint below",
     "settings.cleanupBuiltinBadge": "Runs on this device — your words never leave it",
     "settings.cleanupExternalBadge": "Sends the transcript to the endpoint below",
-    "settings.sttHfHint": "A Hugging Face URL or owner/model of a sherpa-onnx transducer or Whisper export, such as",
+    "settings.sttHfHint":
+      "A Hugging Face URL or owner/model of a sherpa-onnx transducer, Whisper or Cohere Transcribe export, such as",
     "settings.sttHfHintEnd": ". Downloads are verified when Hugging Face publishes a checksum.",
     "settings.hfModel": "Hugging Face model",
     "settings.appCalls": "The app calls",

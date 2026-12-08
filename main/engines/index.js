@@ -16,6 +16,7 @@ const { transformTurn, transformMaxTokens, TRANSFORM_TEMPERATURE, transformError
 const { cancelledError } = require("../util/cancelled");
 const { unsupportedSttFamily } = require("../services/hf-models");
 const { userError } = require("../error-text");
+const { COHERE_LANGUAGES, cohereLanguage, isCohere } = require("./cohere");
 
 /** @import { ModelDef } from "./registry" */
 /** @typedef {ReturnType<typeof hostModule.createHost>} EngineHost */
@@ -260,6 +261,15 @@ async function ensureStt(modelId) {
  */
 async function transcribe(wav, cfg, signal, { onDecodeMs } = {}) {
   if (signal?.aborted) throw cancelledError("aborted");
+  // Cohere Transcribe can't detect the language (see ./cohere.js): say so
+  // before spending a multi-GB model load on a take it would return empty.
+  const model = resolve("stt", builtinModel(cfg));
+  if (isCohere(model.sherpa) && !cohereLanguage(cfg.language)) {
+    throw userError("STT_LANGUAGE_REQUIRED", "error.sttLanguageRequired", {
+      label: model.label || model.id,
+      languages: COHERE_LANGUAGES.join(", "),
+    });
+  }
   await ensureStt(builtinModel(cfg));
   const bytes = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   // Copy out an exact-length ArrayBuffer for the worker. Electron's

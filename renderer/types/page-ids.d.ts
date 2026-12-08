@@ -121,11 +121,11 @@ interface SettingsPageIds {
   "stt-key-storage": "p";
   "stt-model": "input";
   "stt-model-list": "datalist";
-  "stt-language": "input";
   "stt-fetch-models": "button";
   "stt-fetch-result": "span";
   "stt-test": "button";
   "stt-test-result": "span";
+  "stt-language": "input";
   "group-cleanup": "section";
   "cleanup-group-title": "h3";
   "cleanup-enabled": "input";

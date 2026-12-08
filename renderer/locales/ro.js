@@ -239,8 +239,10 @@
       "Acest model este folosit chiar acum. Încearcă din nou după ce se termină dictarea sau testul curent.",
     "error.modelUnavailable": "Acest model nu este disponibil. Descarcă-l sau alege alt model în Setări → Modele.",
     "error.modelFamilyUnsupported":
-      "„{label}” este un model {family}, pe care Earheart nu îl poate rula. Elimină-l în Setări → Modele și adaugă în schimb un model Parakeet sau Whisper.",
+      "„{label}” este un model {family}, pe care Earheart nu îl poate rula. Elimină-l în Setări → Modele și adaugă în schimb un model Parakeet, Whisper sau Cohere Transcribe.",
     "error.sttModelNotDownloaded": "Modelul de transcriere „{model}” nu este descărcat încă",
+    "error.sttLanguageRequired":
+      "„{label}” trebuie să știe în ce limbă vorbești. Setează Limba în Setări → Voce în text la una dintre: {languages}.",
     "error.cleanupModelNotDownloaded": "Modelul de curățare „{model}” nu este descărcat încă",
     "error.modelBusy": "Acest model este deja în curs de modificare",
     "error.savedKeyElsewhere":
@@ -300,13 +302,13 @@
         "S-au găsit {count} de fișiere .onnx ({files}), dar niciun encoder sau decoder — Earheart poate rula doar pachete transducer sherpa-onnx (encoder, decoder, joiner) și exporturi Whisper (encoder, decoder), plus tokens.txt",
     },
     "error.hfUnsupportedFamily":
-      "Pare un model {family}, pe care Earheart nu îl poate rula încă. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper sherpa-onnx (encoder, decoder + tokens.txt).",
+      "Pare un model {family}, pe care Earheart nu îl poate rula încă. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper și Cohere Transcribe sherpa-onnx (encoder, decoder + tokens.txt).",
     "error.hfNoTokensTransducer":
       "S-au găsit fișierele .onnx encoder, decoder și joiner, dar nu și tokens.txt — sherpa-onnx are nevoie de tabelul de simboluri al pachetului. Exporturile ONNX Hugging Face / optimum țin vocabularul în tokenizer.json; caută o conversie sherpa-onnx a aceluiași model (csukuangfj/sherpa-onnx-…)",
     "error.hfNoTokensWhisper":
       "S-au găsit fișierele .onnx encoder și decoder, dar nu și tokens.txt — sherpa-onnx are nevoie de tabelul de simboluri al pachetului. Exporturile ONNX Hugging Face / optimum țin vocabularul în tokenizer.json; caută o conversie sherpa-onnx a aceluiași model (csukuangfj/sherpa-onnx-…)",
     "error.hfUnknownFamily":
-      "Nu s-a putut stabili ce fel de model de transcriere este acesta (s-au găsit {files}). Fișierele encoder și decoder singure nu identifică o familie de modele, iar Earheart nu ghicește. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper sherpa-onnx (encoder, decoder + tokens.txt).",
+      "Nu s-a putut stabili ce fel de model de transcriere este acesta (s-au găsit {files}). Fișierele encoder și decoder singure nu identifică o familie de modele, iar Earheart nu ghicește. Earheart acceptă pachete transducer sherpa-onnx (encoder, decoder, joiner + tokens.txt), precum Parakeet, și exporturi Whisper și Cohere Transcribe sherpa-onnx (encoder, decoder + tokens.txt).",
     "error.hfNoPrecisionTransducer":
       "Nu s-a putut asambla un model complet din acest depozit — encoderul, decoderul și joinerul nu au nicio precizie comună ({files})",
     "error.hfNoPrecisionWhisper":
@@ -467,6 +469,8 @@
     "settings.optionalForLocalServers": "(opțional pentru servere locale)",
     "settings.model2": "Model",
     "settings.optionalEgEn": "(opțional, ex. en)",
+    "settings.sttLanguageHint":
+      "Parakeet și Whisper detectează singure limba. Modelele Cohere Transcribe au nevoie de ea: ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi sau zh.",
     "settings.sttFetchModels": "Obține modelele",
     "settings.sttTest": "Testează conexiunea",
     "settings.cleanUpTranscriptsAutomatically": "Curăță transcrierile automat",
@@ -793,7 +797,7 @@
     "settings.cleanupBuiltinBadge": "Rulează pe acest dispozitiv — cuvintele tale nu pleacă de aici",
     "settings.cleanupExternalBadge": "Trimite transcrierea la adresa de mai jos",
     "settings.sttHfHint":
-      "Un URL Hugging Face sau proprietar/model al unui transducer sherpa-onnx ori al unui export Whisper, de exemplu",
+      "Un URL Hugging Face sau proprietar/model al unui transducer sherpa-onnx ori al unui export Whisper sau Cohere Transcribe, de exemplu",
     "settings.sttHfHintEnd": ". Descărcările sunt verificate când Hugging Face publică o sumă de control.",
     "settings.hfModel": "Model Hugging Face",
     "settings.appCalls": "Aplicația apelează",

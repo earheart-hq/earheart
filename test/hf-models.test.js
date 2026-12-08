@@ -750,6 +750,70 @@ test("listSttVariants keeps Whisper external-data weights with the fp32 variant"
   );
 });
 
+/* ---------------- STT: sherpa-onnx Cohere Transcribe exports ---------------- */
+
+test("listSttVariants finds a sherpa Cohere Transcribe export by its name", async () => {
+  // csukuangfj2/sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01: an
+  // encoder whose weights live in a .data sidecar, a decoder, tokens.txt.
+  const fetchImpl = stubFetch([
+    [
+      "/tree/",
+      {
+        body: [
+          { type: "file", path: "decoder.int8.onnx", size: 153_250_705 },
+          { type: "file", path: "encoder.int8.onnx", size: 3_090_822 },
+          { type: "file", path: "encoder.int8.onnx.data", size: 2_731_503_072 },
+          { type: "file", path: "test_wavs/en.wav", size: 184_608 },
+          { type: "file", path: "tokens.txt", size: 207_437 },
+        ],
+      },
+    ],
+    ["/api/models/", { body: { sha: "156a470cf08eefe706a0004f3c52d9ee567ca7a0" } }],
+  ]);
+
+  const out = await listSttVariants(
+    { owner: "csukuangfj2", repo: "sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01" },
+    fetchImpl
+  );
+  assert.deepStrictEqual(
+    out.variants.map((v) => v.label),
+    ["int8"]
+  );
+  const [int8] = out.variants;
+  assert.deepStrictEqual(
+    int8.files.map((f) => f.name),
+    ["encoder.int8.onnx", "decoder.int8.onnx", "encoder.int8.onnx.data", "tokens.txt"]
+  );
+  assert.deepStrictEqual(int8.sherpa, {
+    encoder: "encoder.int8.onnx",
+    decoder: "decoder.int8.onnx",
+    tokens: "tokens.txt",
+    modelType: "cohere_transcribe",
+  });
+});
+
+test("listSttVariants refuses a Cohere ONNX conversion without tokens.txt", async () => {
+  // The onnx-community and other non-sherpa conversions keep the vocabulary in
+  // tokenizer.json; the Cohere marker alone doesn't make them loadable.
+  const fetchImpl = stubFetch([
+    [
+      "/tree/",
+      {
+        body: [
+          { type: "file", path: "onnx/encoder_model.onnx", size: 1 },
+          { type: "file", path: "onnx/decoder_model_merged.onnx", size: 1 },
+          { type: "file", path: "tokenizer.json", size: 1 },
+        ],
+      },
+    ],
+    ["/api/models/", { body: { sha: "cccccccccccccccccccccccccccccccccccccccc" } }],
+  ]);
+  await assert.rejects(
+    listSttVariants({ owner: "onnx-community", repo: "cohere-transcribe-03-2026-ONNX" }, fetchImpl),
+    /no tokens\.txt/
+  );
+});
+
 test("listSttVariants points optimum ONNX exports at a sherpa conversion", async () => {
   // distil-whisper/distil-large-v3 is a real STT model in the right family, but
   // the Hugging Face export keeps its vocabulary in tokenizer.json, so the
@@ -839,7 +903,7 @@ test("listSttVariants rejects an encoder-decoder bundle that matches no known fa
   ]) {
     await assert.rejects(listSttVariants({ owner: "u", repo }, seq2seqTree(names)), (err) => {
       assert.match(err.message, /Couldn't tell which kind of speech model/, repo);
-      assert.match(err.message, /Whisper export/, repo);
+      assert.match(err.message, /Whisper and Cohere Transcribe exports/, repo);
       assertReadable(err.message);
       return true;
     });

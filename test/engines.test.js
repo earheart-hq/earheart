@@ -2570,6 +2570,100 @@ test("engine worker: load-stt routes on the declared family and never guesses Wh
   }
 });
 
+test("engine worker: a Cohere Transcribe map loads the cohereTranscribe config and needs a language", async () => {
+  const built = [];
+  const options = [];
+  const worker = loadWorkerWith({
+    OfflineRecognizer: class {
+      constructor(config) {
+        built.push(config);
+      }
+      createStream() {
+        return {
+          acceptWaveform() {},
+          setOption: (key, value) => options.push([key, value]),
+        };
+      }
+      decode() {}
+      getResult() {
+        return { text: " Hallo. " };
+      }
+    },
+  });
+  const { encodeWav } = require("../main/util/wav");
+  const wav = encodeWav(new Int16Array(1600));
+  const sherpa = { encoder: "e.onnx", decoder: "d.onnx", tokens: "t.txt", modelType: "cohere_transcribe" };
+  try {
+    assert.strictEqual((await worker.send({ id: 1, type: "load-stt", dir: "/m", sherpa, modelId: "c" })).ok, true);
+    const { modelConfig, featConfig } = built[0];
+    assert.deepStrictEqual(modelConfig.cohereTranscribe, {
+      encoder: path.join("/m", "e.onnx"),
+      decoder: path.join("/m", "d.onnx"),
+      usePunct: 1,
+      useItn: 1,
+    });
+    assert.strictEqual(modelConfig.whisper, undefined);
+    assert.strictEqual(modelConfig.transducer, undefined);
+    assert.strictEqual("modelType" in modelConfig, false);
+    assert.strictEqual(featConfig.featureDim, 128);
+
+    // The language setting reaches the stream as its base code.
+    const ok = await worker.send({ id: 2, type: "transcribe", wav, modelId: "c", language: "de-AT" });
+    assert.strictEqual(ok.result.text, "Hallo.");
+    assert.deepStrictEqual(options, [["language", "de"]]);
+
+    // Without one Cohere would decode nothing: refused instead.
+    for (const [id, language] of [
+      [3, ""],
+      [4, "ro"],
+      [5, undefined],
+    ]) {
+      const reply = await worker.send({ id, type: "transcribe", wav, modelId: "c", language });
+      assert.strictEqual(reply.ok, false);
+      assert.strictEqual(reply.code, "STT_LANGUAGE_REQUIRED");
+    }
+    assert.strictEqual(options.length, 1);
+
+    // A joiner contradicts the Cohere declaration.
+    const bad = await worker.send({
+      id: 6,
+      type: "load-stt",
+      dir: "/m",
+      sherpa: { ...sherpa, joiner: "j.onnx" },
+      modelId: "bad",
+    });
+    assert.match(bad.error, /Unsupported speech model configuration/);
+  } finally {
+    worker.restore();
+  }
+});
+
+test("engine worker: transducer models ignore the language and set no stream option", async () => {
+  const options = [];
+  const worker = loadWorkerWith({
+    OfflineRecognizer: class {
+      createStream() {
+        return { acceptWaveform() {}, setOption: (k, v) => options.push([k, v]) };
+      }
+      decode() {}
+      getResult() {
+        return { text: "words" };
+      }
+    },
+  });
+  const { encodeWav } = require("../main/util/wav");
+  const wav = encodeWav(new Int16Array(1600));
+  const sherpa = { encoder: "e", decoder: "d", joiner: "j", tokens: "t" };
+  try {
+    await worker.send({ id: 1, type: "load-stt", dir: "/m", sherpa, modelId: "p" });
+    const reply = await worker.send({ id: 2, type: "transcribe", wav, modelId: "p", language: "" });
+    assert.strictEqual(reply.result.text, "words");
+    assert.deepStrictEqual(options, []);
+  } finally {
+    worker.restore();
+  }
+});
+
 test("engine worker: a transcribe meant for another model is refused, not decoded on the resident one", async () => {
   // Two overlapping loads (a Settings test during a dictation) can leave the
   // worker holding B when A's transcribe arrives; the id on the request lets
@@ -2628,6 +2722,54 @@ test("engines.transcribe names its model and reloads it once when another load g
     { type: "load-stt", modelId: id },
     { type: "transcribe", modelId: id },
   ]);
+});
+
+test("engines.transcribe refuses a Cohere model without a language before loading it", async () => {
+  const requests = [];
+  const facade = loadFacadeWith({
+    host: fakeHost(async (type, args) => {
+      requests.push({ type, language: args.language });
+      return type === "load-stt" ? { ready: true } : { text: "Hallo." };
+    }),
+    manager: installedManager(),
+  });
+  const cohere = {
+    kind: "stt",
+    id: "custom-cohere",
+    label: "Cohere Transcribe",
+    custom: true,
+    files: [
+      { name: "encoder.int8.onnx", url: "https://example.invalid/e" },
+      { name: "decoder.int8.onnx", url: "https://example.invalid/d" },
+      { name: "tokens.txt", url: "https://example.invalid/t" },
+    ],
+    sherpa: {
+      encoder: "encoder.int8.onnx",
+      decoder: "decoder.int8.onnx",
+      tokens: "tokens.txt",
+      modelType: "cohere_transcribe",
+    },
+  };
+  try {
+    registry.setCustomModels([cohere]);
+    const cfg = { builtin: { model: cohere.id }, language: "" };
+    await assert.rejects(facade.transcribe(Buffer.from("wav"), cfg), (err) => {
+      assert.strictEqual(err.code, "STT_LANGUAGE_REQUIRED");
+      assert.strictEqual(err.i18n.key, "error.sttLanguageRequired");
+      assert.match(err.message, /Cohere Transcribe/);
+      assert.match(err.message, /\bde\b.*\ben\b/);
+      return true;
+    });
+    assert.deepStrictEqual(requests, [], "no multi-GB load for a take that can't decode");
+
+    assert.strictEqual(await facade.transcribe(Buffer.from("wav"), { ...cfg, language: "de" }), "Hallo.");
+    assert.deepStrictEqual(requests, [
+      { type: "load-stt", language: undefined },
+      { type: "transcribe", language: "de" },
+    ]);
+  } finally {
+    registry.setCustomModels([]);
+  }
 });
 
 test("engines cleanup snapshots each selected model and cancellation reaches a cold worker", async () => {

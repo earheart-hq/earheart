@@ -21,6 +21,7 @@
 
 const path = require("node:path");
 const { wavToFloat32, SAMPLE_RATE } = require("../util/wav");
+const { COHERE_MODEL_TYPE, cohereLanguage } = require("./cohere");
 const {
   CLEAN_CONTEXT_MIN,
   cleanContextNeed,
@@ -88,14 +89,18 @@ if (typeof process.on === "function") {
   process.on("unhandledRejection", (err) => reportFatal("unhandledRejection", err));
 }
 
-// Parakeet's mel-feature dimension, fixed by the model.
+// Parakeet's mel-feature dimension, fixed by the model. Cohere Transcribe
+// uses 128 (sherpa's Cohere recognizer also forces it).
 const FEATURE_DIM = 80;
+const COHERE_FEATURE_DIM = 128;
 /** @type {SherpaRecognizer | null} */
 let recognizer = null; // sherpa-onnx OfflineRecognizer
 /** @type {string | null} */
 let sttModelId = null;
 /** @type {SttRuntime | null} */
 let sttRuntime = null; // { numThreads, provider } the recognizer was built with
+/** @type {string | null} */
+let sttKind = null; // the resident model's family: "transducer" | "whisper" | "cohere"
 
 /** @type {Llama | null} */
 let llama = null; // node-llama-cpp instance
@@ -197,7 +202,7 @@ const TRANSDUCER_TYPES = new Set(["transducer", "nemo_transducer"]);
 
 // The sherpa model family a `sherpa` map declares: a joiner makes a
 // transducer (entries saved before modelType existed are NeMo ones), Whisper
-// has to say so in modelType. A missing joiner alone is not a family — other
+// and Cohere Transcribe have to say so in modelType. A missing joiner alone is not a family — other
 // encoder-decoder models (NeMo Canary …) look the same and would load into
 // the Whisper config wrongly — so it, a contradiction, or an unknown type is
 // refused before the current recognizer is dropped.
@@ -208,9 +213,10 @@ function sttFamily(sherpa) {
     return { family: "transducer", modelType: type || "nemo_transducer" };
   }
   if (!sherpa.joiner && type === "whisper") return { family: "whisper", modelType: type };
+  if (!sherpa.joiner && type === COHERE_MODEL_TYPE) return { family: "cohere", modelType: type };
   throw new Error(
     `Unsupported speech model configuration (${type ? `type "${type}"` : "no model type"}, ` +
-      `${sherpa.joiner ? "with" : "without"} a joiner) — Earheart runs transducer and Whisper models`
+      `${sherpa.joiner ? "with" : "without"} a joiner) — Earheart runs transducer, Whisper and Cohere Transcribe models`
   );
 }
 
@@ -231,10 +237,19 @@ async function loadStt({ dir, sherpa, modelId }) {
   const encoder = path.join(dir, sherpa.encoder);
   const decoder = path.join(dir, sherpa.decoder);
   // sherpa reads whichever sub-config is set, so pass exactly one.
+  // Cohere: punctuation and inverse text normalization on, asking for
+  // written form ("25%", "$1,200") the way Parakeet writes it. (The 03-2026
+  // export already writes numbers that way with ITN off; the flag is set so
+  // the request doesn't depend on it.) The language is set per stream in
+  // transcribe(). sherpa picks the Cohere recognizer by its encoder, so no
+  // modelType is passed for it.
+  /** @type {Record<string, object>} */
   const family =
     kind === "transducer"
       ? { transducer: { encoder, decoder, joiner: path.join(dir, /** @type {string} */ (sherpa.joiner)) } }
-      : { whisper: { encoder, decoder } };
+      : kind === "cohere"
+        ? { cohereTranscribe: { encoder, decoder, usePunct: 1, useItn: 1 } }
+        : { whisper: { encoder, decoder } };
   const runtime = {
     // Cap 8, not 4: decode is memory-bound and stops scaling there (~20%
     // faster than 4 threads on an 8+-core desktop; more threads regress).
@@ -242,16 +257,17 @@ async function loadStt({ dir, sherpa, modelId }) {
     provider: "cpu",
   };
   recognizer = new sherpaOnnx.OfflineRecognizer({
-    featConfig: { sampleRate: SAMPLE_RATE, featureDim: FEATURE_DIM },
+    featConfig: { sampleRate: SAMPLE_RATE, featureDim: kind === "cohere" ? COHERE_FEATURE_DIM : FEATURE_DIM },
     modelConfig: {
       ...family,
       tokens: path.join(dir, sherpa.tokens),
       ...runtime,
-      modelType,
+      ...(kind === "cohere" ? {} : { modelType }),
       debug: false,
     },
   });
   sttModelId = modelId;
+  sttKind = kind;
   port.postMessage({ loadedModel: modelId });
   sttRuntime = runtime;
   // Reported back so a caller can record the thread count the recognizer
@@ -260,8 +276,11 @@ async function loadStt({ dir, sherpa, modelId }) {
   return { ready: true, ...runtime };
 }
 
-// Builtin recognition ignores the per-request HTTP language option. Language
-// behavior comes from the selected model configuration.
+// Transducer and Whisper models ignore the per-request language option and
+// detect the language themselves. Cohere Transcribe can't: it needs the
+// language for its decoder prompt and decodes nothing without one, so a
+// request without a language it knows is refused (the engines facade refuses
+// it first, with words for the user; this is the backstop).
 //
 // `modelId` names the model the caller loaded for this request. Another
 // caller's load-stt can land in between (a Settings test during a dictation),
@@ -269,14 +288,21 @@ async function loadStt({ dir, sherpa, modelId }) {
 // STT_MODEL_MISMATCH rather than decoded on the wrong one. A request without
 // one (scripts) takes whatever is resident.
 /** @param {{ wav: Buffer | ArrayBuffer, modelId?: string, language?: string }} args */
-async function transcribe({ wav, modelId }) {
+async function transcribe({ wav, modelId, language }) {
   if (!recognizer) throw new Error("STT model not loaded");
   if (modelId && modelId !== sttModelId) {
     throw Object.assign(new Error("Another speech model was loaded in the meantime"), { code: "STT_MODEL_MISMATCH" });
   }
   const buf = Buffer.isBuffer(wav) ? wav : Buffer.from(wav);
   const { samples, sampleRate } = wavToFloat32(buf);
+  const cohereLang = sttKind === "cohere" ? cohereLanguage(language) : null;
+  if (sttKind === "cohere" && !cohereLang) {
+    throw Object.assign(new Error(`Cohere Transcribe needs a supported language, got "${language || ""}"`), {
+      code: "STT_LANGUAGE_REQUIRED",
+    });
+  }
   const stream = recognizer.createStream();
+  if (cohereLang) stream.setOption("language", cohereLang);
   stream.acceptWaveform({ sampleRate, samples });
   // Time the decode here, where nothing else can leak in: measured from the
   // pipeline it would include model loads and queueing behind an in-flight
@@ -753,6 +779,7 @@ async function disposeStt() {
   recognizer = null;
   sttModelId = null;
   sttRuntime = null;
+  sttKind = null;
 }
 
 /* ---------------- dispatch ---------------- */
