@@ -760,6 +760,7 @@
     "settings.micMode": "How to choose",
     "settings.micModeManual": "Use the microphone below",
     "settings.micModeAuto": "Choose automatically",
+    "settings.micInUse": "Microphone in use",
     "settings.micModeHint":
       "Automatic uses the system default if it is allowed below, otherwise the first allowed microphone.",
     "settings.micBluetooth": "Allow Bluetooth microphones",
@@ -771,7 +772,7 @@
       "Enter stops the dictation like the hotkey and isn't sent to the app you're typing in. If your system blocks this, use the hotkey.",
     "settings.micClassHint":
       "This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.",
-    "settings.micDeviceHint": "Used when the choice above is this microphone. System default follows your OS.",
+    "settings.micDeviceHint": "System default follows your OS.",
     "settings.duckChecking": "Checking this system's volume controls…",
     "settings.accessibilityFix": "Fix auto-paste permission…",
     "settings.accessibilityAndAutomation": "Accessibility and Automation",
@@ -858,9 +859,9 @@
     "rt.microphoneNumbered": "Microphone {n}",
     "rt.savedMicrophoneNotFound":
       "Saved microphone not found. Dictation can temporarily use the system default; this selection stays saved.",
-    "rt.micCurrentlyUndecided": "Currently: decided when you start dictating.",
-    "rt.micCurrently": "Currently: {name}.",
-    "rt.micCurrentlySystemDefault": "Currently: system default.",
+    "rt.micInUseUndecided": "Decided when you start dictating",
+    "rt.micInUseSystemDefault": "System default",
+    "rt.micInUseSavedMissing": "Your saved microphone isn't connected.",
     "rt.promptOfferCustom":
       "It is tuned for code dictation. You've edited yours, so it wasn't changed — here is what the new default changes:",
     "rt.promptOfferDefault":

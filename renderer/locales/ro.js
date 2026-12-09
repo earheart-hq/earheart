@@ -758,6 +758,7 @@
     "settings.micMode": "Cum se alege",
     "settings.micModeManual": "Folosește microfonul de mai jos",
     "settings.micModeAuto": "Alege automat",
+    "settings.micInUse": "Microfonul folosit",
     "settings.micModeHint":
       "Automat folosește microfonul implicit al sistemului dacă este permis mai jos, altfel primul microfon permis.",
     "settings.micBluetooth": "Permite microfoane Bluetooth",
@@ -770,8 +771,7 @@
       "Enter oprește dictarea ca și comanda rapidă și nu ajunge în aplicația în care scrii. Dacă sistemul tău blochează asta, folosește comanda rapidă.",
     "settings.micClassHint":
       "Acest sistem nu raportează microfoanele Bluetooth sau virtuale, așa că aceste opțiuni pot să nu aibă efect.",
-    "settings.micDeviceHint":
-      "Folosit când alegerea de mai sus este acest microfon. Implicitul sistemului urmează setarea sistemului de operare.",
+    "settings.micDeviceHint": "Implicitul sistemului urmează setarea sistemului de operare.",
     "settings.duckChecking": "Se verifică controlul volumului pe acest sistem…",
     "settings.accessibilityFix": "Repară permisiunea de lipire automată…",
     "settings.accessibilityAndAutomation": "Accesibilitate și Automatizare",
@@ -864,9 +864,9 @@
     "rt.microphoneNumbered": "Microfonul {n}",
     "rt.savedMicrophoneNotFound":
       "Microfonul salvat nu a fost găsit. Dictarea poate folosi temporar microfonul implicit al sistemului; alegerea rămâne salvată.",
-    "rt.micCurrentlyUndecided": "Acum: se alege când începi să dictezi.",
-    "rt.micCurrently": "Acum: {name}.",
-    "rt.micCurrentlySystemDefault": "Acum: microfonul implicit al sistemului.",
+    "rt.micInUseUndecided": "Se alege când începi să dictezi",
+    "rt.micInUseSystemDefault": "Microfonul implicit al sistemului",
+    "rt.micInUseSavedMissing": "Microfonul salvat nu este conectat.",
     "rt.promptOfferCustom":
       "Este optimizat pentru dictarea de cod. L-ai editat pe al tău, deci nu a fost schimbat — iată ce schimbă noul prompt implicit:",
     "rt.promptOfferDefault":

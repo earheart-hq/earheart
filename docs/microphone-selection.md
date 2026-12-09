@@ -9,7 +9,12 @@ for you. Two modes:
   the card; the saved choice is kept.
 - **Choose automatically**: rank what is plugged in at the start of each take.
   *Allow Bluetooth microphones* and *Allow virtual microphones* decide which
-  devices may be chosen.
+  devices may be chosen. Settings hides the device picker in this mode (it is
+  ignored).
+
+In both modes a *Microphone in use* row under the mode names the device a take
+would open right now (the system default, with a note, when the saved device is
+unplugged).
 
 The saved device is never rewritten by automatic mode. Switching back to
 manual brings it back.

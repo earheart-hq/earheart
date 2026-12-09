@@ -940,6 +940,40 @@ select {
   font-size: 13px;
 }
 
+/* The microphone automatic selection resolved to: the answer to "which one is
+   listening?", so it reads as a value, not as a hint. */
+.mic-in-use-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, 50vw);
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: var(--radius-row);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.mic-in-use-name > svg {
+  flex: none;
+}
+
+.mic-in-use-name > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Nothing resolved yet (no permission or labels): quieter, no claim made. */
+.mic-in-use-name.pending {
+  border-color: var(--seam);
+  background: none;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
 /* ---------- toggle switch rows (checkboxes) ---------- */
 
 .toggle {

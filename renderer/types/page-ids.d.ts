@@ -78,11 +78,14 @@ interface SettingsPageIds {
   "legend-sound": "h2";
   "microphone-title": "h3";
   "mic-mode": "select";
+  "mic-in-use-label": "span";
+  "mic-in-use-note": "p";
+  "mic-in-use-name": "span";
   "mic-auto-options": "div";
   "mic-bluetooth": "input";
   "mic-virtual": "input";
   "mic-class-hint": "p";
-  "mic-auto-status": "p";
+  "mic-device-field": "div";
   "mic-device-status": "p";
   "mic-device": "select";
   "sounds-title": "h3";

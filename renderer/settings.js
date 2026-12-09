@@ -589,6 +589,7 @@ async function loadMicrophones() {
     // first pass through the choices, keeps it plainly "configured".
     const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
     if (configured) {
+      missingMicId = current.audio.deviceId;
       configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
       $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
     }
@@ -611,6 +612,9 @@ let micDevices = [];
 export let micDiscovery = null;
 /** @type {IpcReplyOf<"mics:classes"> | null} */
 let micClasses = null; // { records, available } once the probe answered
+// The saved device discovery found unplugged: manual mode records with the
+// system default instead (the "in use" row says so).
+let missingMicId = "";
 
 /** @param {{ micMode?: string, micIncludeBluetooth?: boolean, micIncludeVirtual?: boolean }} audio settings.audio */
 function showMicPolicy(audio) {
@@ -629,15 +633,32 @@ function onMicrophonesListed(devices) {
 export function renderMicPolicy() {
   const auto = $("mic-mode").value === "auto";
   $("mic-auto-options").hidden = !auto;
+  // Automatic selection ignores the picker, so it's only shown in manual mode.
+  $("mic-device-field").hidden = auto;
   // The probe answered with nothing: say the toggles may be inert here.
   $("mic-class-hint").hidden = !(auto && micClasses && !micClasses.available);
-  const status = $("mic-auto-status");
+  const name = $("mic-in-use-name");
+  const note = $("mic-in-use-note");
+  note.textContent = "";
+  note.hidden = true;
+  const chip = /** @type {HTMLElement} */ (name.parentElement);
+  chip.classList.remove("pending");
   if (!auto) {
-    status.textContent = "";
+    const select = $("mic-device");
+    if (select.value && select.value === missingMicId) {
+      name.textContent = i18n.t("rt.micInUseSystemDefault");
+      note.textContent = i18n.t("rt.micInUseSavedMissing");
+      note.hidden = false;
+    } else {
+      name.textContent = select.value
+        ? select.selectedOptions[0]?.textContent || i18n.t("rt.micInUseSystemDefault")
+        : i18n.t("rt.micInUseSystemDefault");
+    }
     return;
   }
   if (!micDevices.some((d) => d.label)) {
-    status.textContent = i18n.t("rt.micCurrentlyUndecided");
+    name.textContent = i18n.t("rt.micInUseUndecided");
+    chip.classList.add("pending");
     return;
   }
   const picked = resolveMicrophone({
@@ -648,11 +669,12 @@ export function renderMicPolicy() {
     devices: micDevices,
     records: micClasses?.records || [],
   });
-  status.textContent = picked.notice
-    ? i18n.t("rt.micCurrently", { name: picked.notice.replace(/^./, (c) => c.toLocaleLowerCase(i18n.locale)) })
-    : picked.label
-      ? i18n.t("rt.micCurrently", { name: picked.label })
-      : i18n.t("rt.micCurrentlySystemDefault");
+  name.textContent = picked.label || i18n.t("rt.micInUseSystemDefault");
+  if (picked.notice) {
+    // Auto couldn't honour the preferences and fell back: say why.
+    note.textContent = picked.notice;
+    note.hidden = false;
+  }
 }
 i18n.onChange(renderMicPolicy);
 

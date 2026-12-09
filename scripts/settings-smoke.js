@@ -641,6 +641,8 @@ app.whenReady().then(async () => {
       value: document.getElementById("mic-device").value,
       label: document.querySelector('#mic-device option[value="missing-saved-device"]')?.textContent,
       notice: document.getElementById("mic-device-status").textContent,
+      inUse: document.getElementById("mic-in-use-name").textContent,
+      inUseNote: document.getElementById("mic-in-use-note").textContent,
     })`)
     );
     check(
@@ -648,7 +650,9 @@ app.whenReady().then(async () => {
       microphone.value === "missing-saved-device" &&
         microphone.label === "Configured microphone (not connected)" &&
         microphone.notice.includes("temporarily use the system default") &&
-        microphone.notice.includes("selection stays saved"),
+        microphone.notice.includes("selection stays saved") &&
+        microphone.inUse === "System default" &&
+        microphone.inUseNote === "Your saved microphone isn't connected.",
       JSON.stringify(microphone)
     );
     const ducking = JSON.parse(
@@ -2679,7 +2683,9 @@ app.whenReady().then(async () => {
       { kind: "videoinput", deviceId: "camera", label: "Camera" },
     ];
     async function micRace({ hold, choose, reject = false, save = false, seedAlt = false, auto = false }) {
-      settings.save({ ...settings.get(), audio: { ...settings.get().audio, deviceId: SAVED_MIC } });
+      // Each race starts in manual mode: automatic selection hides the picker
+      // it focuses, and an earlier race may have saved "auto".
+      settings.save({ ...settings.get(), audio: { ...settings.get().audio, deviceId: SAVED_MIC, micMode: "manual" } });
       const raceWin = windows.openSettings();
       await waitForLoad(raceWin.webContents);
       await sleep(1200);
@@ -2766,6 +2772,8 @@ app.whenReady().then(async () => {
             mode: document.getElementById("mic-mode").value,
             bluetooth: document.getElementById("mic-bluetooth").checked,
             optionsHidden: document.getElementById("mic-auto-options").hidden,
+            pickerHidden: document.getElementById("mic-device-field").hidden,
+            inUse: document.getElementById("mic-in-use-name").textContent,
           });
           delete navigator.mediaDevices.getUserMedia;
           delete navigator.mediaDevices.enumerateDevices;
@@ -2836,10 +2844,22 @@ app.whenReady().then(async () => {
       autoDuring.mode === "auto" &&
         autoDuring.bluetooth === false &&
         autoDuring.optionsHidden === false &&
+        autoDuring.pickerHidden === true &&
+        autoDuring.inUse !== "" &&
         autoDuring.persistedAudio?.micMode === "auto" &&
         autoDuring.persistedAudio?.micIncludeBluetooth === false &&
         autoDuring.persisted === SAVED_MIC,
       JSON.stringify(autoDuring)
+    );
+    const manualRaces = [heldEnumeration, heldPermission, altChoice, untouched];
+    check(
+      "manual mode shows the microphone picker and names the chosen microphone as in use",
+      manualRaces.every((r) => r.pickerHidden === false) &&
+        heldEnumeration.inUse === "System default" &&
+        heldPermission.inUse === "System default" &&
+        altChoice.inUse === "Desk Mic" &&
+        untouched.inUse === "Saved USB Mic",
+      JSON.stringify(manualRaces.map((r) => [r.pickerHidden, r.inUse]))
     );
     const denied = await micRace({ hold: "permission", choose: "", reject: true });
     check(
