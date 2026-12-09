@@ -44,6 +44,7 @@ const ROLES = {
       "overlay:drag-end",
       "overlay:resize",
       "overlay:pointer",
+      "mics:seen",
     ],
     INVOKE: [
       "i18n:get",

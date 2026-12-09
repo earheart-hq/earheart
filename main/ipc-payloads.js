@@ -72,6 +72,12 @@ const PAYLOADS = {
   "overlay:drag": point,
   "overlay:resize": shape({ height: isFiniteNumber }),
   "mics:classes": optional(shape({ wait: optional(isFiniteNumber) })),
+  "mics:seen": shape({
+    devices: (value) =>
+      Array.isArray(value) &&
+      value.length <= 64 &&
+      value.every(shape({ deviceId: isString, label: isString, groupId: optional(isString) })),
+  }),
 
   // Settings and wizard → main. (hotkeys:capture, correction:dirty and
   // settings:dirty take anything but `true` as "off", so a malformed one can't

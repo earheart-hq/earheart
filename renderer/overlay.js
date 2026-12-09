@@ -1043,12 +1043,29 @@ function withinBudget(promise, fallback) {
   ]);
 }
 
+// Tell main what a labelled enumeration found, so Settings can preview the
+// automatic choice without opening a microphone itself. Only when it changed.
+let reportedMicrophones = "";
+/** @param {MediaDeviceInfo[]} inputs */
+function reportMicrophones(inputs) {
+  const devices = inputs
+    .slice(0, 64)
+    .map((d) => ({ deviceId: d.deviceId, label: d.label, ...(d.groupId ? { groupId: d.groupId } : {}) }));
+  const key = JSON.stringify(devices);
+  if (key === reportedMicrophones) return;
+  reportedMicrophones = key;
+  try {
+    earheart.send("mics:seen", { devices });
+  } catch {}
+}
+
 async function listMicrophones() {
   try {
     const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
     if (all.some((d) => d.label)) {
       micLabels.clear();
       for (const d of all) if (d.label) micLabels.set(d.deviceId, d.label);
+      reportMicrophones(all);
     }
     return all.map((d) => (d.label ? d : { ...d, label: micLabels.get(d.deviceId) || "" }));
   } catch {

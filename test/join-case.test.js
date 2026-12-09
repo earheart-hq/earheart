@@ -47,7 +47,7 @@ test("join case: a word that isn't plainly ordinary stays capitalised", () => {
   // Not in the common-word list: a name, a product, a place.
   assert.strictEqual(joinText("written in", "Python today."), "written in Python today.");
   assert.strictEqual(joinText("we flew to", "Paris yesterday."), "we flew to Paris yesterday.");
-  assert.strictEqual(joinText("ask", "Daniel about it."), "ask Daniel about it.");
+  assert.strictEqual(joinText("ask", "Sam about it."), "ask Sam about it.");
   // Ordinary words that are names as often as not.
   assert.strictEqual(joinText("talk to", "Will about it."), "talk to Will about it.");
   assert.strictEqual(joinText("see you in", "May then."), "see you in May then.");

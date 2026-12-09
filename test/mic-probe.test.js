@@ -147,3 +147,33 @@ test("the cache answers at once, refreshes once at a time, and goes stale after 
   clock = 5000;
   assert.strictEqual(probe.stale(), true);
 });
+
+test("mics:classes relays the overlay's last labelled devices (mics:seen) to Settings", async () => {
+  const { init } = require("../main/mic-probe");
+  const { fromAllowedWindow } = require("./helpers/ipc-sender");
+  const handlers = {};
+  const fakeIpc = {
+    handle: (channel, fn) => (handlers[channel] = fromAllowedWindow(channel, fn)),
+    on: (channel, fn) => (handlers[channel] = fromAllowedWindow(channel, fn)),
+  };
+  init(fakeIpc);
+  assert.deepStrictEqual((await handlers["mics:classes"]({})).devices, []);
+  handlers["mics:seen"](
+    {},
+    {
+      devices: [
+        { deviceId: "default", label: "Default - Buds (Bluetooth)", groupId: "g-buds" },
+        { deviceId: "buds", label: "Buds (Bluetooth)", groupId: "g-buds" },
+        { deviceId: "builtin", label: "MacBook Pro Microphone (Built-in)" },
+      ],
+    }
+  );
+  assert.deepStrictEqual(
+    (await handlers["mics:classes"]({})).devices.map((d) => [d.deviceId, d.label]),
+    [
+      ["default", "Default - Buds (Bluetooth)"],
+      ["buds", "Buds (Bluetooth)"],
+      ["builtin", "MacBook Pro Microphone (Built-in)"],
+    ]
+  );
+});

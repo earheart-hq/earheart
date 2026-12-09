@@ -76,6 +76,14 @@ refreshes them after every take starts and on `devicechange`. The first
 automatic take after launch can therefore see no labels and behaves like
 manual mode; later takes rank properly.
 
+Settings has the same limit and the same rule: it opens a microphone only when
+you focus one of its microphone controls. So the overlay sends each labelled
+enumeration to main (`mics:seen`), main returns the latest one in the
+`mics:classes` reply, and Settings' *Microphone in use* row ranks that list
+whenever its own has no labels. Settings asks again when its window regains
+focus, becomes visible or sees a `devicechange`, so the row follows a dictation
+or a headset connecting without reopening Settings.
+
 ## A route change during a take
 
 If the microphone's track ends mid-take (unplugged, Bluetooth route dropped):

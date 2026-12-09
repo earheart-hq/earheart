@@ -269,7 +269,9 @@ app.whenReady().then(async () => {
     ipcMain.handle("ducking:status", async () => duckingStatus);
     // Handlers main.js registers beside ipc.init (mic-probe #339); the smoke
     // boots only ipc, so stand in with its empty answer.
-    ipcMain.handle("mics:classes", async () => ({ records: [], available: false }));
+    // `devices` stands in for the overlay's last labelled enumeration (mics:seen).
+    let smokeSeenDevices = [];
+    ipcMain.handle("mics:classes", async () => ({ records: [], available: false, devices: smokeSeenDevices }));
     const downloads = new Map();
     // Every transfer the engine was asked for, in order (check 16 counts them).
     const downloadCalls = [];
@@ -2867,6 +2869,59 @@ app.whenReady().then(async () => {
       denied.value === "" && denied.stopped === 0 && !denied.error,
       JSON.stringify(denied)
     );
+
+    // The overlay's devices reach the "Microphone in use" preview when Settings
+    // regains focus, without Settings opening a microphone. macOS labels: the
+    // Bluetooth OS default is skipped with Bluetooth off.
+    {
+      const audioBefore = settings.get().audio;
+      settings.save({
+        ...settings.get(),
+        audio: { ...audioBefore, deviceId: "", micMode: "auto", micIncludeBluetooth: false },
+      });
+      smokeSeenDevices = [];
+      const seenWin = windows.openSettings();
+      await waitForLoad(seenWin.webContents);
+      await sleep(1200);
+      const run = (code) => seenWin.webContents.executeJavaScript(code, true);
+      try {
+        await run(`import("./settings.js").then((m) => (m.activateTab("sound"), true))`);
+        const before = await run(`document.getElementById("mic-in-use-name").textContent`);
+        smokeSeenDevices = [
+          { deviceId: "default", label: "Default - Sam's Pixel Buds Pro 2 (Bluetooth)", groupId: "g-buds" },
+          { deviceId: "buds", label: "Sam's Pixel Buds Pro 2 (Bluetooth)", groupId: "g-buds" },
+          { deviceId: "builtin", label: "MacBook Pro Microphone (Built-in)", groupId: "g-mac" },
+        ];
+        // As on a real machine before Settings opens a microphone: its own
+        // enumeration has no labels (the smoke's fake devices always do).
+        await run(`(() => {
+          navigator.mediaDevices.enumerateDevices = async () => [
+            { kind: "audioinput", deviceId: "default", label: "", groupId: "" },
+            { kind: "audioinput", deviceId: "builtin", label: "", groupId: "" },
+          ];
+          window.dispatchEvent(new Event("focus"));
+          return true;
+        })()`);
+        let after = "";
+        await waitFor(async () => {
+          after = await run(`document.getElementById("mic-in-use-name").textContent`);
+          return after === "MacBook Pro Microphone (Built-in)";
+        }, "the in-use row did not pick up the overlay's devices on focus");
+        check(
+          "Settings previews the automatic choice from the overlay's devices once it regains focus",
+          before === "Decided when you start dictating" && after === "MacBook Pro Microphone (Built-in)",
+          JSON.stringify({ before, after })
+        );
+      } finally {
+        await run(`delete navigator.mediaDevices.enumerateDevices; true`).catch(() => {});
+        smokeSeenDevices = [];
+        if (!seenWin.isDestroyed()) {
+          discardAndCloseSettings();
+          await waitFor(() => seenWin.isDestroyed(), "settings window did not close");
+        }
+        settings.save({ ...settings.get(), audio: audioBefore });
+      }
+    }
 
     // 16. Save downloads a selected built-in model that isn't installed, and
     // persists only after it is. Each case opens a fresh window (and closes it

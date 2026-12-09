@@ -41,7 +41,8 @@ interface EarheartRoles {
       | "overlay:drag"
       | "overlay:drag-end"
       | "overlay:resize"
-      | "overlay:pointer";
+      | "overlay:pointer"
+      | "mics:seen";
     invoke:
       | "i18n:get"
       | "updates:apply"

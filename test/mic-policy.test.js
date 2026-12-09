@@ -172,9 +172,9 @@ test("a missing saved device in manual mode is returned as-is (the overlay's ret
 });
 
 test("normalizeLabel strips the transport macOS Chromium appends and folds typographic apostrophes", () => {
-  assert.strictEqual(normalizeLabel("Daniel's Pixel Buds Pro 2 (Bluetooth)"), "daniel's pixel buds pro 2");
+  assert.strictEqual(normalizeLabel("Sam's Pixel Buds Pro 2 (Bluetooth)"), "sam's pixel buds pro 2");
   assert.strictEqual(normalizeLabel("Default - MacBook Pro Microphone (Built-in)"), "macbook pro microphone");
-  assert.strictEqual(normalizeLabel("Daniel\u2019s AirPods (Bluetooth LE)"), "daniel's airpods");
+  assert.strictEqual(normalizeLabel("Sam\u2019s AirPods (Bluetooth LE)"), "sam's airpods");
   assert.strictEqual(normalizeLabel("Mic (Model 2)"), "mic (model 2)"); // not a transport
 });
 
@@ -189,14 +189,14 @@ test("classFromLabel reads the macOS transport suffix, and nothing else", () => 
 // macOS: Chromium labels carry "(Bluetooth)" / "(Built-in)", system_profiler
 // names don't, and the Bluetooth headset is the OS default.
 const macDevices = [
-  dev("default", "Default - Daniel's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
-  dev("buds", "Daniel's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("default", "Default - Sam's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("buds", "Sam's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
   dev("builtin", "MacBook Pro Microphone (Built-in)", "g-mac"),
 ];
 
 test("macOS: a Bluetooth OS default is skipped when Bluetooth is off, matched against system_profiler names", () => {
   const records = [
-    { name: "Daniel\u2019s Pixel Buds Pro 2", bluetooth: true, virtual: false },
+    { name: "Sam\u2019s Pixel Buds Pro 2", bluetooth: true, virtual: false },
     { name: "MacBook Pro Microphone", bluetooth: false, virtual: false },
   ];
   const out = resolveMicrophone(auto({ includeBluetooth: false, devices: macDevices, records }));

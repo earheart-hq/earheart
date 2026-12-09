@@ -630,6 +630,15 @@ function onMicrophonesListed(devices) {
   renderMicPolicy();
 }
 
+// What the preview ranks: this window's own labelled enumeration, else the
+// overlay's last one (main relays it in the mics:classes reply). Settings only
+// gets labels by opening a microphone, which it does on focusing a control;
+// a dictation gives the overlay labels without that.
+function previewDevices() {
+  if (micDevices.some((d) => d.label)) return micDevices;
+  return micClasses?.devices || [];
+}
+
 export function renderMicPolicy() {
   const auto = $("mic-mode").value === "auto";
   $("mic-auto-options").hidden = !auto;
@@ -643,6 +652,7 @@ export function renderMicPolicy() {
   note.hidden = true;
   const chip = /** @type {HTMLElement} */ (name.parentElement);
   chip.classList.remove("pending");
+  const devices = previewDevices();
   if (!auto) {
     const select = $("mic-device");
     if (select.value && select.value === missingMicId) {
@@ -650,13 +660,14 @@ export function renderMicPolicy() {
       note.textContent = i18n.t("rt.micInUseSavedMissing");
       note.hidden = false;
     } else {
+      const seen = devices.find((d) => d.deviceId === select.value)?.label;
       name.textContent = select.value
-        ? select.selectedOptions[0]?.textContent || i18n.t("rt.micInUseSystemDefault")
+        ? seen || select.selectedOptions[0]?.textContent || i18n.t("rt.micInUseSystemDefault")
         : i18n.t("rt.micInUseSystemDefault");
     }
     return;
   }
-  if (!micDevices.some((d) => d.label)) {
+  if (!devices.some((d) => d.label)) {
     name.textContent = i18n.t("rt.micInUseUndecided");
     chip.classList.add("pending");
     return;
@@ -666,7 +677,7 @@ export function renderMicPolicy() {
     savedId: $("mic-device").value,
     includeBluetooth: $("mic-bluetooth").checked,
     includeVirtual: $("mic-virtual").checked,
-    devices: micDevices,
+    devices,
     records: micClasses?.records || [],
   });
   name.textContent = picked.label || i18n.t("rt.micInUseSystemDefault");
@@ -694,8 +705,30 @@ export async function initMicrophonePolicy() {
     // Settings may wait for the OS tool; a take never does.
     micClasses = await earheart.invoke("mics:classes", { wait: 5000 });
   } catch {
-    micClasses = { records: [], available: false };
+    micClasses = { records: [], available: false, devices: [] };
   }
+  renderMicPolicy();
+  // Coming back to Settings (after a dictation, a plug or unplug, a Bluetooth
+  // headset connecting) refreshes the preview from what is there now.
+  window.addEventListener("focus", refreshMicPreview);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshMicPreview();
+  });
+  try {
+    navigator.mediaDevices.addEventListener("devicechange", refreshMicPreview);
+  } catch {}
+}
+
+// Re-read the overlay's devices and the OS classes, and this window's own
+// devices when it can read labels. Never opens a microphone.
+async function refreshMicPreview() {
+  try {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    if (inputs.some((d) => d.label)) micDevices = inputs;
+  } catch {}
+  try {
+    micClasses = await earheart.invoke("mics:classes");
+  } catch {}
   renderMicPolicy();
 }
 

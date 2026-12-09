@@ -207,6 +207,8 @@ function createProbe({
 // Set by init() before the handler that reads it is registered.
 /** @type {Probe} */
 let probe = /** @type {Probe} */ (/** @type {unknown} */ (null));
+/** @type {IpcMicDevice[]} */
+let seenDevices = [];
 
 /** @param {Electron.IpcMain} rawIpcMain */
 function init(rawIpcMain) {
@@ -219,7 +221,17 @@ function init(rawIpcMain) {
     if (wait > 0 && inflight && probe.get().length === 0) {
       await Promise.race([inflight, new Promise((resolve) => setTimeout(resolve, wait))]);
     }
-    return { records: probe.get(), available: probe.available() };
+    return { records: probe.get(), available: probe.available(), devices: seenDevices };
+  });
+  // The overlay's last labelled enumeration. Settings can't read labels until
+  // it opens a stream of its own, so its "Microphone in use" preview uses
+  // these instead.
+  ipcMain.on("mics:seen", (_event, payload) => {
+    seenDevices = payload.devices.map((/** @type {IpcMicDevice} */ d) => ({
+      deviceId: d.deviceId,
+      label: d.label,
+      ...(d.groupId ? { groupId: d.groupId } : {}),
+    }));
   });
   return probe;
 }
