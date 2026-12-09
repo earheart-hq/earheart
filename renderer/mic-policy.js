@@ -37,18 +37,44 @@ function isPseudoDevice(device) {
   return /** @type {(string | undefined)[]} */ (PSEUDO_DEVICE_IDS).includes(device?.deviceId);
 }
 
-// Case-fold, trim, collapse whitespace, and strip what Chromium adds around a
-// device's own name: the "Default - " / "Communications - " prefix of the
-// alias entries and a trailing "(vid:pid)" on Linux/Windows USB labels.
+// The transport Chromium appends to every macOS label whose transport Core
+// Audio knows: "MacBook Pro Microphone (Built-in)", "AirPods (Bluetooth)".
+// system_profiler names the same devices without it.
+const MAC_TRANSPORT_SUFFIX =
+  /\s*\((built-in|aggregate|autoaggregate|virtual|pci|usb|firewire|bluetooth|bluetooth le|hdmi|displayport|airplay|avb|thunderbolt)\)$/;
+
+// Case-fold, trim, collapse whitespace, fold typographic apostrophes, and strip
+// what Chromium adds around a device's own name: the "Default - " /
+// "Communications - " prefix of the alias entries, a trailing "(vid:pid)" on
+// Linux/Windows USB labels, and the transport suffix on macOS labels.
 /** @param {string | null | undefined} label */
 function normalizeLabel(label) {
   return String(label ?? "")
     .toLowerCase()
+    .replace(/[\u2018\u2019\u02bc`]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^(default|communications) - /, "")
     .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/, "")
+    .replace(MAC_TRANSPORT_SUFFIX, "")
     .trim();
+}
+
+// The class a macOS label's transport suffix states, or null when the label
+// has none. Used only when no probe record names the device.
+/** @param {string | null | undefined} label @returns {{ bluetooth: boolean, virtual: boolean } | null} */
+function classFromLabel(label) {
+  const match = String(label ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .match(MAC_TRANSPORT_SUFFIX);
+  if (!match) return null;
+  const transport = match[1];
+  return {
+    bluetooth: transport.startsWith("bluetooth"),
+    virtual: transport === "virtual" || transport.endsWith("aggregate"),
+  };
 }
 
 /**
@@ -83,12 +109,15 @@ function classifyDevices(devices, records) {
       record = recordList.find((r) => normalizeLabel(r.name) === name);
     }
     const flag = (/** @type {boolean | null} */ value) => (value === true || value === false ? value : null);
+    // Without a record (or where it is silent), a macOS label still states
+    // its transport.
+    const stated = classFromLabel(device.label);
     return {
       deviceId: device.deviceId,
       label: device.label,
       groupId: device.groupId,
-      bluetooth: record ? flag(record.bluetooth) : null,
-      virtual: record ? flag(record.virtual) : null,
+      bluetooth: (record ? flag(record.bluetooth) : null) ?? stated?.bluetooth ?? null,
+      virtual: (record ? flag(record.virtual) : null) ?? stated?.virtual ?? null,
     };
   });
 }
@@ -185,6 +214,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     PSEUDO_DEVICE_IDS,
     normalizeLabel,
+    classFromLabel,
     classifyDevices,
     osDefaultDevice,
     resolveMicrophone,

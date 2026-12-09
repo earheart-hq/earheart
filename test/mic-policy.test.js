@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { normalizeLabel, classifyDevices, resolveMicrophone } = require("../renderer/mic-policy");
+const { normalizeLabel, classFromLabel, classifyDevices, resolveMicrophone } = require("../renderer/mic-policy");
 
 const dev = (deviceId, label, groupId = deviceId) => ({ kind: "audioinput", deviceId, label, groupId });
 const auto = (extra) => ({ mode: "auto", savedId: "", includeBluetooth: true, includeVirtual: true, ...extra });
@@ -168,5 +168,54 @@ test("a missing saved device in manual mode is returned as-is (the overlay's ret
   assert.strictEqual(
     resolveMicrophone({ mode: "manual", savedId: "gone", devices: [dev("b", "Built-in")] }).deviceId,
     "gone"
+  );
+});
+
+test("normalizeLabel strips the transport macOS Chromium appends and folds typographic apostrophes", () => {
+  assert.strictEqual(normalizeLabel("Daniel's Pixel Buds Pro 2 (Bluetooth)"), "daniel's pixel buds pro 2");
+  assert.strictEqual(normalizeLabel("Default - MacBook Pro Microphone (Built-in)"), "macbook pro microphone");
+  assert.strictEqual(normalizeLabel("Daniel\u2019s AirPods (Bluetooth LE)"), "daniel's airpods");
+  assert.strictEqual(normalizeLabel("Mic (Model 2)"), "mic (model 2)"); // not a transport
+});
+
+test("classFromLabel reads the macOS transport suffix, and nothing else", () => {
+  assert.deepStrictEqual(classFromLabel("AirPods (Bluetooth)"), { bluetooth: true, virtual: false });
+  assert.deepStrictEqual(classFromLabel("BlackHole 2ch (Virtual)"), { bluetooth: false, virtual: true });
+  assert.deepStrictEqual(classFromLabel("MacBook Pro Microphone (Built-in)"), { bluetooth: false, virtual: false });
+  assert.strictEqual(classFromLabel("USB Mic"), null);
+  assert.strictEqual(classFromLabel("Mic (Model 2)"), null);
+});
+
+// macOS: Chromium labels carry "(Bluetooth)" / "(Built-in)", system_profiler
+// names don't, and the Bluetooth headset is the OS default.
+const macDevices = [
+  dev("default", "Default - Daniel's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("buds", "Daniel's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("builtin", "MacBook Pro Microphone (Built-in)", "g-mac"),
+];
+
+test("macOS: a Bluetooth OS default is skipped when Bluetooth is off, matched against system_profiler names", () => {
+  const records = [
+    { name: "Daniel\u2019s Pixel Buds Pro 2", bluetooth: true, virtual: false },
+    { name: "MacBook Pro Microphone", bluetooth: false, virtual: false },
+  ];
+  const out = resolveMicrophone(auto({ includeBluetooth: false, devices: macDevices, records }));
+  assert.strictEqual(out.deviceId, "builtin");
+  assert.strictEqual(out.label, "MacBook Pro Microphone (Built-in)");
+  const allowed = resolveMicrophone(auto({ includeBluetooth: true, devices: macDevices, records }));
+  assert.strictEqual(allowed.deviceId, "");
+  assert.strictEqual(allowed.source, "os-default");
+});
+
+test("macOS: the label's transport classifies a device no probe record names", () => {
+  const out = resolveMicrophone(auto({ includeBluetooth: false, devices: macDevices, records: [] }));
+  assert.strictEqual(out.deviceId, "builtin");
+  const classified = classifyDevices(macDevices, []);
+  assert.deepStrictEqual(
+    classified.map((d) => [d.deviceId, d.bluetooth, d.virtual]),
+    [
+      ["buds", true, false],
+      ["builtin", false, false],
+    ]
   );
 });

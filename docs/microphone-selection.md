@@ -50,8 +50,12 @@ asks the OS with a tool that ships with it (no npm dependency, like
 | Windows | PowerShell `Get-PnpDevice` | Bluetooth nodes (`BTH*` instance ids) only; virtual is never claimed |
 
 A probe record joins a Chromium device only on a **unique exact normalized
-name** (case-folded, whitespace collapsed, `Default - ` prefix and a trailing
-`(vid:pid)` removed). Two devices with the same name — or one name with two
+name** (case-folded, whitespace collapsed, typographic apostrophes folded,
+`Default - ` prefix, a trailing `(vid:pid)` and the macOS transport suffix
+removed). On macOS Chromium appends the Core Audio transport to every label it
+knows one for (`MacBook Pro Microphone (Built-in)`, `AirPods (Bluetooth)`)
+while `system_profiler` names the device bare; that suffix is also read as the
+device's class when no probe record names it. Two devices with the same name — or one name with two
 probe records — join nothing and stay unknown. A missing tool, a timeout or
 unexpected output yields no records: the answer is cached, refreshed in the
 background (app start, then at most every 30 s when asked), and a take **never
