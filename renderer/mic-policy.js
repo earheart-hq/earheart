@@ -43,27 +43,42 @@ function isPseudoDevice(device) {
 const MAC_TRANSPORT_SUFFIX =
   /\s*\((built-in|aggregate|autoaggregate|virtual|pci|usb|firewire|bluetooth|bluetooth le|hdmi|displayport|airplay|avb|thunderbolt)\)$/;
 
+// This machine's OS (a process.platform value): the page's bridge in a
+// window, Node's process in main and the tests.
+function hostPlatform() {
+  const host = /** @type {{ earheart?: { platform?: string }, process?: { platform?: string } }} */ (globalThis);
+  return host.earheart?.platform || host.process?.platform || "";
+}
+
 // Case-fold, trim, collapse whitespace, fold typographic apostrophes, and strip
 // what Chromium adds around a device's own name: the "Default - " /
 // "Communications - " prefix of the alias entries, a trailing "(vid:pid)" on
-// Linux/Windows USB labels, and the transport suffix on macOS labels.
-/** @param {string | null | undefined} label */
-function normalizeLabel(label) {
-  return String(label ?? "")
+// Linux/Windows USB labels, and (on macOS only) the transport suffix.
+/**
+ * @param {string | null | undefined} label
+ * @param {string} [platform] defaults to this machine's
+ */
+function normalizeLabel(label, platform = hostPlatform()) {
+  const name = String(label ?? "")
     .toLowerCase()
     .replace(/[\u2018\u2019\u02bc`]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^(default|communications) - /, "")
     .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/, "")
-    .replace(MAC_TRANSPORT_SUFFIX, "")
     .trim();
+  return platform === "darwin" ? name.replace(MAC_TRANSPORT_SUFFIX, "").trim() : name;
 }
 
 // The class a macOS label's transport suffix states, or null when the label
-// has none. Used only when no probe record names the device.
-/** @param {string | null | undefined} label @returns {{ bluetooth: boolean, virtual: boolean } | null} */
-function classFromLabel(label) {
+// has none or this isn't macOS. Used only when no probe record names the device.
+/**
+ * @param {string | null | undefined} label
+ * @param {string} [platform] defaults to this machine's
+ * @returns {{ bluetooth: boolean, virtual: boolean } | null}
+ */
+function classFromLabel(label, platform = hostPlatform()) {
+  if (platform !== "darwin") return null;
   const match = String(label ?? "")
     .toLowerCase()
     .replace(/\s+/g, " ")
@@ -94,24 +109,26 @@ function countBy(items, key) {
 /**
  * @param {MicDevice[] | null | undefined} devices
  * @param {IpcMicRecord[] | null | undefined} records
+ * @param {string} [platform] defaults to this machine's
  * @returns {ClassifiedMic[]}
  */
-function classifyDevices(devices, records) {
+function classifyDevices(devices, records, platform = hostPlatform()) {
+  const norm = (/** @type {string | null | undefined} */ label) => normalizeLabel(label, platform);
   const real = (devices || []).filter((d) => d && (!d.kind || d.kind === "audioinput") && !isPseudoDevice(d));
-  const labelCounts = countBy(real, (d) => normalizeLabel(d.label));
-  const recordList = (records || []).filter((r) => r && normalizeLabel(r.name));
-  const recordCounts = countBy(recordList, (r) => normalizeLabel(r.name));
+  const labelCounts = countBy(real, (d) => norm(d.label));
+  const recordList = (records || []).filter((r) => r && norm(r.name));
+  const recordCounts = countBy(recordList, (r) => norm(r.name));
   return real.map((device) => {
-    const name = normalizeLabel(device.label);
+    const name = norm(device.label);
     /** @type {IpcMicRecord | null | undefined} */
     let record = null;
     if (name && labelCounts.get(name) === 1 && recordCounts.get(name) === 1) {
-      record = recordList.find((r) => normalizeLabel(r.name) === name);
+      record = recordList.find((r) => norm(r.name) === name);
     }
     const flag = (/** @type {boolean | null} */ value) => (value === true || value === false ? value : null);
     // Without a record (or where it is silent), a macOS label still states
     // its transport.
-    const stated = classFromLabel(device.label);
+    const stated = classFromLabel(device.label, platform);
     return {
       deviceId: device.deviceId,
       label: device.label,
@@ -128,9 +145,10 @@ function classifyDevices(devices, records) {
 /**
  * @param {MicDevice[] | null | undefined} devices
  * @param {ClassifiedMic[]} classified
+ * @param {string} [platform] defaults to this machine's
  * @returns {ClassifiedMic | null}
  */
-function osDefaultDevice(devices, classified) {
+function osDefaultDevice(devices, classified, platform = hostPlatform()) {
   const alias = (devices || []).find((d) => d?.deviceId === "default");
   if (!alias) return null;
   if (alias.groupId) {
@@ -138,9 +156,9 @@ function osDefaultDevice(devices, classified) {
     if (byGroup.length === 1) return byGroup[0];
     if (byGroup.length > 1) return null;
   }
-  const name = normalizeLabel(alias.label);
+  const name = normalizeLabel(alias.label, platform);
   if (!name) return null;
-  const byLabel = classified.filter((d) => normalizeLabel(d.label) === name);
+  const byLabel = classified.filter((d) => normalizeLabel(d.label, platform) === name);
   return byLabel.length === 1 ? byLabel[0] : null;
 }
 
@@ -172,7 +190,8 @@ const fallbackChoice = (/** @type {string} */ saved) => (saved ? saved : "");
 //   notice    non-empty only when auto could not honour the preferences, so the
 //             overlay can show the fallback instead of doing it silently
 /**
- * @param {{ mode?: string, savedId?: string, includeBluetooth?: boolean, includeVirtual?: boolean, devices?: MicDevice[], records?: IpcMicRecord[] | null }} [input]
+ * @param {{ mode?: string, savedId?: string, includeBluetooth?: boolean, includeVirtual?: boolean, devices?: MicDevice[], records?: IpcMicRecord[] | null, platform?: string }} [input]
+ *   platform: a process.platform value, this machine's when absent (tests set it)
  */
 function resolveMicrophone(input = {}) {
   const savedId = typeof input.savedId === "string" ? input.savedId : "";
@@ -184,10 +203,11 @@ function resolveMicrophone(input = {}) {
     includeVirtual: input.includeVirtual !== false,
   };
   const devices = Array.isArray(input.devices) ? input.devices : [];
-  const classified = classifyDevices(devices, input.records);
+  const platform = input.platform || hostPlatform();
+  const classified = classifyDevices(devices, input.records, platform);
   // No usable list (permission not granted, labels hidden, nothing plugged in):
   // do what manual mode would.
-  const labelled = classified.filter((d) => normalizeLabel(d.label));
+  const labelled = classified.filter((d) => normalizeLabel(d.label, platform));
   if (labelled.length === 0) {
     return { deviceId: fallbackChoice(savedId), source: "saved", notice: "" };
   }
@@ -201,7 +221,7 @@ function resolveMicrophone(input = {}) {
       : micPolicyI18n().t("mic.noEligible");
     return { deviceId: "", source: "fallback", notice };
   }
-  const osDefault = osDefaultDevice(devices, classified);
+  const osDefault = osDefaultDevice(devices, classified, platform);
   if (osDefault && eligible.includes(osDefault)) {
     // "" follows the OS if its default changes, rather than pinning an id.
     return { deviceId: "", source: "os-default", notice: "", label: osDefault.label };

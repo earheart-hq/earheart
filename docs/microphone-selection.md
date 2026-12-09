@@ -52,10 +52,11 @@ asks the OS with a tool that ships with it (no npm dependency, like
 A probe record joins a Chromium device only on a **unique exact normalized
 name** (case-folded, whitespace collapsed, typographic apostrophes folded,
 `Default - ` prefix, a trailing `(vid:pid)` and the macOS transport suffix
-removed). On macOS Chromium appends the Core Audio transport to every label it
-knows one for (`MacBook Pro Microphone (Built-in)`, `AirPods (Bluetooth)`)
-while `system_profiler` names the device bare; that suffix is also read as the
-device's class when no probe record names it. Two devices with the same name — or one name with two
+removed). On macOS only, Chromium appends the Core Audio transport to every
+label it knows one for (`MacBook Pro Microphone (Built-in)`, `AirPods
+(Bluetooth)`) while `system_profiler` names the device bare; there that suffix
+is stripped for matching and read as the device's class when no probe record
+names it. Elsewhere a parenthesised ending is part of the name. Two devices with the same name — or one name with two
 probe records — join nothing and stay unknown. A missing tool, a timeout or
 unexpected output yields no records: the answer is cached, refreshed in the
 background (app start, then at most every 30 s when asked), and a take **never
@@ -82,7 +83,9 @@ enumeration to main (`mics:seen`), main returns the latest one in the
 `mics:classes` reply, and Settings' *Microphone in use* row ranks that list
 whenever its own has no labels. Settings asks again when its window regains
 focus, becomes visible or sees a `devicechange`, so the row follows a dictation
-or a headset connecting without reopening Settings.
+or a headset connecting without reopening Settings. Once Settings has listed
+devices itself, the same refresh notices the saved device coming back (or
+going away) and updates the picker, its "not found" line and the row together.
 
 ## A route change during a take
 

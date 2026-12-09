@@ -587,12 +587,8 @@ async function loadMicrophones() {
   try {
     // Settings says so when the saved device isn't connected; the wizard, a
     // first pass through the choices, keeps it plainly "configured".
-    const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
-    if (configured) {
-      missingMicId = current.audio.deviceId;
-      configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-      $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
-    }
+    micDiscovered = true;
+    if (missingSavedMicrophone(select, current.audio.deviceId, listed)) markSavedMicrophone(null);
     onMicrophonesListed(listed.devices);
   } catch {
     // As with discovery itself: the picker keeps working without the report.
@@ -615,6 +611,35 @@ let micClasses = null; // { records, available, devices } once the probe answere
 // The saved device discovery found unplugged: manual mode records with the
 // system default instead (the "in use" row says so).
 let missingMicId = "";
+// Discovery has run, so this window reads device ids and labels itself.
+let micDiscovered = false;
+
+// The saved device is missing (null) or present again (its device): the
+// picker's option, the line under the picker and the in-use row all follow.
+/** @param {{ label: string } | null} present */
+function markSavedMicrophone(present) {
+  const savedId = current.audio.deviceId;
+  const option = [...$("mic-device").options].find((o) => o.value === savedId);
+  if (present) {
+    missingMicId = "";
+    if (option && present.label) option.textContent = present.label;
+    $("mic-device-status").textContent = "";
+  } else {
+    missingMicId = savedId;
+    if (option) option.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
+    $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
+  }
+}
+
+// After discovery, a plug or unplug of the saved device updates what Settings
+// says about it (only discovery itself declares it missing the first time).
+/** @param {MediaDeviceInfo[]} inputs this window's labelled inputs */
+function syncSavedMicrophone(inputs) {
+  const savedId = current.audio.deviceId;
+  if (!micDiscovered || !savedId) return;
+  const present = inputs.find((d) => d.deviceId === savedId) || null;
+  if (present ? missingMicId === savedId : missingMicId !== savedId) markSavedMicrophone(present);
+}
 
 /** @param {{ micMode?: string, micIncludeBluetooth?: boolean, micIncludeVirtual?: boolean }} audio settings.audio */
 function showMicPolicy(audio) {
@@ -724,7 +749,10 @@ export async function initMicrophonePolicy() {
 async function refreshMicPreview() {
   try {
     const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
-    if (inputs.some((d) => d.label)) micDevices = inputs;
+    if (inputs.some((d) => d.label)) {
+      micDevices = inputs;
+      syncSavedMicrophone(inputs);
+    }
   } catch {}
   try {
     micClasses = await earheart.invoke("mics:classes");

@@ -554,6 +554,9 @@ function microphonePage(source, page) {
     // Settings' automatic-selection preview, which the listed devices feed,
     // is not under test here.
     context.onMicrophonesListed = () => {};
+    // What discovery calls to mark the saved device missing (picker option,
+    // status line, in-use row).
+    require("node:vm").runInNewContext(extractFunction(source, "markSavedMicrophone"), context);
     require("node:vm").runInNewContext(
       'showSavedMicrophone($("mic-device"), current.audio.deviceId, { document, t: i18n.t })',
       context

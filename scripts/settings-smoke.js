@@ -271,7 +271,12 @@ app.whenReady().then(async () => {
     // boots only ipc, so stand in with its empty answer.
     // `devices` stands in for the overlay's last labelled enumeration (mics:seen).
     let smokeSeenDevices = [];
-    ipcMain.handle("mics:classes", async () => ({ records: [], available: false, devices: smokeSeenDevices }));
+    let smokeMicRecords = [];
+    ipcMain.handle("mics:classes", async () => ({
+      records: smokeMicRecords,
+      available: smokeMicRecords.length > 0,
+      devices: smokeSeenDevices,
+    }));
     const downloads = new Map();
     // Every transfer the engine was asked for, in order (check 16 counts them).
     const downloadCalls = [];
@@ -656,6 +661,36 @@ app.whenReady().then(async () => {
         microphone.inUse === "System default" &&
         microphone.inUseNote === "Your saved microphone isn't connected.",
       JSON.stringify(microphone)
+    );
+    // The saved device is plugged back in: Settings stops calling it missing
+    // once its window regains focus.
+    const reconnected = JSON.parse(
+      await js(`(async () => {
+        const real = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+        navigator.mediaDevices.enumerateDevices = async () => [
+          ...(await real()),
+          { kind: "audioinput", deviceId: "missing-saved-device", label: "Desk Mic", groupId: "g-desk" },
+        ];
+        window.dispatchEvent(new Event("focus"));
+        for (let i = 0; i < 100 && document.getElementById("mic-device-status").textContent; i++) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        delete navigator.mediaDevices.enumerateDevices;
+        return JSON.stringify({
+          label: document.querySelector('#mic-device option[value="missing-saved-device"]')?.textContent,
+          notice: document.getElementById("mic-device-status").textContent,
+          inUse: document.getElementById("mic-in-use-name").textContent,
+          inUseNoteHidden: document.getElementById("mic-in-use-note").hidden,
+        });
+      })()`)
+    );
+    check(
+      "a reconnected saved microphone is no longer reported missing",
+      reconnected.label === "Desk Mic" &&
+        reconnected.notice === "" &&
+        reconnected.inUse === "Desk Mic" &&
+        reconnected.inUseNoteHidden === true,
+      JSON.stringify(reconnected)
     );
     const ducking = JSON.parse(
       await js(`JSON.stringify({
@@ -2871,8 +2906,8 @@ app.whenReady().then(async () => {
     );
 
     // The overlay's devices reach the "Microphone in use" preview when Settings
-    // regains focus, without Settings opening a microphone. macOS labels: the
-    // Bluetooth OS default is skipped with Bluetooth off.
+    // regains focus, without Settings opening a microphone. With Bluetooth off
+    // the Bluetooth OS default is skipped.
     {
       const audioBefore = settings.get().audio;
       settings.save({
@@ -2887,10 +2922,14 @@ app.whenReady().then(async () => {
       try {
         await run(`import("./settings.js").then((m) => (m.activateTab("sound"), true))`);
         const before = await run(`document.getElementById("mic-in-use-name").textContent`);
+        smokeMicRecords = [
+          { name: "Pixel Buds Pro 2", bluetooth: true, virtual: false },
+          { name: "Desk Mic", bluetooth: false, virtual: false },
+        ];
         smokeSeenDevices = [
-          { deviceId: "default", label: "Default - Sam's Pixel Buds Pro 2 (Bluetooth)", groupId: "g-buds" },
-          { deviceId: "buds", label: "Sam's Pixel Buds Pro 2 (Bluetooth)", groupId: "g-buds" },
-          { deviceId: "builtin", label: "MacBook Pro Microphone (Built-in)", groupId: "g-mac" },
+          { deviceId: "default", label: "Default - Pixel Buds Pro 2", groupId: "g-buds" },
+          { deviceId: "buds", label: "Pixel Buds Pro 2", groupId: "g-buds" },
+          { deviceId: "builtin", label: "Desk Mic", groupId: "g-desk" },
         ];
         // As on a real machine before Settings opens a microphone: its own
         // enumeration has no labels (the smoke's fake devices always do).
@@ -2905,16 +2944,17 @@ app.whenReady().then(async () => {
         let after = "";
         await waitFor(async () => {
           after = await run(`document.getElementById("mic-in-use-name").textContent`);
-          return after === "MacBook Pro Microphone (Built-in)";
+          return after === "Desk Mic";
         }, "the in-use row did not pick up the overlay's devices on focus");
         check(
           "Settings previews the automatic choice from the overlay's devices once it regains focus",
-          before === "Decided when you start dictating" && after === "MacBook Pro Microphone (Built-in)",
+          before === "Decided when you start dictating" && after === "Desk Mic",
           JSON.stringify({ before, after })
         );
       } finally {
         await run(`delete navigator.mediaDevices.enumerateDevices; true`).catch(() => {});
         smokeSeenDevices = [];
+        smokeMicRecords = [];
         if (!seenWin.isDestroyed()) {
           discardAndCloseSettings();
           await waitFor(() => seenWin.isDestroyed(), "settings window did not close");
