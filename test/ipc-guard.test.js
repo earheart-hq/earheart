@@ -233,6 +233,12 @@ const VALID = {
   "overlay:drag": { x: 10.5, y: -20 },
   "overlay:resize": { height: 140 },
   "mics:classes": { wait: 5000 },
+  "mics:seen": {
+    devices: [
+      { deviceId: "default", label: "Default - USB Mic", groupId: "g" },
+      { deviceId: "a", label: "" },
+    ],
+  },
   "settings:save": { settings: { hotkey: "F9" }, baseline: {}, clearKeys: ["stt"] },
   "wizard:complete": { settings: { hotkey: "F9" }, baseline: {} },
   "cleanup:prompt-offer": { decision: "keep" },
@@ -264,6 +270,13 @@ const MALFORMED = {
   "overlay:drag": [null, { x: Infinity, y: 0 }],
   "overlay:resize": [null, { height: NaN }, { height: "200" }],
   "mics:classes": [null, { wait: "forever" }],
+  "mics:seen": [
+    null,
+    {},
+    { devices: "usb" },
+    { devices: [{ deviceId: 1, label: "Mic" }] },
+    { devices: Array.from({ length: 65 }, (_, i) => ({ deviceId: String(i), label: "" })) },
+  ],
   "settings:save": [
     null,
     undefined,

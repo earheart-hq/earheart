@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { normalizeLabel, classifyDevices, resolveMicrophone } = require("../renderer/mic-policy");
+const { normalizeLabel, classFromLabel, classifyDevices, resolveMicrophone } = require("../renderer/mic-policy");
 
 const dev = (deviceId, label, groupId = deviceId) => ({ kind: "audioinput", deviceId, label, groupId });
 const auto = (extra) => ({ mode: "auto", savedId: "", includeBluetooth: true, includeVirtual: true, ...extra });
@@ -169,4 +169,67 @@ test("a missing saved device in manual mode is returned as-is (the overlay's ret
     resolveMicrophone({ mode: "manual", savedId: "gone", devices: [dev("b", "Built-in")] }).deviceId,
     "gone"
   );
+});
+
+test("normalizeLabel strips the transport macOS Chromium appends and folds typographic apostrophes", () => {
+  assert.strictEqual(normalizeLabel("Sam's Pixel Buds Pro 2 (Bluetooth)", "darwin"), "sam's pixel buds pro 2");
+  assert.strictEqual(normalizeLabel("Default - MacBook Pro Microphone (Built-in)", "darwin"), "macbook pro microphone");
+  assert.strictEqual(normalizeLabel("Sam\u2019s AirPods (Bluetooth LE)", "darwin"), "sam's airpods");
+  assert.strictEqual(normalizeLabel("Mic (Model 2)", "darwin"), "mic (model 2)"); // not a transport
+});
+
+test("classFromLabel reads the macOS transport suffix, and nothing else", () => {
+  assert.deepStrictEqual(classFromLabel("AirPods (Bluetooth)", "darwin"), { bluetooth: true, virtual: false });
+  assert.deepStrictEqual(classFromLabel("BlackHole 2ch (Virtual)", "darwin"), { bluetooth: false, virtual: true });
+  assert.deepStrictEqual(classFromLabel("MacBook Pro Microphone (Built-in)", "darwin"), {
+    bluetooth: false,
+    virtual: false,
+  });
+  assert.strictEqual(classFromLabel("USB Mic", "darwin"), null);
+  assert.strictEqual(classFromLabel("Mic (Model 2)", "darwin"), null);
+});
+
+// macOS: Chromium labels carry "(Bluetooth)" / "(Built-in)", system_profiler
+// names don't, and the Bluetooth headset is the OS default.
+const macDevices = [
+  dev("default", "Default - Sam's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("buds", "Sam's Pixel Buds Pro 2 (Bluetooth)", "g-buds"),
+  dev("builtin", "MacBook Pro Microphone (Built-in)", "g-mac"),
+];
+
+test("macOS: a Bluetooth OS default is skipped when Bluetooth is off, matched against system_profiler names", () => {
+  const records = [
+    { name: "Sam\u2019s Pixel Buds Pro 2", bluetooth: true, virtual: false },
+    { name: "MacBook Pro Microphone", bluetooth: false, virtual: false },
+  ];
+  const out = resolveMicrophone(auto({ includeBluetooth: false, devices: macDevices, records, platform: "darwin" }));
+  assert.strictEqual(out.deviceId, "builtin");
+  assert.strictEqual(out.label, "MacBook Pro Microphone (Built-in)");
+  const allowed = resolveMicrophone(auto({ includeBluetooth: true, devices: macDevices, records, platform: "darwin" }));
+  assert.strictEqual(allowed.deviceId, "");
+  assert.strictEqual(allowed.source, "os-default");
+});
+
+test("macOS: the label's transport classifies a device no probe record names", () => {
+  const out = resolveMicrophone(
+    auto({ includeBluetooth: false, devices: macDevices, records: [], platform: "darwin" })
+  );
+  assert.strictEqual(out.deviceId, "builtin");
+  const classified = classifyDevices(macDevices, [], "darwin");
+  assert.deepStrictEqual(
+    classified.map((d) => [d.deviceId, d.bluetooth, d.virtual]),
+    [
+      ["buds", true, false],
+      ["builtin", false, false],
+    ]
+  );
+});
+
+test("elsewhere, a transport-like ending is part of the name and says nothing about the class", () => {
+  assert.strictEqual(normalizeLabel("Headset (Bluetooth)", "win32"), "headset (bluetooth)");
+  assert.strictEqual(normalizeLabel("Headset (Bluetooth)", "linux"), "headset (bluetooth)");
+  assert.strictEqual(classFromLabel("Headset (Bluetooth)", "linux"), null);
+  const out = resolveMicrophone(auto({ includeBluetooth: false, devices: macDevices, records: [], platform: "linux" }));
+  // Unknown devices are never excluded: the OS default is taken.
+  assert.strictEqual(out.source, "os-default");
 });

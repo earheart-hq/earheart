@@ -587,11 +587,8 @@ async function loadMicrophones() {
   try {
     // Settings says so when the saved device isn't connected; the wizard, a
     // first pass through the choices, keeps it plainly "configured".
-    const configured = missingSavedMicrophone(select, current.audio.deviceId, listed);
-    if (configured) {
-      configured.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
-      $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
-    }
+    micDiscovered = true;
+    if (missingSavedMicrophone(select, current.audio.deviceId, listed)) markSavedMicrophone(null);
     onMicrophonesListed(listed.devices);
   } catch {
     // As with discovery itself: the picker keeps working without the report.
@@ -610,7 +607,39 @@ let micDevices = [];
 /** @type {Promise<void> | null} */
 export let micDiscovery = null;
 /** @type {IpcReplyOf<"mics:classes"> | null} */
-let micClasses = null; // { records, available } once the probe answered
+let micClasses = null; // { records, available, devices } once the probe answered
+// The saved device discovery found unplugged: manual mode records with the
+// system default instead (the "in use" row says so).
+let missingMicId = "";
+// Discovery has run, so this window reads device ids and labels itself.
+let micDiscovered = false;
+
+// The saved device is missing (null) or present again (its device): the
+// picker's option, the line under the picker and the in-use row all follow.
+/** @param {{ label: string } | null} present */
+function markSavedMicrophone(present) {
+  const savedId = current.audio.deviceId;
+  const option = [...$("mic-device").options].find((o) => o.value === savedId);
+  if (present) {
+    missingMicId = "";
+    if (option && present.label) option.textContent = present.label;
+    $("mic-device-status").textContent = "";
+  } else {
+    missingMicId = savedId;
+    if (option) option.textContent = i18n.t("rt.configuredMicrophoneNotConnected");
+    $("mic-device-status").textContent = i18n.t("rt.savedMicrophoneNotFound");
+  }
+}
+
+// After discovery, a plug or unplug of the saved device updates what Settings
+// says about it (only discovery itself declares it missing the first time).
+/** @param {MediaDeviceInfo[]} inputs this window's labelled inputs */
+function syncSavedMicrophone(inputs) {
+  const savedId = current.audio.deviceId;
+  if (!micDiscovered || !savedId) return;
+  const present = inputs.find((d) => d.deviceId === savedId) || null;
+  if (present ? missingMicId === savedId : missingMicId !== savedId) markSavedMicrophone(present);
+}
 
 /** @param {{ micMode?: string, micIncludeBluetooth?: boolean, micIncludeVirtual?: boolean }} audio settings.audio */
 function showMicPolicy(audio) {
@@ -626,18 +655,46 @@ function onMicrophonesListed(devices) {
   renderMicPolicy();
 }
 
+// What the preview ranks: this window's own labelled enumeration, else the
+// overlay's last one (main relays it in the mics:classes reply). Settings only
+// gets labels by opening a microphone, which it does on focusing a control;
+// a dictation gives the overlay labels without that.
+function previewDevices() {
+  if (micDevices.some((d) => d.label)) return micDevices;
+  return micClasses?.devices || [];
+}
+
 export function renderMicPolicy() {
   const auto = $("mic-mode").value === "auto";
   $("mic-auto-options").hidden = !auto;
+  // Automatic selection ignores the picker, so it's only shown in manual mode.
+  $("mic-device-field").hidden = auto;
   // The probe answered with nothing: say the toggles may be inert here.
   $("mic-class-hint").hidden = !(auto && micClasses && !micClasses.available);
-  const status = $("mic-auto-status");
+  const name = $("mic-in-use-name");
+  const note = $("mic-in-use-note");
+  note.textContent = "";
+  note.hidden = true;
+  const chip = /** @type {HTMLElement} */ (name.parentElement);
+  chip.classList.remove("pending");
+  const devices = previewDevices();
   if (!auto) {
-    status.textContent = "";
+    const select = $("mic-device");
+    if (select.value && select.value === missingMicId) {
+      name.textContent = i18n.t("rt.micInUseSystemDefault");
+      note.textContent = i18n.t("rt.micInUseSavedMissing");
+      note.hidden = false;
+    } else {
+      const seen = devices.find((d) => d.deviceId === select.value)?.label;
+      name.textContent = select.value
+        ? seen || select.selectedOptions[0]?.textContent || i18n.t("rt.micInUseSystemDefault")
+        : i18n.t("rt.micInUseSystemDefault");
+    }
     return;
   }
-  if (!micDevices.some((d) => d.label)) {
-    status.textContent = i18n.t("rt.micCurrentlyUndecided");
+  if (!devices.some((d) => d.label)) {
+    name.textContent = i18n.t("rt.micInUseUndecided");
+    chip.classList.add("pending");
     return;
   }
   const picked = resolveMicrophone({
@@ -645,14 +702,15 @@ export function renderMicPolicy() {
     savedId: $("mic-device").value,
     includeBluetooth: $("mic-bluetooth").checked,
     includeVirtual: $("mic-virtual").checked,
-    devices: micDevices,
+    devices,
     records: micClasses?.records || [],
   });
-  status.textContent = picked.notice
-    ? i18n.t("rt.micCurrently", { name: picked.notice.replace(/^./, (c) => c.toLocaleLowerCase(i18n.locale)) })
-    : picked.label
-      ? i18n.t("rt.micCurrently", { name: picked.label })
-      : i18n.t("rt.micCurrentlySystemDefault");
+  name.textContent = picked.label || i18n.t("rt.micInUseSystemDefault");
+  if (picked.notice) {
+    // Auto couldn't honour the preferences and fell back: say why.
+    note.textContent = picked.notice;
+    note.hidden = false;
+  }
 }
 i18n.onChange(renderMicPolicy);
 
@@ -672,8 +730,33 @@ export async function initMicrophonePolicy() {
     // Settings may wait for the OS tool; a take never does.
     micClasses = await earheart.invoke("mics:classes", { wait: 5000 });
   } catch {
-    micClasses = { records: [], available: false };
+    micClasses = { records: [], available: false, devices: [] };
   }
+  renderMicPolicy();
+  // Coming back to Settings (after a dictation, a plug or unplug, a Bluetooth
+  // headset connecting) refreshes the preview from what is there now.
+  window.addEventListener("focus", refreshMicPreview);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshMicPreview();
+  });
+  try {
+    navigator.mediaDevices.addEventListener("devicechange", refreshMicPreview);
+  } catch {}
+}
+
+// Re-read the overlay's devices and the OS classes, and this window's own
+// devices when it can read labels. Never opens a microphone.
+async function refreshMicPreview() {
+  try {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    if (inputs.some((d) => d.label)) {
+      micDevices = inputs;
+      syncSavedMicrophone(inputs);
+    }
+  } catch {}
+  try {
+    micClasses = await earheart.invoke("mics:classes");
+  } catch {}
   renderMicPolicy();
 }
 

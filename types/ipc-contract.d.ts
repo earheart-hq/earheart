@@ -149,6 +149,13 @@ interface IpcMicRecord {
   virtual: boolean | null;
 }
 
+/** An audio input as the overlay last enumerated it with labels (mics:seen). */
+interface IpcMicDevice {
+  deviceId: string;
+  label: string;
+  groupId?: string;
+}
+
 /** Auto-paste permission (main/output/mac-permissions.js). */
 interface IpcPastePermissions {
   granted: boolean;
@@ -367,7 +374,10 @@ interface IpcInvokeContract {
     reply: (IpcOk & { systemPrompt: string; promptOfferDecided: string }) | IpcFailure;
   };
   "ducking:status": { reply: IpcDuckingStatus };
-  "mics:classes": { payload?: { wait?: number }; reply: { records: IpcMicRecord[]; available: boolean } };
+  "mics:classes": {
+    payload?: { wait?: number };
+    reply: { records: IpcMicRecord[]; available: boolean; devices: IpcMicDevice[] };
+  };
   "palette:open": { reply: IpcOk | IpcFailure };
   "palette:query": {
     payload: string;
@@ -467,6 +477,7 @@ interface IpcSendContract {
   "overlay:drag-end": IpcNone;
   "overlay:resize": { payload: { height: number } };
   "overlay:pointer": IpcNone;
+  "mics:seen": { payload: { devices: IpcMicDevice[] } };
   "hotkeys:capture": { payload: boolean };
   "settings:dirty": { payload: boolean };
   "settings:draft-dropped": IpcNone;

@@ -353,6 +353,16 @@
                 <option value="auto" data-i18n="settings.micModeAuto">Choose automatically</option>
               </select>
             </div>
+            <div class="field inline" data-keywords="current active selected microphone in use">
+              <div class="setting-text">
+                <span class="field-label" id="mic-in-use-label" data-i18n="settings.micInUse">Microphone in use</span>
+                <p id="mic-in-use-note" class="hint" hidden></p>
+              </div>
+              <div class="control mic-in-use-name" role="status" aria-labelledby="mic-in-use-label mic-in-use-name" aria-describedby="mic-in-use-note">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg>
+                <span id="mic-in-use-name"></span>
+              </div>
+            </div>
             <div id="mic-auto-options" hidden>
               <label class="toggle" data-keywords="bluetooth headset airpods">
                 <span class="toggle-text">
@@ -371,12 +381,11 @@
               <p id="mic-class-hint" class="field hint" aria-live="polite" hidden data-i18n="settings.micClassHint">
                 This system doesn't report Bluetooth or virtual microphones, so these options may have no effect.
               </p>
-              <p id="mic-auto-status" class="hint mic-auto-status" aria-live="polite"></p>
             </div>
-            <div class="field inline" data-keywords="input device mic">
+            <div class="field inline" id="mic-device-field" data-keywords="input device mic">
               <div class="setting-text">
                 <label for="mic-device" data-i18n="settings.microphone2">Microphone</label>
-                <p class="hint" data-i18n="settings.micDeviceHint">Used when the choice above is this microphone. System default follows your OS.</p>
+                <p class="hint" data-i18n="settings.micDeviceHint">System default follows your OS.</p>
                 <p id="mic-device-status" class="hint" aria-live="polite"></p>
               </div>
               <select id="mic-device" class="control">
