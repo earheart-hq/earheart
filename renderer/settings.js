@@ -611,7 +611,7 @@ let micDevices = [];
 /** @type {Promise<void> | null} */
 export let micDiscovery = null;
 /** @type {IpcReplyOf<"mics:classes"> | null} */
-let micClasses = null; // { records, available } once the probe answered
+let micClasses = null; // { records, available, devices } once the probe answered
 // The saved device discovery found unplugged: manual mode records with the
 // system default instead (the "in use" row says so).
 let missingMicId = "";

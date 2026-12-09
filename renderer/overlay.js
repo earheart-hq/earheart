@@ -1046,7 +1046,7 @@ function withinBudget(promise, fallback) {
 // Tell main what a labelled enumeration found, so Settings can preview the
 // automatic choice without opening a microphone itself. Only when it changed.
 let reportedMicrophones = "";
-/** @param {MediaDeviceInfo[]} inputs */
+/** @param {{ deviceId: string, label: string, groupId?: string }[]} inputs */
 function reportMicrophones(inputs) {
   const devices = inputs
     .slice(0, 64)
@@ -1065,9 +1065,12 @@ async function listMicrophones() {
     if (all.some((d) => d.label)) {
       micLabels.clear();
       for (const d of all) if (d.label) micLabels.set(d.deviceId, d.label);
-      reportMicrophones(all);
     }
-    return all.map((d) => (d.label ? d : { ...d, label: micLabels.get(d.deviceId) || "" }));
+    const listed = all.map((d) => (d.label ? d : { ...d, label: micLabels.get(d.deviceId) || "" }));
+    // With the cached labels, so an unplug seen while labels are hidden still
+    // reaches Settings.
+    if (listed.some((d) => d.label)) reportMicrophones(listed);
+    return listed;
   } catch {
     return [];
   }
