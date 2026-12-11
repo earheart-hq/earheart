@@ -31,9 +31,9 @@
     "dist:win": "electron-builder --win"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^22.20.7",
-    "electron": "^45.6.0",
+    "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
   },
