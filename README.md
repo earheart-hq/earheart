@@ -28,16 +28,17 @@
 </p>
 
 <p align="center">
-  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. Dark or light, following your OS.</sub>
+  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. The bar can float, dock above the Windows taskbar, or wrap around the MacBook notch.</sub>
 </p>
 
 ## Watch Earheart in action
 
 [![Download the Earheart demo: Talk to your coding agents](docs/videos/poster.jpg)](https://raw.githubusercontent.com/earheart-hq/earheart/refs/heads/main/docs/videos/earheart-horizontal.mp4)
 
-Hotkey → speak → clean up → paste, in 48 seconds with music. Cleanup gets a
-before-and-after sequence showing fillers removed, false starts resolved, and
-phrasing refined using the optional **Polished** style.
+“Retry it. Wait, don’t.” Watch Earheart’s default **Clean** style remove
+a false start and paste the corrected prompt for review. The 36-second demo
+also shows live dictation above the Windows taskbar and around the MacBook
+notch. You can follow it with the sound off.
 
 Download the [horizontal video (16:9)](https://raw.githubusercontent.com/earheart-hq/earheart/refs/heads/main/docs/videos/earheart-horizontal.mp4)
 or the [vertical video (9:16)](https://raw.githubusercontent.com/earheart-hq/earheart/refs/heads/main/docs/videos/earheart-vertical.mp4) for social media.
@@ -140,11 +141,16 @@ label, and opinions are welcome.
 
 ### New features at a glance
 
-Most of these are off by default or live in a menu you may not have opened.
-Each row says where to turn it on and where the details are.
+Use **Search settings** to find controls across all six Settings pages.
+Try `memory` to see which models are loaded or `overlay` to find the live
+transcript switch.
 
 | Feature | How to use it | Details |
 | --- | --- | --- |
+| **Docked dictation bar** | See your last three lines above the Windows taskbar or below the MacBook notch. Drag the bar away to float it. | [Docking the bar](#docking-the-bar) |
+| **Microphone in use** | In Settings → Microphone & sound, check which mic Earheart will use next. Choose automatically or pick a device yourself. | [Microphone selection](docs/microphone-selection.md) |
+| **Stream Deck** | Start, pause or discard a dictation from a key. The live Record, Models and Usage keys show recording status, loaded models and dictation totals. | [Stream Deck setup](docs/stream-deck.md) |
+| **Model memory** | Settings → Models → More options → App statistics shows where models are loaded. Select **Unload models** to free memory between dictations. | [Model memory](#model-memory) |
 | **Commands** (keyboard search) | `Ctrl+Shift+K` / `Cmd+Shift+K`, tray ▸ Commands…, or `Ctrl/Cmd+K` in Settings. Jump to a setting, copy or correct the last dictation, search History. | [command-palette.md](docs/command-palette.md) |
 | **Voice commands** | Tray ▸ Voice command… (or set a hotkey in Settings → Dictation → Voice commands). Say "make this friendlier" over a selection, or "write a thank-you note" with nothing selected; review, then Replace or Copy. | [commands.md](docs/commands.md) |
 | **Spoken snippets** | Settings → Words → Snippets. Save text under a trigger phrase, then say the phrase while dictating. | [snippets.md](docs/snippets.md) |
@@ -152,10 +158,8 @@ Each row says where to turn it on and where the details are.
 | **Starter packs** | Settings → Words → Dictionary. Add vocabulary packs for coding agents, web, cloud and Python terms. | [Starter packs](#starter-packs) |
 | **Double-tap to start** | Settings → Dictation → Hotkey activation. | [double-tap.md](docs/double-tap.md) |
 | **Press Enter to stop and paste** | Settings → Dictation. | [Using Earheart](#using-earheart) |
-| **Automatic microphone choice** | Settings → Microphone & sound → Microphone ▸ *Choose automatically*, with Bluetooth and virtual-device switches. | [microphone-selection.md](docs/microphone-selection.md) |
 | **Interface language** | Settings → System → Interface language. Independent of the language you dictate in. | [localization.md](docs/localization.md) |
 | **Quieter background audio** | Settings → Microphone & sound → Background audio. | [audio-ducking.md](docs/audio-ducking.md) |
-| **Stream Deck** | Install the Earheart plugin, then drag Record, Pause, Discard and the other actions onto keys. The Record key shows when Earheart is recording; live Models and Usage keys show what's loaded and how much you've dictated. | [stream-deck.md](docs/stream-deck.md) |
 
 ### All features
 
@@ -204,11 +208,15 @@ Each row says where to turn it on and where the details are.
   Recording sounds for a short tone once the microphone is really capturing,
   another when you stop, and a low one if the microphone fails. Speak after the start tone: it is kept out
   of the recording. Off by default. See [docs/record-sounds.md](docs/record-sounds.md).
-- **Automatic microphone choice.** Settings → Microphone & sound → Microphone
-  can pick for you, with Bluetooth and virtual devices allowed or not, and falls back to the
-  system default (and says so) when nothing allowed is plugged in. A microphone
-  lost mid-dictation is replaced without losing what you already said. Your
-  saved microphone is kept. See [docs/microphone-selection.md](docs/microphone-selection.md).
+- **Microphone selection** — in Settings → Microphone & sound → Microphone,
+  **Microphone in use** shows which device the next dictation would use.
+  If device names aren't available yet, Earheart decides when you start.
+  **Choose automatically** hides the manual picker and lets you allow or
+  exclude Bluetooth and virtual microphones. If no eligible device is
+  available, Earheart uses the system default and tells you why. Switch
+  back to manual mode to restore your saved choice. If a mic disconnects
+  mid-dictation, Earheart keeps what you've already said while it switches
+  inputs. See [Microphone selection](docs/microphone-selection.md).
 - **Private by default** — speech and cleanup run in-process, with no account,
   telemetry, cloud requirement, or network hop.
 - **Works anywhere without an integration** — the global hotkey (default
@@ -481,6 +489,12 @@ and the distinction between output limits and context are explained in
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
 
+The waveform reacts to your voice without scrolling sideways. The center
+bars rise as you speak and pulses travel out to both edges. Steady background
+noise, like a fan, fades from the display as Earheart adjusts to the room.
+
+### Docking the bar
+
 **On Windows**, the bar docks above the center of the main display's bottom
 taskbar. The latest three lines appear above the controls. Drag the bar away
 to float it. If you've already moved it, Earheart keeps your saved position.
@@ -511,6 +525,8 @@ drag the bar away to float it again.
 <p align="center">
   <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the recording light and timer beside the camera, the waveform next to Listening and the transcript below" />
 </p>
+
+### Recording controls
 
 The bar's pause key (or your pause hotkey) holds a take: the timer stops,
 the waveform settles to a row of dots, and nothing is captured until you
@@ -734,12 +750,24 @@ be made atomic, so a change in the last instant can still win. On Wayland the ch
 skipped: there an app without focus can't reliably read the clipboard, and a
 false alarm would stop every paste.
 
-Two limits keep takes and idle models in check. **Max dictation length**
-(Settings → Dictation → More options) takes 10–3600 seconds (default 600, ten minutes); a dictation that reaches it
-stops and is transcribed. In its last minute the overlay says "Stopping soon…"
-and the timer counts down to the stop, so you can finish the thought. **Unload models after idle** (Settings → Models → More options) takes 0–240 minutes (default 2); 0
-keeps the models loaded. A value outside a range is saved as the nearest limit,
-a blank max length keeps the saved value, and a blank idle field means 0.
+### Dictation length
+
+**Max dictation length** (Settings → Dictation → More options) defaults to
+10 minutes. In the last minute, the overlay says “Stopping soon…” and counts
+down before Earheart stops and transcribes the recording. Earheart limits
+the setting to 10–3600 seconds. A blank field keeps the saved value.
+
+### Model memory
+
+Open **Settings → Models → More options → App statistics** to check app
+memory use and see which local models are loaded. For the cleanup model,
+Earheart shows whether it uses RAM, GPU memory (VRAM), or both.
+When the models are idle, select **Unload models** to free memory. Earheart
+reloads them on the next dictation.
+
+**Unload models after idle** frees memory automatically after 2 minutes
+by default. Set it to 0 to keep models loaded. Earheart adjusts out-of-range
+values to the nearest limit (0–240 minutes) and treats a blank field as 0.
 
 ## Using other services
 
