@@ -1089,11 +1089,17 @@ test("darwin: automatic placement never teaches the gesture and the cue tracks d
   onPlatform(t, "darwin");
   const display = laptop();
   const { windows, ipc, screen, calls, saved } = loadWindows(display);
-  windows.createOverlay();
+  const win = windows.createOverlay();
   await measuredDisplay();
   windows.showOverlay();
   const hint = () => lastOf(calls, "send")[2].notchHint;
   assert.strictEqual(hint(), null);
+  // Greater than click jitter, but never pulled clear of the snap zone.
+  ipc["overlay:drag-start"]({}, { x: 756, y: 50 });
+  ipc["overlay:drag"]({}, { x: 756, y: 60 });
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.strictEqual(win.bounds.width, 388);
+  assert.deepStrictEqual(saved, [], "a nudge at the notch cannot confirm a manual drop");
   ipc["overlay:drag-start"]({}, { x: 756, y: 50 });
   ipc["overlay:drag"]({}, { x: 756, y: 350 });
   ipc["overlay:drag-end"]({}, { cancelled: false });
@@ -1108,6 +1114,26 @@ test("darwin: automatic placement never teaches the gesture and the cue tracks d
   await measuredDisplay();
   assert.strictEqual(hint(), "drag");
   assert.strictEqual(saved.length, 1);
+});
+
+test("darwin: a crashed renderer cannot leave a release cue or drag active on the next take", async (t) => {
+  onPlatform(t, "darwin");
+  const { windows, ipc, calls, webContentsHandlers } = loadWindows({
+    ...laptop(),
+    stored: { overlay: { x: 506, y: 420 } },
+  });
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  ipc["overlay:drag-start"]({}, { x: 756, y: 440 });
+  ipc["overlay:drag"]({}, { x: 756, y: 20 });
+  assert.strictEqual(lastOf(calls, "send")[2].notchHint, "release");
+  webContentsHandlers["render-process-gone"]();
+  webContentsHandlers["did-finish-load"]();
+  windows.showOverlay();
+  assert.strictEqual(lastOf(calls, "send")[2].notchHint, "drag");
+  ipc["overlay:drag"]({}, { x: 756, y: 540 });
+  assert.strictEqual(win.bounds.y, 32);
 });
 
 test("darwin: a reflow between the release cue and pointer-up cannot move the bar out of the target", async (t) => {
@@ -1135,7 +1161,7 @@ test("darwin: a display change during a take undocks the same window and drops s
     resolveFirst = resolve;
   });
   const replies = [first, measured];
-  const { windows, screen, calls } = loadWindows({ primary, displays, probe: () => replies.shift() });
+  const { windows, screen, calls, ipc } = loadWindows({ primary, displays, probe: () => replies.shift() });
   const win = windows.createOverlay();
   windows.showOverlay(); // capture never waits for AppKit
   assert.strictEqual(win.bounds.width, 500);
@@ -1148,14 +1174,39 @@ test("darwin: a display change during a take undocks the same window and drops s
   screen.emit("display-added");
   await measuredDisplay();
   assert.strictEqual(win.bounds.width, 388);
+  // A press that hasn't moved yet must not block a display change.
+  ipc["overlay:drag-start"]({}, { x: 756, y: 50 });
   primary.internal = false;
   screen.emit("display-metrics-changed");
   await measuredDisplay();
+  ipc["overlay:drag-end"]({}, { cancelled: false });
   assert.strictEqual(win.bounds.width, 500);
   assert.strictEqual(countOf(calls, "construct"), 1);
   assert.strictEqual(countOf(calls, "showInactive"), 1);
   windows.destroyOverlay();
   assert.strictEqual(screen.listenerCount("display-added"), 0);
+});
+
+test("darwin: a transient probe failure can recover without a new primary display", async (t) => {
+  onPlatform(t, "darwin");
+  let probes = 0;
+  const { windows, screen } = loadWindows({
+    ...laptop(),
+    probe: async () => {
+      if (++probes === 1) throw new Error("timeout");
+      return measured;
+    },
+  });
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  assert.strictEqual(win.bounds.width, 500);
+  screen.emit("display-metrics-changed");
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 388);
+  screen.emit("display-metrics-changed");
+  await measuredDisplay();
+  assert.strictEqual(probes, 2, "a successful measurement stays cached");
 });
 
 test("darwin: no camera, stale dimensions, and failed probes all keep the floating card", async (t) => {

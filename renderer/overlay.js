@@ -547,7 +547,6 @@ function setStatus(status, title, detail) {
   pauseBtn.setAttribute("aria-pressed", String(status === "paused"));
   detailText.textContent = detail || "";
   card.toggleAttribute("data-detail", Boolean(detail));
-  detailText.title = detail && detailText.scrollHeight > 32 ? detail : "";
   // The X key's label follows the action it would perform, like pause above.
   // It reads "Dismiss" once nothing can be discarded anymore: in the terminal
   // states the take is settled, and during delivery the paste is already in
@@ -951,28 +950,24 @@ function clearTranscript() {
 
 // The floating card grows upward. At the notch the top stays fixed and the
 // live preview follows the newest lines in a bounded area below the controls.
-//
-// We measure the card's CONTENT via scrollHeight (not offsetHeight, which the
-// viewport clamps to the current window height before it has grown, and not
-// document.body, whose `height:100vh` pins it to the window). The card has
-// `overflow:hidden` for its rounded corners, so its content can exceed the
-// window; scrollHeight reports that true desired height. Plus the 12px card
-// margins. The window jump is un-eased, but the card's own height eases via CSS
-// (see #card transition), so content slides into the new space smoothly.
 const CARD_MARGIN = 12; // matches #card margin in overlay.css
 let lastReportedHeight = 0;
 let docked = false;
 let measuredWidth = 0;
 function syncOverlayHeight() {
   measuredWidth = window.innerWidth;
-  // Measure the card's NATURAL content height: clear any pinned height first so a
-  // shrink (e.g. transcript cleared) is measured, not clamped by the old value.
+  // Measure the natural height before flex shrinks a long transcript to
+  // fit the current window. The notch's three-line limit still applies.
   card.style.height = "";
-  const content = card.scrollHeight;
+  card.style.flexShrink = "0";
+  const content = card.offsetHeight; // include the floating card's border
+  // Docking can change how a notice wraps without changing its text.
+  detailText.title = detailText.scrollHeight > detailText.clientHeight ? detailText.textContent || "" : "";
+  card.style.flexShrink = "";
   // Pin it so the CSS height transition has a concrete from/to to ease between
   // (it can't animate `height: auto`); the window resizes instantly around it.
   card.style.height = `${content}px`;
-  if (docked && !transcriptEl.hidden) transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  if (!transcriptEl.hidden) transcriptEl.scrollTop = transcriptEl.scrollHeight;
   const height = docked ? content : content + CARD_MARGIN * 2;
   if (height !== lastReportedHeight) {
     lastReportedHeight = height;

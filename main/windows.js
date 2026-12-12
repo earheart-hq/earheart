@@ -288,10 +288,9 @@ function showOverlayCard() {
 
 // Use the very same drop zone for the live cue and the release. The OS
 // clamps the floating window to the work area just below the camera.
-/** @param {Electron.BrowserWindow} win */
-function atNotchTarget(win) {
+/** @param {number[]} position Top-left corner of the floating window. */
+function atNotchTarget([x, y]) {
   if (!overlayNotch || overlayPinned) return false;
-  const [x, y] = win.getPosition();
   const { workArea } = screen.getPrimaryDisplay();
   const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
   return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
@@ -313,7 +312,9 @@ function init() {
     (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
       const win = getOverlay();
       if (!win || typeof x !== "number" || typeof y !== "number") return;
-      const [winX, winY] = win.getPosition();
+      let [winX, winY] = win.getPosition();
+      // Measure the drag from the floating card's origin, even when docked.
+      if (dockedHeight) winX += (win.getSize()[0] - OVERLAY_WIDTH) / 2;
       overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atNotch: false };
     }
   );
@@ -324,25 +325,24 @@ function init() {
     if (typeof x !== "number" || typeof y !== "number") return;
     if (!overlayDragOrigin.moved && Math.hypot(x - overlayDragOrigin.pointerX, y - overlayDragOrigin.pointerY) < 6)
       return;
-    const [w, h] = win.getSize();
-    if (dockedHeight) {
-      // Once pulled away, restore the floating card
-      // under the pointer without interrupting capture or its drag stream.
-      overlayDragOrigin.winX += (w - OVERLAY_WIDTH) / 2;
-      dockedHeight = 0;
-      win.setSize(OVERLAY_WIDTH, Math.max(h, OVERLAY_HEIGHT));
-      showOverlayCard();
-    }
-    const height = Math.max(h, OVERLAY_HEIGHT);
+    const height = Math.max(win.getSize()[1], OVERLAY_HEIGHT);
     const next = clampToWorkArea(
       Math.round(overlayDragOrigin.winX + x - overlayDragOrigin.pointerX),
       Math.round(overlayDragOrigin.winY + y - overlayDragOrigin.pointerY),
       height // a transcript-grown overlay is taller than the base card height
     );
+    if (dockedHeight) {
+      // Only detach after leaving the drop zone. Otherwise a short pull
+      // from the notch would immediately count as learning to dock.
+      if (atNotchTarget([next.x, next.y])) return;
+      dockedHeight = 0;
+      win.setSize(OVERLAY_WIDTH, height);
+      showOverlayCard();
+    }
     win.setPosition(next.x, next.y);
     overlayDragOrigin.moved = true;
     if (!notchDockedOnce && overlayNotch) {
-      const atNotch = atNotchTarget(win);
+      const atNotch = atNotchTarget(win.getPosition());
       if (atNotch !== overlayDragOrigin.atNotch) {
         overlayDragOrigin.atNotch = atNotch;
         if (isOverlayVisible()) showOverlayCard();
@@ -362,7 +362,7 @@ function init() {
     overlayDragOrigin = null;
     if (!dragged?.moved || !overlayCustomPosition) return;
     const win = getOverlay();
-    if (win && isOverlayVisible() && !cancelled && atNotchTarget(win)) {
+    if (win && isOverlayVisible() && !cancelled && atNotchTarget(win.getPosition())) {
       overlayCustomPosition = null;
       placeOverlay(win);
       notchDockedOnce = true;
@@ -497,8 +497,13 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     const hadNotch = !!overlayNotch;
     overlayNotch = notch;
     if ((!notch && !hadNotch) || overlayPinned || !isOverlayVisible()) return;
-    if (!overlayCustomPosition && !overlayDragOrigin) placeOverlay(win);
-    if (overlayDragOrigin) overlayDragOrigin.atNotch = atNotchTarget(win);
+    if (!overlayCustomPosition) {
+      // A press that hasn't detached the bar belongs to the old display.
+      overlayDragOrigin = null;
+      placeOverlay(win);
+    } else if (overlayDragOrigin?.moved) {
+      overlayDragOrigin.atNotch = atNotchTarget(win.getPosition());
+    }
     showOverlayCard();
   });
   // The listeners of this window's reload in progress. A renderer that dies
@@ -507,6 +512,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   let dropReloadListeners = () => {};
   win.webContents.on("render-process-gone", () => {
     if (win !== overlayWindow) return; // a replaced window's last gasp
+    overlayDragOrigin = null; // the dying page cannot send its drag-end
     dropReloadListeners();
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
@@ -793,6 +799,7 @@ function hideOverlay() {
   if (overlayPinned) return;
   const win = getOverlay();
   if (!win?.isVisible() || overlayHideTimer) return;
+  overlayDragOrigin = null;
   // Let the card fade out before the window actually disappears.
   win.webContents.send("overlay:hide");
   overlayHideTimer = setTimeout(() => {

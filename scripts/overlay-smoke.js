@@ -1729,6 +1729,7 @@ app.whenReady().then(async () => {
           width: innerWidth, height: innerHeight, top: bounds("card").top,
           waveWidth: bounds("meter").width,
           keys: ["pause", "stop", "cancel"].map(id => bounds(id).top),
+          controlsBottom: bounds("controls").bottom,
           textTop: bounds("transcript").top, textHeight: preview.clientHeight,
           remaining: preview.scrollHeight - preview.scrollTop - preview.clientHeight,
           scrolled: preview.scrollTop, ink: getComputedStyle($("card")).backgroundColor
@@ -1787,10 +1788,21 @@ app.whenReady().then(async () => {
     await waitFor(() => layout().then((g) => g.width === 360), "dropping on the notch did not dock the bar");
     check("a confirmed drop retires the cue", await win.webContents.executeJavaScript('$("notch-hint").hidden'));
 
+    // Undocking a take longer than the entire work area must leave Done
+    // reachable. The floating window can grow only up to the screen cap.
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(600) });
+    await waitFor(() => layout().then((g) => g.scrolled > 0), "the long take never appeared at the notch");
     setNotch(false);
+    const heightCap = require("electron").screen.getPrimaryDisplay().workArea.height - 48;
     await waitFor(
-      () => layout().then((g) => g.width === 500 && g.ink === "rgb(255, 255, 255)"),
+      () => layout().then((g) => g.width === 500 && g.height >= heightCap - 1 && g.ink === "rgb(255, 255, 255)"),
       "the light card did not return"
+    );
+    const floating = await layout();
+    check(
+      "undocking a long take keeps the latest words and controls in view",
+      floating.controlsBottom <= floating.height && floating.scrolled > 0 && Math.abs(floating.remaining) <= 1,
+      JSON.stringify(floating)
     );
     const dockCapture = waitForMessage("audio:captured");
     await win.webContents.executeJavaScript('$("stop").click()');
@@ -1804,6 +1816,16 @@ app.whenReady().then(async () => {
       "the progress track never appeared"
     );
     await checkFit("the progress track fits between the label and keys below a wide camera", wide);
+    // A detail just beyond two lines in the floating strip fits at the notch.
+    const preview = `${twoLineText} and run the test`;
+    const expanded = await stageDone(preview);
+    setNotch(false);
+    await waitFor(() => layout().then((g) => g.width === 500), "the floating result did not return");
+    const narrowed = await waveGeometry();
+    check(
+      "undocking adds a tooltip when a previously visible notice becomes clipped",
+      expanded.title === "" && narrowed.scrollHeight > narrowed.clientHeight && narrowed.title === preview
+    );
     setNotch(true, 142, 25);
     win.webContents.send("pipeline:status", {
       status: "done",

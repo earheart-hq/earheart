@@ -24,7 +24,8 @@ async function readCameraAreas() {
 /**
  * @param {Electron.Display} display
  * @param {typeof readCameraAreas} probe
- * @returns {Promise<Electron.Rectangle | null>}
+ * @returns {Promise<Electron.Rectangle | null | undefined>} A cutout, null
+ * for a display without one, or undefined if the measurement failed.
  */
 async function measureNotch(display, probe) {
   if (!display.internal || display.rotation !== 0) return null;
@@ -33,13 +34,14 @@ async function measureNotch(display, probe) {
     const { width, height, left, right, top } = await probe();
     // Reject a stale resolution, empty auxiliary rectangles, or a gap
     // without enough space on both sides for our indicators.
-    if (width !== bounds.width || height !== bounds.height || ![left, right, top].every(Number.isFinite)) return null;
+    if (width !== bounds.width || height !== bounds.height || ![left, right, top].every(Number.isFinite))
+      return undefined;
     const gap = width - left - right;
     if (top <= 0 || top >= height / 2 || gap <= 0 || Math.min(left, right) < 180) return null;
     return { x: bounds.x + Math.floor(left), y: bounds.y, width: Math.ceil(gap), height: Math.ceil(top) };
   } catch {
     // A failed probe must never prevent a recording.
-    return null;
+    return undefined;
   }
 }
 
@@ -61,7 +63,11 @@ function watchNotch(screen, changed, probe = readCameraAreas) {
     current = key;
     const request = ++revision;
     measureNotch(display, probe).then((notch) => {
-      if (request === revision) changed(notch);
+      if (request !== revision) return;
+      // On a timeout or stale resolution, let the next display event retry
+      // even if the primary screen still has the same ID and bounds.
+      if (notch === undefined) current = "";
+      changed(notch ?? null);
     });
   }
   screen.on("display-added", refresh);

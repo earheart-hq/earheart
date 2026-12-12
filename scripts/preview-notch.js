@@ -31,7 +31,8 @@ app
     ipcMain.once("audio:captured", () => app.quit());
     windows.showOverlay();
     setTimeout(() => app.quit(), 12000);
-    wc.send("record:start", { sid: 1, deviceId: null, maxSeconds: 30, livePreview: { enabled: false } });
+    // Keep the 12-second demo outside the final-minute countdown.
+    wc.send("record:start", { sid: 1, deviceId: null, maxSeconds: 300, livePreview: { enabled: false } });
     const lines = [
       "This is a preview using simulated audio.",
       "Try pausing or dragging the controls.",

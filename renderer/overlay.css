@@ -291,8 +291,9 @@ body {
   border-radius: 50%;
 }
 
-/* Live transcript: fills the top of the card and grows freely (no clip, no
-   scroll, no mask). Two layers inline: the settled cleaned text and the
+/* Live transcript: grows with the card until the window reaches its height
+   limit. Only the text scrolls, so the controls always stay in reach.
+   Two layers inline: the settled cleaned text and the
    still-streaming raw tail — fresh words dimmed, brightening as they settle. */
 #transcript {
   /* Left/right inset matches the control row below so the text column and
@@ -300,6 +301,8 @@ body {
   padding: 6px 16px 10px;
   font-size: 15px;
   line-height: 1.5;
+  overflow-y: auto;
+  scrollbar-width: none;
   /* Wrap long words instead of overflowing the card width. */
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -896,6 +899,4 @@ button:focus-visible {
   padding: 0;
   border: none;
   max-height: 3lh;
-  overflow-y: auto;
-  scrollbar-width: none;
 }
