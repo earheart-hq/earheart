@@ -342,7 +342,9 @@ System page offers System (the default), Light or Dark. Main sets
 - **Every pair is measured.** Text holds at least 4.5:1 and UI components at
   least 3:1 in both palettes. `scripts/theme-contrast.js` computes this from
   the tokens on the pixels the CSS actually composites, and the contract test
-  enforces it.
+  enforces it. The Electron overlay smoke test checks the countdown and
+  status indicators against sampled taskbar fills on both sides of each
+  luminance threshold.
 
 ### Primary
 - **Mist Teal** (`primary`, hover `primary-hover`, foreground `primary-text`):
@@ -464,8 +466,9 @@ is the largest type in the system, and window chrome never goes above 16px.
 - **Mono Value** (400, 13px mono, 0.02em): hotkey accelerators, the prompt and
   dictionary textareas, and the version numeral (tabular figures).
 - **Timer** (400, 12px mono, tabular figures, 0.03em): captured-audio time,
-  which counts down (`−0:42`) in Coral Voice during the last minute. At the
-  notch the timer uses weight 500 at 13px.
+  which counts down (`−0:42`) in Coral Voice during the last minute. On a
+  midtone taskbar, the countdown uses black or white with a coral underline.
+  At the notch the timer uses weight 500 at 13px.
 - **Mono Meta** (400, 11px mono, tabular figures, 0.02em): history
   timestamps and retranscription heads, and rail match counts (10px on the
   compact rail). Usage counts are mono too, at 12px per day and 15px/600 for
@@ -488,6 +491,15 @@ discard, with an extra 10px gap separating discard from Done. The transcript's
 16px side padding lines its text up with the control row. Mid-flow overlays
 are absolutely positioned, so they never change the card height. When the
 transcript grows, the card eases its own height over 0.18s.
+
+**The Windows taskbar.** A 406px card with two 10px shoulders meets the
+center of the main display's bottom taskbar. It uses a solid fill sampled
+from the visible taskbar tint. Text follows the contrast of that fill even
+when the app appearance differs. During capture the 50px control row stays
+fixed against the edge. Up to three lines of live words grow above it.
+Delivery warnings wrap and take the space of the inactive Pause and Done
+keys. Dragging away restores the floating bar. During a live or paused
+take, a release cue appears in the drop zone.
 
 **The Mac notch.** When the main display has a camera cutout, the bar extends
 its black silhouette with curved shoulders and rounded lower corners. It keeps
@@ -770,14 +782,16 @@ square, not a glyph.
   days of 6px Track bars fill in Chart Orange, with a mono count beside each.
 
 ### Status dot and word (overlay)
-- The floating bar pairs an 8px dot with a 12.5px word. At the notch a 10px
-  dot sits beside the camera and a 14px label below. Working states pulse
-  the dot in Dim. Done, error and idle are steady green, red and gray.
+- When floating or docked at the taskbar, the overlay pairs an 8px dot with a
+  12.5px word. At the notch a 10px dot sits beside the camera and a 14px
+  label below. Working states pulse the dot in Dim. Done, error and idle
+  are steady green, red and gray.
 - **Named rule — The Filled Dot Contract.** The filled, pulsing coral dot, the
   moving waveform and the running timer together mean "audio is being captured
   right now". Mic warm-up is a pulsing hollow coral ring, and paused is a
   steady hollow ring. Never show the filled dot before samples actually flow.
-  When reduced motion stops the pulse, the warming ring dims to 55% instead.
+  With reduced motion, the warming ring uses a dotted border at the taskbar
+  and dims to 55% elsewhere.
 
 ### Waveform (signature component)
 - **Ripple · Pulses.** A fixed row of fully rounded 3px Coral Voice bars on a
@@ -832,11 +846,13 @@ square, not a glyph.
 
 ### Motion
 - The floating card fades in from `translateY(8px) scale(0.98)` over 0.2s.
-  The notch fades in place. Height changes ease over 0.18s.
+  The Windows dock slides up from the taskbar. The notch fades in place.
+  Height changes ease over 0.18s.
 - State changes: 0.12s ease for keys, buttons, rail entries, inputs and
   options; 0.16s for switches; 0.15s for the fold chevron. Presses take 0.08s.
 - Dot pulses fade opacity from 1 to 0.45: 2s while recording, 1.2s while
-  working, 1s while warming. During recording at the notch only the halo pulses.
+  working, 1s while warming. During recording at either dock only the halo pulses.
+  At the taskbar, the warming and working indicators pulse in size at full opacity.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
   0.01ms and run infinite animations once. On the overlay, the dot pulses stop
   and transitions collapse, while the waveform keeps rippling as live capture
@@ -845,7 +861,7 @@ square, not a glyph.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep every surface under text solid: every window is opaque Bar Ink (#090b0c dark, #ffffff light), and `INK_COLORS` in `main/windows.js` stays in sync with `--ink`.
+- **Do** keep every surface under text solid. Framed windows and the floating bar use Bar Ink (#090b0c dark, #ffffff light). Keep `INK_COLORS` in `main/windows.js` in sync with these values. The Mac notch uses black and the Windows dock follows the taskbar tint.
 - **Do** reserve Coral Voice for the dictation itself (capture dot, waveform, dictation progress, countdown) and the two Capture Exception moments, and declare it only as `--accent` in `tokens.css`.
 - **Do** use teal for the primary action and the checked state, Focus Teal for rings, and Chart Orange only for the Usage bars.
 - **Do** show Settings as six job pages, one at a time, chosen from the rail. Each page opens with its page head, leads with the controls people come to change, and folds the rest into "More options".

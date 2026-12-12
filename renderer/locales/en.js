@@ -110,7 +110,7 @@
     "settings.appearance.system": "System",
     "settings.appearance.light": "Light",
     "settings.appearance.dark": "Dark",
-    "settings.appearance.hint": "Light or dark for the overlay and every window. System follows your OS.",
+    "settings.appearance.hint": "Light or dark for the floating bar and app windows. System follows your OS.",
 
     // Pipeline notifications (main/pipeline.js) and the export dialog
     "pipeline.cleanupMissing.title": "Earheart: cleanup model not downloaded",
@@ -327,6 +327,7 @@
     "overlay.resume": "Resume",
     "overlay.notchDrag": "Drag this bar up to the notch",
     "overlay.notchRelease": "Release to dock at the notch",
+    "overlay.taskbarRelease": "Release to dock above the taskbar",
     "overlay.dismiss": "Dismiss",
     "overlay.dismissKeep": "Dismiss — the recording stays in the tray menu",
     "overlay.dismissKeepMac": "Dismiss — the recording stays in the menu bar icon's menu",

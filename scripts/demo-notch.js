@@ -1,7 +1,18 @@
-// Stage both layouts on any CI display. Install before requiring windows.js
-// so the real window code receives a display change in place of AppKit.
-function installDemoNotch() {
+// Stage both docks on any CI display. Install before requiring windows.js
+// so the real window code receives simulated display changes on every OS.
+function installDemoDocks() {
   let report;
+  let taskbar;
+  require("../main/windows-taskbar").watchTaskbar = ({ screen }, _win, changed) => {
+    taskbar = (sample) => {
+      const { workArea } = screen.getPrimaryDisplay();
+      const x = workArea.x + workArea.width / 2;
+      const y = workArea.y + workArea.height;
+      const tint = sample == null ? null : require("../main/windows-taskbar").taskbarColor([sample, sample, sample]);
+      changed(tint ? { x, y, tint } : null);
+      return y;
+    };
+  };
   require("../main/mac-notch").watchNotch = (screen, changed) => {
     const { bounds } = screen.getPrimaryDisplay();
     report = (enabled, width, height) => {
@@ -11,7 +22,10 @@ function installDemoNotch() {
       return notch;
     };
   };
-  return (enabled, width = 180, height = 32) => report(enabled, width, height);
+  return {
+    setNotch: (enabled, width = 180, height = 32) => report(enabled, width, height),
+    setTaskbar: (sample) => taskbar(sample),
+  };
 }
 
 // Exercise the same fit check against simulated cutouts in CI and the actual
@@ -58,4 +72,4 @@ async function notchLayoutIssues(win, notch) {
   return issues;
 }
 
-module.exports = { installDemoNotch, notchLayoutIssues };
+module.exports = { installDemoDocks, notchLayoutIssues };

@@ -948,7 +948,7 @@ function clearTranscript() {
   renderTranscript();
 }
 
-// The floating card grows upward. At the notch the top stays fixed and the
+// The floating and taskbar cards grow upward. At the notch the top stays fixed and the
 // live preview follows the newest lines in a bounded area below the controls.
 const CARD_MARGIN = 12; // matches #card margin in overlay.css
 let lastReportedHeight = 0;
@@ -957,7 +957,7 @@ let measuredWidth = 0;
 function syncOverlayHeight() {
   measuredWidth = window.innerWidth;
   // Measure the natural height before flex shrinks a long transcript to
-  // fit the current window. The notch's three-line limit still applies.
+  // fit the current window. Both docks' three-line limit still applies.
   card.style.height = "";
   card.style.flexShrink = "0";
   const content = card.offsetHeight; // include the floating card's border
@@ -2081,13 +2081,20 @@ updateSkip.addEventListener("click", () => earheart.invoke("updates:skip"));
 updateNever.addEventListener("click", () => earheart.invoke("updates:remind-off"));
 updateClose.addEventListener("click", () => earheart.invoke("updates:dismiss"));
 
-earheart.on("overlay:show", ({ notchHeight, notchHint }) => {
-  // This can also be a drag to or from the notch during a live take. Only
+earheart.on("overlay:show", ({ notchHeight, notchHint, taskbar, taskbarHint }) => {
+  // This can also be a drag to or from a dock during a live take. Only
   // change layout and palette, keeping the meter and microphone running.
-  docked = notchHeight > 0;
-  $("notch-hint").hidden = !notchHint;
-  $("notch-hint").toggleAttribute("data-ready", notchHint === "release");
-  document.documentElement.toggleAttribute("data-notch", docked);
+  docked = notchHeight > 0 || !!taskbar;
+  const hint = $("notch-hint");
+  hint.hidden = !notchHint && !taskbarHint;
+  hint.toggleAttribute("data-ready", notchHint === "release" || !!taskbarHint);
+  hint.toggleAttribute("data-bottom", !!taskbarHint);
+  const root = document.documentElement;
+  root.toggleAttribute("data-notch", notchHeight > 0);
+  if (taskbar) root.dataset.taskbar = taskbar.dark ? "dark" : "light";
+  else delete root.dataset.taskbar;
+  root.toggleAttribute("data-midtone", !!taskbar && !taskbar.muted);
+  root.style.setProperty("--ink", taskbar?.color ?? "");
   card.style.setProperty("--notch-height", `${notchHeight}px`);
   readWaveColor();
   drawMeter();

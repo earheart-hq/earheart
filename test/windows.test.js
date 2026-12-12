@@ -21,6 +21,7 @@ const Module = require("node:module");
 const { EventEmitter } = require("node:events");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const { readCameraAreas, watchNotch } = require("../main/mac-notch");
+const { watchTaskbar } = require("../main/windows-taskbar");
 
 const WINDOWS = require.resolve("../main/windows");
 
@@ -115,6 +116,9 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
     moveTop() {
       calls.push(["moveTop"]);
     }
+    hookWindowMessage(message, handler) {
+      this.handlers[message] = handler;
+    }
     // Queries are recorded too, so "no window call" assertions mean exactly that.
     isDestroyed() {
       calls.push(["isDestroyed"]);
@@ -177,7 +181,7 @@ function loadWindows({
   stored = {},
   confirm = () => 0,
   init = true,
-  nativeTheme = { shouldUseDarkColors: true },
+  nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true }),
   save = null,
   loadFails = false,
   isPackaged = false,
@@ -199,6 +203,7 @@ function loadWindows({
   const electron = {
     app: { isPackaged },
     nativeTheme,
+    systemPreferences: new EventEmitter(),
     BrowserWindow: makeFakeWindow(calls, { refuseRejoin, webContentsHandlers, loadFails }),
     dialog: {
       showMessageBoxSync: (_win, options) => {
@@ -222,6 +227,9 @@ function loadWindows({
     if (request === "electron") return electron;
     if (request === "./mac-notch" && probe) {
       return { watchNotch: (screen, changed) => watchNotch(screen, changed, probe) };
+    }
+    if (request === "./windows-taskbar" && probe) {
+      return { watchTaskbar: (electron, win, changed) => watchTaskbar(electron, win, changed, probe) };
     }
     if (request === "./settings") {
       return { get: () => stored, save: save || ((next) => saved.push(next)) };
@@ -250,6 +258,7 @@ function loadWindows({
       saved,
       displays,
       screen: electron.screen,
+      preferences: electron.systemPreferences,
     };
   } finally {
     Module._load = realLoad;
@@ -1001,6 +1010,206 @@ const laptop = () => ({
 });
 const measuredDisplay = () => new Promise((resolve) => setImmediate(resolve));
 
+const desktop = () => ({
+  primary: { id: 1, scaleFactor: 1.25, bounds: { x: 0, y: 0, width: 1536, height: 864 } },
+  displays: [{ x: 0, y: 0, width: 1536, height: 816 }],
+  probe: async () => [0, 1020, 1920, 1080, 0x452919, 0x452919, 0x452919],
+});
+
+test("win32: dock above the scaled taskbar, grow upward and float for pinned updates", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc, screen, preferences } = loadWindows(desktop());
+  const win = windows.createOverlay();
+  windows.showOverlay(); // No wait for PowerShell on the hotkey path.
+  assert.strictEqual(win.bounds.width, 500);
+  await measuredDisplay();
+  const compact = { x: 555, y: 766, width: 426, height: 50 };
+  assert.deepStrictEqual(win.bounds, compact);
+  assert.deepStrictEqual(lastOf(calls, "send")[2].taskbar, { color: "rgb(25 41 69)", dark: true, muted: true });
+  ipc["overlay:resize"]({}, { height: 138.9 });
+  assert.deepStrictEqual(win.bounds, { ...compact, y: 677, height: 139 });
+  ipc["overlay:resize"]({}, { height: 4 });
+  assert.deepStrictEqual(win.bounds, compact);
+  windows.setOverlayPinned(true);
+  assert.strictEqual(win.bounds.width, 500);
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar, undefined);
+  windows.setOverlayPinned(false);
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, compact);
+  windows.destroyOverlay();
+  assert.strictEqual(screen.listenerCount("display-metrics-changed"), 0);
+  assert.strictEqual(preferences.listenerCount("accent-color-changed"), 0);
+});
+
+test("win32: drag away, restore the saved spot, then re-dock after the cue resizes a live take", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc, saved } = loadWindows(desktop());
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  ipc["overlay:drag-start"]({}, { x: 768, y: 790 });
+  ipc["overlay:drag"]({}, { x: 768, y: 780 });
+  assert.strictEqual(win.bounds.width, 426, "stay docked through a nudge");
+  ipc["overlay:drag"]({}, { x: 568, y: 590 });
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.deepStrictEqual(saved, [{ overlay: { x: 318, y: 521 } }]);
+  const next = loadWindows({ ...desktop(), stored: saved[0] });
+  const bar = next.windows.createOverlay();
+  await measuredDisplay();
+  next.windows.showOverlay();
+  assert.deepStrictEqual(bar.bounds, { x: 318, y: 521, width: 500, height: 95 });
+  const send = (channel, payload) => next.ipc[`overlay:${channel}`]({}, payload);
+  const layout = () => lastOf(next.calls, "send")[2];
+  send("resize", { height: 160 });
+  send("drag-start", { x: 568, y: 590 });
+  send("drag", { x: 768, y: 790 });
+  assert.strictEqual(layout().taskbarHint, true);
+  send("resize", { height: 195 });
+  send("drag-end", { cancelled: true });
+  assert.strictEqual(layout().taskbarHint, undefined);
+  assert.strictEqual(bar.bounds.width, 500);
+  send("drag-start", { x: 768, y: 790 });
+  send("drag", { x: 768, y: 780 });
+  send("resize", { height: 156 });
+  send("drag-end", { cancelled: false });
+  assert.strictEqual(bar.bounds.width, 426);
+  assert.deepStrictEqual(next.saved.at(-1), { overlay: {} });
+});
+
+test("win32: reflow between press and first movement keeps the taskbar drop zone fixed", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc, saved } = loadWindows(desktop());
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  ipc["overlay:resize"]({}, { height: 139 });
+  ipc["overlay:drag-start"]({}, { x: 768, y: 790 });
+  ipc["overlay:resize"]({}, { height: 50 });
+  ipc["overlay:drag"]({}, { x: 768, y: 780 });
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.strictEqual(win.bounds.width, 426, "a small nudge must not undock when the transcript shrinks");
+  assert.deepStrictEqual(saved, []);
+  ipc["overlay:drag-start"]({}, { x: 768, y: 790 });
+  ipc["overlay:resize"]({}, { height: 139 });
+  ipc["overlay:drag"]({}, { x: 768, y: 760 });
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.deepStrictEqual(saved, [{ overlay: { x: 518, y: 691 } }], "the bottom should follow the 30px pull");
+});
+
+test("win32: discard stale taskbar coordinates immediately when the primary display shrinks", async (t) => {
+  onPlatform(t, "win32");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const options = desktop();
+  const { windows, screen } = loadWindows(options);
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  assert.strictEqual(win.bounds.y, 766);
+  Object.assign(options.primary.bounds, { width: 1024, height: 600 });
+  Object.assign(options.displays[0], { width: 1024, height: 552 });
+  screen.emit("display-metrics-changed");
+  assert.ok(win.bounds.y + win.bounds.height <= 552, "keep a visible take on screen during detection");
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, { x: 262, y: 433, width: 500, height: 95 });
+  windows.destroyOverlay();
+});
+
+test("win32: slow taskbar checks coalesce changes and never repaint from stale samples", async (t) => {
+  onPlatform(t, "win32");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = [];
+  const { windows, calls, ipc, preferences, screen, displays } = loadWindows({
+    ...desktop(),
+    probe: (signal) => new Promise((resolve) => pending.push({ resolve, signal })),
+  });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  for (let i = 0; i < 10; i++) {
+    preferences.emit("accent-color-changed");
+    preferences.emit("color-changed");
+    t.mock.timers.tick(350);
+  }
+  assert.strictEqual(pending.length, 1, "no overlapping probes even after each debounce expires");
+  pending[0].resolve(await desktop().probe());
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 500, "ignore the old colour while waiting for the latest");
+  assert.strictEqual(pending.length, 2, "one trailing probe for all ten changes");
+  pending[1].resolve([0, 1020, 1920, 1080, 0xf9ebe2, 0xf9ebe2, 0xf9ebe2]);
+  await measuredDisplay();
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar.dark, false);
+  assert.strictEqual(win.bounds.width, 426);
+  ipc["overlay:resize"]({}, { height: 136 });
+  win.handlers[0x001a](Buffer.from([0x14, 0, 0, 0]));
+  t.mock.timers.tick(300);
+  pending[2].resolve(await desktop().probe());
+  await measuredDisplay();
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar.dark, true);
+  assert.strictEqual(win.bounds.height, 136);
+  displays[0].height = 863;
+  screen.emit("display-metrics-changed");
+  t.mock.timers.tick(300);
+  assert.strictEqual(win.bounds.width, 500, "auto-hide switches back to floating");
+  displays[0].height = 816;
+  screen.emit("display-metrics-changed");
+  t.mock.timers.tick(300);
+  preferences.emit("color-changed");
+  t.mock.timers.tick(300);
+  windows.destroyOverlay();
+  const count = calls.length;
+  assert.ok(pending[3].signal.aborted, "stop the running check on teardown");
+  pending[3].resolve(await desktop().probe());
+  await measuredDisplay();
+  assert.strictEqual(pending.length, 4, "teardown drops the queued refresh");
+  assert.strictEqual(calls.length, count);
+});
+
+test("win32: a failed taskbar check respects a newer debounce and releases the next check", async (t) => {
+  onPlatform(t, "win32");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = [];
+  const { windows, preferences } = loadWindows({
+    ...desktop(),
+    probe: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+  });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  preferences.emit("color-changed");
+  t.mock.timers.tick(300);
+  preferences.emit("color-changed");
+  pending[0].reject(new Error("timeout"));
+  await measuredDisplay();
+  t.mock.timers.tick(299);
+  assert.strictEqual(pending.length, 1, "the newer debounce still owns the refresh");
+  t.mock.timers.tick(1);
+  assert.strictEqual(pending.length, 2);
+  pending[1].resolve(await desktop().probe());
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 426);
+  windows.destroyOverlay();
+});
+
+test("win32: an auto-hidden, non-bottom, stale or unavailable taskbar leaves dictation floating", async (t) => {
+  onPlatform(t, "win32");
+  for (const options of [
+    { displays: [{ x: 0, y: 0, width: 1536, height: 863 }] },
+    { displays: [{ x: 0, y: 48, width: 1536, height: 816 }] },
+    { probe: async () => [0, 1020, 1910, 1080] },
+    { probe: async () => [] },
+    {
+      probe: async () => {
+        throw new Error("blocked");
+      },
+    },
+  ]) {
+    const { windows, calls } = loadWindows({ ...desktop(), ...options });
+    const win = windows.createOverlay();
+    await measuredDisplay();
+    windows.showOverlay();
+    assert.strictEqual(win.bounds.width, 500);
+    assert.strictEqual(lastOf(calls, "send")[2].taskbar, undefined);
+  }
+});
+
 // Exercise the real JavaScript for Automation bridge on the Mac CI runner.
 // A virtual display has no camera and reports zero-sized auxiliary areas.
 test("AppKit returns screen and camera dimensions in points", { skip: process.platform !== "darwin" }, async () => {
@@ -1445,7 +1654,7 @@ test("each framed window is created in the current palette's ink (#348)", () => 
 });
 
 test("refreshInk repaints only the open framed windows, never the overlay (#348)", () => {
-  const nativeTheme = { shouldUseDarkColors: true };
+  const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
   const { windows, calls } = loadWindows({ nativeTheme });
   const painted = () => calls.filter(([n]) => n === "setBackgroundColor").map(([, c]) => c);
   windows.refreshInk(); // nothing open yet: nothing to paint, nothing thrown

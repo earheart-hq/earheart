@@ -10,6 +10,7 @@ const logger = require("./util/logger");
 const { guardNavigation } = require("./window-guard");
 const { guardIpc, registerWindow } = require("./ipc-guard");
 const { watchNotch } = require("./mac-notch");
+const { watchTaskbar } = require("./windows-taskbar");
 const { t } = require("./i18n");
 
 const PRELOAD = path.join(__dirname, "..", "preload.js");
@@ -27,6 +28,8 @@ const OVERLAY_WIDTH = 500;
 // don't jump on upgrade.
 const OVERLAY_HEIGHT = 95;
 const NOTCH_CONTROLS_HEIGHT = 48; // the fixed row below the camera in overlay.css
+const TASKBAR_WIDTH = 426; // 406px card plus the two curved shoulders
+const TASKBAR_CONTROLS_HEIGHT = 50;
 // A renderer that dies on load (a GPU or driver bug) would otherwise be
 // reloaded forever, burning CPU. The first death reloads at once; each further
 // one within the window waits twice as long as the last; past the limit the
@@ -75,9 +78,12 @@ let commandWindow = null; // the voice command card (#344)
 let overlayCustomPosition = null; // set when the user drags the card
 /** @type {Electron.Rectangle | null} */
 let overlayNotch = null; // the physical cutout, in screen coordinates
-let dockedHeight = 0; // camera row only, zero for the floating card
+let dockedHeight = 0; // camera row only, zero away from the notch
+/** @type {import("./windows-taskbar").Taskbar | null} */
+let taskbar = null;
+let taskbarDocked = false;
 let notchDockedOnce = false; // only an intentional drop teaches the gesture
-/** @type {{winX: number, winY: number, pointerX: number, pointerY: number, moved: boolean, atNotch: boolean} | null} */
+/** @type {{winX: number, winY: number, pointerX: number, pointerY: number, moved: boolean, atDock: boolean} | null} */
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
 /** @type {NodeJS.Timeout | null} */
 let overlayHideTimer = null;
@@ -257,11 +263,13 @@ function overlayPosition() {
   };
 }
 
-// Dock by default on a notched primary display. Keep the saved floating
-// position and standalone update prompts out of the menu bar.
+// Automatic placement can dock. A saved position or an update stays floating.
 /** @param {Electron.BrowserWindow} win */
 function placeOverlay(win) {
-  if (overlayNotch && !overlayCustomPosition && !overlayPinned) {
+  const automatic = !overlayCustomPosition && !overlayPinned;
+  taskbarDocked = false;
+  dockedHeight = 0;
+  if (overlayNotch && automatic) {
     dockedHeight = overlayNotch.height;
     // Leave at least 104 points on either side of the camera for the live
     // indicator and clock. The controls start directly below it.
@@ -272,25 +280,48 @@ function placeOverlay(win) {
       width,
       height: dockedHeight + NOTCH_CONTROLS_HEIGHT,
     });
+  } else if (taskbar && automatic) {
+    taskbarDocked = true;
+    win.setBounds({
+      x: Math.round(taskbar.x - TASKBAR_WIDTH / 2),
+      y: taskbar.y - TASKBAR_CONTROLS_HEIGHT,
+      width: TASKBAR_WIDTH,
+      height: TASKBAR_CONTROLS_HEIGHT,
+    });
   } else {
-    dockedHeight = 0;
     win.setBounds({ ...overlayPosition(), width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT });
   }
 }
 
 function showOverlayCard() {
   const teach = overlayNotch && !dockedHeight && !overlayPinned && !notchDockedOnce;
+  const tint =
+    taskbarDocked && taskbar
+      ? (taskbar.tint ?? {
+          dark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI,
+          color: null,
+          muted: true,
+        })
+      : null;
   sendToOverlay("overlay:show", {
     notchHeight: dockedHeight,
-    notchHint: teach ? (overlayDragOrigin?.atNotch ? "release" : "drag") : null,
+    notchHint: teach ? (overlayDragOrigin?.atDock ? "release" : "drag") : null,
+    ...(tint && { taskbar: tint }),
+    ...(taskbar && overlayDragOrigin?.atDock && { taskbarHint: true }),
   });
 }
 
 // Use the very same drop zone for the live cue and the release. The OS
-// clamps the floating window to the work area just below the camera.
-/** @param {number[]} position Top-left corner of the floating window. */
-function atNotchTarget([x, y]) {
-  if (!overlayNotch || overlayPinned) return false;
+// clamps the floating window to the work area. Measure the Windows drop
+// from its bottom edge, so a long transcript doesn't shift the target.
+/**
+ * @param {number[]} position Top-left corner of the floating window.
+ * @param {number} height
+ */
+function atDockTarget([x, y], height) {
+  if (overlayPinned) return false;
+  if (taskbar) return Math.abs(x + OVERLAY_WIDTH / 2 - taskbar.x) <= 80 && Math.abs(y + height - taskbar.y) <= 16;
+  if (!overlayNotch) return false;
   const { workArea } = screen.getPrimaryDisplay();
   const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
   return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
@@ -314,8 +345,12 @@ function init() {
       if (!win || typeof x !== "number" || typeof y !== "number") return;
       let [winX, winY] = win.getPosition();
       // Measure the drag from the floating card's origin, even when docked.
-      if (dockedHeight) winX += (win.getSize()[0] - OVERLAY_WIDTH) / 2;
-      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atNotch: false };
+      if (dockedHeight || taskbarDocked) {
+        const [width, height] = win.getSize();
+        winX += (width - OVERLAY_WIDTH) / 2;
+        if (taskbarDocked) winY -= Math.max(0, OVERLAY_HEIGHT - height);
+      }
+      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atDock: false };
     }
   );
 
@@ -331,21 +366,22 @@ function init() {
       Math.round(overlayDragOrigin.winY + y - overlayDragOrigin.pointerY),
       height // a transcript-grown overlay is taller than the base card height
     );
-    if (dockedHeight) {
+    if (dockedHeight || taskbarDocked) {
       // Only detach after leaving the drop zone. Otherwise a short pull
       // from the notch would immediately count as learning to dock.
-      if (atNotchTarget([next.x, next.y])) return;
+      if (atDockTarget([next.x, next.y], height)) return;
       dockedHeight = 0;
+      taskbarDocked = false;
       win.setBounds({ x: next.x, y: next.y, width: OVERLAY_WIDTH, height });
       showOverlayCard();
     } else {
       win.setPosition(next.x, next.y);
     }
     overlayDragOrigin.moved = true;
-    if (!notchDockedOnce && overlayNotch) {
-      const atNotch = atNotchTarget(win.getPosition());
-      if (atNotch !== overlayDragOrigin.atNotch) {
-        overlayDragOrigin.atNotch = atNotch;
+    if ((!notchDockedOnce && overlayNotch) || taskbar) {
+      const atDock = atDockTarget(win.getPosition(), height);
+      if (atDock !== overlayDragOrigin.atDock) {
+        overlayDragOrigin.atDock = atDock;
         if (isOverlayVisible()) showOverlayCard();
       }
     }
@@ -363,12 +399,12 @@ function init() {
     overlayDragOrigin = null;
     if (!dragged?.moved || !overlayCustomPosition) return;
     const win = getOverlay();
-    if (win && isOverlayVisible() && !cancelled && atNotchTarget(win.getPosition())) {
+    if (win && isOverlayVisible() && !cancelled && atDockTarget(win.getPosition(), win.getSize()[1])) {
       overlayCustomPosition = null;
       placeOverlay(win);
-      notchDockedOnce = true;
+      if (overlayNotch) notchDockedOnce = true;
       showOverlayCard();
-    } else if (win && dragged.atNotch && isOverlayVisible()) {
+    } else if (win && dragged.atDock && isOverlayVisible()) {
       showOverlayCard();
     }
     try {
@@ -392,15 +428,29 @@ function init() {
       const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
       // Grow freely, but never taller than the work area leaves room for (with a
       // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
-      const floor = dockedHeight ? dockedHeight + NOTCH_CONTROLS_HEIGHT : OVERLAY_HEIGHT;
+      const floor = taskbarDocked
+        ? TASKBAR_CONTROLS_HEIGHT
+        : dockedHeight
+          ? dockedHeight + NOTCH_CONTROLS_HEIGHT
+          : OVERLAY_HEIGHT;
       const cap = Math.max(floor, workArea.height - 48);
       const target = Math.max(floor, Math.min(Math.round(height), cap));
       if (target === h) return;
       let nextY = winY;
-      if (!dockedHeight && overlayDragOrigin?.moved) {
+      if (taskbar && overlayDragOrigin) {
+        // Even before the first move, the drag origin tracks the bottom of
+        // the floating card, whose minimum height differs from the dock's.
+        overlayDragOrigin.winY += Math.max(h, OVERLAY_HEIGHT) - Math.max(target, OVERLAY_HEIGHT);
+      }
+      if (taskbarDocked && taskbar) {
+        nextY = taskbar.y - target;
+      } else if (!dockedHeight && overlayDragOrigin?.moved) {
         // A reflow while dragging (new words, or the wider floating layout)
         // must not pull the bar away from the pointer or out of the drop zone.
-        nextY = Math.min(winY, workArea.y + workArea.height - target);
+        if (taskbar) {
+          // The release cue itself changes the card's height.
+          nextY = Math.max(workArea.y, winY + h - target);
+        } else nextY = Math.min(winY, workArea.y + workArea.height - target);
         overlayCustomPosition = { x: winX, y: nextY + target - OVERLAY_HEIGHT };
       } else if (!dockedHeight) {
         nextY = Math.max(workArea.y, winY + h - target);
@@ -442,6 +492,8 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   overlayGaveUp = false;
   overlayCrashes = [];
   overlayNotch = null;
+  taskbar = null;
+  taskbarDocked = false;
   dockedHeight = 0;
   overlayDragOrigin = null;
   restoreOverlayPosition();
@@ -503,7 +555,20 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       overlayDragOrigin = null;
       placeOverlay(win);
     } else if (overlayDragOrigin?.moved) {
-      overlayDragOrigin.atNotch = atNotchTarget(win.getPosition());
+      overlayDragOrigin.atDock = atDockTarget(win.getPosition(), win.getSize()[1]);
+    }
+    showOverlayCard();
+  });
+  const stopTaskbar = watchTaskbar(electron, win, (next) => {
+    const previous = taskbar;
+    taskbar = next;
+    if ((!previous && !next) || overlayPinned || !isOverlayVisible()) return;
+    if (overlayCustomPosition) {
+      if (!overlayDragOrigin?.moved) return;
+      overlayDragOrigin.atDock = atDockTarget(win.getPosition(), win.getSize()[1]);
+    } else if (next?.x !== previous?.x || next?.y !== previous?.y) {
+      overlayDragOrigin = null;
+      placeOverlay(win);
     }
     showOverlayCard();
   });
@@ -587,6 +652,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   });
   overlayWindow.on("closed", () => {
     if (stopWatching) stopWatching();
+    stopTaskbar?.();
     if (win !== overlayWindow) return; // replaced: the state is the new window's
     clearOverlayReload();
     overlayRendererReloading = false;
@@ -766,7 +832,7 @@ function showOverlay() {
   // fix; macOS additionally needs acceptFirstMouse (set on the window) because an
   // inactive window there swallows the first click regardless of hit-testing.
   const [w, h] = win.getSize();
-  win.setSize(w, h + 1);
+  win.setSize(w, h + (taskbarDocked ? -1 : 1));
   win.setSize(w, h);
   // Only now that the window is actually on screen: re-entering the topmost band
   // puts the card above whatever went topmost while it was hidden.
@@ -782,7 +848,7 @@ function setOverlayPinned(pinned) {
   overlayPinned = Boolean(pinned);
   // An attached update can outlive the take indefinitely. Give the user
   // back the menu bar while that prompt waits for a decision.
-  if (overlayPinned && dockedHeight && alive(overlayWindow) && isOverlayVisible()) {
+  if (overlayPinned && (dockedHeight || taskbarDocked) && alive(overlayWindow) && isOverlayVisible()) {
     overlayDragOrigin = null;
     placeOverlay(overlayWindow);
     showOverlayCard();
