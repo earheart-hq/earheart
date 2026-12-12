@@ -1025,7 +1025,10 @@ test("darwin: the overlay straddles the camera and grows down without moving the
   assert.deepStrictEqual(win.bounds, docked);
   assert.deepStrictEqual(saved, []);
 
-  windows.setOverlayPinned(true); // an attached update releases the menu bar
+  ipc["overlay:drag-start"]({}, { x: 756, y: 50 });
+  windows.setOverlayPinned(true); // an attached update releases the menu bar and drops any drag
+  assert.deepStrictEqual(win.bounds, { x: 506, y: 813, width: 500, height: 95 });
+  ipc["overlay:drag"]({}, { x: 756, y: 200 });
   assert.deepStrictEqual(win.bounds, { x: 506, y: 813, width: 500, height: 95 });
   windows.showOverlay(); // a standalone prompt also stays out of the notch
   assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 0, notchHint: null }]);

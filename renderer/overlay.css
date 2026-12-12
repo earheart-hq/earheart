@@ -743,7 +743,6 @@ button:focus-visible {
   overflow: visible;
   /* Fade in place so the clock and indicator stay clear of the camera. */
   transform: none;
-  transition-property: opacity, height;
   cursor: grab;
 }
 

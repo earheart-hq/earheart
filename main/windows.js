@@ -336,10 +336,11 @@ function init() {
       // from the notch would immediately count as learning to dock.
       if (atNotchTarget([next.x, next.y])) return;
       dockedHeight = 0;
-      win.setSize(OVERLAY_WIDTH, height);
+      win.setBounds({ x: next.x, y: next.y, width: OVERLAY_WIDTH, height });
       showOverlayCard();
+    } else {
+      win.setPosition(next.x, next.y);
     }
-    win.setPosition(next.x, next.y);
     overlayDragOrigin.moved = true;
     if (!notchDockedOnce && overlayNotch) {
       const atNotch = atNotchTarget(win.getPosition());
@@ -782,6 +783,7 @@ function setOverlayPinned(pinned) {
   // An attached update can outlive the take indefinitely. Give the user
   // back the menu bar while that prompt waits for a decision.
   if (overlayPinned && dockedHeight && alive(overlayWindow) && isOverlayVisible()) {
+    overlayDragOrigin = null;
     placeOverlay(overlayWindow);
     showOverlayCard();
   }
