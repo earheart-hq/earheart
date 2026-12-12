@@ -11,7 +11,7 @@ keywords = ["speech-to-text", "asr", "parakeet", "onnx", "whisper-alternative"]
 dependencies = [
     # 0.142 added an always-on OpenTelemetry layer (and the opentelemetry-api
     # dependency) that breaks every request in the tests; stay below it.
-    "fastapi>=0.115,<0.142",
+    "fastapi>=0.115,<0.167",
     "uvicorn>=0.32",
     "python-multipart>=0.0.12",
     # No ONNX Runtime here: pick it with the cpu or gpu extra. Both wheels
