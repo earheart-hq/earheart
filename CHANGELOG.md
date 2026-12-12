@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.65.0 — 2026-12-12
+
+- Dock live dictation around the MacBook notch (#454)
+
 ## v0.64.1 — 2026-12-09
 
 - Hide the ignored mic picker in automatic mode and show the microphone in use (#451)
