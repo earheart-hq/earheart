@@ -70,6 +70,7 @@ const PAYLOADS = {
   "pipeline:cancel": optional(shape({ dismiss: optional(isBoolean) })),
   "overlay:drag-start": point,
   "overlay:drag": point,
+  "overlay:drag-end": shape({ cancelled: isBoolean }),
   "overlay:resize": shape({ height: isFiniteNumber }),
   "mics:classes": optional(shape({ wait: optional(isFiniteNumber) })),
   "mics:seen": shape({

@@ -547,7 +547,6 @@ function setStatus(status, title, detail) {
   pauseBtn.setAttribute("aria-pressed", String(status === "paused"));
   detailText.textContent = detail || "";
   card.toggleAttribute("data-detail", Boolean(detail));
-  detailText.title = detail && detailText.scrollHeight > 32 ? detail : "";
   // The X key's label follows the action it would perform, like pause above.
   // It reads "Dismiss" once nothing can be discarded anymore: in the terminal
   // states the take is settled, and during delivery the paste is already in
@@ -949,32 +948,39 @@ function clearTranscript() {
   renderTranscript();
 }
 
-// Ask the main process to size the window to the rendered content. The overlay
-// is frameless and bottom-anchored, so the main process grows it upward.
-//
-// We measure the card's CONTENT via scrollHeight (not offsetHeight, which the
-// viewport clamps to the current window height before it has grown, and not
-// document.body, whose `height:100vh` pins it to the window). The card has
-// `overflow:hidden` for its rounded corners, so its content can exceed the
-// window; scrollHeight reports that true desired height. Plus the 12px card
-// margins. The window jump is un-eased, but the card's own height eases via CSS
-// (see #card transition), so content slides into the new space smoothly.
+// The floating card grows upward. At the notch the top stays fixed and the
+// live preview follows the newest lines in a bounded area below the controls.
 const CARD_MARGIN = 12; // matches #card margin in overlay.css
 let lastReportedHeight = 0;
+let docked = false;
+let measuredWidth = 0;
 function syncOverlayHeight() {
-  // Measure the card's NATURAL content height: clear any pinned height first so a
-  // shrink (e.g. transcript cleared) is measured, not clamped by the old value.
+  measuredWidth = window.innerWidth;
+  // Measure the natural height before flex shrinks a long transcript to
+  // fit the current window. The notch's three-line limit still applies.
   card.style.height = "";
-  const content = card.scrollHeight;
+  card.style.flexShrink = "0";
+  const content = card.offsetHeight; // include the floating card's border
+  // Docking can change how a notice wraps without changing its text.
+  detailText.title = detailText.scrollHeight > detailText.clientHeight ? detailText.textContent || "" : "";
+  card.style.flexShrink = "";
   // Pin it so the CSS height transition has a concrete from/to to ease between
   // (it can't animate `height: auto`); the window resizes instantly around it.
   card.style.height = `${content}px`;
-  const height = content + CARD_MARGIN * 2;
+  if (!transcriptEl.hidden) transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  const height = docked ? content : content + CARD_MARGIN * 2;
   if (height !== lastReportedHeight) {
     lastReportedHeight = height;
     earheart.send("overlay:resize", { height });
   }
 }
+
+// Electron can deliver overlay:show before the native resize reaches the
+// page. Re-measure wrapped lines at the final width, ignoring our own height
+// updates so a resize never feeds back into itself.
+window.addEventListener("resize", () => {
+  if (window.innerWidth !== measuredWidth) syncOverlayHeight();
+});
 
 // The first audio samples of the session just arrived: the dictation is
 // actually being captured from here on, so NOW the card may invite the user to
@@ -1758,6 +1764,7 @@ earheart.on("record:destination", ({ sid, label }) => {
   if (sid !== currentSid || typeof label !== "string" || !label) return;
   destinationEl.textContent = label.slice(0, 120);
   destinationEl.hidden = false;
+  syncOverlayHeight();
 });
 earheart.on("record:stop", stopRecording);
 // Pause hotkey / `earheart --pause`: same action as the pause key.
@@ -2074,11 +2081,19 @@ updateSkip.addEventListener("click", () => earheart.invoke("updates:skip"));
 updateNever.addEventListener("click", () => earheart.invoke("updates:remind-off"));
 updateClose.addEventListener("click", () => earheart.invoke("updates:dismiss"));
 
-earheart.on("overlay:show", () => {
-  // The main process resets the window to the base card height on show; mirror
-  // that here so the next syncOverlayHeight() always re-reports against it.
+earheart.on("overlay:show", ({ notchHeight, notchHint }) => {
+  // This can also be a drag to or from the notch during a live take. Only
+  // change layout and palette, keeping the meter and microphone running.
+  docked = notchHeight > 0;
+  $("notch-hint").hidden = !notchHint;
+  $("notch-hint").toggleAttribute("data-ready", notchHint === "release");
+  document.documentElement.toggleAttribute("data-notch", docked);
+  card.style.setProperty("--notch-height", `${notchHeight}px`);
+  readWaveColor();
+  drawMeter();
   lastReportedHeight = 0;
   card.classList.add("visible");
+  syncOverlayHeight();
 });
 earheart.on("overlay:hide", () => card.classList.remove("visible"));
 
@@ -2142,7 +2157,8 @@ card.addEventListener("pointermove", (event) => {
   if (dragRaf === null) dragRaf = requestAnimationFrame(flushDrag);
 });
 
-function endDrag() {
+/** @param {PointerEvent} event */
+function endDrag(event) {
   // pointercancel can trail pointerup; only the first end of a real drag counts.
   if (!dragging) return;
   dragging = false;
@@ -2154,7 +2170,7 @@ function endDrag() {
     flushDrag();
   }
   // Tell the main process the drag is over so it persists the resting spot.
-  earheart.send("overlay:drag-end");
+  earheart.send("overlay:drag-end", { cancelled: event.type === "pointercancel" });
 }
 
 card.addEventListener("pointerup", endDrag);

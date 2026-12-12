@@ -16,6 +16,7 @@ const { isolateProfile, assertIsolated } = require("./demo-profile");
 // (#295). Removed after the process exits, whichever way it exits: Chromium
 // writes into it while shutting down.
 const profile = isolateProfile(app);
+const setNotch = require("./demo-notch").installDemoNotch();
 
 const ROOT = path.join(__dirname, "..");
 const comparisonDir = process.env.EARHEART_SCREENSHOTS_DIR;
@@ -30,6 +31,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The overlay mid-dictation, as the README's hero shot shows it. setStatus/
 // waveBars/drawMeter/timerEl are top-level bindings in overlay.js.
 const STAGE_RECORDING = `
+    // The meter's width depends on the label and it is hidden for results.
+    setStatus("recording", "Listening…");
+    resizeMeter();
     // Stage the row mid-word: the centre bars swelling with the voice and two
     // crests from earlier syllables travelling out, the older one further
     // along and fainter.
@@ -42,7 +46,6 @@ const STAGE_RECORDING = `
     }
     drawMeter();
     timerEl.textContent = "0:07";
-    setStatus("recording", "Listening…");
     // The live transcript mid-dictation: settled cleaned text plus the dimmed
     // still-streaming raw tail (the README's hero moment).
     partialClean = "In the auth middleware, don't retry on a 401.";
@@ -321,6 +324,14 @@ async function main() {
   overlay.webContents.send("updates:prompt", { ...update, solo: true });
   await sleep(400);
   await shot(overlay, "overlay-update-solo");
+  overlay.webContents.send("updates:prompt", null);
+
+  // Use the real docked renderer with a simulated camera gap on every OS.
+  setNotch(true);
+  await sleep(400);
+  await overlay.webContents.executeJavaScript(STAGE_RECORDING);
+  await sleep(400);
+  await shot(overlay, "overlay-notch");
 
   // The light palette (#348): the same windows, staged the same way, saved
   // beside the dark shots with a -light suffix.

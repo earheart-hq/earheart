@@ -58,7 +58,7 @@ test("demo profile: seeded with the demo settings, nothing else", (t) => {
   strict.throws(() => createDemoProfile({ root, prefix: "my-" }), /unknown demo profile prefix/);
 });
 
-for (const script of ["screenshots.js", "overlay-smoke.js"]) {
+for (const script of ["screenshots.js", "overlay-smoke.js", "preview-notch.js"]) {
   test(`${script}: isolated before any project module loads, and checked once ready`, () => {
     const text = fs.readFileSync(path.join(__dirname, "..", "scripts", script), "utf8");
     const isolated = text.search(/const profile = isolateProfile\(app(, \{ prefix: "[^"]+" \})?\);/);

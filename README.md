@@ -248,10 +248,10 @@ Each row says where to turn it on and where the details are.
   automatically when you sign in, so the hotkey is always ready. Off by
   default; toggle it under Settings → System. Works on Windows, macOS and
   Linux.
-- **Light, dark or system appearance** — every window (the overlay, Settings,
-  the setup wizard and the correction editor) follows your OS by default, or
-  stays Light or Dark; pick it under Settings → System → Appearance. On
-  Linux, following the OS depends on your desktop reporting its colour scheme.
+- **Light, dark or system appearance** — choose under Settings → System →
+  Appearance. The floating bar and app windows follow your OS by default.
+  The Mac notch stays black. On Linux, following the OS depends on your
+  desktop reporting its colour scheme.
 
 ## Install
 
@@ -473,12 +473,25 @@ and the distinction between output limits and context are explained in
 ## Using Earheart
 
 1. Put your cursor wherever you want text — an email, an editor, a chat box.
-2. Press the hotkey (default `Ctrl/Cmd+Shift+Space`). A slim bar appears at
-   the bottom of the screen — a status dot and word, your voice drawn live,
-   and a timer; it never steals focus.
+2. Press the hotkey (default `Ctrl/Cmd+Shift+Space`). A slim bar shows your
+   status, live waveform and timer without taking focus. It appears at the
+   Mac camera notch or floats near the bottom of the screen.
 3. Speak, then press the hotkey again (or the bar's ✓ key). Earheart
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
+
+**On a MacBook with a notch**, make the built-in screen your main display.
+The recording light and timer sit on either side of the camera. The waveform
+sits beside **Listening…**, above the latest three lines of transcription.
+
+If you’ve moved the bar before, Earheart keeps it at that spot. Drag the bar
+up to the notch during dictation. When you see **Release to dock at the
+notch**, let go. Once you’ve done this, the tip stays hidden, even if you
+drag the bar away to float it again.
+
+<p align="center">
+  <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the recording light and timer beside the camera, the waveform next to Listening and the transcript below" />
+</p>
 
 The bar's pause key (or your pause hotkey) holds a take: the timer stops,
 the waveform settles to a row of dots, and nothing is captured until you

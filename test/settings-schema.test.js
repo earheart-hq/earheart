@@ -190,6 +190,16 @@ test("the overlay position is a finite { x, y } or nothing", () => {
   assert.deepStrictEqual(loadChain({}).overlay, {});
 });
 
+test("remember a confirmed notch drop independently of the floating position", () => {
+  const learned = { notchDockedOnce: true };
+  const floating = { x: 10, y: 20 };
+  assert.deepStrictEqual(loadChain({ overlay: learned }).overlay, learned);
+  assert.deepStrictEqual(loadChain({ overlay: { ...learned, x: 10 } }).overlay, learned);
+  assert.deepStrictEqual(loadChain({ overlay: { ...floating, notchDockedOnce: "yes" } }).overlay, floating);
+  const both = { ...learned, ...floating };
+  assert.deepStrictEqual(loadChain({ overlay: both }).overlay, both);
+});
+
 // Each fixture: an unversioned file runs every migration once, with the
 // outcome load() had before versions existed (the value guesses included).
 test("a v0.2.0 file (HTTP services, local server, bare temperature) keeps its services", () => {

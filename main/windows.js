@@ -9,6 +9,7 @@ const settings = require("./settings");
 const logger = require("./util/logger");
 const { guardNavigation } = require("./window-guard");
 const { guardIpc, registerWindow } = require("./ipc-guard");
+const { watchNotch } = require("./mac-notch");
 const { t } = require("./i18n");
 
 const PRELOAD = path.join(__dirname, "..", "preload.js");
@@ -25,6 +26,7 @@ const OVERLAY_WIDTH = 500;
 // dragged positions (bottom-anchored against it, see overlayCustomPosition)
 // don't jump on upgrade.
 const OVERLAY_HEIGHT = 95;
+const NOTCH_CONTROLS_HEIGHT = 48; // the fixed row below the camera in overlay.css
 // A renderer that dies on load (a GPU or driver bug) would otherwise be
 // reloaded forever, burning CPU. The first death reloads at once; each further
 // one within the window waits twice as long as the last; past the limit the
@@ -71,7 +73,11 @@ let settingsAnswerTimer = null;
 let commandWindow = null; // the voice command card (#344)
 /** @type {{x: number, y: number} | null} */
 let overlayCustomPosition = null; // set when the user drags the card
-/** @type {{winX: number, winY: number, pointerX: number, pointerY: number} | null} */
+/** @type {Electron.Rectangle | null} */
+let overlayNotch = null; // the physical cutout, in screen coordinates
+let dockedHeight = 0; // camera row only, zero for the floating card
+let notchDockedOnce = false; // only an intentional drop teaches the gesture
+/** @type {{winX: number, winY: number, pointerX: number, pointerY: number, moved: boolean, atNotch: boolean} | null} */
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
 /** @type {NodeJS.Timeout | null} */
 let overlayHideTimer = null;
@@ -219,11 +225,13 @@ function clampToWorkArea(x, y, height = OVERLAY_HEIGHT) {
 // Only honoured if the base-height card still fits entirely on a connected
 // display's work area: a spot remembered from a monitor that's since been
 // unplugged (or a resolution that shrank) must not strand the card off-screen,
-// so it falls back to the default bottom-center instead. Display changes while
+// so it falls back to automatic placement instead. Display changes while
 // the app is running are handled separately: overlayPosition() re-clamps on
 // every show.
 function restoreOverlayPosition() {
-  const { x, y } = settings.get().overlay ?? {};
+  const { x, y, notchDockedOnce: learned } = settings.get().overlay ?? {};
+  notchDockedOnce = learned === true;
+  overlayCustomPosition = null;
   if (typeof x !== "number" || typeof y !== "number") return;
   const fits = screen
     .getAllDisplays()
@@ -249,6 +257,45 @@ function overlayPosition() {
   };
 }
 
+// Dock by default on a notched primary display. Keep the saved floating
+// position and standalone update prompts out of the menu bar.
+/** @param {Electron.BrowserWindow} win */
+function placeOverlay(win) {
+  if (overlayNotch && !overlayCustomPosition && !overlayPinned) {
+    dockedHeight = overlayNotch.height;
+    // Leave at least 104 points on either side of the camera for the live
+    // indicator and clock. The controls start directly below it.
+    const width = Math.max(360, overlayNotch.width + 208);
+    win.setBounds({
+      x: Math.round(overlayNotch.x + (overlayNotch.width - width) / 2),
+      y: overlayNotch.y,
+      width,
+      height: dockedHeight + NOTCH_CONTROLS_HEIGHT,
+    });
+  } else {
+    dockedHeight = 0;
+    win.setBounds({ ...overlayPosition(), width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT });
+  }
+}
+
+function showOverlayCard() {
+  const teach = overlayNotch && !dockedHeight && !overlayPinned && !notchDockedOnce;
+  sendToOverlay("overlay:show", {
+    notchHeight: dockedHeight,
+    notchHint: teach ? (overlayDragOrigin?.atNotch ? "release" : "drag") : null,
+  });
+}
+
+// Use the very same drop zone for the live cue and the release. The OS
+// clamps the floating window to the work area just below the camera.
+/** @param {number[]} position Top-left corner of the floating window. */
+function atNotchTarget([x, y]) {
+  if (!overlayNotch || overlayPinned) return false;
+  const { workArea } = screen.getPrimaryDisplay();
+  const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
+  return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
+}
+
 // The overlay's own IPC: drag and resize. Registered by init() from the
 // composition root (main/main.js), like every other module's handlers, not
 // as a side effect of requiring this file (#204). Idempotent.
@@ -265,8 +312,10 @@ function init() {
     (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
       const win = getOverlay();
       if (!win || typeof x !== "number" || typeof y !== "number") return;
-      const [winX, winY] = win.getPosition();
-      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y };
+      let [winX, winY] = win.getPosition();
+      // Measure the drag from the floating card's origin, even when docked.
+      if (dockedHeight) winX += (win.getSize()[0] - OVERLAY_WIDTH) / 2;
+      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atNotch: false };
     }
   );
 
@@ -274,39 +323,65 @@ function init() {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
-    const [, h] = win.getSize();
+    if (!overlayDragOrigin.moved && Math.hypot(x - overlayDragOrigin.pointerX, y - overlayDragOrigin.pointerY) < 6)
+      return;
+    const height = Math.max(win.getSize()[1], OVERLAY_HEIGHT);
     const next = clampToWorkArea(
       Math.round(overlayDragOrigin.winX + x - overlayDragOrigin.pointerX),
       Math.round(overlayDragOrigin.winY + y - overlayDragOrigin.pointerY),
-      h // a transcript-grown overlay is taller than the base card height
+      height // a transcript-grown overlay is taller than the base card height
     );
-    win.setPosition(next.x, next.y);
+    if (dockedHeight) {
+      // Only detach after leaving the drop zone. Otherwise a short pull
+      // from the notch would immediately count as learning to dock.
+      if (atNotchTarget([next.x, next.y])) return;
+      dockedHeight = 0;
+      win.setBounds({ x: next.x, y: next.y, width: OVERLAY_WIDTH, height });
+      showOverlayCard();
+    } else {
+      win.setPosition(next.x, next.y);
+    }
+    overlayDragOrigin.moved = true;
+    if (!notchDockedOnce && overlayNotch) {
+      const atNotch = atNotchTarget(win.getPosition());
+      if (atNotch !== overlayDragOrigin.atNotch) {
+        overlayDragOrigin.atNotch = atNotch;
+        if (isOverlayVisible()) showOverlayCard();
+      }
+    }
     // Store the card's *bottom-anchored* top-left (where a base-height window would
     // sit), so the next show — which resets to base height — places it correctly
     // instead of inheriting the grown top.
-    overlayCustomPosition = { x: next.x, y: next.y + h - OVERLAY_HEIGHT };
+    overlayCustomPosition = { x: next.x, y: next.y + height - OVERLAY_HEIGHT };
   });
 
   // Persist the dragged position once, when the drag ends (saving from the
   // per-frame drag stream would rewrite the settings file on every mousemove),
   // so the card comes back to the same spot after a restart.
-  ipcMain.on("overlay:drag-end", () => {
+  ipcMain.on("overlay:drag-end", (_event, { cancelled }) => {
+    const dragged = overlayDragOrigin;
     overlayDragOrigin = null;
-    if (!overlayCustomPosition) return;
+    if (!dragged?.moved || !overlayCustomPosition) return;
+    const win = getOverlay();
+    if (win && isOverlayVisible() && !cancelled && atNotchTarget(win.getPosition())) {
+      overlayCustomPosition = null;
+      placeOverlay(win);
+      notchDockedOnce = true;
+      showOverlayCard();
+    } else if (win && dragged.atNotch && isOverlayVisible()) {
+      showOverlayCard();
+    }
     try {
-      settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+      const overlay = { ...overlayCustomPosition, ...(notchDockedOnce && { notchDockedOnce: true }) };
+      settings.save({ ...settings.get(), overlay });
     } catch (err) {
       // The card stays where it was dragged for this session.
       logger.warn(`could not save the overlay position: ${/** @type {Error} */ (err).message}`);
     }
   });
 
-  // The live transcript grows the overlay's content upward (the card stays pinned
-  // to the bottom edge so it doesn't jump). The renderer reports the height its
-  // content needs; we resize the window and shift its top up by the delta, then
-  // re-clamp so a tall transcript near the top of the screen isn't pushed off.
-  // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
-  // resting (base-height) spot, which the grow-upward must not overwrite.
+  // The floating card grows upward. At the notch the top stays fixed
+  // instead, keeping the controls below the camera.
   ipcMain.on(
     "overlay:resize",
     (_event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
@@ -317,14 +392,19 @@ function init() {
       const { workArea } = screen.getDisplayNearestPoint({ x: winX, y: winY });
       // Grow freely, but never taller than the work area leaves room for (with a
       // small bottom gap) — a runaway transcript shouldn't fill the whole screen.
-      const cap = Math.max(OVERLAY_HEIGHT, workArea.height - 48);
-      const target = Math.max(OVERLAY_HEIGHT, Math.min(Math.round(height), cap));
+      const floor = dockedHeight ? dockedHeight + NOTCH_CONTROLS_HEIGHT : OVERLAY_HEIGHT;
+      const cap = Math.max(floor, workArea.height - 48);
+      const target = Math.max(floor, Math.min(Math.round(height), cap));
       if (target === h) return;
-      // Keep the bottom edge fixed: the top moves up as the window grows. If that
-      // pushes the top above the work area (a tall transcript near the top of the
-      // screen), floor it at the work-area top so the transcript isn't clipped.
-      const bottom = winY + h;
-      const nextY = Math.max(workArea.y, bottom - target);
+      let nextY = winY;
+      if (!dockedHeight && overlayDragOrigin?.moved) {
+        // A reflow while dragging (new words, or the wider floating layout)
+        // must not pull the bar away from the pointer or out of the drop zone.
+        nextY = Math.min(winY, workArea.y + workArea.height - target);
+        overlayCustomPosition = { x: winX, y: nextY + target - OVERLAY_HEIGHT };
+      } else if (!dockedHeight) {
+        nextY = Math.max(workArea.y, winY + h - target);
+      }
       win.setBounds({ x: winX, y: nextY, width: w, height: target });
     }
   );
@@ -361,10 +441,16 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   }
   overlayGaveUp = false;
   overlayCrashes = [];
+  overlayNotch = null;
+  dockedHeight = 0;
+  overlayDragOrigin = null;
   restoreOverlayPosition();
   const { x, y } = overlayPosition();
   overlayWindow = createAppWindow("overlay", {
     ...nonActivating(),
+    // Let this frameless panel reach the menu bar. AppKit otherwise
+    // constrains its top edge to the work area on a visible resize.
+    ...(process.platform === "darwin" && { enableLargerThanScreen: true, roundedCorners: false }),
     width: OVERLAY_WIDTH,
     height: OVERLAY_HEIGHT,
     x,
@@ -408,12 +494,26 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   loadPage(overlayWindow, "overlay", "overlay.html");
   const win = overlayWindow;
+  const stopWatching = watchNotch(screen, (notch) => {
+    const hadNotch = !!overlayNotch;
+    overlayNotch = notch;
+    if ((!notch && !hadNotch) || overlayPinned || !isOverlayVisible()) return;
+    if (!overlayCustomPosition) {
+      // A press that hasn't detached the bar belongs to the old display.
+      overlayDragOrigin = null;
+      placeOverlay(win);
+    } else if (overlayDragOrigin?.moved) {
+      overlayDragOrigin.atNotch = atNotchTarget(win.getPosition());
+    }
+    showOverlayCard();
+  });
   // The listeners of this window's reload in progress. A renderer that dies
   // mid-reload reports neither the reload's finish nor its failure, so the
   // next death lets go of them before they fire on some later load.
   let dropReloadListeners = () => {};
   win.webContents.on("render-process-gone", () => {
     if (win !== overlayWindow) return; // a replaced window's last gasp
+    overlayDragOrigin = null; // the dying page cannot send its drag-end
     dropReloadListeners();
     // The renderer owns the microphone and recording state; release the
     // pipeline's session before reloading into a fresh renderer. The callback
@@ -452,6 +552,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       if (!pendingOverlayStatus) return;
       const { channel, payload } = pendingOverlayStatus;
       pendingOverlayStatus = null;
+      // The new page starts hidden and floating, even if the native panel
+      // is still up at the notch. Restore its layout before the error.
+      if (isOverlayVisible()) showOverlayCard();
       if (alive(win)) win.webContents.send(channel, payload);
     };
     const failed = () => {
@@ -483,6 +586,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     overlayReloadTimer.unref?.();
   });
   overlayWindow.on("closed", () => {
+    if (stopWatching) stopWatching();
     if (win !== overlayWindow) return; // replaced: the state is the new window's
     clearOverlayReload();
     overlayRendererReloading = false;
@@ -644,11 +748,9 @@ function showOverlay() {
     clearTimeout(overlayHideTimer);
     overlayHideTimer = null;
   }
-  // Reset to the base card size before showing: a previous dictation may have
-  // grown the window for its transcript, and overlayPosition() assumes the base
-  // height. The renderer re-reports its height as the new transcript fills in.
-  const { x, y } = overlayPosition();
-  win.setBounds({ x, y, width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT });
+  // Reset to the base size before showing. The renderer re-reports its
+  // height as the new transcript fills in.
+  placeOverlay(win);
   // Before the window is ordered in, not after: a window that isn't all-Spaces at
   // the moment it's shown goes to the Space it remembers, and re-asserting
   // afterwards is at best a visible jump off the Space the user is looking at.
@@ -669,7 +771,7 @@ function showOverlay() {
   // Only now that the window is actually on screen: re-entering the topmost band
   // puts the card above whatever went topmost while it was hidden.
   raiseWithinTopmostBand(win);
-  win.webContents.send("overlay:show");
+  showOverlayCard();
 }
 
 // While pinned (an update prompt is showing on the card) hide requests are
@@ -678,6 +780,13 @@ function showOverlay() {
 /** @param {unknown} pinned */
 function setOverlayPinned(pinned) {
   overlayPinned = Boolean(pinned);
+  // An attached update can outlive the take indefinitely. Give the user
+  // back the menu bar while that prompt waits for a decision.
+  if (overlayPinned && dockedHeight && alive(overlayWindow) && isOverlayVisible()) {
+    overlayDragOrigin = null;
+    placeOverlay(overlayWindow);
+    showOverlayCard();
+  }
 }
 
 // "Visible" for the update prompt's purposes: a card mid fade-out counts as
@@ -692,6 +801,7 @@ function hideOverlay() {
   if (overlayPinned) return;
   const win = getOverlay();
   if (!win?.isVisible() || overlayHideTimer) return;
+  overlayDragOrigin = null;
   // Let the card fade out before the window actually disappears.
   win.webContents.send("overlay:hide");
   overlayHideTimer = setTimeout(() => {

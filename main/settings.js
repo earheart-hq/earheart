@@ -317,9 +317,10 @@ const DEFAULTS = {
     lastCheckedAt: 0,
   },
   // Where the user last dragged the recording overlay: `{ x, y }` screen
-  // coordinates of the base-height card's top-left corner. Empty until the
-  // card is first dragged — the overlay then gets the default bottom-center
-  // spot. Owned by main/windows.js (persisted on drag end, validated against
+  // coordinates of the base-height card's top-left corner. No coordinates
+  // selects automatic placement. notchDockedOnce remembers a successful
+  // drag to the Mac notch even if the user floats the card again. Owned by
+  // main/windows.js (persisted on drag end, validated against
   // the connected displays on startup); the settings/wizard forms never edit
   // it, so main/ipc/settings.js commitSettings re-injects the live value when they
   // save. Kept free of

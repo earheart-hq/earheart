@@ -292,8 +292,8 @@ components:
 
 Earheart is a clean, minimal dictation bar, played straight in the manner of
 Wispr Flow and superwhisper and held to a craft standard. The live words are
-the interface. A solid near-black strip with a hairline edge sits low on the
-screen, and the transcript grows upward above a single row of controls. Every
+the interface. The floating bar sits low on the screen with a transcript that
+grows upward. At a Mac camera notch the words flow down from the controls. Every
 key on the bar is a glyph people already know (pause, check, X), so nothing on
 it needs a label, a legend or a manual.
 
@@ -419,7 +419,12 @@ Two small, local hue families, both confined to the settings window.
 
 **The Capture Exception.** In the framed windows coral appears in exactly two places. The first is a hotkey field mid-capture (`.capturing`: coral border at 0.9 alpha so the edge holds 3:1 against its own wash and ring in both palettes, a coral wash at 0.07 and a 0-blur coral ring at 0.16), because the field is literally capturing a key press. The second is the wizard's mini-bar demo, which depicts the real bar. No third use exists.
 
-**The Tiny Dot Rule.** Green and red stay miniature: 8px status dots on the overlay, and single lines of 12–13px status text in the framed windows (the header save line, a row's `.status`, a "Not applied — …" note). They are never fills, washes or large surfaces. The one carve-out is the Destructive Hover Exception: destructive controls (the overlay's discard key and `button.danger`) are gray at rest and take Failed Red text and a red wash only on hover, so red names the consequence at the moment of intent.
+**The Tiny Dot Rule.** Green and red stay miniature on the overlay (8px status
+dots when floating, 10px at the notch) and in single lines of 12–13px status
+text in framed windows (the header save line, a row's `.status`, a "Not
+applied — …" note). The Destructive Hover Exception allows the overlay's
+discard key and `button.danger` to take Failed Red text and a red wash on
+hover. They stay gray at rest.
 
 **The Wayfinding Hue Rule.** The six page hues live on the settings rail glyphs and the matching page-title glyphs, and nowhere else. Each hue stays fixed for its page through hover, active and search. "You are here" is shown by Active Menu and Primary Text on the label, never by the hue. Labels, cards, edges and controls stay neutral; the hue rides the glyph alone. A new page takes a new hue at the same OKLCH lightness and chroma, never a brighter one.
 
@@ -449,16 +454,18 @@ is the largest type in the system, and window chrome never goes above 16px.
   update headline.
 - **Label** (550, 13px): settings row labels, field labels and fold summaries.
   Button labels are 13px/500, and the primary button uses 600.
-- **Status Word** (550, 12.5px): the overlay's one-word status.
+- **Status Word** uses weight 550 at 12.5px when floating and 14px at the notch.
 - **Summary** (400, 12.5px, 1.5): the one-line page summary under a page
   title, in Dim Text.
 - **Hint** (400, 12px, 1.55): row hints, group descriptions, the header
   tagline and save line, and the search result count, all in Dim Text.
-- **Caption** (400, 11.5px): the overlay's detail line and update note.
+- **Caption** uses weight 400 at 11.5px for the floating detail line and update
+  note, and 12px for the detail line at the notch.
 - **Mono Value** (400, 13px mono, 0.02em): hotkey accelerators, the prompt and
   dictionary textareas, and the version numeral (tabular figures).
 - **Timer** (400, 12px mono, tabular figures, 0.03em): captured-audio time,
-  which counts down (`−0:42`) in Coral Voice during the last minute.
+  which counts down (`−0:42`) in Coral Voice during the last minute. At the
+  notch the timer uses weight 500 at 13px.
 - **Mono Meta** (400, 11px mono, tabular figures, 0.02em): history
   timestamps and retranscription heads, and rail match counts (10px on the
   compact rail). Usage counts are mono too, at 12px per day and 15px/600 for
@@ -471,15 +478,30 @@ is the largest type in the system, and window chrome never goes above 16px.
 
 ## Layout
 
-**The overlay bar.** One slim card pinned to the bottom of a transparent
+**The floating bar.** One slim card pinned to the bottom of a transparent
 window with a 12px margin. From top to bottom it holds the grip, an optional
-update panel, the transcript (which grows upward freely, with no clip, scroll
-or mask), and the 44px control row. The row reads, left to right: status dot
-and word, waveform (which fills the remaining width), timer, pause, Done, and
+docking tip or update panel, the transcript and the 44px control row. The
+transcript grows upward until the window reaches its height limit, then
+scrolls to keep the newest words and controls visible. The row holds the
+status dot and word, waveform (which fills the remaining width), timer, pause, Done, and
 discard, with an extra 10px gap separating discard from Done. The transcript's
 16px side padding lines its text up with the control row. Mid-flow overlays
 are absolutely positioned, so they never change the card height. When the
 transcript grows, the card eases its own height over 0.18s.
+
+**The Mac notch.** When the main display has a camera cutout, the bar extends
+its black silhouette with curved shoulders and rounded lower corners. It keeps
+the dark palette in either appearance. The status dot sits to the left of the
+camera and the timer to the right. A 48px row beneath it lets the waveform
+or progress track fill the gap between the status and the three keys. A
+result can wrap into the space left by Pause and Done. The latest three
+lines of transcript stay below the controls.
+
+Dragging away restores the floating bar. When docking is available, a tip
+below the floating handle explains the gesture and changes to a release cue
+over the drop zone. The first successful manual drop retires both cues for
+that profile. Automatic docking leaves the tip available. Update prompts
+always use the floating bar without a tip.
 
 **The settings window** (772×780 by default, 560×480 minimum, framed, solid
 Bar Ink) has three parts:
@@ -600,8 +622,8 @@ square, not a glyph.
   that extends the hit area to about 42px.
 - **Ghost (pause, discard):** transparent with a Dim glyph. On hover it takes
   Hover Wash and Primary Text, and it presses to `scale(0.92)`.
-- **Done:** a teal fill with its paired foreground. Outside a take it stays in
-  its slot with a faint glyph.
+- **Done:** a teal fill with its paired foreground. During processing it stays
+  in its slot with a faint glyph.
 - **Discard:** a plain X, gray until hovered, when it takes the Destructive
   Hover Exception. It sits 10px further from Done, and its label follows the
   action: "Discard" before delivery and "Dismiss" after.
@@ -609,8 +631,9 @@ square, not a glyph.
   swaps to the play glyph.
 - **Focus:** a 2px Focus outline at a 2px offset, the focus treatment used on
   every surface.
-- **Named rule — The Keys Keep Their Slots Rule.** Keys disable and fade but
-  never leave the row; the row never reflows.
+- **Named rule — The Keys Keep Their Slots Rule.** Keys keep their slots
+  through processing. At the notch a final result takes the space of the
+  disabled Pause and Done keys. Dismiss stays in place.
 
 ### Pills (overlay)
 - 26px tall with `0 11px` padding, 12px text, and the `1.17rem` capsule
@@ -747,8 +770,9 @@ square, not a glyph.
   days of 6px Track bars fill in Chart Orange, with a mono count beside each.
 
 ### Status dot and word (overlay)
-- An 8px dot beside one 12.5px word. Working states pulse the dot in Dim;
-  done, error and idle are steady green, red and gray.
+- The floating bar pairs an 8px dot with a 12.5px word. At the notch a 10px
+  dot sits beside the camera and a 14px label below. Working states pulse
+  the dot in Dim. Done, error and idle are steady green, red and gray.
 - **Named rule — The Filled Dot Contract.** The filled, pulsing coral dot, the
   moving waveform and the running timer together mean "audio is being captured
   right now". Mic warm-up is a pulsing hollow coral ring, and paused is a
@@ -763,14 +787,17 @@ square, not a glyph.
   height), and every word or phrase burst sends a crest out to both edges,
   fading as it travels at 100px/s, like rings from a stone dropped in water.
   Silence settles the row to round dots, a dotted line. Bars stop 4px short of
-  the strip's top and bottom, and both ends of the row fade out over 24px.
+  the strip's top and bottom. Both ends fade over 24px when floating and
+  8px at the notch.
 - A burst crest emits when the voice rises above the noise gate after a dip
   (at most one every 156ms) or at a 240ms cadence during sustained speech, and
   grows to the burst's peak over its first 120ms. The waveform always ripples
   while capturing, regardless of `prefers-reduced-motion`.
 - Nothing is kept per take. On pause or stop the crests in flight finish, the
   glow falls, and the row comes to rest as dots; outside capture those dots dim
-  to 0.25 opacity, and to 0.07 when the detail line needs the space.
+  to 0.25 opacity, and to 0.07 when the detail line needs the space. The
+  notch puts the detail below the waveform, keeps paused dots at 0.6
+  opacity and hides the waveform for progress and final results.
 - **Named rule — The Whole Pixel Rule.** Bar width and gap are rounded to
   whole device pixels at every display scale, every bar sits on a whole
   device pixel, and the backing store is sized from the device-pixel content
@@ -804,12 +831,12 @@ square, not a glyph.
   Every demo animation goes still under reduced motion.
 
 ### Motion
-- Overlay card entrance: opacity plus `translateY(8px) scale(0.98)` settling
-  to identity over 0.2s ease. Height changes ease over 0.18s.
+- The floating card fades in from `translateY(8px) scale(0.98)` over 0.2s.
+  The notch fades in place. Height changes ease over 0.18s.
 - State changes: 0.12s ease for keys, buttons, rail entries, inputs and
   options; 0.16s for switches; 0.15s for the fold chevron. Presses take 0.08s.
 - Dot pulses fade opacity from 1 to 0.45: 2s while recording, 1.2s while
-  working, 1s while warming.
+  working, 1s while warming. During recording at the notch only the halo pulses.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
   0.01ms and run infinite animations once. On the overlay, the dot pulses stop
   and transitions collapse, while the waveform keeps rippling as live capture

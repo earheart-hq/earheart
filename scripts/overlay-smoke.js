@@ -31,6 +31,8 @@ const { app, ipcMain, session, nativeTheme } = require("electron");
 // neither steer the run nor be written by it (#295).
 const { isolateProfile, assertIsolated } = require("./demo-profile");
 const profile = isolateProfile(app, { prefix: "earheart-overlay-smoke-" });
+const { installDemoNotch, notchLayoutIssues } = require("./demo-notch");
+const setNotch = installDemoNotch();
 const windows = require("../main/windows");
 // The overlay's drag and resize handlers, as main.js registers them.
 windows.init();
@@ -161,6 +163,7 @@ const start = (win, sid, deviceId = null, maxSeconds = 30) =>
 app.whenReady().then(async () => {
   try {
     assertIsolated(app, profile);
+    await require("../main/settings").init();
     // Pinned: "system" would follow the runner's desktop theme. The light
     // palette is flipped to explicitly below (#348).
     nativeTheme.themeSource = "dark";
@@ -1708,6 +1711,135 @@ app.whenReady().then(async () => {
     );
     win.webContents.send("updates:prompt", null);
 
+    // A real take on a simulated 180 × 32 camera housing. Switch displays
+    // without replacing the page or losing the recording.
+    nativeTheme.themeSource = "light";
+    start(win, 900, null, 300);
+    await waitForStatus(win, "recording");
+    const notch = setNotch(true);
+    const checkFit = async (label, camera) => {
+      const issues = await notchLayoutIssues(win, camera);
+      check(label, !issues.length, issues.join(", "));
+    };
+    const layout = () =>
+      win.webContents.executeJavaScript(`(() => {
+        const bounds = id => $(id).getBoundingClientRect();
+        const preview = $("transcript");
+        return {
+          width: innerWidth, height: innerHeight, top: bounds("card").top,
+          waveWidth: bounds("meter").width,
+          keys: ["pause", "stop", "cancel"].map(id => bounds(id).top),
+          controlsBottom: bounds("controls").bottom,
+          textTop: bounds("transcript").top, textHeight: preview.clientHeight,
+          remaining: preview.scrollHeight - preview.scrollTop - preview.clientHeight,
+          scrolled: preview.scrollTop, ink: getComputedStyle($("card")).backgroundColor
+        };
+      })()`);
+    await waitFor(() => layout().then((g) => g.height === 80 && g.width === 388), "the notch bar never settled");
+    const docked = await layout();
+    check(
+      "the waveform uses the space beside Listening and all three keys sit below the camera",
+      docked.top === 0 && docked.waveWidth > 80 && docked.keys.every((y) => y >= 32) && docked.ink === "rgb(0, 0, 0)",
+      JSON.stringify(docked)
+    );
+    await checkFit("the clock and indicator flank the camera and the waveform clears Pause", notch);
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
+    await waitFor(() => layout().then((g) => g.scrolled > 0 && g.height > 80), "the preview never scrolled");
+    const grown = await layout();
+    if (process.platform === "darwin") {
+      const { bounds } = require("electron").screen.getPrimaryDisplay();
+      check("the macOS panel stays flush with the screen above the menu bar", win.getPosition()[1] === bounds.y);
+    }
+    check(
+      "the notch holds the controls still and follows the newest three lines",
+      grown.top === 0 &&
+        grown.textTop === 80 &&
+        grown.textHeight === 68 &&
+        Math.abs(grown.remaining) <= 1 &&
+        grown.keys.every((y, i) => y === docked.keys[i]) &&
+        grown.height >= grown.textTop + grown.textHeight,
+      JSON.stringify(grown)
+    );
+    win.webContents.send("record:pause-toggle");
+    await waitForStatus(win, "paused");
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "" });
+    const compact = setNotch(true, 142, 25);
+    await waitFor(() => layout().then((g) => g.width === 360 && g.textHeight === 0), "compact layout never settled");
+    // Paused capture leaves the timer still, so exercise the widest countdown.
+    await win.webContents.executeJavaScript('$("timer").textContent = "−0:59"');
+    await checkFit("paused controls and countdown clear a compact camera", compact);
+
+    // Exercise the same drag IPC as a real pointer on the isolated profile.
+    const sendDrag = (channel, payload) =>
+      win.webContents.executeJavaScript(`earheart.send("${channel}", ${JSON.stringify(payload)})`);
+    const hint = () => win.webContents.executeJavaScript('$("notch-hint").innerText');
+    const x = compact.x + compact.width / 2;
+    await sendDrag("overlay:drag-start", { x, y: compact.y + 40 });
+    await sendDrag("overlay:drag", { x, y: compact.y + 250 });
+    await waitFor(() => hint().then((s) => s.startsWith("Drag this bar")), "missing dock instruction");
+    const floatingHeight = await win.webContents.executeJavaScript('$("notch-hint").offsetHeight');
+    await sendDrag("overlay:drag", { x, y: compact.y });
+    await waitFor(() => hint().then((s) => s.startsWith("Release to dock")), "missing drop feedback");
+    check(
+      "the drop cue replaces the instruction without moving the bar",
+      floatingHeight > 0 && (await win.webContents.executeJavaScript('$("notch-hint").offsetHeight')) === floatingHeight
+    );
+    await sendDrag("overlay:drag-end", { cancelled: false });
+    await waitFor(() => layout().then((g) => g.width === 360), "dropping on the notch did not dock the bar");
+    check("a confirmed drop retires the cue", await win.webContents.executeJavaScript('$("notch-hint").hidden'));
+
+    // Undocking a take longer than the entire work area must leave Done
+    // reachable. The floating window can grow only up to the screen cap.
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(600) });
+    await waitFor(() => layout().then((g) => g.scrolled > 0), "the long take never appeared at the notch");
+    setNotch(false);
+    const heightCap = require("electron").screen.getPrimaryDisplay().workArea.height - 48;
+    await waitFor(
+      () => layout().then((g) => g.width === 500 && g.height >= heightCap - 1 && g.ink === "rgb(255, 255, 255)"),
+      "the light card did not return"
+    );
+    const floating = await layout();
+    check(
+      "undocking a long take keeps the latest words and controls in view",
+      floating.controlsBottom <= floating.height && floating.scrolled > 0 && Math.abs(floating.remaining) <= 1,
+      JSON.stringify(floating)
+    );
+    const dockCapture = waitForMessage("audio:captured");
+    await win.webContents.executeJavaScript('$("stop").click()');
+    check("Done still delivers the same take after undocking", (await dockCapture).sid === 900);
+
+    const wide = setNotch(true, 222, 39);
+    win.webContents.send("pipeline:status", { status: "transcribing" });
+    win.webContents.send("pipeline:progress", { phase: "transcribing", fraction: 0.62 });
+    await waitFor(
+      () => win.webContents.executeJavaScript('innerWidth === 430 && !$("progress").hidden'),
+      "the progress track never appeared"
+    );
+    await checkFit("the progress track fits between the label and keys below a wide camera", wide);
+    // A detail just beyond two lines in the floating strip fits at the notch.
+    const preview = `${twoLineText} and run the test`;
+    const expanded = await stageDone(preview);
+    setNotch(false);
+    await waitFor(() => layout().then((g) => g.width === 500), "the floating result did not return");
+    const narrowed = await waveGeometry();
+    check(
+      "undocking adds a tooltip when a previously visible notice becomes clipped",
+      expanded.title === "" && narrowed.scrollHeight > narrowed.clientHeight && narrowed.title === preview
+    );
+    setNotch(true, 142, 25);
+    win.webContents.send("pipeline:status", {
+      status: "done",
+      detail: { method: "clipboard-changed", incomplete: true },
+    });
+    await waitForStatus(win, "done");
+    await waitFor(() => layout().then((g) => g.width === 360), "the compact bar did not return");
+    await checkFit("the full clipboard warning fits below the camera on a narrow bar", compact);
+    check(
+      "the warning wraps into the disabled keys' space without shifting Dismiss",
+      await win.webContents.executeJavaScript(`$("status-text").offsetHeight > 18 &&
+        $("status-text").getBoundingClientRect().right < $("cancel").getBoundingClientRect().left &&
+        $("cancel").getBoundingClientRect().top === 33`)
+    );
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 
     const failed = checks.filter((c) => !c.ok);

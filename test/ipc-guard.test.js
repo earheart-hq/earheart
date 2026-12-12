@@ -231,6 +231,7 @@ const VALID = {
   "pipeline:cancel": { dismiss: true },
   "overlay:drag-start": { x: 10, y: 20 },
   "overlay:drag": { x: 10.5, y: -20 },
+  "overlay:drag-end": { cancelled: false },
   "overlay:resize": { height: 140 },
   "mics:classes": { wait: 5000 },
   "mics:seen": {
@@ -268,6 +269,7 @@ const MALFORMED = {
   "pipeline:cancel": [null, { dismiss: "yes" }],
   "overlay:drag-start": [null, { x: NaN, y: 0 }, { x: "1", y: 2 }],
   "overlay:drag": [null, { x: Infinity, y: 0 }],
+  "overlay:drag-end": [null, {}, { cancelled: "yes" }],
   "overlay:resize": [null, { height: NaN }, { height: "200" }],
   "mics:classes": [null, { wait: "forever" }],
   "mics:seen": [

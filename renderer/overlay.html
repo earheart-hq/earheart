@@ -11,9 +11,9 @@
   </head>
   <body>
     <!-- Design rationale and tokens: DESIGN.md. -->
-    <!-- One solid bar: the live transcript fills the top and grows freely; the
-         control row sits along the bottom. The whole card is the drag surface
-         and carries the data-status state. -->
+    <!-- One set of controls for both layouts. At the camera notch the row
+         goes first and the live transcript opens below it. The whole card
+         is the drag surface and carries the data-status state. -->
     <!-- Initial state is "starting", matching what record:start shows: the card
          must never claim Listening… before the mic actually delivers audio. -->
     <div id="card" data-status="starting">
@@ -22,6 +22,14 @@
            overlay, so a visible cue is needed). Decorative — the card itself
            handles the drag. -->
       <div id="grip" aria-hidden="true"></div>
+      <div id="notch-hint" hidden role="status" aria-atomic="true">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+          stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 3h4v1a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V3h4M10 17V9m-4 4 4-4 4 4"></path>
+        </svg>
+        <span data-i18n="overlay.notchDrag">Drag this bar up to the notch</span>
+        <span data-i18n="overlay.notchRelease">Release to dock at the notch</span>
+      </div>
       <!-- Update prompt: the whole point of putting it here is that this card is
            always-on-top and is the surface the user already looks at when they
            dictate. Main pins the card open for it and only ever raises it

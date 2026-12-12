@@ -173,6 +173,21 @@ npm run dist:win               # run on Windows, or: make dist-win-docker
 Output lands in `dist/`. Release builds for all three platforms run in CI on
 tag pushes (`v*`) — see [.github/workflows/release.yml](.github/workflows/release.yml).
 
+### Testing the MacBook notch
+
+On Apple Silicon, quit Earheart and make the built-in display your main
+display. Run `bash scripts/test-notch-mac.sh` from the repository root.
+It installs locked dependencies, previews the overlay on your screen for
+12 seconds with simulated audio and text, then runs the overlay tests and
+builds and opens `dist/mac-arm64/EarheartNotch.app` with its own profile.
+Pass `--preview` to stop after the preview.
+
+Check the recording light and timer on either side of the camera and the
+waveform beside Listening. The preview reports any overlap in Terminal.
+Drag down to float the bar, follow the tip to dock it, then drag down again.
+The tip should be gone. The preview uses a temporary profile, so the tip
+can be tested again without changing your settings.
+
 ### macOS signing
 
 Release builds are signed with Earheart's **Apple Developer ID Application**
