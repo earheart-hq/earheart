@@ -182,9 +182,11 @@ It installs locked dependencies, previews the overlay on your screen for
 builds and opens `dist/mac-arm64/EarheartNotch.app` with its own profile.
 Pass `--preview` to stop after the preview.
 
-Check that the timer and waveform clear the camera and the transcript grows
-below the controls. Try dragging the bar away and back to the top centre.
-The preview uses a temporary profile, so dragging leaves your settings alone.
+Check the recording light and timer on either side of the camera and the
+waveform beside Listening. The preview reports any overlap in Terminal.
+Drag down to float the bar, follow the tip to dock it, then drag down again.
+The tip should be gone. The preview uses a temporary profile, so the tip
+can be tested again without changing your settings.
 
 ### macOS signing
 

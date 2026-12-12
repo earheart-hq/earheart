@@ -480,14 +480,17 @@ and the distinction between output limits and context are explained in
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
 
-**On a MacBook with a notch**, use the built-in screen as your main display
-to see the timer to the left of the camera and your waveform to the right.
-The controls stay just below the camera as the latest three lines appear.
-Drag the bar away to float it. Earheart remembers that position. To dock it
-again, drag the middle of the bar to the top centre of the screen.
+**On a MacBook with a notch**, make the built-in screen your main display.
+The recording light and timer sit on either side of the camera. The waveform
+sits beside **Listening…**, above the latest three lines of transcription.
+
+If you’ve moved the bar before, Earheart keeps it at that spot. Drag the bar
+up to the notch during dictation. When you see **Release to dock at the
+notch**, let go. Once you’ve done this, the tip stays hidden, even if you
+drag the bar away to float it again.
 
 <p align="center">
-  <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the timer and waveform on opposite sides of the camera, above the controls and live transcript" />
+  <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the recording light and timer beside the camera, the waveform next to Listening and the transcript below" />
 </p>
 
 The bar's pause key (or your pause hotkey) holds a take: the timer stops,

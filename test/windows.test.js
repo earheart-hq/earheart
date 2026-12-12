@@ -486,7 +486,7 @@ test("a drag-end whose settings save fails is logged instead of throwing out of 
   windows.createOverlay();
   ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
   ipc["overlay:drag"]({}, { x: 10, y: 10 });
-  assert.doesNotThrow(() => ipc["overlay:drag-end"]());
+  assert.doesNotThrow(() => ipc["overlay:drag-end"]({}, { cancelled: false }));
   assert.ok(warnings.some((line) => /EACCES/.test(line)));
 });
 
@@ -1017,7 +1017,7 @@ test("darwin: the overlay straddles the camera and grows down without moving the
   windows.showOverlay();
   const docked = { x: 562, y: 0, width: 388, height: 80 };
   assert.deepStrictEqual(win.bounds, docked);
-  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 32 }]);
+  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 32, notchHint: null }]);
   assert.strictEqual(lastOf(calls, "construct")[1].enableLargerThanScreen, true);
   ipc["overlay:resize"]({}, { height: 161.7 });
   assert.deepStrictEqual(win.bounds, { ...docked, height: 162 });
@@ -1028,34 +1028,103 @@ test("darwin: the overlay straddles the camera and grows down without moving the
   windows.setOverlayPinned(true); // an attached update releases the menu bar
   assert.deepStrictEqual(win.bounds, { x: 506, y: 813, width: 500, height: 95 });
   windows.showOverlay(); // a standalone prompt also stays out of the notch
-  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 0 }]);
+  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 0, notchHint: null }]);
   windows.setOverlayPinned(false);
   windows.showOverlay();
   assert.deepStrictEqual(win.bounds, docked);
 });
 
-test("darwin: a saved floating spot wins until the user drags back to the camera", async (t) => {
+test("darwin: teach the gesture until a successful drop, even across restarts", async (t) => {
   onPlatform(t, "darwin");
-  const { windows, ipc, saved } = loadWindows({ ...laptop(), stored: { overlay: { x: 106, y: 400 } } });
+  const { windows, ipc, saved, calls } = loadWindows({ ...laptop(), stored: { overlay: { x: 106, y: 400 } } });
   const win = windows.createOverlay();
   await measuredDisplay();
   windows.showOverlay();
+  const hint = () => lastOf(calls, "send")[2].notchHint;
   assert.deepStrictEqual(win.getPosition(), [106, 400]);
+  assert.strictEqual(hint(), "drag");
   const drag = (x, y, endX, endY) => {
     ipc["overlay:drag-start"]({}, { x, y });
     ipc["overlay:drag"]({}, { x: endX, y: endY });
-    ipc["overlay:drag-end"]();
+    ipc["overlay:drag-end"]({}, { cancelled: false });
   };
-  drag(356, 420, 756, 10);
+  ipc["overlay:drag-start"]({}, { x: 356, y: 420 });
+  ipc["overlay:drag"]({}, { x: 756, y: 10 });
+  assert.strictEqual(hint(), "release");
+  ipc["overlay:drag"]({}, { x: 605, y: 10 });
+  assert.strictEqual(hint(), "drag");
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 355, y: 32 } });
+
+  ipc["overlay:drag-start"]({}, { x: 605, y: 52 });
+  ipc["overlay:drag"]({}, { x: 756, y: 10 });
+  assert.strictEqual(hint(), "release");
+  ipc["overlay:drag-end"]({}, { cancelled: true });
+  assert.strictEqual(hint(), "drag");
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 506, y: 32 } });
+  drag(756, 52, 757, 53);
+  assert.strictEqual(saved.length, 2, "click jitter cannot confirm a drop");
+  windows.showOverlay();
+  assert.strictEqual(hint(), "drag");
+  drag(756, 52, 756, 10);
   assert.deepStrictEqual(win.getPosition(), [562, 0]);
-  assert.deepStrictEqual(saved, [{ overlay: {} }]);
+  assert.strictEqual(hint(), null);
+  assert.deepStrictEqual(saved.at(-1), { overlay: { notchDockedOnce: true } });
   drag(756, 50, 758, 51);
-  assert.strictEqual(saved.length, 1, "click jitter must not detach the card");
+  assert.strictEqual(saved.length, 3, "click jitter must not detach the card");
   drag(756, 50, 656, 350);
   assert.deepStrictEqual(win.bounds, { x: 406, y: 300, width: 500, height: 95 });
-  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 406, y: 300 } });
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 406, y: 300, notchDockedOnce: true } });
+  assert.strictEqual(hint(), null);
+
+  const restarted = loadWindows({ ...laptop(), stored: saved.at(-1) });
+  const next = restarted.windows.createOverlay();
+  await measuredDisplay();
+  restarted.windows.showOverlay();
+  assert.deepStrictEqual(next.getPosition(), [406, 300]);
+  assert.strictEqual(lastOf(restarted.calls, "send")[2].notchHint, null);
+});
+
+test("darwin: automatic placement never teaches the gesture and the cue tracks display availability", async (t) => {
+  onPlatform(t, "darwin");
+  const display = laptop();
+  const { windows, ipc, screen, calls, saved } = loadWindows(display);
+  windows.createOverlay();
+  await measuredDisplay();
   windows.showOverlay();
-  assert.deepStrictEqual(win.getPosition(), [406, 300]);
+  const hint = () => lastOf(calls, "send")[2].notchHint;
+  assert.strictEqual(hint(), null);
+  ipc["overlay:drag-start"]({}, { x: 756, y: 50 });
+  ipc["overlay:drag"]({}, { x: 756, y: 350 });
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.strictEqual(hint(), "drag");
+  assert.deepStrictEqual(saved, [{ overlay: { x: 506, y: 300 } }]);
+  display.primary.internal = false;
+  screen.emit("display-metrics-changed");
+  await measuredDisplay();
+  assert.strictEqual(hint(), null);
+  display.primary.internal = true;
+  screen.emit("display-metrics-changed");
+  await measuredDisplay();
+  assert.strictEqual(hint(), "drag");
+  assert.strictEqual(saved.length, 1);
+});
+
+test("darwin: a reflow between the release cue and pointer-up cannot move the bar out of the target", async (t) => {
+  onPlatform(t, "darwin");
+  const { windows, ipc, saved, calls } = loadWindows({ ...laptop(), stored: { overlay: { x: 506, y: 430 } } });
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  ipc["overlay:resize"]({}, { height: 142 });
+  ipc["overlay:drag-start"]({}, { x: 756, y: 405 });
+  ipc["overlay:drag"]({}, { x: 756, y: 20 });
+  assert.strictEqual(lastOf(calls, "send")[2].notchHint, "release");
+  ipc["overlay:resize"]({}, { height: 124 });
+  assert.deepStrictEqual(win.getPosition(), [506, 32]);
+  ipc["overlay:drag-end"]({}, { cancelled: false });
+  assert.deepStrictEqual(win.getPosition(), [562, 0]);
+  assert.deepStrictEqual(saved, [{ overlay: { notchDockedOnce: true } }]);
 });
 
 test("darwin: a display change during a take undocks the same window and drops stale probes", async (t) => {
@@ -1161,7 +1230,7 @@ test("dragging a grown overlay keeps it on-screen and saves its bottom-anchored 
   assert.deepStrictEqual(lastOf(calls, "setPosition"), ["setPosition", 1920 - 500, 1080 - 200]);
   assert.strictEqual(saved.length, 0, "nothing is written while the drag is in flight");
 
-  ipc["overlay:drag-end"]();
+  ipc["overlay:drag-end"]({}, { cancelled: false });
   // Saved where a base-height card would sit with the same bottom edge, and
   // merged into the current settings rather than replacing them.
   assert.deepStrictEqual(saved, [{ output: { mode: "paste" }, overlay: { x: 1420, y: 1080 - 95 } }]);
@@ -1181,7 +1250,7 @@ test("dragging clamps to an offset work area's top-left corner", () => {
   ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
   ipc["overlay:drag"]({}, { x: -5000, y: -5000 });
   assert.deepStrictEqual(lastOf(calls, "setPosition"), ["setPosition", 100, 50]);
-  ipc["overlay:drag-end"]();
+  ipc["overlay:drag-end"]({}, { cancelled: false });
   assert.deepStrictEqual(saved.at(-1).overlay, { x: 100, y: 50 });
 });
 
@@ -1191,7 +1260,7 @@ test("drag events without a drag-start, and a drag-end without a move, change no
   ipc["overlay:drag"]({}, { x: 10, y: 10 });
   assert.strictEqual(lastOf(calls, "setPosition"), undefined);
   ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
-  ipc["overlay:drag-end"]();
+  ipc["overlay:drag-end"]({}, { cancelled: false });
   assert.deepStrictEqual(saved, []);
 });
 

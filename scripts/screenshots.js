@@ -31,6 +31,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The overlay mid-dictation, as the README's hero shot shows it. setStatus/
 // waveBars/drawMeter/timerEl are top-level bindings in overlay.js.
 const STAGE_RECORDING = `
+    // The meter's width depends on the label and it is hidden for results.
+    setStatus("recording", "Listening…");
+    resizeMeter();
     // Stage the row mid-word: the centre bars swelling with the voice and two
     // crests from earlier syllables travelling out, the older one further
     // along and fainter.
@@ -43,7 +46,6 @@ const STAGE_RECORDING = `
     }
     drawMeter();
     timerEl.textContent = "0:07";
-    setStatus("recording", "Listening…");
     // The live transcript mid-dictation: settled cleaned text plus the dimmed
     // still-streaming raw tail (the README's hero moment).
     partialClean = "In the auth middleware, don't retry on a 401.";

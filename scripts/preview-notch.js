@@ -6,6 +6,8 @@ const profile = isolateProfile(app);
 app.commandLine.appendSwitch("use-fake-device-for-media-stream");
 app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 const windows = require("../main/windows");
+const { readCameraAreas } = require("../main/mac-notch");
+const { notchLayoutIssues } = require("./demo-notch");
 const { installPermissionHandler } = require("../main/window-guard");
 const { waitForLoad } = require("./wait-for-load");
 windows.init();
@@ -46,7 +48,15 @@ app
     const { bounds, internal } = screen.getPrimaryDisplay();
     const docked = await wc.executeJavaScript('document.documentElement.hasAttribute("data-notch")');
     console.log("Main display", { bounds, internal, docked, overlay: win.getBounds() });
-    if (!docked) console.log("Floating overlay. For docking, make the built-in notched display the main display.");
+    if (docked) {
+      const { width, left, right, top } = await readCameraAreas();
+      const notch = { x: bounds.x + left, y: bounds.y, width: width - left - right, height: top };
+      const issues = await notchLayoutIssues(win, notch);
+      if (issues.length) console.warn("Check the overlay fit", issues);
+      else console.log("The overlay clears the camera", notch);
+    } else {
+      console.log("Floating overlay. For docking, make the built-in notched display the main display.");
+    }
   })
   .catch((error) => {
     console.error(error);

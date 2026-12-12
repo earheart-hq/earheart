@@ -290,7 +290,11 @@ function createOverlayVm({
       invoke: (channel, payload) => invoke(channel, payload),
     },
   };
-  context.window = { matchMedia: () => ({ matches: false, addEventListener() {} }), devicePixelRatio: 1 };
+  context.window = {
+    addEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    devicePixelRatio: 1,
+  };
   vm.createContext(context);
   // The window's i18n client (renderer/i18n-client.js) in English.
   {

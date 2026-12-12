@@ -401,6 +401,7 @@ interface CommandPageIds {
 interface OverlayPageIds {
   "card": "div";
   "grip": "div";
+  "notch-hint": "div";
   "update": "div";
   "update-head": "div";
   "update-title": "span";

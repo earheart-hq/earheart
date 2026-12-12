@@ -325,6 +325,8 @@
     // Overlay (renderer/overlay.js); static labels are under "overlay." below
     "overlay.pause": "Pause",
     "overlay.resume": "Resume",
+    "overlay.notchDrag": "Drag this bar up to the notch",
+    "overlay.notchRelease": "Release to dock at the notch",
     "overlay.dismiss": "Dismiss",
     "overlay.dismissKeep": "Dismiss — the recording stays in the tray menu",
     "overlay.dismissKeepMac": "Dismiss — the recording stays in the menu bar icon's menu",

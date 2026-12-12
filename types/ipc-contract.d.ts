@@ -474,7 +474,7 @@ interface IpcSendContract {
   "pipeline:discard-take": IpcNone;
   "overlay:drag-start": { payload: { x: number; y: number } };
   "overlay:drag": { payload: { x: number; y: number } };
-  "overlay:drag-end": IpcNone;
+  "overlay:drag-end": { payload: { cancelled: boolean } };
   "overlay:resize": { payload: { height: number } };
   "overlay:pointer": IpcNone;
   "mics:seen": { payload: { devices: IpcMicDevice[] } };
@@ -547,7 +547,7 @@ interface IpcEventContract {
   "pipeline:partial": { payload: { kind: "raw" | "cleaned"; text: string } };
   "pipeline:progress": { payload: { phase: string; fraction: number } };
   "pipeline:take-released": IpcNone;
-  "overlay:show": { payload: { notchHeight: number } };
+  "overlay:show": { payload: { notchHeight: number; notchHint: "drag" | "release" | null } };
   "overlay:hide": IpcNone;
   "updates:prompt": { payload: IpcUpdatePrompt | null };
   "settings:navigate": {

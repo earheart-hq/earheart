@@ -483,12 +483,17 @@ transcript grows, the card eases its own height over 0.18s.
 
 **The Mac notch.** When the main display has a camera cutout, the bar extends
 its black silhouette with curved shoulders and rounded lower corners. It keeps
-the dark palette in either appearance. The status dot and timer sit to the
-left of the camera, with the waveform or progress on the right. A 48px row
-below the camera holds the status word and the same three keys. The transcript
-follows the newest three lines below the keys so the bar covers little of the
-app underneath. Dragging away restores the floating bar. Dragging it back to
-the top centre restores docking. Update prompts always use the floating bar.
+the dark palette in either appearance. The status dot sits to the left of the
+camera and the timer to the right. A 48px row beneath it lets the waveform
+or progress track fill the gap between the status and the three keys. A
+result can wrap into the space left by Pause and Done. The latest three
+lines of transcript stay below the controls.
+
+Dragging away restores the floating bar. When docking is available, a tip
+below the floating handle explains the gesture and changes to a release cue
+over the drop zone. The first successful manual drop retires both cues for
+that profile. Automatic docking leaves the tip available. Update prompts
+always use the floating bar without a tip.
 
 **The settings window** (772×780 by default, 560×480 minimum, framed, solid
 Bar Ink) has three parts:

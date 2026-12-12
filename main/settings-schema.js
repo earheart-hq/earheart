@@ -416,12 +416,13 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   );
   // Custom model rows the registry validates on use; only non-objects go.
   out.customModels = Array.isArray(out.customModels) ? out.customModels.filter(isPlainObject) : [];
-  // The dragged overlay position (main/windows.js re-checks it against the
-  // displays): a finite { x, y }, or nothing.
-  const { x, y } = out.overlay;
-  if (Object.keys(out.overlay).length && !(Number.isFinite(x) && Number.isFinite(y))) {
+  // Docking clears the floating coordinates but keeps the learned gesture.
+  const { x, y, notchDockedOnce } = out.overlay;
+  if (notchDockedOnce !== true) delete out.overlay.notchDockedOnce;
+  if (("x" in out.overlay || "y" in out.overlay) && !(Number.isFinite(x) && Number.isFinite(y))) {
     report("overlay", out.overlay, {});
-    out.overlay = {};
+    delete out.overlay.x;
+    delete out.overlay.y;
   }
   out.schemaVersion = SCHEMA_VERSION;
   return out;

@@ -76,7 +76,8 @@ let overlayCustomPosition = null; // set when the user drags the card
 /** @type {Electron.Rectangle | null} */
 let overlayNotch = null; // the physical cutout, in screen coordinates
 let dockedHeight = 0; // camera row only, zero for the floating card
-/** @type {{winX: number, winY: number, pointerX: number, pointerY: number, moved: boolean} | null} */
+let notchDockedOnce = false; // only an intentional drop teaches the gesture
+/** @type {{winX: number, winY: number, pointerX: number, pointerY: number, moved: boolean, atNotch: boolean} | null} */
 let overlayDragOrigin = null; // { winX, winY, pointerX, pointerY }
 /** @type {NodeJS.Timeout | null} */
 let overlayHideTimer = null;
@@ -224,11 +225,13 @@ function clampToWorkArea(x, y, height = OVERLAY_HEIGHT) {
 // Only honoured if the base-height card still fits entirely on a connected
 // display's work area: a spot remembered from a monitor that's since been
 // unplugged (or a resolution that shrank) must not strand the card off-screen,
-// so it falls back to the default bottom-center instead. Display changes while
+// so it falls back to automatic placement instead. Display changes while
 // the app is running are handled separately: overlayPosition() re-clamps on
 // every show.
 function restoreOverlayPosition() {
-  const { x, y } = settings.get().overlay ?? {};
+  const { x, y, notchDockedOnce: learned } = settings.get().overlay ?? {};
+  notchDockedOnce = learned === true;
+  overlayCustomPosition = null;
   if (typeof x !== "number" || typeof y !== "number") return;
   const fits = screen
     .getAllDisplays()
@@ -260,8 +263,8 @@ function overlayPosition() {
 function placeOverlay(win) {
   if (overlayNotch && !overlayCustomPosition && !overlayPinned) {
     dockedHeight = overlayNotch.height;
-    // Leave at least 104 points on either side of the camera for the clock
-    // and waveform. The controls occupy the first 48 points below it.
+    // Leave at least 104 points on either side of the camera for the live
+    // indicator and clock. The controls start directly below it.
     const width = Math.max(360, overlayNotch.width + 208);
     win.setBounds({
       x: Math.round(overlayNotch.x + (overlayNotch.width - width) / 2),
@@ -276,7 +279,22 @@ function placeOverlay(win) {
 }
 
 function showOverlayCard() {
-  sendToOverlay("overlay:show", { notchHeight: dockedHeight });
+  const teach = overlayNotch && !dockedHeight && !overlayPinned && !notchDockedOnce;
+  sendToOverlay("overlay:show", {
+    notchHeight: dockedHeight,
+    notchHint: teach ? (overlayDragOrigin?.atNotch ? "release" : "drag") : null,
+  });
+}
+
+// Use the very same drop zone for the live cue and the release. The OS
+// clamps the floating window to the work area just below the camera.
+/** @param {Electron.BrowserWindow} win */
+function atNotchTarget(win) {
+  if (!overlayNotch || overlayPinned) return false;
+  const [x, y] = win.getPosition();
+  const { workArea } = screen.getPrimaryDisplay();
+  const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
+  return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
 }
 
 // The overlay's own IPC: drag and resize. Registered by init() from the
@@ -296,7 +314,7 @@ function init() {
       const win = getOverlay();
       if (!win || typeof x !== "number" || typeof y !== "number") return;
       const [winX, winY] = win.getPosition();
-      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false };
+      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atNotch: false };
     }
   );
 
@@ -304,11 +322,12 @@ function init() {
     const win = getOverlay();
     if (!win || !overlayDragOrigin) return;
     if (typeof x !== "number" || typeof y !== "number") return;
+    if (!overlayDragOrigin.moved && Math.hypot(x - overlayDragOrigin.pointerX, y - overlayDragOrigin.pointerY) < 6)
+      return;
     const [w, h] = win.getSize();
     if (dockedHeight) {
-      // Ignore click jitter. Once pulled away, restore the floating card
+      // Once pulled away, restore the floating card
       // under the pointer without interrupting capture or its drag stream.
-      if (Math.hypot(x - overlayDragOrigin.pointerX, y - overlayDragOrigin.pointerY) < 6) return;
       overlayDragOrigin.winX += (w - OVERLAY_WIDTH) / 2;
       dockedHeight = 0;
       win.setSize(OVERLAY_WIDTH, Math.max(h, OVERLAY_HEIGHT));
@@ -322,6 +341,13 @@ function init() {
     );
     win.setPosition(next.x, next.y);
     overlayDragOrigin.moved = true;
+    if (!notchDockedOnce && overlayNotch) {
+      const atNotch = atNotchTarget(win);
+      if (atNotch !== overlayDragOrigin.atNotch) {
+        overlayDragOrigin.atNotch = atNotch;
+        if (isOverlayVisible()) showOverlayCard();
+      }
+    }
     // Store the card's *bottom-anchored* top-left (where a base-height window would
     // sit), so the next show — which resets to base height — places it correctly
     // instead of inheriting the grown top.
@@ -331,34 +357,30 @@ function init() {
   // Persist the dragged position once, when the drag ends (saving from the
   // per-frame drag stream would rewrite the settings file on every mousemove),
   // so the card comes back to the same spot after a restart.
-  ipcMain.on("overlay:drag-end", () => {
+  ipcMain.on("overlay:drag-end", (_event, { cancelled }) => {
     const dragged = overlayDragOrigin;
     overlayDragOrigin = null;
     if (!dragged?.moved || !overlayCustomPosition) return;
     const win = getOverlay();
-    if (win && overlayNotch && !overlayPinned) {
-      const [x, y] = win.getPosition();
-      const { workArea } = screen.getPrimaryDisplay();
-      // Drop the card at the top centre to restore automatic docking.
-      const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
-      if (Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16) {
-        overlayCustomPosition = null;
-        placeOverlay(win);
-        showOverlayCard();
-      }
+    if (win && isOverlayVisible() && !cancelled && atNotchTarget(win)) {
+      overlayCustomPosition = null;
+      placeOverlay(win);
+      notchDockedOnce = true;
+      showOverlayCard();
+    } else if (win && dragged.atNotch && isOverlayVisible()) {
+      showOverlayCard();
     }
     try {
-      settings.save({ ...settings.get(), overlay: { ...overlayCustomPosition } });
+      const overlay = { ...overlayCustomPosition, ...(notchDockedOnce && { notchDockedOnce: true }) };
+      settings.save({ ...settings.get(), overlay });
     } catch (err) {
       // The card stays where it was dragged for this session.
       logger.warn(`could not save the overlay position: ${/** @type {Error} */ (err).message}`);
     }
   });
 
-  // The floating card grows upward from its bottom edge. At the notch the
-  // top stays fixed instead, keeping the controls below the camera.
-  // We deliberately do NOT touch overlayCustomPosition here — it tracks the card's
-  // resting (base-height) spot, which the grow-upward must not overwrite.
+  // The floating card grows upward. At the notch the top stays fixed
+  // instead, keeping the controls below the camera.
   ipcMain.on(
     "overlay:resize",
     (_event, { height } = /** @type {IpcSendContract["overlay:resize"]["payload"]} */ ({})) => {
@@ -373,11 +395,15 @@ function init() {
       const cap = Math.max(floor, workArea.height - 48);
       const target = Math.max(floor, Math.min(Math.round(height), cap));
       if (target === h) return;
-      // Keep the bottom edge fixed: the top moves up as the window grows. If that
-      // pushes the top above the work area (a tall transcript near the top of the
-      // screen), floor it at the work-area top so the transcript isn't clipped.
-      const bottom = winY + h;
-      const nextY = dockedHeight ? winY : Math.max(workArea.y, bottom - target);
+      let nextY = winY;
+      if (!dockedHeight && overlayDragOrigin?.moved) {
+        // A reflow while dragging (new words, or the wider floating layout)
+        // must not pull the bar away from the pointer or out of the drop zone.
+        nextY = Math.min(winY, workArea.y + workArea.height - target);
+        overlayCustomPosition = { x: winX, y: nextY + target - OVERLAY_HEIGHT };
+      } else if (!dockedHeight) {
+        nextY = Math.max(workArea.y, winY + h - target);
+      }
       win.setBounds({ x: winX, y: nextY, width: w, height: target });
     }
   );
@@ -468,10 +494,11 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   loadPage(overlayWindow, "overlay", "overlay.html");
   const win = overlayWindow;
   const stopWatching = watchNotch(screen, (notch) => {
+    const hadNotch = !!overlayNotch;
     overlayNotch = notch;
-    if ((!notch && !dockedHeight) || overlayPinned || overlayCustomPosition || overlayDragOrigin || !isOverlayVisible())
-      return;
-    placeOverlay(win);
+    if ((!notch && !hadNotch) || overlayPinned || !isOverlayVisible()) return;
+    if (!overlayCustomPosition && !overlayDragOrigin) placeOverlay(win);
+    if (overlayDragOrigin) overlayDragOrigin.atNotch = atNotchTarget(win);
     showOverlayCard();
   });
   // The listeners of this window's reload in progress. A renderer that dies
