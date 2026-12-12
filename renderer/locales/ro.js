@@ -315,6 +315,7 @@
     "overlay.resume": "Reia",
     "overlay.notchDrag": "Trage bara în sus, spre decupajul camerei",
     "overlay.notchRelease": "Eliberează bara pentru a o fixa la decupaj",
+    "overlay.taskbarRelease": "Eliberează pentru a fixa bara deasupra barei de activități",
     "overlay.dismiss": "Închide",
     "overlay.dismissKeep": "Închide — înregistrarea rămâne în meniul din bara de sistem",
     "overlay.dismissKeepMac": "Închide — înregistrarea rămâne în meniul pictogramei din bara de meniu",
@@ -388,7 +389,7 @@
     "settings.appearance.light": "Luminos",
     "settings.appearance.dark": "Întunecat",
     "settings.appearance.hint":
-      "Luminos sau întunecat pentru suprapunere și toate ferestrele. Sistem urmează setarea sistemului de operare.",
+      "Luminos sau întunecat pentru bara flotantă și ferestrele aplicației. Sistem urmează setarea sistemului de operare.",
     "overlay.updateSkip": "Omite această versiune",
     "overlay.updateNever": "Nu-mi mai aminti",
     "overlay.updateCloseAriaLabel": "Mai târziu",

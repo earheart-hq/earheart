@@ -16,7 +16,7 @@ const { isolateProfile, assertIsolated } = require("./demo-profile");
 // (#295). Removed after the process exits, whichever way it exits: Chromium
 // writes into it while shutting down.
 const profile = isolateProfile(app);
-const setNotch = require("./demo-notch").installDemoNotch();
+const { setNotch, setTaskbar } = require("./demo-notch").installDemoDocks();
 
 const ROOT = path.join(__dirname, "..");
 const comparisonDir = process.env.EARHEART_SCREENSHOTS_DIR;
@@ -332,6 +332,19 @@ async function main() {
   await overlay.webContents.executeJavaScript(STAGE_RECORDING);
   await sleep(400);
   await shot(overlay, "overlay-notch");
+  setNotch(false);
+  for (const [name, sample] of [
+    ["dark", 0x452919],
+    ["light", 0xf9ebe2],
+    ["accent", 0x563446],
+  ]) {
+    if (name === "accent" && !comparisonDir) continue;
+    setTaskbar(sample);
+    await sleep(400);
+    await overlay.webContents.executeJavaScript(STAGE_RECORDING);
+    await sleep(400);
+    await shot(overlay, `overlay-taskbar-${name}`);
+  }
 
   // The light palette (#348): the same windows, staged the same way, saved
   // beside the dark shots with a -light suffix.

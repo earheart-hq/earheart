@@ -547,7 +547,14 @@ interface IpcEventContract {
   "pipeline:partial": { payload: { kind: "raw" | "cleaned"; text: string } };
   "pipeline:progress": { payload: { phase: string; fraction: number } };
   "pipeline:take-released": IpcNone;
-  "overlay:show": { payload: { notchHeight: number; notchHint: "drag" | "release" | null } };
+  "overlay:show": {
+    payload: {
+      notchHeight: number;
+      notchHint: "drag" | "release" | null;
+      taskbar?: { color: string | null; dark: boolean; muted: boolean };
+      taskbarHint?: boolean;
+    };
+  };
   "overlay:hide": IpcNone;
   "updates:prompt": { payload: IpcUpdatePrompt | null };
   "settings:navigate": {

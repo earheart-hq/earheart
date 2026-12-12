@@ -1,5 +1,5 @@
 /* Earheart dictation overlay — the quiet transcription bar. Floating or
-   docked at the Mac camera notch, the live words are the interface,
+   docked at the Mac camera notch or Windows taskbar, the live words are the interface,
    one coral accent (from the app icon's waveform-heart) means "Earheart is
    working with your voice", and the three keys are glyphs the whole world
    already reads — pause, done, discard.
@@ -137,8 +137,14 @@ body {
 #card:not([data-status="recording"], [data-status="paused"]) #notch-hint,
 #card[data-update] #notch-hint,
 #notch-hint[data-ready] span:first-of-type,
-#notch-hint:not([data-ready]) span:last-of-type {
+#notch-hint:not([data-ready]) span:not(:first-of-type),
+#notch-hint[data-bottom] span:nth-of-type(2),
+#notch-hint:not([data-bottom]) span:last-of-type {
   display: none;
+}
+
+#notch-hint[data-bottom] svg {
+  transform: rotate(180deg);
 }
 
 /* Update prompt: a quiet panel pinned above the transcript and the control
@@ -554,6 +560,18 @@ body {
   color: var(--accent);
 }
 
+/* Text needs more contrast than the dot. On midtones, keep the warning
+   distinct from the ordinary timer even where only black or white fits. */
+[data-taskbar] #card[data-cap-warning] #timer {
+  color: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
+
+[data-taskbar][data-midtone] #card[data-cap-warning] #timer {
+  color: var(--text);
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 3px;
+}
+
 /* ---------- keys ---------- */
 
 button {
@@ -726,7 +744,84 @@ button:focus-visible {
   padding: 0 16px 8px;
 }
 
-/* ---------- macOS camera housing ---------- */
+/* ---------- Windows taskbar and macOS camera housing ---------- */
+
+/* Keep the bottom row flush with the work area. Only the transcript grows.
+   The native window clips the slide at the taskbar, leaving its icons free. */
+[data-taskbar] #card {
+  position: relative;
+  margin: 0 10px;
+  border: none;
+  border-radius: 21px 21px 0 0;
+  overflow: visible;
+  cursor: grab;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-taskbar] #card:not(.visible) {
+    transform: translateY(100%);
+  }
+}
+
+[data-taskbar] #controls {
+  height: 50px;
+  margin: 0 12px;
+}
+
+/* Keep the edge of the recording dot against the sampled fill, even at
+   the brightest point of its halo. Pulse other states without fading. */
+[data-taskbar] [data-status="recording"] #status-dot {
+  outline: 1px solid var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-taskbar]
+    :is([data-status="starting"], [data-status="transcribing"], [data-status="cleaning"], [data-status="delivering"])
+    #status-dot {
+    animation-name: taskbar-pulse;
+  }
+}
+
+@keyframes taskbar-pulse {
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-taskbar] [data-status="starting"] #status-dot {
+    opacity: 1;
+    border-style: dotted;
+  }
+}
+
+/* A delivery warning can end in “incomplete”. Let it wrap and free the
+   inactive keys' space for the recovery hint beside it. */
+[data-taskbar] #card[data-status="done"] #controls {
+  height: auto;
+  min-height: 50px;
+  padding-block: 6px;
+}
+
+[data-taskbar] #card[data-status="done"] #status-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-taskbar] #card[data-transcript] #transcript {
+  padding: 0 18px;
+  margin: 12px 0 9px;
+  max-height: 3lh;
+  border: none;
+}
+
+[data-taskbar] #card[data-transcript] #controls {
+  border-top: 1px solid var(--seam);
+}
+
+[data-taskbar] #card:not([data-transcript]):has(:is(#destination, #raw-reason, #take-actions):not([hidden])) {
+  padding-top: 12px;
+}
 
 /* A single silhouette with two concave shoulders against the top edge.
    The dark palette and black ground come from tokens.css. */
@@ -746,8 +841,8 @@ button:focus-visible {
   cursor: grab;
 }
 
-[data-notch] #card::before,
-[data-notch] #card::after {
+:is([data-taskbar], [data-notch]) #card::before,
+:is([data-taskbar], [data-notch]) #card::after {
   content: "";
   position: absolute;
   top: 0;
@@ -757,12 +852,19 @@ button:focus-visible {
   right: 100%;
 }
 
-[data-notch] #card::after {
+[data-taskbar] #card::before,
+[data-taskbar] #card::after {
+  top: auto;
+  bottom: 0;
+  background: radial-gradient(circle at top left, transparent 9.5px, var(--ink) 10px);
+}
+
+:is([data-taskbar], [data-notch]) #card::after {
   left: 100%;
   transform: scaleX(-1);
 }
 
-[data-notch] #grip {
+:is([data-taskbar], [data-notch]) #grip {
   display: none;
 }
 
@@ -799,7 +901,7 @@ button:focus-visible {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-[data-notch]
+:is([data-taskbar], [data-notch])
   #card:is([data-status="done"], [data-status="error"], [data-status="empty"])
   :is(#pause, #stop, #meter, #progress) {
   display: none;
@@ -823,14 +925,14 @@ button:focus-visible {
   height: 10px;
 }
 
-[data-notch] [data-status="recording"] #status-dot {
+:is([data-taskbar], [data-notch]) [data-status="recording"] #status-dot {
   box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.19);
 }
 
 /* Pulse the halo so the small recording indicator stays legible at the
    dimmest point of the animation. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-notch] [data-status="recording"] #status-dot {
+  :is([data-taskbar], [data-notch]) [data-status="recording"] #status-dot {
     animation-name: notch-pulse;
   }
 }

@@ -11,7 +11,7 @@
   </head>
   <body>
     <!-- Design rationale and tokens: DESIGN.md. -->
-    <!-- One set of controls for both layouts. At the camera notch the row
+    <!-- One set of controls for all layouts. At the camera notch the row
          goes first and the live transcript opens below it. The whole card
          is the drag surface and carries the data-status state. -->
     <!-- Initial state is "starting", matching what record:start shows: the card
@@ -29,6 +29,7 @@
         </svg>
         <span data-i18n="overlay.notchDrag">Drag this bar up to the notch</span>
         <span data-i18n="overlay.notchRelease">Release to dock at the notch</span>
+        <span data-i18n="overlay.taskbarRelease">Release to dock above the taskbar</span>
       </div>
       <!-- Update prompt: the whole point of putting it here is that this card is
            always-on-top and is the surface the user already looks at when they

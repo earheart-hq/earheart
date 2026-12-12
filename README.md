@@ -250,7 +250,8 @@ Each row says where to turn it on and where the details are.
   Linux.
 - **Light, dark or system appearance** — choose under Settings → System →
   Appearance. The floating bar and app windows follow your OS by default.
-  The Mac notch stays black. On Linux, following the OS depends on your
+  The Windows dock matches the taskbar and the Mac notch stays black.
+  On Linux, following the OS depends on your
   desktop reporting its colour scheme.
 
 ## Install
@@ -475,10 +476,28 @@ and the distinction between output limits and context are explained in
 1. Put your cursor wherever you want text — an email, an editor, a chat box.
 2. Press the hotkey (default `Ctrl/Cmd+Shift+Space`). A slim bar shows your
    status, live waveform and timer without taking focus. It appears at the
-   Mac camera notch or floats near the bottom of the screen.
+   Windows taskbar, at the Mac camera notch, or near the bottom of the screen.
 3. Speak, then press the hotkey again (or the bar's ✓ key). Earheart
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
+
+**On Windows**, the bar docks above the center of the main display's bottom
+taskbar. The latest three lines appear above the controls. Drag the bar away
+to float it. If you've already moved it, Earheart keeps your saved position.
+During a live or paused recording, drag it back to the bottom center and
+release when the docking cue appears.
+
+Earheart checks the taskbar's position and reads up to seven pixels along its
+top edge to match the visible tint. This happens locally at startup and when
+display or color settings change. No screenshot is saved. If the taskbar is
+covered, the dock can use the Windows light or dark theme instead. The bar
+floats when the taskbar is auto-hidden, on another edge, or can't be
+detected, and in Windows high contrast mode.
+
+<p align="center">
+  <img src="docs/screenshots/overlay-taskbar-dark.png" width="426" alt="Earheart docked above a dark Windows taskbar with live text above the controls" />
+  <img src="docs/screenshots/overlay-taskbar-light.png" width="426" alt="The same Earheart dock with a light taskbar tint" />
+</p>
 
 **On a MacBook with a notch**, make the built-in screen your main display.
 The recording light and timer sit on either side of the camera. The waveform

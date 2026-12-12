@@ -19,6 +19,7 @@
 /* The camera housing stays black even in light appearance. Give its
    extension the dark palette by specificity, including the canvas ink. */
 :root[data-notch],
+:root[data-taskbar="dark"],
 :root {
   color-scheme: light dark; /* native selects, scrollbars and dialogs follow */
 
@@ -101,6 +102,61 @@
 :root[data-notch] {
   color-scheme: dark;
   --ink: #000000;
+}
+
+/* The system taskbar can be light while apps are dark, or vice versa.
+   The measured tint overrides --ink inline. Keep a solid fallback for a
+   covered taskbar, and derive the foreground from the actual background. */
+:root[data-taskbar="dark"] {
+  color-scheme: dark;
+  --ink: #202020;
+  --idle: #98989f;
+}
+
+:root[data-taskbar="light"] {
+  color-scheme: light;
+  --ink: #f3f3f3;
+  --fg-rgb: 0 0 0;
+  --accent: #d42a3c;
+  --accent-rgb: 212 42 60;
+  --ok: #047857;
+  --err: #b91c1c;
+  --err-rgb: 185 28 28;
+  --idle: #606060;
+}
+
+:root[data-taskbar] {
+  --text: rgb(var(--fg-rgb));
+  --text-mid: var(--text);
+  --text-dim: color-mix(in srgb, var(--text) 82%, var(--ink));
+  --text-faint: rgb(var(--fg-rgb) / 0.32);
+  --seam: rgb(var(--fg-rgb) / 0.1);
+  --track: rgb(var(--fg-rgb) / 0.12);
+  --wash: rgb(var(--fg-rgb) / 0.08);
+}
+
+/* At the black/white crossover the countdown needs the full foreground
+   for 4.5:1. The dots can keep their individual hues at 3:1. */
+:root[data-taskbar][data-midtone] {
+  --text-dim: var(--text);
+}
+
+:root[data-taskbar="dark"][data-midtone] {
+  --accent: #ffccd2;
+  --accent-rgb: 255 204 210;
+  --ok: #7dffd4;
+  --err: #ffdad2;
+  --err-rgb: 255 218 210;
+  --idle: #dbdbdf;
+}
+
+:root[data-taskbar="light"][data-midtone] {
+  --accent: #570012;
+  --accent-rgb: 87 0 18;
+  --ok: #002e1e;
+  --err: #440000;
+  --err-rgb: 68 0 0;
+  --idle: #25252a;
 }
 
 @media (prefers-color-scheme: light) {

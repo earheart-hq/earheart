@@ -31,8 +31,8 @@ const { app, ipcMain, session, nativeTheme } = require("electron");
 // neither steer the run nor be written by it (#295).
 const { isolateProfile, assertIsolated } = require("./demo-profile");
 const profile = isolateProfile(app, { prefix: "earheart-overlay-smoke-" });
-const { installDemoNotch, notchLayoutIssues } = require("./demo-notch");
-const setNotch = installDemoNotch();
+const { installDemoDocks, notchLayoutIssues } = require("./demo-notch");
+const { setNotch, setTaskbar } = installDemoDocks();
 const windows = require("../main/windows");
 // The overlay's drag and resize handlers, as main.js registers them.
 windows.init();
@@ -85,7 +85,7 @@ const micErrors = [];
 
 // Both palettes' accent as the overlay computes it ("rgb(r, g, b)"), read from
 // tokens.css so the check follows the palette rather than a copy of it.
-const { readPalettes, parseColor } = require("./theme-contrast");
+const { readPalettes, parseColor, ratio, TEXT, UI } = require("./theme-contrast");
 const ACCENT = (() => {
   const p = readPalettes();
   const rgb = (v) => {
@@ -111,6 +111,58 @@ function waitForMessage(channel, timeoutMs = 15000) {
 
 function cardStatus(win) {
   return win.webContents.executeJavaScript(`document.getElementById("card").dataset.status`);
+}
+
+// Exercise the real CSS on both sides of each luminance cutoff and on
+// saturated taskbar accents. Samples are GDI COLORREFs.
+async function checkTaskbarContrast(win) {
+  const samples = [
+    0x3f3f3f, 0x404040, 0x535353, 0x757575, 0x767676, 0xa0a0a0, 0xcbcbcb, 0xcccccc, 0xff0000, 0x00ff00, 0x0000ff,
+  ];
+  const failures = [];
+  for (const sample of samples) {
+    setTaskbar(sample);
+    const { ink, ...cues } = await win.webContents.executeJavaScript(`(() => {
+      const state = card.dataset.status;
+      const ink = getComputedStyle(card).backgroundColor;
+      // Resolve color-mix() and any opacity over the actual card fill.
+      const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+      function painted(color, opacity = 1) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = ink;
+        ctx.fillRect(0, 0, 1, 1);
+        ctx.globalAlpha = opacity;
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        return { r, g, b };
+      }
+      card.dataset.status = "recording";
+      card.toggleAttribute("data-cap-warning", true);
+      const countdown = painted(getComputedStyle($("timer")).color);
+      card.removeAttribute("data-cap-warning");
+      const dots = {};
+      const indicator = $("status-dot");
+      for (const status of ["starting", "recording", "paused", "transcribing", "cleaning", "delivering", "done", "error", "empty"]) {
+        card.dataset.status = status;
+        for (const animation of indicator.getAnimations()) {
+          animation.pause();
+          animation.currentTime = animation.effect.getTiming().duration / 2;
+        }
+        const dot = getComputedStyle(indicator);
+        dots[status] = painted(dot.borderTopWidth === "0px" ? dot.backgroundColor : dot.borderTopColor, dot.opacity);
+      }
+      card.dataset.status = state;
+      return { ink, countdown, ...dots };
+    })()`);
+    const bg = parseColor(ink);
+    if (bg.r + (bg.g << 8) + (bg.b << 16) !== sample) failures.push(`unexpected taskbar fill ${ink}`);
+    for (const [cue, color] of Object.entries(cues)) {
+      const contrast = ratio(color, bg);
+      if (contrast < (cue === "countdown" ? TEXT : UI)) failures.push(`${cue} on ${ink} = ${contrast.toFixed(2)}`);
+    }
+  }
+  check("taskbar countdown and status dots meet contrast on tinted fills", !failures.length, failures.join(", "));
 }
 
 // Poll `read` until it is truthy, failing by name after `timeoutMs`.
@@ -1716,7 +1768,6 @@ app.whenReady().then(async () => {
     nativeTheme.themeSource = "light";
     start(win, 900, null, 300);
     await waitForStatus(win, "recording");
-    const notch = setNotch(true);
     const checkFit = async (label, camera) => {
       const issues = await notchLayoutIssues(win, camera);
       check(label, !issues.length, issues.join(", "));
@@ -1735,6 +1786,45 @@ app.whenReady().then(async () => {
           scrolled: preview.scrollTop, ink: getComputedStyle($("card")).backgroundColor
         };
       })()`);
+    // The Windows taskbar can be dark while the user has chosen light apps.
+    const edge = setTaskbar(0x452919);
+    await waitFor(() => layout().then((g) => g.width === 426 && g.height === 50), "taskbar dock never settled");
+    const base = await layout();
+    check(
+      "taskbar tint overrides app appearance and reaches the work area edge",
+      base.ink === "rgb(25, 41, 69)" && base.controlsBottom === 50 && win.getPosition()[1] + base.height === edge,
+      JSON.stringify(base)
+    );
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
+    await waitFor(() => layout().then((g) => g.scrolled > 0 && g.height > 100), "taskbar transcript never appeared");
+    const tall = await layout();
+    check(
+      "taskbar keys stay anchored while the newest three lines scroll above",
+      tall.textHeight === 68 &&
+        Math.abs(tall.remaining) <= 1 &&
+        win.getPosition()[1] + tall.height === edge &&
+        tall.keys.every((y, i) => Math.abs(tall.height - y - (base.height - base.keys[i])) < 1),
+      JSON.stringify(tall)
+    );
+    setTaskbar(0xf9ebe2);
+    await waitFor(() => layout().then((g) => g.ink === "rgb(226, 235, 249)"), "changed taskbar tint never arrived");
+    check(
+      "switching taskbar tint preserves live capture and chooses dark text",
+      await win.webContents.executeJavaScript(
+        '$("card").dataset.status === "recording" && getComputedStyle($("card")).color === "rgb(0, 0, 0)"'
+      )
+    );
+    const lightTaskbarWave = await win.webContents.executeJavaScript("waveColor");
+    setTaskbar(0x767676);
+    await waitFor(() => layout().then((g) => g.ink === "rgb(118, 118, 118)"), "accent colour never arrived");
+    check(
+      "a mid-tone accent keeps the partial transcript readable and repaints the waveform",
+      (await win.webContents.executeJavaScript('getComputedStyle($("transcript-raw")).color')) === "rgb(0, 0, 0)" &&
+        (await win.webContents.executeJavaScript("waveColor")) !== lightTaskbarWave
+    );
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "" });
+    setTaskbar(null);
+    const notch = setNotch(true);
     await waitFor(() => layout().then((g) => g.height === 80 && g.width === 388), "the notch bar never settled");
     const docked = await layout();
     check(
@@ -1840,6 +1930,20 @@ app.whenReady().then(async () => {
         $("status-text").getBoundingClientRect().right < $("cancel").getBoundingClientRect().left &&
         $("cancel").getBoundingClientRect().top === 33`)
     );
+    setNotch(false);
+    setTaskbar(0x452919);
+    win.webContents.send("pipeline:status", {
+      status: "done",
+      detail: { method: "clipboard-changed", incomplete: true, note: "Copy it from the tray menu" },
+    });
+    await waitFor(() => layout().then((g) => g.width === 426), "the taskbar result never appeared");
+    check(
+      "the taskbar shows the full incomplete warning and leaves room for the recovery hint",
+      await win.webContents.executeJavaScript(`$("status-text").scrollWidth <= $("status-text").clientWidth &&
+        $("status-text").textContent.includes("incomplete") && $("detail-text").clientWidth >= 64 &&
+        $("cancel").getBoundingClientRect().right <= innerWidth`)
+    );
+    await checkTaskbarContrast(win);
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 
     const failed = checks.filter((c) => !c.ok);
