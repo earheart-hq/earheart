@@ -949,8 +949,8 @@ function clearTranscript() {
   renderTranscript();
 }
 
-// Ask the main process to size the window to the rendered content. The overlay
-// is frameless and bottom-anchored, so the main process grows it upward.
+// The floating card grows upward. At the notch the top stays fixed and the
+// live preview follows the newest lines in a bounded area below the controls.
 //
 // We measure the card's CONTENT via scrollHeight (not offsetHeight, which the
 // viewport clamps to the current window height before it has grown, and not
@@ -961,6 +961,7 @@ function clearTranscript() {
 // (see #card transition), so content slides into the new space smoothly.
 const CARD_MARGIN = 12; // matches #card margin in overlay.css
 let lastReportedHeight = 0;
+let docked = false;
 function syncOverlayHeight() {
   // Measure the card's NATURAL content height: clear any pinned height first so a
   // shrink (e.g. transcript cleared) is measured, not clamped by the old value.
@@ -969,7 +970,8 @@ function syncOverlayHeight() {
   // Pin it so the CSS height transition has a concrete from/to to ease between
   // (it can't animate `height: auto`); the window resizes instantly around it.
   card.style.height = `${content}px`;
-  const height = content + CARD_MARGIN * 2;
+  if (docked && !transcriptEl.hidden) transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  const height = docked ? content : content + CARD_MARGIN * 2;
   if (height !== lastReportedHeight) {
     lastReportedHeight = height;
     earheart.send("overlay:resize", { height });
@@ -1758,6 +1760,7 @@ earheart.on("record:destination", ({ sid, label }) => {
   if (sid !== currentSid || typeof label !== "string" || !label) return;
   destinationEl.textContent = label.slice(0, 120);
   destinationEl.hidden = false;
+  syncOverlayHeight();
 });
 earheart.on("record:stop", stopRecording);
 // Pause hotkey / `earheart --pause`: same action as the pause key.
@@ -2074,11 +2077,17 @@ updateSkip.addEventListener("click", () => earheart.invoke("updates:skip"));
 updateNever.addEventListener("click", () => earheart.invoke("updates:remind-off"));
 updateClose.addEventListener("click", () => earheart.invoke("updates:dismiss"));
 
-earheart.on("overlay:show", () => {
-  // The main process resets the window to the base card height on show; mirror
-  // that here so the next syncOverlayHeight() always re-reports against it.
+earheart.on("overlay:show", ({ notchHeight }) => {
+  // This can also be a drag to or from the notch during a live take. Only
+  // change layout and palette, keeping the meter and microphone running.
+  docked = notchHeight > 0;
+  document.documentElement.toggleAttribute("data-notch", docked);
+  card.style.setProperty("--notch-height", `${notchHeight}px`);
+  readWaveColor();
+  drawMeter();
   lastReportedHeight = 0;
   card.classList.add("visible");
+  syncOverlayHeight();
 });
 earheart.on("overlay:hide", () => card.classList.remove("visible"));
 

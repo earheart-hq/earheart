@@ -1,5 +1,5 @@
-/* Earheart dictation overlay — the quiet transcription bar. A solid neutral
-   near-black strip pinned low on the screen: the live words are the interface,
+/* Earheart dictation overlay — the quiet transcription bar. Floating or
+   docked at the Mac camera notch, the live words are the interface,
    one coral accent (from the app icon's waveform-heart) means "Earheart is
    working with your voice", and the three keys are glyphs the whole world
    already reads — pause, done, discard.
@@ -10,6 +10,10 @@
    overlay. */
 
 /* Every colour (both palettes) lives in tokens.css. */
+
+:root {
+  --notch-height: 0px; /* measured by AppKit and supplied on overlay:show */
+}
 
 * {
   margin: 0;
@@ -678,4 +682,144 @@ button:focus-visible {
   font-size: 12px;
   line-height: 1.45;
   padding: 0 16px 8px;
+}
+
+/* ---------- macOS camera housing ---------- */
+
+/* A single silhouette with two concave shoulders against the top edge.
+   The dark palette and black ground come from tokens.css. */
+[data-notch] body {
+  justify-content: flex-start;
+}
+
+[data-notch] #card {
+  flex-shrink: 0;
+  position: relative;
+  margin: 0 10px;
+  border: none;
+  border-radius: 0 0 22px 22px;
+  overflow: visible;
+  transform-origin: top center;
+  cursor: grab;
+}
+
+[data-notch] #card::before,
+[data-notch] #card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle at bottom left, transparent 9.5px, var(--ink) 10px);
+  right: 100%;
+}
+
+[data-notch] #card::after {
+  left: 100%;
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-notch] #card:not(.visible) {
+    transform: translateY(-10px) scaleX(0.9);
+  }
+}
+
+[data-notch] #grip {
+  display: none;
+}
+
+/* The hardware occupies the centre of the first row. Keep the two wings
+   within the 104pt clearance each side, even at the widest countdown.
+   The second row keeps the keys still as text arrives or the phase changes. */
+[data-notch] #controls {
+  order: -1;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  grid-template-rows: 48px;
+  row-gap: 0;
+  height: auto;
+  margin: 0;
+  padding: var(--notch-height) 12px 0 18px;
+}
+
+[data-notch] #status {
+  max-width: none;
+  margin: 0;
+}
+
+[data-notch] #status-text {
+  color: var(--text);
+  font-size: 14px;
+}
+
+[data-notch] #status-dot,
+[data-notch] #timer {
+  position: absolute;
+  top: calc(var(--notch-height) / 2);
+  transform: translateY(-50%);
+  left: 18px;
+}
+
+[data-notch] #timer {
+  left: 34px;
+  font-weight: 500;
+}
+
+/* Free the detail line from the waveform so a paste preview, warning or
+   microphone notice has the whole width below the keys. */
+[data-notch] #wave {
+  display: contents;
+}
+
+[data-notch] #meter,
+[data-notch] #progress {
+  inset: 0 16px auto auto;
+  width: 64px;
+}
+
+[data-notch] #meter {
+  height: var(--notch-height);
+  mask-image: linear-gradient(to right, transparent, var(--text) 8px, var(--text) calc(100% - 8px), transparent);
+}
+
+[data-notch] #card[data-detail] #meter {
+  opacity: 0.25;
+}
+
+[data-notch] #card[data-status="recording"] #meter {
+  opacity: 1;
+}
+
+[data-notch] #progress {
+  top: calc(var(--notch-height) / 2 - 1.5px);
+}
+
+[data-notch] #wave:has(#progress:not([hidden])) #meter {
+  visibility: hidden;
+}
+
+[data-notch] #detail-text {
+  grid-area: 2 / 1 / auto / -1;
+  margin: 0 6px 12px 0;
+  padding: 0;
+  max-height: 32px;
+  font-size: 12px;
+}
+
+/* Keep the recovery choices together even when the note is short. */
+[data-notch] #take-note {
+  flex-basis: 100%;
+}
+
+/* Keep long takes from growing over the app beneath. The complete text
+   remains in the live region and scrolls to the latest words on each edit. */
+[data-notch] #card[data-transcript] #transcript {
+  margin: 0 18px 14px;
+  padding: 0;
+  border: none;
+  max-height: 3lh;
+  overflow-y: auto;
+  scrollbar-width: none;
 }

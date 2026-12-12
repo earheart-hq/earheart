@@ -18,7 +18,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
+const { EventEmitter } = require("node:events");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
+const { readCameraAreas, watchNotch } = require("../main/mac-notch");
 
 const WINDOWS = require.resolve("../main/windows");
 
@@ -170,6 +172,8 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
 function loadWindows({
   refuseRejoin = false,
   displays = [{ x: 0, y: 0, width: 1920, height: 1080 }],
+  primary = {},
+  probe = null,
   stored = {},
   confirm = () => 0,
   init = true,
@@ -207,15 +211,18 @@ function loadWindows({
         ipc[channel] = fromAllowedWindow(channel, handler);
       },
     },
-    screen: {
-      getPrimaryDisplay: () => ({ workArea: displays[0] }),
+    screen: Object.assign(new EventEmitter(), {
+      getPrimaryDisplay: () => ({ workArea: displays[0], ...primary }),
       getAllDisplays: () => displays.map((workArea) => ({ workArea })),
       getDisplayNearestPoint: (point) => ({ workArea: nearest(point) }),
-    },
+    }),
   };
   const realLoad = Module._load;
   Module._load = function (request, ...rest) {
     if (request === "electron") return electron;
+    if (request === "./mac-notch" && probe) {
+      return { watchNotch: (screen, changed) => watchNotch(screen, changed, probe) };
+    }
     if (request === "./settings") {
       return { get: () => stored, save: save || ((next) => saved.push(next)) };
     }
@@ -232,7 +239,18 @@ function loadWindows({
   try {
     const windows = require(WINDOWS);
     if (init) windows.init(); // the overlay's handlers, as main.js registers them
-    return { windows, calls, warnings, errors, infos, webContentsHandlers, ipc, saved, displays };
+    return {
+      windows,
+      calls,
+      warnings,
+      errors,
+      infos,
+      webContentsHandlers,
+      ipc,
+      saved,
+      displays,
+      screen: electron.screen,
+    };
   } finally {
     Module._load = realLoad;
     delete require.cache[WINDOWS];
@@ -972,6 +990,119 @@ const constructedAt = (calls) => {
   return { x: options.x, y: options.y };
 };
 const lastOf = (calls, name) => calls.filter(([n]) => n === name).at(-1);
+
+// AppKit's two usable rectangles leave a 180 × 32 gap in the middle.
+const panel = () => ({ id: 1, internal: true, rotation: 0, bounds: { x: 0, y: 0, width: 1512, height: 982 } });
+const measured = { width: 1512, height: 982, left: 666, right: 666, top: 32 };
+const laptop = () => ({
+  primary: panel(),
+  displays: [{ x: 0, y: 32, width: 1512, height: 900 }],
+  probe: async () => measured,
+});
+const measuredDisplay = () => new Promise((resolve) => setImmediate(resolve));
+
+// Exercise the real JavaScript for Automation bridge on the Mac CI runner.
+// A virtual display has no camera and reports zero-sized auxiliary areas.
+test("AppKit returns screen and camera dimensions in points", { skip: process.platform !== "darwin" }, async () => {
+  const { width, height, left, right, top } = await readCameraAreas();
+  assert.ok(width > 0 && height > 0);
+  assert.ok(left >= 0 && right >= 0 && top >= 0);
+});
+
+test("darwin: the overlay straddles the camera and grows down without moving the keys", async (t) => {
+  onPlatform(t, "darwin");
+  const { windows, calls, ipc, saved } = loadWindows(laptop());
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  const docked = { x: 562, y: 0, width: 388, height: 80 };
+  assert.deepStrictEqual(win.bounds, docked);
+  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 32 }]);
+  assert.strictEqual(lastOf(calls, "construct")[1].enableLargerThanScreen, true);
+  ipc["overlay:resize"]({}, { height: 161.7 });
+  assert.deepStrictEqual(win.bounds, { ...docked, height: 162 });
+  ipc["overlay:resize"]({}, { height: 20 });
+  assert.deepStrictEqual(win.bounds, docked);
+  assert.deepStrictEqual(saved, []);
+
+  windows.setOverlayPinned(true); // an attached update releases the menu bar
+  assert.deepStrictEqual(win.bounds, { x: 506, y: 813, width: 500, height: 95 });
+  windows.showOverlay(); // a standalone prompt also stays out of the notch
+  assert.deepStrictEqual(lastOf(calls, "send"), ["send", "overlay:show", { notchHeight: 0 }]);
+  windows.setOverlayPinned(false);
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, docked);
+});
+
+test("darwin: a saved floating spot wins until the user drags back to the camera", async (t) => {
+  onPlatform(t, "darwin");
+  const { windows, ipc, saved } = loadWindows({ ...laptop(), stored: { overlay: { x: 106, y: 400 } } });
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  assert.deepStrictEqual(win.getPosition(), [106, 400]);
+  const drag = (x, y, endX, endY) => {
+    ipc["overlay:drag-start"]({}, { x, y });
+    ipc["overlay:drag"]({}, { x: endX, y: endY });
+    ipc["overlay:drag-end"]();
+  };
+  drag(356, 420, 756, 10);
+  assert.deepStrictEqual(win.getPosition(), [562, 0]);
+  assert.deepStrictEqual(saved, [{ overlay: {} }]);
+  drag(756, 50, 758, 51);
+  assert.strictEqual(saved.length, 1, "click jitter must not detach the card");
+  drag(756, 50, 656, 350);
+  assert.deepStrictEqual(win.bounds, { x: 406, y: 300, width: 500, height: 95 });
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 406, y: 300 } });
+  windows.showOverlay();
+  assert.deepStrictEqual(win.getPosition(), [406, 300]);
+});
+
+test("darwin: a display change during a take undocks the same window and drops stale probes", async (t) => {
+  onPlatform(t, "darwin");
+  const { primary, displays } = laptop();
+  let resolveFirst;
+  const first = new Promise((resolve) => {
+    resolveFirst = resolve;
+  });
+  const replies = [first, measured];
+  const { windows, screen, calls } = loadWindows({ primary, displays, probe: () => replies.shift() });
+  const win = windows.createOverlay();
+  windows.showOverlay(); // capture never waits for AppKit
+  assert.strictEqual(win.bounds.width, 500);
+  primary.internal = false;
+  screen.emit("display-removed");
+  resolveFirst(measured);
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 500);
+  primary.internal = true;
+  screen.emit("display-added");
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 388);
+  primary.internal = false;
+  screen.emit("display-metrics-changed");
+  await measuredDisplay();
+  assert.strictEqual(win.bounds.width, 500);
+  assert.strictEqual(countOf(calls, "construct"), 1);
+  assert.strictEqual(countOf(calls, "showInactive"), 1);
+  windows.destroyOverlay();
+  assert.strictEqual(screen.listenerCount("display-added"), 0);
+});
+
+test("darwin: no camera, stale dimensions, and failed probes all keep the floating card", async (t) => {
+  onPlatform(t, "darwin");
+  for (const result of [{ ...measured, top: 0 }, { ...measured, width: 1728 }, {}, null]) {
+    const probe = async () => {
+      if (!result) throw new Error("timeout");
+      return result;
+    };
+    const { windows } = loadWindows({ ...laptop(), probe });
+    const win = windows.createOverlay();
+    await measuredDisplay();
+    windows.showOverlay();
+    assert.deepStrictEqual(win.bounds, { x: 506, y: 813, width: 500, height: 95 });
+  }
+});
 
 test("a saved overlay position that still fits a display is restored", () => {
   // A spot on a second monitor to the right of the primary.

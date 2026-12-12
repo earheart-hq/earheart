@@ -547,7 +547,7 @@ interface IpcEventContract {
   "pipeline:partial": { payload: { kind: "raw" | "cleaned"; text: string } };
   "pipeline:progress": { payload: { phase: string; fraction: number } };
   "pipeline:take-released": IpcNone;
-  "overlay:show": IpcNone;
+  "overlay:show": { payload: { notchHeight: number } };
   "overlay:hide": IpcNone;
   "updates:prompt": { payload: IpcUpdatePrompt | null };
   "settings:navigate": {

@@ -248,10 +248,10 @@ Each row says where to turn it on and where the details are.
   automatically when you sign in, so the hotkey is always ready. Off by
   default; toggle it under Settings → System. Works on Windows, macOS and
   Linux.
-- **Light, dark or system appearance** — every window (the overlay, Settings,
-  the setup wizard and the correction editor) follows your OS by default, or
-  stays Light or Dark; pick it under Settings → System → Appearance. On
-  Linux, following the OS depends on your desktop reporting its colour scheme.
+- **Light, dark or system appearance** — choose under Settings → System →
+  Appearance. The floating bar and app windows follow your OS by default.
+  The Mac notch stays black. On Linux, following the OS depends on your
+  desktop reporting its colour scheme.
 
 ## Install
 
@@ -473,12 +473,22 @@ and the distinction between output limits and context are explained in
 ## Using Earheart
 
 1. Put your cursor wherever you want text — an email, an editor, a chat box.
-2. Press the hotkey (default `Ctrl/Cmd+Shift+Space`). A slim bar appears at
-   the bottom of the screen — a status dot and word, your voice drawn live,
-   and a timer; it never steals focus.
+2. Press the hotkey (default `Ctrl/Cmd+Shift+Space`). A slim bar shows your
+   status, live waveform and timer without taking focus. It appears at the
+   Mac camera notch or floats near the bottom of the screen.
 3. Speak, then press the hotkey again (or the bar's ✓ key). Earheart
    transcribes, optionally cleans up, and pastes the result right where you
    were typing. The ✕ key discards the dictation — nothing is typed.
+
+**On a MacBook with a notch**, use the built-in screen as your main display
+to see the timer to the left of the camera and your waveform to the right.
+The controls stay just below the camera as the latest three lines appear.
+Drag the bar away to float it. Earheart remembers that position. To dock it
+again, drag the middle of the bar to the top centre of the screen.
+
+<p align="center">
+  <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the timer and waveform on opposite sides of the camera, above the controls and live transcript" />
+</p>
 
 The bar's pause key (or your pause hotkey) holds a take: the timer stops,
 the waveform settles to a row of dots, and nothing is captured until you

@@ -11,9 +11,9 @@
   </head>
   <body>
     <!-- Design rationale and tokens: DESIGN.md. -->
-    <!-- One solid bar: the live transcript fills the top and grows freely; the
-         control row sits along the bottom. The whole card is the drag surface
-         and carries the data-status state. -->
+    <!-- One set of controls for both layouts. At the camera notch the row
+         goes first and the live transcript opens below it. The whole card
+         is the drag surface and carries the data-status state. -->
     <!-- Initial state is "starting", matching what record:start shows: the card
          must never claim Listening… before the mic actually delivers audio. -->
     <div id="card" data-status="starting">

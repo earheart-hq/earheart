@@ -292,8 +292,8 @@ components:
 
 Earheart is a clean, minimal dictation bar, played straight in the manner of
 Wispr Flow and superwhisper and held to a craft standard. The live words are
-the interface. A solid near-black strip with a hairline edge sits low on the
-screen, and the transcript grows upward above a single row of controls. Every
+the interface. The floating bar sits low on the screen with a transcript that
+grows upward. At a Mac camera notch the words flow down from the controls. Every
 key on the bar is a glyph people already know (pause, check, X), so nothing on
 it needs a label, a legend or a manual.
 
@@ -471,7 +471,7 @@ is the largest type in the system, and window chrome never goes above 16px.
 
 ## Layout
 
-**The overlay bar.** One slim card pinned to the bottom of a transparent
+**The floating bar.** One slim card pinned to the bottom of a transparent
 window with a 12px margin. From top to bottom it holds the grip, an optional
 update panel, the transcript (which grows upward freely, with no clip, scroll
 or mask), and the 44px control row. The row reads, left to right: status dot
@@ -480,6 +480,15 @@ discard, with an extra 10px gap separating discard from Done. The transcript's
 16px side padding lines its text up with the control row. Mid-flow overlays
 are absolutely positioned, so they never change the card height. When the
 transcript grows, the card eases its own height over 0.18s.
+
+**The Mac notch.** When the main display has a camera cutout, the bar extends
+its black silhouette with curved shoulders and rounded lower corners. It keeps
+the dark palette in either appearance. The status dot and timer sit to the
+left of the camera, with the waveform or progress on the right. A 48px row
+below the camera holds the status word and the same three keys. The transcript
+follows the newest three lines below the keys so the bar covers little of the
+app underneath. Dragging away restores the floating bar. Dragging it back to
+the top centre restores docking. Update prompts always use the floating bar.
 
 **The settings window** (772×780 by default, 560×480 minimum, framed, solid
 Bar Ink) has three parts:

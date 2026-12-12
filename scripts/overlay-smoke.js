@@ -31,6 +31,7 @@ const { app, ipcMain, session, nativeTheme } = require("electron");
 // neither steer the run nor be written by it (#295).
 const { isolateProfile, assertIsolated } = require("./demo-profile");
 const profile = isolateProfile(app, { prefix: "earheart-overlay-smoke-" });
+const setNotch = require("./demo-notch").installDemoNotch();
 const windows = require("../main/windows");
 // The overlay's drag and resize handlers, as main.js registers them.
 windows.init();
@@ -1707,6 +1708,65 @@ app.whenReady().then(async () => {
       `action=${JSON.stringify(whatsNewPrompt.action)} outsHidden=${whatsNewPrompt.outsHidden}`
     );
     win.webContents.send("updates:prompt", null);
+
+    // A real take on a simulated 180 × 32 camera housing. Switch displays
+    // without replacing the page or losing the recording.
+    nativeTheme.themeSource = "light";
+    start(win, 900, null, 300);
+    await waitForStatus(win, "recording");
+    setNotch(true);
+    const layout = () =>
+      win.webContents.executeJavaScript(`(() => {
+        const bounds = id => $(id).getBoundingClientRect();
+        const preview = $("transcript");
+        return {
+          width: innerWidth, height: innerHeight, top: bounds("card").top,
+          timer: bounds("timer").right, wave: bounds("meter").left,
+          keys: ["pause", "stop", "cancel"].map(id => bounds(id).top),
+          textTop: bounds("transcript").top, textHeight: preview.clientHeight,
+          remaining: preview.scrollHeight - preview.scrollTop - preview.clientHeight,
+          scrolled: preview.scrollTop, ink: getComputedStyle($("card")).backgroundColor
+        };
+      })()`);
+    await waitFor(() => layout().then((g) => g.height === 80 && g.width === 388), "the notch bar never settled");
+    const docked = await layout();
+    check(
+      "the clock and wave clear the camera, with all three keys underneath",
+      docked.top === 0 &&
+        docked.timer < 104 &&
+        docked.wave > 284 &&
+        docked.keys.every((y) => y >= 32) &&
+        docked.ink === "rgb(0, 0, 0)",
+      JSON.stringify(docked)
+    );
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
+    await waitFor(() => layout().then((g) => g.scrolled > 0 && g.height > 80), "the preview never scrolled");
+    const grown = await layout();
+    if (process.platform === "darwin") {
+      const { bounds } = require("electron").screen.getPrimaryDisplay();
+      check("the macOS panel stays flush with the screen above the menu bar", win.getPosition()[1] === bounds.y);
+    }
+    check(
+      "the notch holds the controls still and follows the newest three lines",
+      grown.top === 0 &&
+        grown.textTop === 80 &&
+        grown.textHeight === 68 &&
+        Math.abs(grown.remaining) <= 1 &&
+        grown.keys.every((y, i) => y === docked.keys[i]) &&
+        grown.height >= grown.textTop + grown.textHeight,
+      JSON.stringify(grown)
+    );
+    win.webContents.send("record:pause-toggle");
+    await waitForStatus(win, "paused");
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "" });
+    setNotch(false);
+    await waitFor(
+      () => layout().then((g) => g.width === 500 && g.ink === "rgb(255, 255, 255)"),
+      "the light card did not return"
+    );
+    const dockCapture = waitForMessage("audio:captured");
+    await win.webContents.executeJavaScript('$("stop").click()');
+    check("Done still delivers the same take after undocking", (await dockCapture).sid === 900);
 
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 

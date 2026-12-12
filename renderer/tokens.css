@@ -16,6 +16,9 @@
 
 @import url("fonts/fonts.css");
 
+/* The camera housing stays black even in light appearance. Give its
+   extension the dark palette by specificity, including the canvas ink. */
+:root[data-notch],
 :root {
   color-scheme: light dark; /* native selects, scrollbars and dialogs follow */
 
@@ -93,6 +96,11 @@
      which stay reserved for success/fault status per DESIGN.md. */
   --state-private: #16bbbc;
   --state-external: #ea9941;
+}
+
+:root[data-notch] {
+  color-scheme: dark;
+  --ink: #000000;
 }
 
 @media (prefers-color-scheme: light) {

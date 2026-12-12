@@ -16,6 +16,7 @@ const { isolateProfile, assertIsolated } = require("./demo-profile");
 // (#295). Removed after the process exits, whichever way it exits: Chromium
 // writes into it while shutting down.
 const profile = isolateProfile(app);
+const setNotch = require("./demo-notch").installDemoNotch();
 
 const ROOT = path.join(__dirname, "..");
 const comparisonDir = process.env.EARHEART_SCREENSHOTS_DIR;
@@ -321,6 +322,14 @@ async function main() {
   overlay.webContents.send("updates:prompt", { ...update, solo: true });
   await sleep(400);
   await shot(overlay, "overlay-update-solo");
+  overlay.webContents.send("updates:prompt", null);
+
+  // Use the real docked renderer with a simulated camera gap on every OS.
+  setNotch(true);
+  await sleep(400);
+  await overlay.webContents.executeJavaScript(STAGE_RECORDING);
+  await sleep(400);
+  await shot(overlay, "overlay-notch");
 
   // The light palette (#348): the same windows, staged the same way, saved
   // beside the dark shots with a -light suffix.
