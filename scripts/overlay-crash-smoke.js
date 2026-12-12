@@ -152,6 +152,18 @@ const ERROR_STATUS = {
   status: "error",
   detail: { message: "Recording lost because the overlay stopped unexpectedly" },
 };
+
+// did-finish-load queues the layout and held status. The new page can still
+// show its initial "starting" state until the renderer processes both pushes.
+async function checkReplayedError(win, name) {
+  await waitForStatus(win, "error", 5000);
+  const { visible, detail } = await win.webContents.executeJavaScript(`({
+    visible: document.getElementById("card").classList.contains("visible"),
+    detail: document.getElementById("detail-text").textContent
+  })`);
+  check(name, visible && detail === ERROR_STATUS.detail.message, `visible=${visible} detail=${detail}`);
+}
+
 let rendererGone = 0;
 let crashLoops = 0;
 let crashLoopAt = 0;
@@ -264,11 +276,9 @@ app.whenReady().then(async () => {
       `isLoading=${first.gone.loading}`
     );
     check("the renderer-gone hook ran", rendererGone === 1, `calls=${rendererGone}`);
-    await waitForStatus(win, "error", 5000).catch(() => {});
-    check(
-      "the error status sent while the renderer was dead is replayed into the reloaded page",
-      (await cardStatus(win)) === "error",
-      `status=${await cardStatus(win)}`
+    await checkReplayedError(
+      win,
+      "the error status sent while the renderer was dead is replayed into the reloaded page"
     );
     const afterFirst = await dictate();
     check("after one crash the same window records again", afterFirst.win === win && afterFirst.ok, afterFirst.detail);
@@ -282,8 +292,7 @@ app.whenReady().then(async () => {
       const { gone, delay } = await crashAndReload(win, want + 3000);
       check(`crash ${n} waits ${want} ms before reloading`, within(delay, want), `delay=${delay} ms`);
       check(`crash ${n}: nothing is loading during the wait`, gone.loading === false, `isLoading=${gone.loading}`);
-      const status = await cardStatus(win);
-      check(`crash ${n}: the reloaded page is up and shows the held error`, status === "error", `status=${status}`);
+      await checkReplayedError(win, `crash ${n}: the reloaded page is up and shows the held error`);
     }
     check("no crash-loop notice before the fifth crash", crashLoops === 0, `calls=${crashLoops}`);
     const fifth = await crash(win);
