@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.67.0 — 2026-12-13
+
+- Update plugin to Mist design and improve inspector/controller (#459)
+
 ## v0.66.1 — 2026-12-13
 
 - Replace the macOS overlay window after sleep/wake (#458)
