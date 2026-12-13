@@ -107,9 +107,9 @@ let onCrashLoopHook = null;
 // An error status held while the overlay's renderer reloads (sendToOverlay).
 /** @type {{channel: IpcEventChannel, payload: unknown} | null} */
 let pendingOverlayStatus = null;
-// The wake event (#353) after which the overlay window is stale: the next
-// createOverlay() (the start of the next take) replaces it with a fresh one.
-// See rejoinOverlayAfterWake().
+// The wake event (#353) after which the overlay window is stale, until it is
+// replaced (by the wake timer or the next createOverlay()). See
+// replaceOverlayAfterWake().
 /** @type {string | null} */
 let overlayStaleAfter = null;
 // Set when the window was replaced after a wake; the next show logs what the
@@ -119,7 +119,7 @@ let overlayWakeCheck = null;
 // The bounds placeOverlay() last asked for, for that log line.
 /** @type {Electron.Rectangle | null} */
 let overlayRequestedBounds = null;
-// Replaces the stale window shortly after an idle wake (rejoinOverlayAfterWake).
+// Replaces the stale window shortly after an idle wake (replaceOverlayAfterWake).
 /** @type {ReturnType<typeof setTimeout> | null} */
 let overlayWakeTimer = null;
 // Long enough for the window server to serve the session again after a wake,
@@ -755,7 +755,7 @@ const ALL_SPACES = { visibleOnFullScreen: true, skipTransformProcessType: true }
 
 // Re-asserted before every show. A window whose Space membership the window
 // server stopped honouring is not repaired here: a wake replaces the window
-// instead (rejoinOverlayAfterWake, createOverlay).
+// instead (replaceOverlayAfterWake, createOverlay).
 /** @param {Electron.BrowserWindow} win */
 function rejoinActiveSpace(win) {
   if (process.platform !== "darwin") return;
@@ -790,7 +790,7 @@ function rejoinActiveSpace(win) {
  * @param {string} reason the wake event (resume, unlock-screen)
  * @param {{deferOnly?: boolean}} [opts]
  */
-function rejoinOverlayAfterWake(reason, { deferOnly = false } = {}) {
+function replaceOverlayAfterWake(reason, { deferOnly = false } = {}) {
   if (process.platform !== "darwin") return false;
   overlayStaleAfter = reason;
   clearWakeTimer();
@@ -810,7 +810,7 @@ function clearWakeTimer() {
   overlayWakeTimer = null;
 }
 
-// The idle half of rejoinOverlayAfterWake. A take that started meanwhile
+// The idle half of replaceOverlayAfterWake. A take that started meanwhile
 // already replaced it (the flag is gone); a card on screen keeps it for now.
 function replaceStaleOverlay() {
   overlayWakeTimer = null;
@@ -1363,7 +1363,7 @@ module.exports = {
   createOverlay,
   destroyOverlay,
   showOverlay,
-  rejoinOverlayAfterWake,
+  replaceOverlayAfterWake,
   hideOverlay,
   setOverlayPinned,
   isOverlayVisible,

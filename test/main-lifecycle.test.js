@@ -202,7 +202,7 @@ async function loadMain({
         overlayOptions.push(opts);
         events.push("createOverlay");
       },
-      rejoinOverlayAfterWake: (reason, opts) => events.push(`rejoin:${reason}:${JSON.stringify(opts)}`),
+      replaceOverlayAfterWake: (reason, opts) => events.push(`rejoin:${reason}:${JSON.stringify(opts)}`),
       destroyOverlay: () => events.push("destroyOverlay"),
       openSettings: (opts) => events.push(opts?.section === "usage" ? "openUsage" : "openSettings"),
       confirmCorrectionClose: () => canCloseCorrection,

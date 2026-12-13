@@ -404,13 +404,13 @@ function main() {
           });
         },
       });
-      // macOS: after sleep or unlock, replace the stale overlay window at the
-      // next take so its card shows again (#353). No window call at the wake;
-      // no-op elsewhere.
+      // macOS: after sleep or unlock, replace the stale overlay window so its
+      // card shows again (#353): shortly after an idle wake, else at the next
+      // take. No window call at the wake itself; no-op elsewhere.
       wake.init({
         powerMonitor,
         isBusy: () => pipeline.getState() !== "idle",
-        rejoin: windows.rejoinOverlayAfterWake,
+        rejoin: windows.replaceOverlayAfterWake,
       });
       tray.init(app, pipeline);
       palette = require("./palette").createPalette({

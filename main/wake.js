@@ -2,9 +2,10 @@
 //
 // After the Mac wakes from standby the overlay card stopped appearing: the
 // take ran and the start cue played, with nothing on screen. This listens for
-// the wake and tells windows.js the overlay window is stale; the next take's
-// createOverlay() replaces it with a fresh one (main/windows.js
-// rejoinOverlayAfterWake). The wake itself makes no window call.
+// the wake and tells windows.js the overlay window is stale, which replaces it
+// with a fresh one: 2 s later when idle with the card hidden, otherwise at the
+// next take's createOverlay() (main/windows.js replaceOverlayAfterWake). The
+// wake itself makes no window call.
 //
 // Kept apart from windows.js and free of an `electron` import so the wiring is
 // unit-testable: main.js passes in powerMonitor, the pipeline's busy check and
@@ -26,8 +27,8 @@ const WAKE_EVENTS = ["resume", "unlock-screen"];
  * @param {{ on(event: string, fn: Function): void }} deps.powerMonitor
  * @param {() => boolean} deps.isBusy  true while a dictation is recording or processing
  * @param {(reason: string, opts: { deferOnly: boolean }) => void} deps.rejoin
- *   windows.rejoinOverlayAfterWake: marks the overlay window for replacement at
- *   the next take; deferOnly says a dictation was in progress at the wake
+ *   windows.replaceOverlayAfterWake: marks the overlay window for replacement;
+ *   with deferOnly (a dictation in progress) it waits for the next take
  * @param {string} [deps.platform]
  */
 function init({ powerMonitor, isBusy, rejoin, platform = process.platform }) {

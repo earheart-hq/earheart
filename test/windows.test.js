@@ -719,7 +719,7 @@ test("darwin: a re-apply that does not take is reported as such, not as a repair
 });
 
 // --- Replacing the overlay window after sleep/wake (#353) ---------------------
-// main/wake.js calls rejoinOverlayAfterWake() on powerMonitor resume and
+// main/wake.js calls replaceOverlayAfterWake() on powerMonitor resume and
 // unlock-screen (test/wake.test.js). The wake itself makes no window call.
 // Idle with the card hidden, the stale window is replaced 2 s later, off the
 // hotkey path; otherwise the next createOverlay() (the next take's start)
@@ -737,13 +737,13 @@ test("darwin: an idle wake replaces the hidden window 2 s later, and logs both w
   const old = windows.createOverlay();
   assert.strictEqual(windows.createOverlay(), old, "no wake: the window is reused");
   const wake = calls.length;
-  assert.strictEqual(windows.rejoinOverlayAfterWake("resume"), true);
+  assert.strictEqual(windows.replaceOverlayAfterWake("resume"), true);
   assert.deepStrictEqual(calls.slice(wake), [], "no window call at the wake itself");
   assert.strictEqual(infos.at(-1), "wake (resume): the overlay window will be replaced");
 
   t.mock.timers.tick(WAKE_REPLACE_MS - 1);
   assert.strictEqual(old.closed, undefined);
-  windows.rejoinOverlayAfterWake("unlock-screen"); // restarts the wait
+  windows.replaceOverlayAfterWake("unlock-screen"); // restarts the wait
   t.mock.timers.tick(WAKE_REPLACE_MS - 1);
   assert.strictEqual(old.closed, undefined);
   const replace = calls.length;
@@ -784,7 +784,7 @@ test("darwin: a wake during a dictation touches no window and the next take gets
   const old = windows.createOverlay();
   windows.showOverlay(); // the dictation's card
   const wake = calls.length;
-  assert.strictEqual(windows.rejoinOverlayAfterWake("unlock-screen", { deferOnly: true }), true);
+  assert.strictEqual(windows.replaceOverlayAfterWake("unlock-screen", { deferOnly: true }), true);
   t.mock.timers.tick(WAKE_REPLACE_MS * 2);
   assert.deepStrictEqual(calls.slice(wake), [], "no window call of any kind while recording");
   assert.match(infos.at(-1), /^wake \(unlock-screen\): a dictation is in progress; .* replaced at the next one$/);
@@ -803,7 +803,7 @@ test("darwin: an idle wake with the card on screen waits for the next take", (t)
   const { windows, calls } = loadWindows();
   const old = windows.createOverlay();
   windows.showOverlay(); // e.g. a failed take's card, the pipeline idle
-  windows.rejoinOverlayAfterWake("resume");
+  windows.replaceOverlayAfterWake("resume");
   const tick = calls.length;
   t.mock.timers.tick(WAKE_REPLACE_MS);
   assert.deepStrictEqual(
@@ -822,7 +822,7 @@ test("darwin: a replacement drops the old card's pending fade-out", (t) => {
   windows.createOverlay();
   windows.showOverlay();
   windows.hideOverlay(); // fade-out timer running
-  windows.rejoinOverlayAfterWake("resume", { deferOnly: true });
+  windows.replaceOverlayAfterWake("resume", { deferOnly: true });
   const fresh = windows.createOverlay();
   windows.showOverlay();
   t.mock.timers.tick(1000);
@@ -838,7 +838,7 @@ test("darwin: an update prompt pinned on screen keeps its window until it is unp
   const old = windows.createOverlay();
   windows.showOverlay();
   windows.setOverlayPinned(true);
-  windows.rejoinOverlayAfterWake("resume");
+  windows.replaceOverlayAfterWake("resume");
   t.mock.timers.tick(WAKE_REPLACE_MS);
   assert.strictEqual(windows.createOverlay(), old, "pinned: kept");
   windows.setOverlayPinned(false);
@@ -853,8 +853,8 @@ for (const platform of ["linux", "win32"]) {
     const { windows, calls, infos } = loadWindows();
     const win = windows.createOverlay();
     const wake = calls.length;
-    assert.strictEqual(windows.rejoinOverlayAfterWake("resume"), false);
-    assert.strictEqual(windows.rejoinOverlayAfterWake("resume", { deferOnly: true }), false);
+    assert.strictEqual(windows.replaceOverlayAfterWake("resume"), false);
+    assert.strictEqual(windows.replaceOverlayAfterWake("resume", { deferOnly: true }), false);
     t.mock.timers.tick(WAKE_REPLACE_MS);
     assert.deepStrictEqual(calls.slice(wake), []);
     assert.strictEqual(windows.createOverlay(), win);
@@ -866,7 +866,7 @@ test("darwin: a wake before the overlay exists builds the first window normally"
   onPlatform(t, "darwin");
   mockTimers(t);
   const { windows, calls, infos } = loadWindows();
-  windows.rejoinOverlayAfterWake("resume");
+  windows.replaceOverlayAfterWake("resume");
   t.mock.timers.tick(WAKE_REPLACE_MS);
   assert.deepStrictEqual(calls, []);
   windows.createOverlay();
