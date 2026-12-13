@@ -722,8 +722,9 @@ test("darwin: a re-apply that does not take is reported as such, not as a repair
 // main/wake.js calls replaceOverlayAfterWake() on powerMonitor resume and
 // unlock-screen (test/wake.test.js). The wake itself makes no window call.
 // Idle with the card hidden, the stale window is replaced 2 s later, off the
-// hotkey path; otherwise the next createOverlay() (the next take's start)
-// replaces it. Never off macOS, and never while an update prompt pins the card.
+// hotkey path; otherwise 2 s after the card next fades out with the pipeline
+// idle, or by the next createOverlay() (a take's start) if that comes first.
+// Never off macOS, and never while an update prompt pins the card.
 
 // Anything that would tear down or replace the overlay's renderer.
 const TEARDOWN = ["construct", "reload", "destroy", "loadFile", "hide", "show", "showInactive"];
@@ -787,7 +788,7 @@ test("darwin: a wake during a dictation touches no window and the next take gets
   assert.strictEqual(windows.replaceOverlayAfterWake("unlock-screen", { deferOnly: true }), true);
   t.mock.timers.tick(WAKE_REPLACE_MS * 2);
   assert.deepStrictEqual(calls.slice(wake), [], "no window call of any kind while recording");
-  assert.match(infos.at(-1), /^wake \(unlock-screen\): a dictation is in progress; .* replaced at the next one$/);
+  assert.match(infos.at(-1), /^wake \(unlock-screen\): a dictation is in progress; .* replaced after it$/);
 
   old.hide(); // the dictation ended
   const fresh = windows.createOverlay();
@@ -795,6 +796,59 @@ test("darwin: a wake during a dictation touches no window and the next take gets
   assert.strictEqual(old.closed, true);
   assert.strictEqual(windows.createOverlay(), fresh, "replaced once");
   windows.destroyOverlay();
+});
+
+test("darwin: after a wake mid-dictation, the window is replaced 2 s after the card fades out", (t) => {
+  // So the take after it finds the fresh window with the notch already
+  // measured, instead of floating until the probe lands.
+  onPlatform(t, "darwin");
+  mockTimers(t);
+  let busy = true;
+  const { windows, calls } = loadWindows();
+  const old = windows.createOverlay();
+  windows.showOverlay(); // the dictation's card
+  windows.replaceOverlayAfterWake("resume", { deferOnly: true, isBusy: () => busy });
+  busy = false; // the take is done
+  windows.hideOverlay();
+  const fade = calls.length;
+  t.mock.timers.tick(200); // the fade-out
+  assert.deepStrictEqual(names(calls.slice(fade)), ["isDestroyed", "isVisible", "hide"], "hidden, not yet replaced");
+  t.mock.timers.tick(WAKE_REPLACE_MS - 1);
+  assert.strictEqual(old.closed, undefined);
+  t.mock.timers.tick(1);
+  assert.strictEqual(old.closed, true);
+  const fresh = windows.createOverlay();
+  assert.notStrictEqual(fresh, old, "the next take gets the fresh window");
+  assert.strictEqual(windows.createOverlay(), fresh, "replaced once");
+  windows.destroyOverlay();
+});
+
+test("darwin: a hidden card with the pipeline still busy is not replaced until it is idle", (t) => {
+  // A voice command hides its card, then keeps processing.
+  onPlatform(t, "darwin");
+  mockTimers(t);
+  let busy = true;
+  const { windows } = loadWindows();
+  const old = windows.createOverlay();
+  windows.replaceOverlayAfterWake("resume", { isBusy: () => busy });
+  t.mock.timers.tick(WAKE_REPLACE_MS * 3);
+  assert.strictEqual(old.closed, undefined, "kept while busy");
+  busy = false;
+  t.mock.timers.tick(WAKE_REPLACE_MS);
+  assert.strictEqual(old.closed, true, "replaced once idle");
+  windows.destroyOverlay();
+});
+
+test("darwin: a fade-out without a pending wake replaces nothing", (t) => {
+  onPlatform(t, "darwin");
+  mockTimers(t);
+  const { windows } = loadWindows();
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  windows.hideOverlay();
+  t.mock.timers.tick(WAKE_REPLACE_MS * 2);
+  assert.strictEqual(win.closed, undefined);
+  assert.strictEqual(windows.createOverlay(), win);
 });
 
 test("darwin: an idle wake with the card on screen waits for the next take", (t) => {

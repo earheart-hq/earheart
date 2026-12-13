@@ -405,8 +405,9 @@ function main() {
         },
       });
       // macOS: after sleep or unlock, replace the stale overlay window so its
-      // card shows again (#353): shortly after an idle wake, else at the next
-      // take. No window call at the wake itself; no-op elsewhere.
+      // card shows again (#353): shortly after an idle wake, else shortly
+      // after the dictation in progress ends. No window call at the wake
+      // itself; no-op elsewhere.
       wake.init({
         powerMonitor,
         isBusy: () => pipeline.getState() !== "idle",

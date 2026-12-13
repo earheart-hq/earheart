@@ -33,7 +33,11 @@ function wire({ platform = "darwin", busy = () => false } = {}) {
   const events = wake.init({
     powerMonitor,
     isBusy: busy,
-    rejoin: (reason, opts) => rejoins.push([reason, opts]),
+    rejoin: (reason, opts) => {
+      // The live check is handed over as is, for the replacement to re-read.
+      assert.strictEqual(opts.isBusy, busy);
+      rejoins.push([reason, { deferOnly: opts.deferOnly }]);
+    },
     platform,
   });
   return { powerMonitor, rejoins, events };

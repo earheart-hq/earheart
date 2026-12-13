@@ -3,9 +3,9 @@
 // After the Mac wakes from standby the overlay card stopped appearing: the
 // take ran and the start cue played, with nothing on screen. This listens for
 // the wake and tells windows.js the overlay window is stale, which replaces it
-// with a fresh one: 2 s later when idle with the card hidden, otherwise at the
-// next take's createOverlay() (main/windows.js replaceOverlayAfterWake). The
-// wake itself makes no window call.
+// with a fresh one: 2 s later when idle with the card hidden, otherwise 2 s
+// after the card next fades out (main/windows.js replaceOverlayAfterWake).
+// The wake itself makes no window call.
 //
 // Kept apart from windows.js and free of an `electron` import so the wiring is
 // unit-testable: main.js passes in powerMonitor, the pipeline's busy check and
@@ -26,9 +26,9 @@ const WAKE_EVENTS = ["resume", "unlock-screen"];
  * @param {object} deps
  * @param {{ on(event: string, fn: Function): void }} deps.powerMonitor
  * @param {() => boolean} deps.isBusy  true while a dictation is recording or processing
- * @param {(reason: string, opts: { deferOnly: boolean }) => void} deps.rejoin
+ * @param {(reason: string, opts: { deferOnly: boolean, isBusy: () => boolean }) => void} deps.rejoin
  *   windows.replaceOverlayAfterWake: marks the overlay window for replacement;
- *   with deferOnly (a dictation in progress) it waits for the next take
+ *   with deferOnly (a dictation in progress) it waits for that take to end
  * @param {string} [deps.platform]
  */
 function init({ powerMonitor, isBusy, rejoin, platform = process.platform }) {
@@ -39,8 +39,9 @@ function init({ powerMonitor, isBusy, rejoin, platform = process.platform }) {
   for (const event of WAKE_EVENTS) {
     // Read the pipeline at the moment of the wake, not at wiring time. While a
     // dictation is recording or processing its renderer owns the microphone;
-    // the handler never touches the window, busy or not.
-    powerMonitor.on(event, () => rejoin(event, { deferOnly: Boolean(isBusy()) }));
+    // the handler never touches the window, busy or not. isBusy goes along so
+    // a replacement later re-checks the pipeline when it runs.
+    powerMonitor.on(event, () => rejoin(event, { deferOnly: Boolean(isBusy()), isBusy }));
   }
   return [...WAKE_EVENTS];
 }

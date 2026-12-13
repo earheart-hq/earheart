@@ -125,6 +125,10 @@ let overlayWakeTimer = null;
 // Long enough for the window server to serve the session again after a wake,
 // short enough to be done before the user's first dictation.
 const OVERLAY_WAKE_REPLACE_MS = 2000;
+// The pipeline's busy check, handed over by the wake (main/wake.js). A
+// replacement never runs while a dictation records or processes.
+/** @type {() => boolean} */
+let overlayBusy = () => false;
 
 /**
  * @param {Electron.BrowserWindow | null | undefined} win
@@ -781,27 +785,37 @@ function rejoinActiveSpace(win) {
 // Idle with the card hidden: replaced OVERLAY_WAKE_REPLACE_MS after the wake,
 // off the hotkey path, so the page load and the notch probe are done before
 // the next take. A later unlock-screen replaces it again. During a dictation
-// (deferOnly), or with the card on screen or pinned, no window call is made:
-// the next createOverlay() (the next take's start, before its record:start,
-// while the old renderer holds no microphone) replaces it instead.
+// (deferOnly), or with the card on screen or pinned, no window call is made
+// at the wake: the replacement runs OVERLAY_WAKE_REPLACE_MS after the card
+// next fades out with the pipeline idle (hideOverlay), so the take after that
+// finds the notch measured too. A take that starts first replaces it in its
+// createOverlay(), before its record:start, while the old renderer holds no
+// microphone.
 //
 // Unverified on macOS: written on Linux, where none of this runs.
 /**
  * @param {string} reason the wake event (resume, unlock-screen)
- * @param {{deferOnly?: boolean}} [opts]
+ * @param {{deferOnly?: boolean, isBusy?: () => boolean}} [opts] deferOnly: a
+ *   dictation was in progress at the wake; isBusy: the pipeline's live check
  */
-function replaceOverlayAfterWake(reason, { deferOnly = false } = {}) {
+function replaceOverlayAfterWake(reason, { deferOnly = false, isBusy } = {}) {
   if (process.platform !== "darwin") return false;
   overlayStaleAfter = reason;
+  if (isBusy) overlayBusy = isBusy;
   clearWakeTimer();
   if (deferOnly) {
-    logger.info(`wake (${reason}): a dictation is in progress; the overlay window will be replaced at the next one`);
+    logger.info(`wake (${reason}): a dictation is in progress; the overlay window will be replaced after it`);
     return true;
   }
   logger.info(`wake (${reason}): the overlay window will be replaced`);
+  armWakeReplace();
+  return true;
+}
+
+function armWakeReplace() {
+  clearWakeTimer();
   overlayWakeTimer = setTimeout(replaceStaleOverlay, OVERLAY_WAKE_REPLACE_MS);
   overlayWakeTimer.unref?.();
-  return true;
 }
 
 function clearWakeTimer() {
@@ -810,12 +824,18 @@ function clearWakeTimer() {
   overlayWakeTimer = null;
 }
 
-// The idle half of replaceOverlayAfterWake. A take that started meanwhile
-// already replaced it (the flag is gone); a card on screen keeps it for now.
+// The timed half of replaceOverlayAfterWake. A take that started meanwhile
+// already replaced it (the flag is gone); a card on screen keeps it until it
+// fades out again (hideOverlay re-arms). Hidden with the pipeline still busy
+// (a voice command processing after its card hid), wait another round.
 function replaceStaleOverlay() {
   overlayWakeTimer = null;
   const win = getOverlay();
   if (!overlayStaleAfter || !win || overlayPinned || win.isVisible()) return;
+  if (overlayBusy()) {
+    armWakeReplace();
+    return;
+  }
   createOverlay();
 }
 
@@ -916,6 +936,9 @@ function hideOverlay() {
     overlayHideTimer = null;
     const w = getOverlay();
     if (w?.isVisible()) w.hide();
+    // A wake during the take that just ended left the window stale: replace
+    // it now, off the next take's hotkey path (replaceOverlayAfterWake).
+    if (overlayStaleAfter) armWakeReplace();
   }, OVERLAY_FADE_MS);
 }
 
