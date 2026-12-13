@@ -107,11 +107,28 @@ let onCrashLoopHook = null;
 // An error status held while the overlay's renderer reloads (sendToOverlay).
 /** @type {{channel: IpcEventChannel, payload: unknown} | null} */
 let pendingOverlayStatus = null;
-// The wake event (#353) whose all-Spaces re-join could not run when it fired,
-// because a dictation was in progress or the card was on screen. The next show
-// performs it while the window is still hidden. See rejoinOverlayAfterWake().
+// The wake event (#353) after which the overlay window is stale, until it is
+// replaced (by the wake timer or the next createOverlay()). See
+// replaceOverlayAfterWake().
 /** @type {string | null} */
-let overlayWakeRejoin = null;
+let overlayStaleAfter = null;
+// Set when the window was replaced after a wake; the next show logs what the
+// window server reports, so a recurrence can be told apart from earheart.log.
+/** @type {string | null} */
+let overlayWakeCheck = null;
+// The bounds placeOverlay() last asked for, for that log line.
+/** @type {Electron.Rectangle | null} */
+let overlayRequestedBounds = null;
+// Replaces the stale window shortly after an idle wake (replaceOverlayAfterWake).
+/** @type {ReturnType<typeof setTimeout> | null} */
+let overlayWakeTimer = null;
+// Long enough for the window server to serve the session again after a wake,
+// short enough to be done before the user's first dictation.
+const OVERLAY_WAKE_REPLACE_MS = 2000;
+// The pipeline's busy check, handed over by the wake (main/wake.js). A
+// replacement never runs while a dictation records or processes.
+/** @type {() => boolean} */
+let overlayBusy = () => false;
 
 /**
  * @param {Electron.BrowserWindow | null | undefined} win
@@ -274,23 +291,24 @@ function placeOverlay(win) {
     // Leave at least 104 points on either side of the camera for the live
     // indicator and clock. The controls start directly below it.
     const width = Math.max(360, overlayNotch.width + 208);
-    win.setBounds({
+    overlayRequestedBounds = {
       x: Math.round(overlayNotch.x + (overlayNotch.width - width) / 2),
       y: overlayNotch.y,
       width,
       height: dockedHeight + NOTCH_CONTROLS_HEIGHT,
-    });
+    };
   } else if (taskbar && automatic) {
     taskbarDocked = true;
-    win.setBounds({
+    overlayRequestedBounds = {
       x: Math.round(taskbar.x - TASKBAR_WIDTH / 2),
       y: taskbar.y - TASKBAR_CONTROLS_HEIGHT,
       width: TASKBAR_WIDTH,
       height: TASKBAR_CONTROLS_HEIGHT,
-    });
+    };
   } else {
-    win.setBounds({ ...overlayPosition(), width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT });
+    overlayRequestedBounds = { ...overlayPosition(), width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT };
   }
+  win.setBounds(overlayRequestedBounds);
 }
 
 function showOverlayCard() {
@@ -483,12 +501,28 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       overlayReloadNow();
       return overlayWindow;
     }
-    if (!overlayGaveUp) return overlayWindow;
-    logger.warn("overlay: replacing the window whose renderer kept crashing");
+    // A window that went through a sleep/wake is replaced too, before this
+    // take shows it (#353): the user's report is a card that no longer
+    // appears after standby. Never while an update prompt holds it on screen.
+    const stale = overlayStaleAfter && !overlayPinned;
+    if (!overlayGaveUp && !stale) return overlayWindow;
+    if (overlayGaveUp) logger.warn("overlay: replacing the window whose renderer kept crashing");
+    else logger.info(`overlay: replacing the window after ${overlayStaleAfter}`);
+    overlayWakeCheck = overlayGaveUp ? null : overlayStaleAfter;
+    if (overlayHideTimer) {
+      // The old card's fade-out must not hide the new window.
+      clearTimeout(overlayHideTimer);
+      overlayHideTimer = null;
+    }
+    clearOverlayReload();
+    overlayRendererReloading = false;
+    pendingOverlayStatus = null;
     const dead = overlayWindow;
+    if (overlayWakeCheck) logWindowState(dead, `overlay before the ${overlayWakeCheck} replacement`);
     overlayWindow = null;
     dead.destroy();
   }
+  overlayStaleAfter = null;
   overlayGaveUp = false;
   overlayCrashes = [];
   overlayNotch = null;
@@ -657,7 +691,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     clearOverlayReload();
     overlayRendererReloading = false;
     pendingOverlayStatus = null;
-    overlayWakeRejoin = null;
+    overlayStaleAfter = null;
+    overlayWakeCheck = null;
+    clearWakeTimer();
     overlayWindow = null;
   });
   return overlayWindow;
@@ -672,6 +708,7 @@ function getOverlay() {
 // refuses. destroy() bypasses the closable check; call this from before-quit.
 function destroyOverlay() {
   clearOverlayReload();
+  clearWakeTimer();
   if (overlayHideTimer) {
     clearTimeout(overlayHideTimer);
     overlayHideTimer = null;
@@ -720,43 +757,14 @@ function raiseWithinTopmostBand(win) {
 // Linux, where the creation-time call has been sufficient.
 const ALL_SPACES = { visibleOnFullScreen: true, skipTransformProcessType: true };
 
-// Flip the all-Spaces bit off and back on. Hypothesis, unverified on a Mac
-// (#353): after a wake the bit can still read true while the window server no
-// longer honours it, and re-asserting a value that reads unchanged may change
-// nothing, while a real change from off to on makes AppKit apply it again.
-// Electron documents neither. Both calls skip the process-type transform, which
-// Electron documents as hiding the window and Dock for a moment on every call;
-// only the default path in createOverlay() should run it.
-// Hidden windows only: on a visible card the off half could strand it on one
-// Space, which is the jump this exists to prevent.
-/** @param {Electron.BrowserWindow} win */
-function toggleAllSpaces(win) {
-  win.setVisibleOnAllWorkspaces(false, ALL_SPACES);
-  win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
-}
-
-// The per-show path toggles only when a wake asked for it (overlayWakeRejoin),
-// not on every show. Toggling every show would also cover a loss that has
-// nothing to do with sleep, but it changes what every dictation on every Mac
-// does, and none of it can be measured from here; the wake path is the one the
-// report ties the bug to. If the real-Mac run shows the card still landing on
-// the wrong Space after a wake re-join, toggling every show is the next step.
+// Re-asserted before every show. A window whose Space membership the window
+// server stopped honouring is not repaired here: a wake replaces the window
+// instead (replaceOverlayAfterWake, createOverlay).
 /** @param {Electron.BrowserWindow} win */
 function rejoinActiveSpace(win) {
   if (process.platform !== "darwin") return;
   const wasJoined = win.isVisibleOnAllWorkspaces();
-  // A show that supersedes a fade-out finds the window still visible; the wake
-  // re-join then waits for a show that starts hidden.
-  if (overlayWakeRejoin && !win.isVisible()) {
-    const reason = overlayWakeRejoin;
-    overlayWakeRejoin = null;
-    toggleAllSpaces(win);
-    logger.info(
-      `overlay re-joined all Spaces at show, deferred from ${reason} (now ${win.isVisibleOnAllWorkspaces()})`
-    );
-  } else {
-    win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
-  }
+  win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
   if (!wasJoined) {
     // The bit was lost after creation. Report what re-applying achieved, not just
     // that we tried: a read-back that still says false means the set itself didn't
@@ -767,43 +775,96 @@ function rejoinActiveSpace(win) {
   }
 }
 
-/**
- * @param {string} reason
- * @param {string} why
- */
-function deferWakeRejoin(reason, why) {
-  overlayWakeRejoin = reason;
-  logger.info(`wake (${reason}): ${why}; overlay all-Spaces re-join deferred to the next show`);
-  return false;
-}
-
-// Called by main/wake.js on powerMonitor resume / unlock-screen (macOS only;
-// #353). Re-joins the hidden overlay to every Space by toggling the bit, and logs
-// it so a recurrence can be read from earheart.log. While a dictation is in
-// progress (deferOnly) or the card is on screen (an update prompt, a fade-out),
-// no window call is made: the re-join is left for the next show, which runs it
-// while the window is hidden. Nothing here reloads or recreates the window, so
-// the renderer that owns the microphone is never torn down.
+// Called by main/wake.js on powerMonitor resume / unlock-screen (macOS only).
+// After standby the card can stop appearing (#353, reported again with the
+// notch dock on): the take runs and the start cue plays, but nothing is on
+// screen. The window may be on a stale Space, at a stale notch position, or
+// no longer painting; a fresh window resets all three, so the stale one is
+// replaced.
 //
-// Recreating the window after wake is the issue's fallback if a toggle does not
-// stick. It is not done: it reloads that renderer, and whether it is needed can
-// only be learned on a Mac. Returns true when the toggle ran now.
+// Idle with the card hidden: replaced OVERLAY_WAKE_REPLACE_MS after the wake,
+// off the hotkey path, so the page load and the notch probe are done before
+// the next take. A later unlock-screen replaces it again. During a dictation
+// (deferOnly), or with the card on screen or pinned, no window call is made
+// at the wake: the replacement runs OVERLAY_WAKE_REPLACE_MS after the card
+// next fades out with the pipeline idle (hideOverlay), so the take after that
+// finds the notch measured too. A take that starts first replaces it in its
+// createOverlay(), before its record:start, while the old renderer holds no
+// microphone.
+//
+// Unverified on macOS: written on Linux, where none of this runs.
 /**
  * @param {string} reason the wake event (resume, unlock-screen)
- * @param {{deferOnly?: boolean}} [opts]
+ * @param {{deferOnly?: boolean, isBusy?: () => boolean}} [opts] deferOnly: a
+ *   dictation was in progress at the wake; isBusy: the pipeline's live check
  */
-function rejoinOverlayAfterWake(reason, { deferOnly = false } = {}) {
+function replaceOverlayAfterWake(reason, { deferOnly = false, isBusy } = {}) {
   if (process.platform !== "darwin") return false;
-  // Before any BrowserWindow access, even a read-only query: during a dictation
-  // the wake path makes no window call at all.
-  if (deferOnly) return deferWakeRejoin(reason, "a dictation is in progress");
-  const win = getOverlay();
-  if (!win) return false;
-  if (win.isVisible()) return deferWakeRejoin(reason, "the overlay is on screen");
-  overlayWakeRejoin = null;
-  toggleAllSpaces(win);
-  logger.info(`overlay re-joined all Spaces after ${reason} (now ${win.isVisibleOnAllWorkspaces()})`);
+  overlayStaleAfter = reason;
+  if (isBusy) overlayBusy = isBusy;
+  clearWakeTimer();
+  if (deferOnly) {
+    logger.info(`wake (${reason}): a dictation is in progress; the overlay window will be replaced after it`);
+    return true;
+  }
+  logger.info(`wake (${reason}): the overlay window will be replaced`);
+  armWakeReplace();
   return true;
+}
+
+function armWakeReplace() {
+  clearWakeTimer();
+  overlayWakeTimer = setTimeout(replaceStaleOverlay, OVERLAY_WAKE_REPLACE_MS);
+  overlayWakeTimer.unref?.();
+}
+
+function clearWakeTimer() {
+  if (!overlayWakeTimer) return;
+  clearTimeout(overlayWakeTimer);
+  overlayWakeTimer = null;
+}
+
+// The timed half of replaceOverlayAfterWake. A take that started meanwhile
+// already replaced it (the flag is gone); a card on screen keeps it until it
+// fades out again (hideOverlay re-arms). Hidden with the pipeline still busy
+// (a voice command processing after its card hid), wait another round.
+function replaceStaleOverlay() {
+  overlayWakeTimer = null;
+  const win = getOverlay();
+  if (!overlayStaleAfter || !win || overlayPinned || win.isVisible()) return;
+  if (overlayBusy()) {
+    armWakeReplace();
+    return;
+  }
+  createOverlay();
+}
+
+/**
+ * @param {Electron.BrowserWindow} win
+ * @param {string} what
+ */
+function logWindowState(win, what) {
+  const [x, y] = win.getPosition();
+  const [width, height] = win.getSize();
+  const fact = {
+    requested: overlayRequestedBounds,
+    actual: { x, y, width, height },
+    visible: win.isVisible(),
+    allSpaces: win.isVisibleOnAllWorkspaces(),
+    primary: screen.getPrimaryDisplay().bounds,
+    notch: overlayNotch,
+  };
+  logger.info(`${what}: ${JSON.stringify(fact)}`);
+}
+
+// The first show after a wake replacement: log what the window server reports,
+// so the next report says whether the card was placed, shown and joined.
+/** @param {Electron.BrowserWindow} win */
+function logWakeShow(win) {
+  if (!overlayWakeCheck) return;
+  const reason = overlayWakeCheck;
+  overlayWakeCheck = null;
+  logWindowState(win, `overlay shown after the ${reason} replacement`);
 }
 
 function showOverlay() {
@@ -838,6 +899,7 @@ function showOverlay() {
   // puts the card above whatever went topmost while it was hidden.
   raiseWithinTopmostBand(win);
   showOverlayCard();
+  logWakeShow(win);
 }
 
 // While pinned (an update prompt is showing on the card) hide requests are
@@ -874,6 +936,9 @@ function hideOverlay() {
     overlayHideTimer = null;
     const w = getOverlay();
     if (w?.isVisible()) w.hide();
+    // A wake during the take that just ended left the window stale: replace
+    // it now, off the next take's hotkey path (replaceOverlayAfterWake).
+    if (overlayStaleAfter) armWakeReplace();
   }, OVERLAY_FADE_MS);
 }
 
@@ -1321,7 +1386,7 @@ module.exports = {
   createOverlay,
   destroyOverlay,
   showOverlay,
-  rejoinOverlayAfterWake,
+  replaceOverlayAfterWake,
   hideOverlay,
   setOverlayPinned,
   isOverlayVisible,

@@ -1,4 +1,4 @@
-// main/wake.js: the macOS sleep/wake re-join of the overlay to all Spaces (#353).
+// main/wake.js: the macOS sleep/wake handling of the overlay (#353).
 //
 // powerMonitor is a recording fake, so this pins which events are listened to,
 // on which platforms, and what the re-join is told at the moment of the wake.
@@ -8,8 +8,9 @@
 // more Spaces, dictate on Space 1, sleep the Mac, wake it, switch to Space 2,
 // focus a text field and press the hotkey; the overlay must appear on Space 2,
 // with no Dock icon and no flicker, across several sleep/wake cycles (also with
-// a lock/unlock in between). earheart.log should show
-// "overlay re-joined all Spaces after resume (now true)".
+// a lock/unlock in between). earheart.log should show "wake (resume): the
+// overlay window will be replaced at the next dictation", then "overlay shown
+// after the resume replacement: {...}" with the window's bounds and state.
 
 const { test } = require("node:test");
 const assert = require("node:assert");
@@ -32,7 +33,11 @@ function wire({ platform = "darwin", busy = () => false } = {}) {
   const events = wake.init({
     powerMonitor,
     isBusy: busy,
-    rejoin: (reason, opts) => rejoins.push([reason, opts]),
+    rejoin: (reason, opts) => {
+      // The live check is handed over as is, for the replacement to re-read.
+      assert.strictEqual(opts.isBusy, busy);
+      rejoins.push([reason, { deferOnly: opts.deferOnly }]);
+    },
     platform,
   });
   return { powerMonitor, rejoins, events };

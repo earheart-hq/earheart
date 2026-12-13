@@ -404,13 +404,14 @@ function main() {
           });
         },
       });
-      // macOS: after sleep or unlock, re-join the hidden overlay to every Space so
-      // the next dictation shows on the Space the user is on (#353). Deferred to
-      // the next show while a dictation is in progress; no-op elsewhere.
+      // macOS: after sleep or unlock, replace the stale overlay window so its
+      // card shows again (#353): shortly after an idle wake, else shortly
+      // after the dictation in progress ends. No window call at the wake
+      // itself; no-op elsewhere.
       wake.init({
         powerMonitor,
         isBusy: () => pipeline.getState() !== "idle",
-        rejoin: windows.rejoinOverlayAfterWake,
+        rejoin: windows.replaceOverlayAfterWake,
       });
       tray.init(app, pipeline);
       palette = require("./palette").createPalette({
