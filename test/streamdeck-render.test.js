@@ -137,12 +137,12 @@ test("Usage: a record streak, no streak, stats off, nothing yet", () => {
   assert.deepEqual(texts(R.renderUsage(fresh, "saved")), ["TIME SAVED", "—", "dictate first"]);
 });
 
-test("Usage: today's bar is the highlighted one, and the week is always 7 bars", () => {
+test("Usage: today's bar is highlighted in Chart Orange, and the week is always 7 bars", () => {
   const svg = R.renderUsage(run({ usage: { ...USAGE, week: USAGE.week.slice(0, 2) } }), "today");
   const bars = [...svg.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="12"[^>]*fill="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(bars.length, 7);
-  assert.equal(bars[6], "url(#warm)");
-  assert.ok(bars.slice(0, 6).every((f) => f !== "url(#warm)"));
+  assert.equal(bars[6], "#ff6900");
+  assert.ok(bars.slice(0, 6).every((f) => f !== "#ff6900"));
 });
 
 test("every picture uses only plain SVG Stream Deck can draw", () => {

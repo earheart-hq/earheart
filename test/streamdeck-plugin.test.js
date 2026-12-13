@@ -289,7 +289,7 @@ test("a malformed section reads as missing, never as Earheart not running", () =
   }
 });
 
-test("the stats actions open Settings → Usage, the stats Earheart shows", () => {
+test("the stats actions open Settings → Activity, the stats Earheart shows", () => {
   assert.equal(actionFor(`${PLUGIN_UUID}.models`)?.flag, "--stats");
   assert.equal(actionFor(`${PLUGIN_UUID}.usage`)?.flag, "--stats");
   assert.equal(actionFor(`${PLUGIN_UUID}.models`)?.display, "models");

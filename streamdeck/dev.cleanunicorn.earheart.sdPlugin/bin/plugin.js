@@ -86,6 +86,9 @@ function main() {
     // A key press runs the CLI; an error there is logged, never thrown here.
     Promise.resolve(controller.handle(msg)).catch((err) => log(`event ${msg.event} failed: ${err.message}`));
   });
+  socket.addEventListener("error", (event) => {
+    console.error("Stream Deck WebSocket error:", /** @type {any} */ (event).message || event);
+  });
   // Stream Deck closed the connection: it is quitting or restarting the plugin.
   socket.addEventListener("close", () => {
     follower?.close();

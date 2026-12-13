@@ -28,18 +28,20 @@ Two keys show live stats instead of running a command:
 
 | Key | What it shows | Press |
 | --- | --- | --- |
-| **Models** | A ring around a countdown to when the built-in models unload to free memory (Settings → Models → App statistics → *Unload models after idle*). The ring drains as time runs out. Beside it, a tall bar for each model, full and glowing teal while it is in memory: **Speech** on the left, **Clean** (cleanup) on the right. In the ring, the Earheart heart turns red while you dictate, glows teal when the models are loaded with no countdown, and dims once they're unloaded; **∞** means they never unload, and **Cloud** or **Off** marks a job done by a remote service or turned off. | Opens Settings → Usage |
-| **Usage** | Four views: **Today** (words, speaking time and a bar for each of the last 7 days), **All time** (words, speaking time, takes), **Streak** (days in a row you've dictated, and your best), **Time saved** (against typing, at your typing speed from Settings → Usage). Dots at the top show which view you're on. | Tap for the next view; hold for half a second to open Settings → Usage |
+| **Models** | A ring around a countdown to when the built-in models unload to free memory (Settings → Models → *Unload models after idle (min)*). The ring drains as time runs out. Beside it, a tall bar for each model, full and glowing teal while it is in memory: **Speech** on the left, **Clean** (cleanup) on the right. In the ring, the Earheart heart turns red while you dictate, glows teal when the models are loaded with no countdown, and dims once they're unloaded; **∞** means they never unload, and **Cloud** (amber dashed) or **Off** marks a job done by a remote service or turned off. | Opens Settings → Activity |
+| **Usage** | Four views: **Today** (words, speaking time and a bar for each of the last 7 days, with today in Chart Orange), **All time** (words, speaking time, takes), **Streak** (days in a row you've dictated, and your best), **Time saved** (against typing, at your typing speed from Settings → Activity). Dots at the top show which view you're on. | Tap for the next view; hold for half a second to open Settings → Activity |
 
-The Usage key remembers its view, so you can put two Usage keys side by side,
-for example Today and Streak. It shows **Stats off** when usage stats are turned
-off in Settings → Usage.
+The Usage key remembers its view — and you can also pick its view directly in
+the key's settings panel — so you can put two Usage keys side by side, for
+example Today and Streak. It shows **Stats off** when usage stats are turned
+off in Settings → Activity.
 
 If you give a live key your own image in the Stream Deck app, Stream Deck shows
 that image instead, and the key no longer changes picture.
 
-Every key carries the Earheart heart: Record is the full mark, and each other
-action's symbol sits inside the heart.
+Every key carries the Earheart heart on the dark Mist surface: Record is the
+coral full mark, and each other action's symbol sits inside a neutral Mist heart
+outline so Record stands out at a glance.
 
 A successful press of a key other than Record shows Stream Deck's check mark.
 A key shows a warning triangle if Earheart wasn't found or couldn't be started.
@@ -98,7 +100,7 @@ port for it.
   - for speech and cleanup, whether each runs built in or on a remote
     service (or is off) and whether the built-in model is in memory; when idle
     unloading will free them; the idle window
-  - the counts Settings → Usage shows: takes, words and speaking time for
+  - the counts Settings → Activity shows: takes, words and speaking time for
     today, each of the last 7 days and in total; your streak; words per minute;
     time saved. Left out when usage stats are off.
 
