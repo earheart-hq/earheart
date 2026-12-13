@@ -271,3 +271,71 @@ test("an orphaned Usage keyUp without a prior keyDown does not cycle the view", 
   assert.deepEqual(h.sent, []);
   assert.deepEqual(h.runs, []);
 });
+
+test("didReceiveSettings and inspector view messages update a Usage key", () => {
+  const h = harness();
+  const status = live({ usage });
+  h.c.setStatus(status);
+  h.c.handle({ event: "willAppear", action: USAGE, context: "u", payload: { settings: { view: "today" } } });
+  h.clear();
+
+  h.c.handle({ event: "didReceiveSettings", action: USAGE, context: "u", payload: { settings: { view: "saved" } } });
+  assert.equal(images(h, "u").at(-1).payload.image, uri(renderUsage(status, "saved")));
+
+  h.clear();
+  h.c.handle({ event: "sendToPlugin", action: USAGE, context: "u", payload: { type: "view", view: "streak" } });
+  assert.equal(images(h, "u").at(-1).payload.image, uri(renderUsage(status, "streak")));
+});
+
+test("open property inspectors receive live status updates until they disappear", () => {
+  const h = harness();
+  h.c.handle({ event: "propertyInspectorDidAppear", action: TOGGLE, context: "k1" });
+  h.clear();
+
+  h.c.setStatus(recording);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].event, "sendToPropertyInspector");
+  assert.equal(h.sent[0].payload.running, true);
+
+  // Same running/silent/version state: no redundant inspector traffic.
+  h.clear();
+  h.c.setStatus({ ...recording, phase: "processing" });
+  assert.deepEqual(h.sent, []);
+
+  // Global settings arriving while an inspector is open refreshes its resolved path.
+  h.c.handle({ event: "didReceiveGlobalSettings", payload: { settings: { executable: "/updated" } } });
+  assert.equal(h.resolved.at(-1), "/updated");
+  assert.equal(h.sent.at(-1).event, "sendToPropertyInspector");
+
+  h.clear();
+  h.c.handle({ event: "propertyInspectorDidDisappear", action: TOGGLE, context: "k1" });
+  h.c.setStatus({ running: false, phase: null, version: null, models: null, usage: null });
+  assert.deepEqual(h.sent, []);
+});
+
+test("phase keys only resend setTitle when the title actually changes", () => {
+  const h = harness();
+  h.c.setStatus({ running: true, phase: "idle", version: "1.0.0", models: null, usage: null });
+  h.c.handle({ event: "willAppear", action: TOGGLE, context: "k1" });
+  h.clear();
+
+  h.c.setStatus({ running: true, phase: "recording", version: "1.0.0", models: null, usage: null });
+  assert.deepEqual(h.sent, [{ event: "setImage", context: "k1", payload: { image: "uri:imgs/keys/recording" } }]);
+});
+
+test("Models key does not start a countdown tick when idleUnloadMinutes is 0 or nothing is loaded", () => {
+  const h = harness();
+  h.c.handle({ event: "willAppear", action: MODELS, context: "m" });
+  h.c.setStatus(live({ models: models({ unloadAt: 1_000_000 + 60_000, idleUnloadMinutes: 0 }) }));
+  assert.equal(h.clock.timers.size, 0);
+  h.c.setStatus(
+    live({
+      models: models({
+        stt: { engine: "builtin", loaded: false },
+        cleanup: { engine: "builtin", loaded: false },
+        unloadAt: 1_000_000 + 60_000,
+      }),
+    })
+  );
+  assert.equal(h.clock.timers.size, 0);
+});

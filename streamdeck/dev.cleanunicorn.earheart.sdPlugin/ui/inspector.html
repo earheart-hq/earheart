@@ -6,16 +6,36 @@
     <link rel="stylesheet" href="inspector.css" />
   </head>
   <body>
-    <div class="row">
-      <span class="label">Earheart</span>
-      <span class="value" id="state">Checking…</span>
+    <div class="card">
+      <div class="row">
+        <span class="label">Earheart</span>
+        <span class="value status">
+          <span class="dot" id="dot" aria-hidden="true"></span>
+          <span id="state">Checking…</span>
+        </span>
+      </div>
+      <div class="row" id="view-row" hidden>
+        <label class="label" for="view">View</label>
+        <select class="value control" id="view">
+          <option value="today">Today</option>
+          <option value="total">All time</option>
+          <option value="streak">Streak</option>
+          <option value="saved">Time saved</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="label" for="executable">App path</label>
+        <input
+          class="value control mono"
+          id="executable"
+          type="text"
+          spellcheck="false"
+          placeholder="Found automatically"
+        />
+      </div>
+      <p class="hint mono" id="found"></p>
     </div>
-    <div class="row">
-      <label class="label" for="executable">App path</label>
-      <input class="value" id="executable" type="text" spellcheck="false" placeholder="Found automatically" />
-    </div>
-    <p class="hint" id="found"></p>
-    <p class="hint">
+    <p class="note">
       The same path is used by every Earheart key. Leave it empty to use the standard install location.
     </p>
     <script src="inspector.js"></script>

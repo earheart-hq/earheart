@@ -3,9 +3,9 @@
 const COLORS = Object.freeze({
   coral: "#fb4d5c",
   red: "#e52f47",
-  teal: "#58c3cf",
+  teal: "#48b7c2",
   white: "#ffffff",
-  dim: "#655e72",
+  dim: "#71717a",
 });
 
 const radius = 15 * Math.SQRT2;

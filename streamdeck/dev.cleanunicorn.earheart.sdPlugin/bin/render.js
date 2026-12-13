@@ -13,19 +13,19 @@ const SIZE = 144;
 const FONT = "Segoe UI, -apple-system, Helvetica Neue, Helvetica, Arial, sans-serif";
 
 const C = Object.freeze({
-  bgTop: "#1d1828",
-  bgBottom: "#100e16",
+  bgTop: "#161b1d",
+  bgBottom: "#090b0c",
   text: "#f9fbfb",
   dim: "#9ca8ab",
-  faint: "#5b5566",
-  track: "#2b2636",
-  coral: "#fb4d5c",
-  coralSoft: "#ff8ca3",
+  faint: "#71717a",
+  track: "#262e31",
   teal: "#48b7c2",
-  tealSoft: "#8fe3ea",
-  amber: "#ffb547",
+  tealSoft: "#65b9b2",
+  privateTeal: "#16bbbc",
+  amber: "#ea9941",
   orange: "#ff6900",
-  bar: "#3a3347",
+  green: "#34d399",
+  bar: "#2d363a",
 });
 
 // The Usage key's views, in press order.
@@ -53,10 +53,10 @@ function frame(body) {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">` +
     "<defs>" +
     `<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.bgTop}"/><stop offset="1" stop-color="${C.bgBottom}"/></linearGradient>` +
-    `<linearGradient id="warm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.amber}"/><stop offset="1" stop-color="${C.coral}"/></linearGradient>` +
+    `<linearGradient id="warm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.amber}"/><stop offset="1" stop-color="${C.orange}"/></linearGradient>` +
     `<linearGradient id="cool" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.tealSoft}"/><stop offset="1" stop-color="${C.teal}"/></linearGradient>` +
-    `<linearGradient id="level" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.teal}"/><stop offset="1" stop-color="${C.tealSoft}"/></linearGradient>` +
-    `<linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.amber}"/></linearGradient>` +
+    `<linearGradient id="level" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.privateTeal}"/><stop offset="1" stop-color="${C.teal}"/></linearGradient>` +
+    `<linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${C.orange}"/><stop offset="1" stop-color="${C.amber}"/></linearGradient>` +
     "</defs>" +
     `<rect width="${SIZE}" height="${SIZE}" fill="url(#bg)"/>` +
     `${body}</svg>`
@@ -153,8 +153,11 @@ function level(side, label, model) {
       `<rect x="${x - 3}" y="${top - 3}" width="${w + 6}" height="${h + 6}" rx="${w / 2 + 3}" fill="${C.teal}" fill-opacity="0.22"/>` +
       `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="${w / 2}" fill="url(#level)"/>`;
   } else if (!local) {
-    // Not ours to load: a dashed outline, not an empty slot.
-    bar = `<rect x="${x + 1}" y="${top + 1}" width="${w - 2}" height="${h - 2}" rx="${w / 2 - 1}" fill="none" stroke="${C.faint}" stroke-width="2" stroke-dasharray="4 5"/>`;
+    // Not ours to load: a dashed outline, tinted External Amber for remote
+    // endpoints (Consequence Color Rule) or muted when cleanup is off.
+    const stroke = model.engine === "remote" ? C.amber : C.faint;
+    const opacity = model.engine === "remote" ? ' stroke-opacity="0.6"' : "";
+    bar = `<rect x="${x + 1}" y="${top + 1}" width="${w - 2}" height="${h - 2}" rx="${w / 2 - 1}" fill="none" stroke="${stroke}"${opacity} stroke-width="2" stroke-dasharray="4 5"/>`;
   }
   const name = local ? label : model.engine === "remote" ? "Cloud" : "Off";
   const anchor = side === "left" ? "start" : "end";
@@ -233,7 +236,7 @@ function renderModels(status, now) {
 /* ---------- Usage ---------- */
 
 /**
- * The 7-day bars along the bottom, oldest on the left, today in coral.
+ * The 7-day bars along the bottom, oldest on the left, today in Chart Orange.
  * @param {{ words: number }[]} week newest first
  */
 function bars(week) {
@@ -249,7 +252,7 @@ function bars(week) {
     .map((d, i) => {
       const h = d.words > 0 ? Math.max(3, Math.round((d.words / max) * tall)) : 2;
       const today = i === 6;
-      const fill = today ? "url(#warm)" : C.bar;
+      const fill = today ? C.orange : C.bar;
       return `<rect x="${left + i * (w + gap)}" y="${base - h}" width="${w}" height="${h}" rx="2.5" fill="${fill}"/>`;
     })
     .join("");
@@ -259,7 +262,7 @@ function bars(week) {
 /** @param {number} index */
 function pager(index) {
   return USAGE_VIEWS.map(
-    (_v, i) => `<circle cx="${60 + i * 8}" cy="37" r="2.5" fill="${i === index ? C.coralSoft : C.track}"/>`
+    (_v, i) => `<circle cx="${60 + i * 8}" cy="37" r="2.5" fill="${i === index ? C.tealSoft : C.track}"/>`
   ).join("");
 }
 
@@ -278,14 +281,14 @@ function renderUsage(status, view) {
   const titles = { today: "TODAY", total: "ALL TIME", streak: "STREAK", saved: "TIME SAVED" };
   // The title with the Earheart mark before it, centred together.
   const title = titles[which];
-  const titleWidth = title.length * 15 * 0.66 + (title.length - 1) * 1.2;
-  const markBox = 28;
+  const titleWidth = title.length * 14 * 0.65 + (title.length - 1) * 0.9;
+  const markBox = 24;
   const markWidth = markBox * 0.8;
   const start = 72 - (markWidth + 5 + titleWidth) / 2;
-  const badge = mark({ x: start - markBox * 0.1, y: 2, size: markBox });
+  const badge = mark({ x: start - markBox * 0.1, y: 5, size: markBox });
   const head =
     badge +
-    text(start + markWidth + 5, 24, title, { size: 15, color: C.dim, weight: 700, spacing: 1.2, anchor: "start" }) +
+    text(start + markWidth + 5, 24, title, { size: 14, color: C.dim, weight: 700, spacing: 0.9, anchor: "start" }) +
     pager(index);
   if (status.silent) {
     const heart = mark({ x: 42, y: 36, size: 60, color: COLORS.dim });
@@ -354,7 +357,7 @@ function renderUsage(status, view) {
   // saved
   if (u.timeSavedMs === null)
     return frame(head + text(72, 92, "—", { size: 34, color: C.dim }) + foot("dictate first", C.faint));
-  return frame(head + big(duration(u.timeSavedMs), "vs typing", C.coralSoft) + foot(u.avgWpm ? `${u.avgWpm} wpm` : ""));
+  return frame(head + big(duration(u.timeSavedMs), "vs typing", C.green) + foot(u.avgWpm ? `${u.avgWpm} wpm` : ""));
 }
 
 module.exports = { renderModels, renderUsage, USAGE_VIEWS, compact, duration, countdown, SIZE };

@@ -11,8 +11,18 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { render, BG } = require("./gen-icons");
+const { render } = require("./gen-icons");
 const { mark, COLORS, GLYPH_BOX } = require("../streamdeck/dev.cleanunicorn.earheart.sdPlugin/bin/mark");
+
+// Mist palette tokens from DESIGN.md: Bar Ink, Surface, Field Edge, Track,
+// Primary Text and External Amber.
+const KEY_BG_TOP = "#161b1d";
+const KEY_BG_BOTTOM = "#090b0c";
+const PLUGIN_BG = "#090b0c";
+const KEY_HEART_OUTLINE = "#718287";
+const KEY_GLYPH = "#f9fbfb";
+const KEY_TRACK = "#262e31";
+const AMBER = "#ea9941";
 
 // The plugin's imgs folder, or another (the freshness test writes to a temp one).
 const OUT = process.argv[2] || path.join(__dirname, "..", "streamdeck", "dev.cleanunicorn.earheart.sdPlugin", "imgs");
@@ -64,24 +74,26 @@ function actionIcon(glyph) {
 }
 
 /**
- * A key, 144 units square on the app's dark background.
+ * A key, 144 units square on the app's Mist dark background.
  * @param {string} body
  */
 function key(body) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">` +
-    `<rect width="144" height="144" fill="${BG}"/>${body}</svg>\n`
+    `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${KEY_BG_TOP}"/><stop offset="1" stop-color="${KEY_BG_BOTTOM}"/></linearGradient></defs>` +
+    `<rect width="144" height="144" fill="url(#bg)"/>${body}</svg>\n`
   );
 }
 
 /**
- * A command key: the action's glyph, white, inside the Earheart heart.
+ * A command key: the action's glyph, in Primary Text, inside a neutral Mist
+ * Earheart heart outline so coral stays reserved for the Record key.
  * @param {string} glyph
  */
 function commandKey(glyph) {
   const at = { x: 8, y: 6, size: 128 };
-  const m = mark({ ...at, bars: false });
-  return key(m + glyphIn(glyph, at, COLORS.white, 2.4));
+  const m = mark({ ...at, color: KEY_HEART_OUTLINE, bars: false });
+  return key(m + glyphIn(glyph, at, KEY_GLYPH, 2.4));
 }
 
 // The record keys: the whole mark. Recording turns it red with the tray's dot;
@@ -93,19 +105,17 @@ function idleKey() {
 }
 function recordingKey() {
   const m = mark({ ...FULL, color: COLORS.red });
-  const dot = `<circle cx="112" cy="110" r="20" fill="${BG}"/><circle cx="112" cy="110" r="14" fill="#ff2038"/>`;
+  const dot = `<circle cx="112" cy="110" r="20" fill="${KEY_BG_BOTTOM}"/><circle cx="112" cy="110" r="14" fill="#ff2038"/>`;
   return key(m + dot);
 }
 function processingKey() {
   const m = mark({ x: 30, y: 28, size: 84 });
   const ring =
-    `<circle cx="72" cy="70" r="58" fill="none" stroke="#2b2636" stroke-width="7"/>` +
+    `<circle cx="72" cy="70" r="58" fill="none" stroke="${KEY_TRACK}" stroke-width="7"/>` +
     // Three quarters of a ring, from the top, round-capped.
     `<path d="M 72 12 A 58 58 0 1 1 14 70" fill="none" stroke="${AMBER}" stroke-width="7" stroke-linecap="round"/>`;
   return key(ring + m);
 }
-
-const AMBER = "#ffb547";
 
 /** @type {Record<string, string>} */
 const FILES = {
@@ -142,8 +152,8 @@ function main() {
   }
   // The plugin icon (store and Stream Deck's plugin list) and the category
   // icon (monochrome white, as the action list expects).
-  fs.writeFileSync(path.join(OUT, "plugin.png"), render(256, { bg: BG }));
-  fs.writeFileSync(path.join(OUT, "plugin@2x.png"), render(512, { bg: BG }));
+  fs.writeFileSync(path.join(OUT, "plugin.png"), render(256, { bg: PLUGIN_BG }));
+  fs.writeFileSync(path.join(OUT, "plugin@2x.png"), render(512, { bg: PLUGIN_BG }));
   fs.writeFileSync(path.join(OUT, "category.png"), render(28, { color: COLORS.white }));
   fs.writeFileSync(path.join(OUT, "category@2x.png"), render(56, { color: COLORS.white }));
   // The glyphs are Lucide's: their licence travels with the plugin.
