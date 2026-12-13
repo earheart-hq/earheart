@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.66.1 — 2026-12-13
+
+- Replace the macOS overlay window after sleep/wake (#458)
+
 ## v0.66.0 — 2026-12-12
 
 - Dock live dictation above the Windows taskbar and match its color (#455)
