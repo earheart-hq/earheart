@@ -343,7 +343,7 @@ main/                    Electron main process
   windows.js             overlay, settings, wizard, correction, Commands and command-card windows (one factory)
   window-guard.js        navigation lock + permission policy for app windows
   status-file.js         userData/status.json for the Stream Deck plugin: phase, models, usage counts (docs/stream-deck.md)
-  wake.js                macOS sleep/unlock: re-join the hidden overlay to all Spaces (#353)
+  wake.js                macOS sleep/unlock: replace the overlay window at the next take (#353)
   updates.js             in-app updater: check, download to userData/updates, verify, re-verify, install
   services/update-feed.js     latest*.yml parsing + install-kind detection
   services/release-notes.js   what's-new: CHANGELOG.md ⇄ release-notes.json
