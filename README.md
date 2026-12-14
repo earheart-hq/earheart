@@ -99,7 +99,7 @@ do not collide with your editor — live in **[docs/agents.md](docs/agents.md)**
 | **Cursor, VS Code, JetBrains chat** | Nothing special — click the chat box and dictate. |
 | **claude.ai, ChatGPT, agent web UIs** | Same. The overlay never steals focus, so the composer keeps it. |
 | **Anywhere via a shortcut** | Bind a system shortcut, mouse button or foot pedal to `earheart --toggle` instead of using the built-in hotkey (Earheart must already be running). |
-| **Stream Deck** | The [Earheart plugin](docs/stream-deck.md) puts Record, Pause, Discard and more on keys, and the Record key shows when Earheart is recording. |
+| **Stream Deck** | The [Earheart plugin](docs/stream-deck.md) puts Record, Pause, Discard, Enter and more on keys, and the Record key shows when Earheart is recording. |
 
 A few settings are worth a minute for agent work:
 
@@ -861,6 +861,8 @@ checksum-verified. Only add models from repos you trust.
   progress with `earheart --discard`, and for retrying a failed transcription
   with `earheart --retry`. With double-tap activation enabled, bind
   `earheart --tap` instead of `--toggle` (see [docs/double-tap.md](docs/double-tap.md)).
+  `earheart --enter` presses Enter in the focused app, to send what was just
+  pasted.
 
 ### macOS
 

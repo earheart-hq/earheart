@@ -4,7 +4,7 @@
   "Name": "Earheart",
   "Author": "Earheart contributors",
   "Version": "1.0.0.0",
-  "Description": "Control Earheart voice dictation from Stream Deck: record, pause, discard, retry and more, with live keys for recording, loaded models and how much you've dictated.",
+  "Description": "Control Earheart voice dictation from Stream Deck: record, pause, discard, retry, press Enter and more, with live keys for recording, loaded models and how much you've dictated.",
   "URL": "https://github.com/earheart-hq/earheart",
   "SupportURL": "https://github.com/earheart-hq/earheart/blob/main/docs/stream-deck.md",
   "Icon": "imgs/plugin",
@@ -154,6 +154,22 @@
       "States": [
         {
           "Image": "imgs/keys/palette",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "dev.cleanunicorn.earheart.enter",
+      "Name": "Enter",
+      "Tooltip": "Press Enter in the app you're working in, to send what was just pasted.",
+      "Icon": "imgs/actions/enter",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/keys/enter",
           "TitleAlignment": "bottom"
         }
       ]

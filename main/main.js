@@ -34,6 +34,7 @@ const ducking = require("./ducking");
 const micProbe = require("./mic-probe");
 const logger = require("./util/logger");
 const deliver = require("./output/deliver");
+const { pressEnter } = require("./output/press-enter");
 const statusFile = require("./status-file");
 const { createHost, LOADCHECK_TIMEOUT_MS } = require("./engines/host");
 const { bindCustomModels } = require("./engines/catalog");
@@ -105,6 +106,18 @@ function onSecondInstance(argv) {
     commands.begin().catch((err) => logger.warn(`voice command failed to start: ${err.message}`));
   } else if (argv.includes("--correct-last")) {
     openLastCorrection();
+  } else if (argv.includes("--enter")) {
+    // Send what was just pasted (the Stream Deck Enter key): Enter in the
+    // focused app, through the paste keystroke's tools. Not while a take is
+    // processing: its paste hasn't landed, so Enter would send without it.
+    if (pipeline.getState() === "processing") {
+      logger.info("--enter: a dictation is still processing, so no Enter was sent");
+      return;
+    }
+    pressEnter().then(
+      (outcome) => outcome === "self" && logger.info("--enter: Earheart is frontmost, so no Enter was sent"),
+      (err) => logger.warn(`--enter failed: ${err.message}`)
+    );
   } else {
     windows.openSettings();
   }
