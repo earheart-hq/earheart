@@ -6,6 +6,10 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.68.0 — 2026-12-14
+
+- Add an Enter key that sends what was just pasted (#460)
+
 ## v0.67.0 — 2026-12-13
 
 - Update plugin to Mist design and improve inspector/controller (#459)
