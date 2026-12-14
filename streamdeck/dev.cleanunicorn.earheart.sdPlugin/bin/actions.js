@@ -28,6 +28,8 @@ const ACTIONS = Object.freeze([
   { uuid: `${PLUGIN_UUID}.command`, flag: "--command", display: null },
   { uuid: `${PLUGIN_UUID}.correct-last`, flag: "--correct-last", display: null },
   { uuid: `${PLUGIN_UUID}.palette`, flag: "--palette", display: null },
+  // Enter in the focused app: send what was just pasted.
+  { uuid: `${PLUGIN_UUID}.enter`, flag: "--enter", display: null },
   // Live stats. A press on Models opens Settings → Activity (--stats), where the
   // same numbers are; on Usage a tap shows the next view and a hold opens it.
   { uuid: `${PLUGIN_UUID}.models`, flag: "--stats", display: "models" },

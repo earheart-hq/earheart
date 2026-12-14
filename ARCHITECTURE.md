@@ -53,7 +53,7 @@ main/                 main process
   services/           HTTP clients (remote STT, cleanup, voice-command transform,
                       remote model lists, Hugging Face discovery) and the update feed
   output/             delivery: clipboard, paste keystrokes, one-line joining,
-                      macOS permission probes
+                      macOS permission probes; the --enter keystroke
   commands/           voice-command mode (session, selection capture, platform edges)
   ducking/            lower other audio while recording
   util/               small pure helpers (WAV, silence splitting, logging, exec, …)

@@ -71,6 +71,7 @@ async function loadMain({
   isPackaged = false,
   chromiumSwitches = [], // what app.commandLine.hasSwitch() reports
   deliver = {}, // overrides for main/output/deliver
+  pressEnter = async () => "pressed", // main/output/press-enter
 } = {}) {
   const events = [];
   const settingsCloseThen = [];
@@ -343,6 +344,12 @@ async function loadMain({
       restorePending: () => false,
       settlePendingRestore: async () => {},
       ...deliver,
+    },
+    "./output/press-enter": {
+      pressEnter: async () => {
+        events.push("pressEnter");
+        return pressEnter();
+      },
     },
     "./engines/host": {
       createHost: () => ({ request: async () => ({ stt: true, cleanup: true }), stop() {} }),
@@ -1245,6 +1252,27 @@ test("the statistics launcher opens Usage on cold and second-instance launches",
   events.length = 0;
   appHandlers["second-instance"]({}, ["earheart", "--stats"]);
   assert.deepEqual(events, ["openUsage"]);
+});
+
+test("earheart --enter presses Enter unless a take is processing, and a failure is only logged", async () => {
+  for (const pipelineState of ["idle", "recording", "processing"]) {
+    const { events, appHandlers } = await loadMain({ pipelineState });
+    events.length = 0;
+    appHandlers["second-instance"]({}, ["earheart", "--enter"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    // Processing: the paste hasn't landed, so Enter would send without it.
+    // Never Settings: that is the fallback for a flag main doesn't know.
+    assert.deepEqual(events, pipelineState === "processing" ? [] : ["pressEnter"], pipelineState);
+  }
+  const { events, appHandlers } = await loadMain({
+    pressEnter: async () => {
+      throw new Error("No keystroke tool found");
+    },
+  });
+  events.length = 0;
+  appHandlers["second-instance"]({}, ["earheart", "--enter"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["pressEnter", "warn:--enter failed: No keystroke tool found"]);
 });
 
 // M6: main's reactions hang off settings.onChanged, so a writer outside the

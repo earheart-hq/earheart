@@ -23,6 +23,7 @@ Each other action is one press of something Earheart already does:
 | **Voice command** | `earheart --command`: [rewrite the selection by voice](commands.md) |
 | **Correct last** | `earheart --correct-last`: fix a spelling in the last dictation |
 | **Commands** | `earheart --palette`: open [Commands](command-palette.md) |
+| **Enter** | `earheart --enter`: press Enter in the app you're working in, to send what was just pasted. Put it next to Record: stop, read the transcript, then press Enter without reaching for the keyboard. |
 
 Two keys show live stats instead of running a command:
 
@@ -58,6 +59,8 @@ A key shows a warning triangle if Earheart wasn't found or couldn't be started.
   newer than 0.61.0. Older versions still respond to every key, but they
   don't publish their state: Record stays a plain coral heart, and Models
   and Usage show a dim heart with **Update Earheart**.
+- For the Enter key, an Earheart release newer than 0.67.0. An older one
+  doesn't know `earheart --enter` and opens Settings instead.
 
 If Earheart is somewhere else (a portable build, a custom install folder),
 select any Earheart key in the Stream Deck app and enter the path under
@@ -107,6 +110,12 @@ port for it.
   It never holds audio, text or model names. If Earheart crashes, the plugin
   sees that its process is gone and shows **Off**. The countdown ticks on the
   key itself, so the file isn't rewritten every second.
+
+The Enter key's keystroke comes from Earheart, through the same tool as its
+auto-paste (System Events on macOS, SendKeys on Windows), so it needs no new
+permission. It sends nothing while a dictation is still being transcribed or
+pasted (press again once the text is in), and on macOS nothing while an
+Earheart window is in front.
 
 Pausing isn't shown on the key: the overlay handles pause on its own, and
 the rest of the app doesn't track it.

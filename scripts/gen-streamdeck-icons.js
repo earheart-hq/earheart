@@ -37,6 +37,8 @@ const GLYPHS = {
   correct:
     '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   palette: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  // corner-down-left: the Return key's arrow.
+  enter: '<path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/>',
   models:
     '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/>' +
     '<path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
@@ -127,6 +129,7 @@ const FILES = {
   "actions/command.svg": actionIcon(GLYPHS.command),
   "actions/correct.svg": actionIcon(GLYPHS.correct),
   "actions/palette.svg": actionIcon(GLYPHS.palette),
+  "actions/enter.svg": actionIcon(GLYPHS.enter),
   "actions/models.svg": actionIcon(GLYPHS.models),
   "actions/usage.svg": actionIcon(GLYPHS.usage),
   // Key images. The record keys swap between the three phase images.
@@ -139,6 +142,7 @@ const FILES = {
   "keys/command.svg": commandKey(GLYPHS.command),
   "keys/correct.svg": commandKey(GLYPHS.correct),
   "keys/palette.svg": commandKey(GLYPHS.palette),
+  "keys/enter.svg": commandKey(GLYPHS.enter),
   // Shown until the plugin draws the live picture (and if it never can).
   "keys/models.svg": commandKey(GLYPHS.models),
   "keys/usage.svg": commandKey(GLYPHS.usage),
