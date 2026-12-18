@@ -320,6 +320,8 @@ const WAVE_FLOOR_MIN = 0.003; // RMS floor minimum so a near-silent mic doesn't 
 const WAVE_FLOOR_FALL_MS = 300; // noise floor time constant following a quieter room
 const WAVE_FLOOR_RISE_DB_S = 3; // dB per second the floor climbs to a louder room
 const WAVE_FLOOR_WARMUP_MS = 600; // the first moments of a take learn the room quickly
+const WAVE_WARMUP_FALL_MS = 96; // follow gaps between words without chasing a single quiet batch
+const WAVE_WARMUP_RISE_MS = 250; // let a sustained sound establish the room level
 const WAVE_GATE_DB = 5; // dB above the floor before anything moves
 const WAVE_FULL_DB = 6; // dB above the floor that reaches full height, at least
 const WAVE_CEIL_FALL_DB_S = 4; // dB per second the full-height ceiling relaxes after a loud peak
@@ -363,10 +365,18 @@ function waveVoice(level, dt) {
   const rms = Math.max(0, level);
   if (!rms && !waveFloor) return 0; // no samples yet: learn nothing
   waveHeardMs += dt;
-  if (!waveFloor) waveFloor = Math.max(rms, WAVE_FLOOR_MIN);
-  if (rms < waveFloor || waveHeardMs < WAVE_FLOOR_WARMUP_MS) {
-    const tau = rms < waveFloor ? WAVE_FLOOR_FALL_MS : 150;
+  // The very first batch can already be speech. Start at the quiet floor
+  // and learn more from gaps than peaks so the first word stays visible.
+  if (!waveFloor) waveFloor = WAVE_FLOOR_MIN;
+  if (waveHeardMs < WAVE_FLOOR_WARMUP_MS) {
+    const previousFloor = waveFloor;
+    const tau = rms < waveFloor ? WAVE_WARMUP_FALL_MS : WAVE_WARMUP_RISE_MS;
     waveFloor += (rms - waveFloor) * (1 - Math.exp(-dt / tau));
+    // Peaks are relative to the floor. As we learn a louder room, subtract
+    // that rise so the room's first sound doesn't dwarf the next word.
+    if (waveFloor > previousFloor) waveCeilDb -= 20 * Math.log10(waveFloor / previousFloor);
+  } else if (rms < waveFloor) {
+    waveFloor += (rms - waveFloor) * (1 - Math.exp(-dt / WAVE_FLOOR_FALL_MS));
   } else {
     waveFloor = Math.min(rms, waveFloor * 10 ** ((WAVE_FLOOR_RISE_DB_S * dt) / 1000 / 20));
   }
@@ -424,7 +434,8 @@ function waveTargets(count, pitchCss) {
 /** @param {number} now */
 function meterFrame(now) {
   let moved = false;
-  const dt = waveFrameAt ? Math.min(now - waveFrameAt, 50) : 0;
+  // Samples can beat the first paint. Give the bars one frame of attack then.
+  const dt = waveFrameAt ? Math.min(now - waveFrameAt, 50) : 1000 / 60;
   waveFrameAt = now;
   waveFrames++;
   // The voice drives the row only while audio is actually being captured; a
@@ -1302,8 +1313,9 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           if (guardDone) stepCue({ type: "guardDone", sid });
           if (samples.length === 0) return;
           pushChunk(recording, samples);
-          // Just record the level; the rAF meter loop reads `levels` each frame.
-          levels.push(event.data.rms);
+          // A batch straddling the start cue includes discarded sound in
+          // its RMS. Only the part we kept should drive the first ripple.
+          levels.push(samples === event.data.samples ? event.data.rms : trailingRms(recording.chunks, samples.length));
           levels.shift();
           micLive(); // no-op after the first chunk
           // The replacement microphone delivered: the take is capturing again.
