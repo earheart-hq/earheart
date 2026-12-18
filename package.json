@@ -31,14 +31,14 @@
     "dist:win": "electron-builder --win"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@types/node": "^22.20.7",
-    "electron": "^45.6.1",
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^22.20.8",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
     "node-llama-cpp": "^3.22.4",
-    "sherpa-onnx-node": "^2.0.3"
+    "sherpa-onnx-node": "^2.0.4"
   }
 }
