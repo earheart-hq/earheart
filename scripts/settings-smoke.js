@@ -4462,13 +4462,18 @@ app.whenReady().then(async () => {
           return shown;
         })()`);
         check("search narrows the list to matching triggers or text", searched === 1, String(searched));
-        const blocked = await run(`(() => {
+        await run(`(() => {
           document.getElementById("snippet-new").click();
           document.getElementById("snippet-triggers").value = "bad tag";
           document.getElementById("snippet-content").value = "x {{nope}}";
           document.getElementById("snippet-apply").click();
-          return document.getElementById("snippet-error").textContent;
+          return true;
         })()`);
+        // Apply waits out a save in flight (whenSaved), so the error can land a tick later.
+        const blocked = await waitFor(
+          () => run(`document.getElementById("snippet-error").textContent`),
+          "the unknown-tag error never appeared"
+        ).catch(() => run(`document.getElementById("snippet-error").textContent`));
         check("an unknown tag is refused where it is typed", /Unknown tag {{nope}}/.test(blocked), blocked);
         await run(
           `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
