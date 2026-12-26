@@ -29,7 +29,8 @@ const DEMO_SETTINGS = Object.freeze({
   startOnBoot: false,
   output: { mode: "paste", restoreClipboard: true },
   audio: { deviceId: "" },
-  cleanup: { dictionary: [] },
+  stt: { engine: "builtin" },
+  cleanup: { engine: "builtin", dictionary: [] },
 });
 
 /**

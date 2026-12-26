@@ -7,12 +7,11 @@ lowers the system output to a percentage of its volume before the take
 
 ![The Background audio card with Lower other audio while recording on](screenshots/settings-audio-ducking.png)
 
-The setup wizard offers the same choice on its microphone step (#365): the
-checkbox and **Lowered volume** there are the same two settings
-(`audio.duckOtherAudio`, `audio.duckLevelPercent`), with the same 0–80% range,
-and show what is already saved when setup runs again. The step's status line
-is the one Settings shows, so a system without a volume tool says so there and
-setup continues; Finish setup saves the choice, and Settings shows it.
+In the setup wizard, open **Input → More input options**. Turn on **Lower
+other audio while recording** to reveal the level and the system status.
+The wizard uses the same `audio.duckOtherAudio` and `audio.duckLevelPercent`
+settings, including the 0–80% range. Reopening setup shows the saved choices.
+If a volume tool is unavailable, you can still continue setup and dictate.
 
 ![The wizard's microphone step with Lower other audio while recording](screenshots/wizard-microphone.png)
 

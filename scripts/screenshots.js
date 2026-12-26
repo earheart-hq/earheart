@@ -198,7 +198,7 @@ async function main() {
   });
   paletteController.install(ipcMain);
 
-  // Setup wizard, welcome step (the demo animation needs a beat to settle).
+  // The new-install preview uses the same local providers in both themes.
   const wizard = windows.openWizard();
   await waitForLoad(wizard.webContents);
   await sleep(1800);

@@ -349,7 +349,7 @@ System page offers System (the default), Light or Dark. Main sets
 ### Primary
 - **Mist Teal** (`primary`, hover `primary-hover`, foreground `primary-text`):
   the overlay's Done key, the overlay's primary pills, a checked switch or
-  checkbox, the wizard's Next / Get started, and the rare primary button in
+  checkbox, the wizard's primary action, and the rare primary button in
   Settings ("Add snippet"). **Focus Teal** (`focus`) draws every focus outline
   and the inputs' focus edge and ring.
 - **Coral Voice** (`coral-voice`, declared only as `--accent`): the dictation
@@ -406,7 +406,7 @@ Two small, local hue families, both confined to the settings window.
   track, chosen to clear 3:1.
 - **Track** (`track`): empty progress tracks. **Tray** (`tray`): the inset
   model tray inside a row. **Scrim** (`scrim`): behind the confirm dialog.
-  **Step Dot** (`step-dot`): wizard steps not yet reached, and the overlay grip.
+  **Step Dot** (`step-dot`): the overlay grip.
 
 ### Status hues
 - **Delivered Green** (`delivered-green`, `--ok`): the overlay's done dot and
@@ -567,11 +567,11 @@ in when nothing matches.
 - Inline rows stack: label and hint first, then the control at full width
   9px below.
 
-**The setup wizard** (620×680, 560×560 minimum) layers on `settings.css` and
-shares the header and materials. Steps (max 640px) centre vertically. Its
-footer is a navigation row: Skip on the left, step dots in the centre, and
-Back / Next on the right, with Next in teal. Below
-600px the welcome demo stacks.
+**The setup wizard** (620×680, 560×560 minimum) shares the Settings tokens
+and form controls. A fixed header shows six named steps and the current
+position. The middle scrolls, with short steps centred vertically. The footer
+keeps Set up later, Back and a teal action in reach. After saving, the
+optional Practice step offers a feature guide and Finish setup.
 
 **Commands** (620×600, 420×360 minimum) is a singleton window that opens only
 while dictation is idle. A labelled combobox owns an active descendant in a
@@ -592,8 +592,7 @@ floats on a Scrim backdrop, not on a shadow.
 
 ### Shadow Vocabulary
 - **Capture bloom** (`box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.45)`): the
-  recording dot, so it reads as lit. The wizard's mini-dot uses
-  `0 0 5px rgb(var(--accent-rgb) / 0.5)`.
+  recording dot, so it reads as lit.
 - **Focus ring** (`box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent)`):
   a focused input, paired with a Focus border.
 - **Capture ring** (`box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16)`): a
@@ -664,7 +663,7 @@ square, not a glyph.
   "Commands…" and row actions such as Reset.
 - **Primary:** teal, weight 600, `9px 20px` padding. Settings has no Save
   button, so teal appears there only on a primary action inside a group (Add
-  snippet). In the wizard it marks Next / Get started.
+  snippet). In the wizard it marks the primary action.
 - **Danger:** gray at rest. On hover it takes Failed Red text, a red wash at
   0.12 and a red edge at 0.4.
 - Commands, Voice command and Correct transcript use a plainer form-window
@@ -837,12 +836,16 @@ square, not a glyph.
   and a ghost button on the right.
 
 ### Wizard
-- The footer centres 7px step dots. The current dot is teal with a 2px
-  outline at a 1px offset.
-- The welcome demo has `kbd` keycaps (a wash fill, 6px radius, the keycap lip
-  and 11px mono) and a mini quiet bar at `1.17rem` with a 6px pulsing coral
-  dot, animated coral wave bars, a 10px mono timer and a teal Done circle.
-  Every demo animation goes still under reduced motion.
+- Preview, Input, Words, Output, Review and Practice have 3px progress
+  segments. A tick marks a step the user has passed. Device checks and model
+  readiness have their own text. Focus moves to the heading on each step.
+- Preview shows the configured shortcut as mono keycaps and a miniature
+  dictation bar. Only Replay moves the waveform. With reduced motion the
+  full example appears immediately. Each example carries through Words and
+  Output without changing a preference.
+- Name the download and remaining size on each consent button. Review
+  distinguishes required speech from optional cleanup and offers practice
+  as soon as speech is ready. Keep the practice result in the wizard.
 
 ### Motion
 - The floating card fades in from `translateY(8px) scale(0.98)` over 0.2s.

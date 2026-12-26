@@ -196,7 +196,7 @@ transcript switch.
   Dictation → Other hotkeys, and a discard hotkey that throws a take away without reaching for
   the mouse.
 - **Lower other audio while recording (optional)** — choose it on the setup
-  wizard's microphone step, or later in Settings → Microphone & sound → Background audio,
+  wizard under Input → More input options, or later in Settings → Microphone & sound → Background audio,
   and music or a video drops to 20% of its volume (your choice, 0–80%) while
   the microphone is capturing, and comes back when you stop, pause, or cancel. A volume you change during the take is kept, muted
   output stays muted, and a switch to another output device leaves the new one
@@ -294,7 +294,7 @@ and choose an asset (`<version>` is the version number, such as `0.8.0`):
 > doesn't work.
 
 That's it — the built-in engines need nothing else installed. The first-run
-wizard downloads the speech and cleanup models for you.
+wizard offers the speech download and an optional cleanup model.
 
 ### Updates
 
@@ -365,39 +365,49 @@ npm run dist     # installers for the current platform land in dist/
   <img src="docs/screenshots/wizard.png" width="560" alt="Earheart setup wizard" />
 </p>
 
-On first launch a short setup wizard walks through hotkey, microphone (with
-an optional **Lower other audio while recording**), speech-to-text, cleanup
-and output. It sets up the **on-device engines** for
-both speech-to-text and cleanup, so first-run dictation is fully local and
-private with nothing to configure. Prefer a remote service? Switch any time in
-Settings → Models.
+Choose a coding prompt, an email or a note in **Preview**. Replay it to see
+what Earheart hears and what it would type. The examples work without
+microphone access or downloads. Switching examples leaves your settings alone.
 
-On the speech step, **Download speech** shows the remaining
-catalog size and starts the Parakeet int8 download (≈ 670 MB) while you finish the
-other choices. Cleanup quality and style are under **Customize**. The output
-step asks separately to download your selected cleanup model (Granite 4.0
-Micro by default, ≈ 2.1 GB); cleanup waits until speech is ready so the two
-transfers do not share its bandwidth (≈ 2.8 GB for both defaults). The final
-step shows real combined bytes.
+In **Input**, choose a shortcut and a microphone. **Test mic** checks the level
+without saving audio. Open **More input options** for automatic device selection,
+double-tap activation, live text, recording sounds and quieter background audio.
+**Download speech** starts the local speech model (Parakeet int8, about 670 MB)
+while you continue setup.
 
-**Finish setup** becomes available as soon as speech is ready. Optional cleanup
-continues after the wizard closes (if its download failed, Finish setup starts
-it again); Settings shows its live progress, or why it failed, and raw
-dictations say when cleanup is still downloading. Earheart announces when
-cleanup becomes ready and warms it while idle. Your setup is already saved:
-click any text field and press the hotkey shown in Settings to dictate.
+In **Words**, compare the same sentence with **Off**, **Verbatim**, **Clean**
+and **Polished**. Off keeps the raw transcript and skips the cleanup download.
+Verbatim uses a model for punctuation. You can add a preferred spelling,
+choose vocabulary packs and change the cleanup model. **Download cleanup**
+queues the selected model behind speech. The default Granite 4.0 Micro adds
+about 2.1 GB, or about 2.8 GB for both models.
 
-**Download later** stops the wizard's transfers. Dictation needs the speech
-model; cleanup is optional and raw transcripts work without it. **Skip setup**
-also stops wizard-started downloads and opens Speech-to-text with Download in
-view if speech is missing. Independently started Settings transfers keep running.
-On the next launch, Earheart downloads any selected built-in model that is
-still missing: the speech model first, then the cleanup model if cleanup is
-on, one at a time, resuming a saved partial file when possible. A notice says
-the speech model is downloading and another says when Earheart is ready (or
-why the download failed). Settings shows the progress and can cancel it.
-Until cleanup lands, dictations stay raw, with one notice per launch pointing
-to Settings → Models.
+**Output** can paste into the active app, paste and keep a copy, or put text
+on the clipboard for you to paste. **Deliver as one line** removes line breaks,
+including those in code and paragraphs. Earheart never adds a submit keystroke.
+
+**Review** shows download progress and lets you edit your choices. History
+and usage counts have separate switches. Both start on. Audio retention and
+start on login start off. Once speech is ready, **Save & finish** returns to
+the tray. Cleanup can finish in the background. If its download failed,
+saving retries it. You can dictate raw text in the meantime.
+
+**Save & try it** opens **Practice**. Use your shortcut or **Start practice**
+for a local take of up to 30 seconds. Pause, resume, stop or discard it.
+The transcript stays in this window. Practice leaves other apps, the clipboard,
+History, saved recordings and usage counts untouched. To test real delivery,
+finish setup, focus a text field and use your shortcut there.
+
+**Feature guide** opens the matching page in Settings for each topic. You
+can reopen setup from Settings → System. Existing providers and custom styles
+are preserved. Configurations that send speech or text to a service skip
+local practice and open the provider settings.
+
+**Set up later** lets you save your choices or keep the previous settings.
+**Download later** on Review defers the remaining transfers. Both stop only
+downloads started by this wizard. If speech is missing, finish its download
+in Settings → Models before dictating. On the next launch, Earheart retries
+missing selected local models, speech first, resuming partial files when possible.
 
 You can choose another built-in model later in Settings → Models — full-precision
 Parakeet (≈ 2.5 GB), Fluid Speech Pro (≈ 801 MB), or Gemma 3 1B (≈ 0.8 GB), for example.
