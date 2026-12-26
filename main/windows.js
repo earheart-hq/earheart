@@ -15,7 +15,7 @@ const {
   canDockToEdges,
   isNearEdge,
   nearestEdge,
-  isEdgeReserved,
+  hasTaskbar,
   edgeMinHeight,
   alongEdge,
   edgeBounds,
@@ -85,8 +85,8 @@ let settingsAnswerTimer = null;
 let commandWindow = null; // the voice command card (#344)
 /** @typedef {import("./overlay-edges").Edge} Edge */
 // Set when the user drags the card: the floating window's base-height corner.
-// Dropped on an edge (Windows), also which one, how far along it, and the id of
-// the display: x and y can end up on its neighbour when a scale changes.
+// Dropped on an edge, also which one, how far along it, and the id of the
+// display: x and y can end up on its neighbour when a scale changes.
 /** @typedef {{x: number, y: number, edge?: Edge, along?: number, display?: number}} OverlayPosition */
 /** @type {OverlayPosition | null} */
 let overlayCustomPosition = null;
@@ -98,6 +98,8 @@ let taskbar = null;
 /** @type {Edge | null} */
 let dockedEdge = null; // the screen edge or taskbar the card is docked at now
 let notchDockedOnce = false; // only an intentional drop teaches the gesture
+// Docked where the words grow down from the controls, not up.
+const growsDown = () => dockedEdge === "top" || dockedHeight > 0;
 /**
  * @typedef {object} DragOrigin
  * @property {number} winX
@@ -106,10 +108,10 @@ let notchDockedOnce = false; // only an intentional drop teaches the gesture
  * @property {number} pointerY
  * @property {boolean} moved
  * @property {boolean} atDock over the notch
- * @property {number} [lift] Windows: from the card in winX/winY to the window's bottom
- * @property {HeldCard} [held] Windows: where the pointer holds it now
- * @property {Edge | null} [target] Windows: where a drop would dock it
- * @property {{position: OverlayPosition | null}} [docked] Windows: the dock it is being pulled from
+ * @property {number} lift from the card in winX/winY to the window's bottom
+ * @property {HeldCard} [held] where the pointer holds it now
+ * @property {Edge | null} [target] the edge where a drop would dock it
+ * @property {{position: OverlayPosition | null}} [docked] the dock it is being pulled from
  */
 /** @typedef {{card: Electron.Rectangle, display: Electron.Display}} HeldCard */
 /** @type {DragOrigin | null} */
@@ -323,14 +325,14 @@ function overlayPosition() {
 }
 
 // Windows reads a window back a pixel or two larger than it was set at 125% or
-// 150%. Fed into the next move, that grows the card on every step of a drag,
-// so there the bounds last asked for are the ones to go by.
+// 150%. Fed into the next move, that grows the card on every step of a drag.
+// Wayland reports no position at all. So go by the bounds last asked for.
 /**
  * @param {Electron.BrowserWindow} win
  * @returns {Electron.Rectangle}
  */
 function currentBounds(win) {
-  if (canDockToEdges() && overlayRequestedBounds) return overlayRequestedBounds;
+  if (overlayRequestedBounds) return overlayRequestedBounds;
   const [x, y] = win.getPosition();
   const [width, height] = win.getSize();
   return { x, y, width, height };
@@ -343,7 +345,7 @@ function currentBounds(win) {
 function moveOverlay(win, bounds) {
   overlayRequestedBounds = bounds;
   win.setBounds(bounds);
-  if (!canDockToEdges()) return;
+  if (process.platform !== "win32") return;
   // On a display with another scale Windows resizes the window after the move.
   // Ask again, so it ends up the size we set.
   const { scaleFactor } = displayAt(bounds);
@@ -355,8 +357,8 @@ function moveOverlay(win, bounds) {
 // would have no outline. A saved edge is kept for afterwards.
 const dockingSuspended = () => overlayPinned || nativeTheme.shouldUseHighContrastColors;
 
-// Where the card docks on Windows: the edge it was dropped on, or the taskbar
-// if it was never moved.
+// The edge the card was dropped on, or the Windows taskbar if it was never
+// moved. The notch is placeOverlay()'s.
 /** @returns {Edge | null} */
 function overlayEdge() {
   if (!canDockToEdges() || dockingSuspended()) return null;
@@ -394,11 +396,11 @@ function placeOverlay(win) {
   }
 }
 
-// Continue the taskbar's own colour where one is showing. A bare screen edge
-// has nothing to match, so the card keeps the app's.
+// Continue the Windows taskbar's own colour where one is showing. Anywhere else
+// the card keeps the app's.
 /** @param {Edge} edge */
 function dockTint(edge) {
-  if (!isEdgeReserved(edge, displayAt(overlayPosition())))
+  if (!hasTaskbar(edge, displayAt(overlayPosition())))
     return { color: inkColor(), dark: nativeTheme.shouldUseDarkColors, muted: true };
   return (
     (edge === "bottom" && taskbar?.tint) || {
@@ -412,26 +414,16 @@ function dockTint(edge) {
 function showOverlayCard() {
   const teach = overlayNotch && !dockedHeight && !overlayPinned && !notchDockedOnce;
   const target = overlayDragOrigin?.target;
-  const aboveTaskbar = target === "bottom" && isEdgeReserved(target, displayAt(overlayPosition()));
+  const aboveTaskbar = target === "bottom" && hasTaskbar(target, displayAt(overlayPosition()));
   sendToOverlay("overlay:show", {
     notchHeight: dockedHeight,
-    notchHint: teach ? (overlayDragOrigin?.atDock ? "release" : "drag") : null,
+    notchHint: overlayDragOrigin?.atDock ? "release" : teach && !target ? "drag" : null,
     ...(dockedEdge && { taskbar: { ...dockTint(dockedEdge), edge: dockedEdge } }),
     ...(target && { edgeHint: aboveTaskbar ? "taskbar" : target }),
   });
 }
 
-// Use the very same drop zone for the live cue and the release. The OS
-// clamps the floating window to the work area.
-/** @param {number[]} position Top-left corner of the floating window. */
-function atNotch([x, y]) {
-  if (!overlayNotch || overlayPinned) return false;
-  const { workArea } = screen.getPrimaryDisplay();
-  const dx = x + OVERLAY_WIDTH / 2 - (overlayNotch.x + overlayNotch.width / 2);
-  return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
-}
-
-// ---- Dragging on Windows, where every edge of the screen is a dock ----
+// ---- Dragging, where the notch and every edge of the screen are docks ----
 // The window can be a whole take tall, grows under the pointer, and stops at
 // the screen while the pointer goes on. So what docks is a card of the base
 // height, held where the pointer has it, on the display the pointer is on.
@@ -441,11 +433,12 @@ function atNotch([x, y]) {
  * @param {number} x
  * @param {number} y
  */
-function startEdgeDrag(win, x, y) {
+function startDrag(win, x, y) {
   const { x: left, y: top, width, height } = currentBounds(win);
   const slack = width - OVERLAY_WIDTH;
   const winX = left + (dockedEdge === "left" ? 0 : dockedEdge === "right" ? slack : slack / 2);
-  const base = dockedEdge === "top" ? top : top + height - OVERLAY_HEIGHT;
+  const docked = dockedEdge || dockedHeight;
+  const base = growsDown() ? top : top + height - OVERLAY_HEIGHT;
   // A tall card can be held far from its controls. Keep the pointer on the
   // part that docks, or it could never reach the edge.
   const winY = Math.min(Math.max(base, y - OVERLAY_HEIGHT), y);
@@ -457,7 +450,7 @@ function startEdgeDrag(win, x, y) {
     pointerY: y,
     moved: false,
     atDock: false,
-    ...(dockedEdge && { docked: { position: overlayCustomPosition } }),
+    ...(docked && { docked: { position: overlayCustomPosition } }),
   };
 }
 
@@ -466,7 +459,7 @@ function startEdgeDrag(win, x, y) {
  * @param {number} x
  * @param {number} y
  */
-function moveEdgeDrag(win, x, y) {
+function moveDrag(win, x, y) {
   const origin = overlayDragOrigin;
   if (!origin) return;
   // At 200% the last pixel of a display reads as half a DIP short of the next
@@ -483,8 +476,12 @@ function moveEdgeDrag(win, x, y) {
   const { height } = currentBounds(win);
   // While it is docked, go by where the bar itself would be, wherever on the
   // words it is held.
-  const own = { ...card, y: card.y + (origin.lift ?? 0) };
-  if (dockedEdge && isNearEdge(dockedEdge, own, workArea)) {
+  const own = { ...card, y: card.y + origin.lift };
+  const overNotch = atNotch({ card: own, display });
+  // Only detach after leaving the drop zone. Otherwise a short pull from the
+  // notch would immediately count as learning to dock.
+  if (dockedHeight && overNotch) return;
+  if (dockedEdge && !overNotch && isNearEdge(dockedEdge, own, workArea)) {
     // Slide along the edge. A nudge away from it, or within the pull of its
     // middle, moves nothing and must not replace automatic placement.
     const from = dockBounds(dockedEdge, height);
@@ -503,18 +500,37 @@ function moveEdgeDrag(win, x, y) {
     }
     return;
   }
-  const pulledLoose = dockedEdge !== null;
-  // The words of a top dock hang below its controls, but above them once it
-  // floats. Held by those words, let the card down until the pointer is on it.
-  if (dockedEdge === "top")
-    origin.lift = Math.max(origin.lift ?? 0, origin.pointerY + FLOAT_GRIP - OVERLAY_HEIGHT - origin.winY);
+  const pulledLoose = dockedEdge || dockedHeight;
+  // At the notch or a top edge the words hang below the controls, but above them
+  // once the card floats. Held by those words, let it down until the pointer is
+  // on it.
+  if (growsDown()) origin.lift = Math.max(origin.lift, origin.pointerY + FLOAT_GRIP - OVERLAY_HEIGHT - origin.winY);
   dockedEdge = null;
+  dockedHeight = 0;
   origin.moved = true;
   floatHeldCard(win, origin, Math.max(height, OVERLAY_HEIGHT));
-  const target = dockingSuspended() ? null : nearestEdge(card, workArea);
-  if (!pulledLoose && target === (origin.target ?? null)) return;
-  origin.target = target;
-  if (isOverlayVisible()) showOverlayCard();
+  if ((aim(origin) || pulledLoose) && isOverlayVisible()) showOverlayCard();
+}
+
+// Where a drop would dock the card: at the notch first, then at an edge. The
+// cue and the release both go by this. Returns whether it changed.
+/** @param {DragOrigin} origin */
+function aim(origin) {
+  const { held, atDock, target = null } = origin;
+  origin.atDock = !!held && atNotch(held);
+  origin.target =
+    !held || origin.atDock || !canDockToEdges() || dockingSuspended()
+      ? null
+      : nearestEdge(held.card, held.display.workArea);
+  return origin.atDock !== atDock || origin.target !== target;
+}
+
+/** @param {HeldCard} held */
+function atNotch({ card, display }) {
+  const primary = screen.getPrimaryDisplay();
+  if (!overlayNotch || overlayPinned || display.id !== primary.id) return false;
+  const dx = card.x + card.width / 2 - (overlayNotch.x + overlayNotch.width / 2);
+  return Math.abs(dx) <= 80 && card.y - primary.workArea.y <= 16;
 }
 
 // Put the floating window where the pointer holds its card. Also run when the
@@ -524,7 +540,7 @@ function moveEdgeDrag(win, x, y) {
  * @param {DragOrigin} origin
  * @param {number} height
  */
-function floatHeldCard(win, { held, lift = 0 }, height) {
+function floatHeldCard(win, { held, lift }, height) {
   if (!held) return;
   const { card, display } = held;
   const { workArea } = display;
@@ -549,12 +565,15 @@ function abandonDrag() {
 // The taskbar, the displays or the colours changed: a card on screen follows.
 /** @param {Electron.BrowserWindow} win */
 function settleOnEdges(win) {
-  if (!isOverlayVisible()) return;
+  // watchNotch() reports a change to the notch itself.
+  if (!isOverlayVisible() || dockedHeight) return;
   const origin = overlayDragOrigin;
-  if (!dockedEdge && origin?.moved) {
-    // In the user's hand. The next move picks up the new work area.
-    origin.target =
-      origin.held && !dockingSuspended() ? nearestEdge(origin.held.card, origin.held.display.workArea) : null;
+  if (!dockedEdge && origin?.moved && origin.held) {
+    // In the user's hand, maybe on a display that just went away.
+    const { card } = origin.held;
+    origin.held.display = displayAt({ x: card.x + card.width / 2, y: card.y + card.height / 2 });
+    floatHeldCard(win, origin, currentBounds(win).height);
+    aim(origin);
     showOverlayCard();
     return;
   }
@@ -570,7 +589,7 @@ function settleOnEdges(win) {
     // when its work area shrinks.
     moveOverlay(win, dockBounds(dockedEdge, height));
   } else {
-    if (canDockToEdges()) moveOverlay(win, { ...clampToWorkArea(x, y, height), width: OVERLAY_WIDTH, height });
+    moveOverlay(win, { ...clampToWorkArea(x, y, height), width: OVERLAY_WIDTH, height });
     return;
   }
   showOverlayCard();
@@ -592,11 +611,7 @@ function init() {
     (_event, { x, y } = /** @type {IpcSendContract["overlay:drag-start"]["payload"]} */ ({})) => {
       const win = getOverlay();
       if (!win || typeof x !== "number" || typeof y !== "number") return;
-      if (canDockToEdges()) return startEdgeDrag(win, x, y);
-      let [winX, winY] = win.getPosition();
-      // Measure the drag from the floating card's origin, even when docked.
-      if (dockedHeight) winX += (win.getSize()[0] - OVERLAY_WIDTH) / 2;
-      overlayDragOrigin = { winX, winY, pointerX: x, pointerY: y, moved: false, atDock: false };
+      startDrag(win, x, y);
     }
   );
 
@@ -606,35 +621,7 @@ function init() {
     if (typeof x !== "number" || typeof y !== "number") return;
     if (!overlayDragOrigin.moved && Math.hypot(x - overlayDragOrigin.pointerX, y - overlayDragOrigin.pointerY) < 6)
       return;
-    if (canDockToEdges()) return moveEdgeDrag(win, x, y);
-    const height = Math.max(win.getSize()[1], OVERLAY_HEIGHT);
-    const next = clampToWorkArea(
-      Math.round(overlayDragOrigin.winX + x - overlayDragOrigin.pointerX),
-      Math.round(overlayDragOrigin.winY + y - overlayDragOrigin.pointerY),
-      height // a transcript-grown overlay is taller than the base card height
-    );
-    if (dockedHeight) {
-      // Only detach after leaving the drop zone. Otherwise a short pull
-      // from the notch would immediately count as learning to dock.
-      if (atNotch([next.x, next.y])) return;
-      dockedHeight = 0;
-      win.setBounds({ x: next.x, y: next.y, width: OVERLAY_WIDTH, height });
-      showOverlayCard();
-    } else {
-      win.setPosition(next.x, next.y);
-    }
-    overlayDragOrigin.moved = true;
-    if (!notchDockedOnce && overlayNotch) {
-      const atDock = atNotch(win.getPosition());
-      if (atDock !== overlayDragOrigin.atDock) {
-        overlayDragOrigin.atDock = atDock;
-        if (isOverlayVisible()) showOverlayCard();
-      }
-    }
-    // Store the card's *bottom-anchored* top-left (where a base-height window would
-    // sit), so the next show — which resets to base height — places it correctly
-    // instead of inheriting the grown top.
-    overlayCustomPosition = { x: next.x, y: next.y + height - OVERLAY_HEIGHT };
+    moveDrag(win, x, y);
   });
 
   // Persist the dragged position once, when the drag ends (saving from the
@@ -645,8 +632,8 @@ function init() {
     overlayDragOrigin = null;
     if (!dragged?.moved || !overlayCustomPosition) return;
     const win = getOverlay();
-    const { target, held } = dragged;
-    if (win && isOverlayVisible() && !cancelled && atNotch(win.getPosition())) {
+    const { atDock, target, held } = dragged;
+    if (win && isOverlayVisible() && !cancelled && atDock) {
       overlayCustomPosition = null;
       placeOverlay(win);
       notchDockedOnce = true;
@@ -657,7 +644,7 @@ function init() {
       overlayCustomPosition.display = held.display.id;
       placeOverlay(win);
       showOverlayCard();
-    } else if (win && (dragged.atDock || target || dockedEdge) && isOverlayVisible()) {
+    } else if (win && (atDock || target || dockedEdge) && isOverlayVisible()) {
       showOverlayCard();
     }
     try {
@@ -689,16 +676,9 @@ function init() {
       const target = Math.max(floor, Math.min(Math.round(height), cap));
       if (target === h) return;
       if (dockedEdge) return moveOverlay(win, dockBounds(dockedEdge, target));
-      if (overlayDragOrigin?.held) return floatHeldCard(win, overlayDragOrigin, target);
-      let nextY = winY;
-      if (!dockedHeight && overlayDragOrigin?.moved) {
-        // A reflow while dragging (new words, or the wider floating layout)
-        // must not pull the bar away from the pointer or out of the drop zone.
-        nextY = Math.min(winY, workArea.y + workArea.height - target);
-        overlayCustomPosition = { x: winX, y: nextY + target - OVERLAY_HEIGHT };
-      } else if (!dockedHeight) {
-        nextY = Math.max(workArea.y, winY + h - target);
-      }
+      // A press can be under way at the notch without having detached the bar.
+      if (!dockedHeight && overlayDragOrigin?.held) return floatHeldCard(win, overlayDragOrigin, target);
+      const nextY = dockedHeight ? winY : Math.max(workArea.y, winY + h - target);
       moveOverlay(win, { x: winX, y: nextY, width: w, height: target });
     }
   );
@@ -817,7 +797,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
       overlayDragOrigin = null;
       placeOverlay(win);
     } else if (overlayDragOrigin?.moved) {
-      overlayDragOrigin.atDock = atNotch(win.getPosition());
+      aim(overlayDragOrigin);
     }
     showOverlayCard();
   });
@@ -832,6 +812,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   /** @type {NodeJS.EventEmitter} */
   const displays = screen;
   if (canDockToEdges()) for (const event of DISPLAY_EVENTS) displays.on(event, onDisplays);
+  // On Windows watchTaskbar() reports these, once Explorer has settled.
+  const followsTheme = canDockToEdges() && process.platform !== "win32";
+  if (followsTheme) nativeTheme.on("updated", onDisplays);
   // The listeners of this window's reload in progress. A renderer that dies
   // mid-reload reports neither the reload's finish nor its failure, so the
   // next death lets go of them before they fire on some later load.
@@ -914,6 +897,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     if (stopWatching) stopWatching();
     stopTaskbar?.();
     for (const event of DISPLAY_EVENTS) displays.removeListener(event, onDisplays);
+    nativeTheme.removeListener("updated", onDisplays);
     if (win !== overlayWindow) return; // replaced: the state is the new window's
     clearOverlayReload();
     overlayRendererReloading = false;
@@ -1119,17 +1103,11 @@ function showOverlay() {
   // work the moment the overlay appears. This is the cross-platform half of the
   // fix; macOS additionally needs acceptFirstMouse (set on the window) because an
   // inactive window there swallows the first click regardless of hit-testing.
-  if (canDockToEdges()) {
-    // setSize can't shrink a window that isn't resizable. Shrink a dock, so
-    // it never reaches past its edge.
-    const bounds = currentBounds(win);
-    win.setBounds({ ...bounds, height: bounds.height + (dockedEdge ? -1 : 1) });
-    win.setBounds(bounds);
-  } else {
-    const [w, h] = win.getSize();
-    win.setSize(w, h + 1);
-    win.setSize(w, h);
-  }
+  // Not with setSize, which can't shrink a window that isn't resizable. Shrink a
+  // dock, so it never reaches past its edge.
+  const bounds = currentBounds(win);
+  win.setBounds({ ...bounds, height: bounds.height + (dockedEdge ? -1 : 1) });
+  win.setBounds(bounds);
   // Only now that the window is actually on screen: re-entering the topmost band
   // puts the card above whatever went topmost while it was hidden.
   raiseWithinTopmostBand(win);
@@ -1151,10 +1129,7 @@ function setOverlayPinned(pinned) {
     abandonDrag();
     placeOverlay(overlayWindow);
     showOverlayCard();
-  } else if (overlayDragOrigin?.target) {
-    overlayDragOrigin.target = null;
-    showOverlayCard();
-  }
+  } else if (overlayDragOrigin && aim(overlayDragOrigin)) showOverlayCard();
 }
 
 // "Visible" for the update prompt's purposes: a card mid fade-out counts as

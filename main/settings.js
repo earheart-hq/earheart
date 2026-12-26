@@ -318,7 +318,7 @@ const DEFAULTS = {
   },
   // Where the user last dragged the recording overlay: `{ x, y }` screen
   // coordinates of the base-height card's top-left corner. No coordinates
-  // selects automatic placement. `edge` (Windows) docks it at that side of the
+  // selects automatic placement. `edge` docks it at that side of the
   // display with the id `display`, or the one holding the position if that is
   // gone, `along` of the way from its top or left end (0 to 1).
   // notchDockedOnce remembers a successful
