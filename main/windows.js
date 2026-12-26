@@ -1322,6 +1322,13 @@ function openWizard() {
   return wizardWindow;
 }
 
+// Never let a shortcut pressed inside setup paste a take into a different app.
+function handleWizardShortcut(toggle = false) {
+  if (!alive(wizardWindow) || !wizardWindow.isFocused()) return false;
+  wizardWindow.webContents.send("wizard:toggle", toggle);
+  return true;
+}
+
 function closeWizard() {
   if (alive(wizardWindow)) wizardWindow.close();
 }
@@ -1391,6 +1398,7 @@ module.exports = {
   setOverlayPinned,
   isOverlayVisible,
   sendToOverlay,
+  handleWizardShortcut,
   isWizardOpen: () => alive(wizardWindow),
   createPaletteWindow,
   loadPalette,

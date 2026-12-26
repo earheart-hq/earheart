@@ -47,8 +47,11 @@ const commitRequest = shape({
 // key and has no way to remove one, so naming keys to clear is refused.
 /** @type {Check} */
 const wizardCommitRequest = (value) =>
-  shape({ settings: isPlainObject, baseline: optional(isPlainObject) })(value) &&
-  !Object.hasOwn(/** @type {object} */ (value), "clearKeys");
+  shape({
+    settings: isPlainObject,
+    baseline: optional(isPlainObject),
+    action: optional((v) => v === "practice" || v === "finish" || v === "later"),
+  })(value) && !Object.hasOwn(/** @type {object} */ (value), "clearKeys");
 const serviceConfig = isPlainObject;
 const model = { kind: isString, modelId: isString };
 
@@ -85,6 +88,8 @@ const PAYLOADS = {
   // strand the hotkeys or hold a quit; they have no entry.)
   "settings:save": commitRequest,
   "wizard:complete": wizardCommitRequest,
+  "wizard:practice": (v) => v instanceof Float32Array && v.length > 0 && v.length <= 16000 * 30,
+  "wizard:exit": shape({ section: optional(isString) }),
   "cleanup:prompt-offer": shape({ decision: isString }),
   "stt:test": serviceConfig,
   "cleanup:test": serviceConfig,

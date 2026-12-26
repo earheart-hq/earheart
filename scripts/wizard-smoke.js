@@ -177,27 +177,32 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     });
     const savedAudio = settings.get().audio;
     await open();
-    const speechSummary = await js(`(async () => {
-      const { current, renderSummary } = await import("./wizard.js");
-      const previous = current.stt.builtin.model;
-      try {
-        current.stt.builtin.model = "fluid-speech-pro-int8";
-        renderSummary();
-        return [...document.querySelectorAll("#summary > div")]
-          .find(row => row.querySelector("dt").textContent === "Speech-to-text")
-          .querySelector("dd").textContent;
-      } finally {
-        current.stt.builtin.model = previous;
-        renderSummary();
-      }
+    await shot("wizard-preview");
+    await js(`window.micChecks=0;
+      const openMicrophone=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=(options)=>{window.micChecks++;return openMicrophone(options);};
+      document.querySelectorAll("input[name=example]")[1].click(); undefined`);
+    check(
+      "the email preview changes without access or downloads",
+      (await js('document.getElementById("demo-text").textContent.includes("Sam") && window.micChecks===0')) &&
+        starts.length === 0
+    );
+    await js('document.querySelector("input[name=example]").click(); undefined');
+    const speechSummary = await js(`(async()=>{
+      const {current}=await import("./wizard.js");
+      const previous=current.stt.builtin.model;
+      current.stt.builtin.model="fluid-speech-pro-int8";
+      document.getElementById("next").click();
+      const label=document.getElementById("speech-download-hint").textContent;
+      current.stt.builtin.model=previous;
+      document.getElementById("back").click();
+      return label;
     })()`);
     check(
-      "wizard summary identifies the selected speech model and resource tier",
-      speechSummary ===
-        `Built-in ${engines.registry.getModel("stt", "fluid-speech-pro-int8").label} (on this computer)`,
+      "wizard identifies the selected speech model and resource tier",
+      speechSummary.includes(engines.registry.getModel("stt", "fluid-speech-pro-int8").label),
       speechSummary
     );
-    await click("next");
     await click("next");
     const duck = JSON.parse(
       await until(
@@ -223,8 +228,9 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         duck.nextEnabled,
       JSON.stringify(duck)
     );
+    check("Input does not open the mic without a request", await js("window.micChecks===0"));
     await js(
-      'document.getElementById("duck-other-audio").checked = true; document.getElementById("duck-level").value = "35"; undefined'
+      'document.getElementById("mic-device").value=""; document.getElementById("more-input").open=true; document.getElementById("duck-other-audio").click(); document.getElementById("duck-level").value = "35"; undefined'
     );
     // The docs shot shows the choice made, with the line main/ducking/ gives
     // on Linux rather than this fixture's "no volume tool".
@@ -232,9 +238,20 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       await js(
         'document.getElementById("duck-status").textContent = "Uses pactl to change the output volume."; undefined'
       );
+      await js('document.getElementById("duck-options").scrollIntoView({block:"end"}); undefined');
       await shot("wizard-microphone");
     }
-    await click("next");
+
+    await js('document.getElementById("more-input").open=false; document.querySelector("main").scrollTop=0; undefined');
+    await click("test-mic");
+    await waitFor(() => js('document.getElementById("mic-level").value>0.06'), "no sound in microphone check", 400);
+    await click("test-mic");
+    check(
+      "explicit microphone test reports sound and releases the meter",
+      await js(
+        'document.getElementById("mic-hint").textContent==="Sound detected" && document.getElementById("mic-level").hidden && window.micChecks===1'
+      )
+    );
     check("wizard does not download before explicit speech consent", starts.length === 0);
     win.setSize(560, 560);
     await until("innerWidth <= 560", "minimum wizard width did not apply");
@@ -270,6 +287,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       fraction: 0.4,
     });
     await click("next");
+    await shot("wizard-output");
     await click("next");
     check("cleanup waits behind speech", starts.length === 1);
     check(
@@ -295,7 +313,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     check(
       "Finish teaches actual hotkey",
       await js(
-        'import("./wizard.js").then(({ current }) => document.getElementById("finish-hint").textContent.includes(displayHotkey(current.hotkey)))'
+        'import("./wizard.js").then(({ current }) => document.getElementById("summary-input").textContent.includes(displayHotkey(current.hotkey)))'
       )
     );
     const cleanupBytes = engines.registry.totalBytes(engines.registry.getModel("cleanup", cleanup));
@@ -306,7 +324,75 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       await js('document.getElementById("summary").textContent.includes("Lowered to 35% while recording")')
     );
     await click("next");
-    await waitFor(() => win.isDestroyed(), "Finish did not close wizard");
+    await until('document.querySelector(".step.active")?.id==="step-practice"', "Practice did not open after saving");
+    await shot("wizard-practice");
+    // Real Chromium media and worklet using the fake audio device configured
+    // by settings-smoke. Only the local model itself is stubbed.
+    const { clipboard } = require("electron");
+    const history = require("../main/history");
+    const usage = require("../main/usage");
+    const beforeTake = () => JSON.stringify([history.list(), usage.summary(), clipboard.readText()]);
+    const practiceBefore = beforeTake();
+    const stt = engines.getSttReadiness,
+      clean = engines.getCleanupReadiness,
+      transcribe = engines.transcribe;
+    let takes = 0;
+    try {
+      engines.getSttReadiness = () => ({ ok: true });
+      engines.getCleanupReadiness = () => ({ ok: false });
+      engines.transcribe = async (wav) => {
+        if (wav.length <= 44 || wav.toString("ascii", 0, 4) !== "RIFF") throw new Error("Missing practice audio");
+        takes++;
+        return "A private practice sentence.";
+      };
+      win.focus();
+      await until("document.hasFocus()", "practice window did not receive focus");
+      check("a shortcut in the focused wizard is consumed", windows.handleWizardShortcut(true));
+      await until('!document.getElementById("pause").hidden', "shortcut did not start practice");
+      await click("pause");
+      check("practice pauses", await js('document.getElementById("pause").textContent==="Resume"'));
+      await click("pause");
+      await click("discard");
+      check(
+        "discarded practice never reaches the model",
+        takes === 0 && (await js('document.getElementById("practice-level").hidden'))
+      );
+      await click("record");
+      await waitFor(
+        () => js('document.getElementById("practice-level").value>0.06'),
+        "no signal from the practice device",
+        400
+      );
+      windows.handleWizardShortcut(true);
+      await waitFor(
+        () => js('document.getElementById("practice-result").textContent==="A private practice sentence."'),
+        "practice did not return its local transcript",
+        300
+      );
+      check(
+        "practice returns the raw transcript while cleanup downloads",
+        takes === 1 && (await js('document.getElementById("practice-status").textContent.includes("Raw transcript")'))
+      );
+      check("practice leaves the clipboard, History and usage untouched", practiceBefore === beforeTake());
+      await shot("wizard-result");
+      await click("discard");
+      check("discard clears the result", await js('document.getElementById("practice-result").textContent===""'));
+    } finally {
+      engines.getSttReadiness = stt;
+      engines.getCleanupReadiness = clean;
+      engines.transcribe = transcribe;
+    }
+
+    await click("show-guide");
+    await shot("wizard-guide");
+    check(
+      "the guide links to every Settings group",
+      await js(
+        `Array.from(document.querySelectorAll("#guide [data-section]"),el=>el.dataset.section).join(",")==="general,sound,stt,snippets,history,advanced"`
+      )
+    );
+    await js('document.querySelector("[data-section=general]").click(); undefined');
+    await waitFor(() => win.isDestroyed(), "Guide did not hand over to Settings");
     check(
       "Finish saves the lower-other-audio choice and level",
       settings.get().audio.duckOtherAudio === true && settings.get().audio.duckLevelPercent === 35,
@@ -319,7 +405,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await waitFor(
       () =>
         form(
-          'import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden)'
+          'import("./settings/state.js").then(({ formReady }) => formReady && !document.getElementById("wizard-banner").hidden && document.querySelector(".tab.active")?.dataset.tab==="dictation")'
         ),
       "saved banner did not initialize"
     );
@@ -408,8 +494,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         'document.getElementById("duck-other-audio").checked && document.getElementById("duck-level").value === "35"'
       )
     );
-    await click("next");
-    await click("next");
+
     await click("next");
     await click("next");
     await waitFor(() => active.get(key), "second speech did not start");
@@ -476,8 +561,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
 
     installed.add(key);
     await open();
-    await click("next");
-    await click("next");
+
     await click("next");
     await click("next");
     const alternative = engines.registry.listModels("cleanup").find((m) => m.id !== cleanup).id;
@@ -486,13 +570,14 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         `document.getElementById("cleanup-builtin-model").value = ${JSON.stringify(id)}; document.getElementById("cleanup-builtin-model").dispatchEvent(new Event("change")); undefined`
       );
     await chooseCleanup(alternative);
-    await click("next");
+
     check(
       "cleanup consent cost follows the selected catalog model",
       await js(
         'import("./wizard.js").then(({ infoFor }) => document.getElementById("next").textContent.includes(ModelProgress.bytes(infoFor("cleanup", document.getElementById("cleanup-builtin-model").value).bytes)))'
       )
     );
+    await click("next");
     await click("next");
     await waitFor(() => active.get(`cleanup:${alternative}`), "alternative cleanup did not start");
     await click("back");
@@ -518,7 +603,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     // background (no separate Retry click) and commits once, however often
     // it is clicked.
     await open();
-    for (let i = 0; i < 6; i++) await click("next");
+    for (let i = 0; i < 4; i++) await click("next");
     await waitFor(() => active.get(cleanupKey), "cleanup did not start on the final step");
     active.get(cleanupKey).fail();
     await until(
@@ -526,8 +611,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       "cleanup failure lost"
     );
     check(
-      "a failed optional cleanup says Finish setup retries it",
-      await js('document.getElementById("finish-hint").textContent.includes("Finish setup retries it")')
+      "a failed optional cleanup explains the automatic retry",
+      await js('document.getElementById("finish-hint").textContent.includes("Saving retries cleanup")')
     );
     const startsBeforeFinish = starts.length;
     let commits = 0;
@@ -537,7 +622,9 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       return save(next);
     };
     try {
-      await js('document.getElementById("next").click(); document.getElementById("next").click(); undefined');
+      await js(
+        'document.getElementById("save-finish").click(); document.getElementById("save-finish").click(); undefined'
+      );
       await waitFor(() => win.isDestroyed(), "Finish after a failed cleanup did not close wizard");
     } finally {
       settings.save = save;
@@ -548,8 +635,8 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     );
     // The retry fails while Settings is still loading, before it can hear
     // models:done: the saved-setup banner and the row still report it.
+    const retryForm = windows.openSettings({ fromWizard: true });
     active.get(cleanupKey).fail();
-    const retryForm = windows.openSettings();
     externalSettings = retryForm;
     const retryJs = (code) => retryForm.webContents.executeJavaScript(code, true);
     await waitFor(
@@ -589,6 +676,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await waitFor(() => active.get(key), "external speech did not start");
     await open();
     await click("skip");
+    await click("keep");
     await waitFor(() => win.isDestroyed(), "Skip did not close wizard");
     check("Skip preserves independently started transfer", active.has(key));
     await waitFor(
@@ -649,11 +737,12 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         settings.get().engines.idleUnloadMinutes === 9
     );
     await click("next");
-    await click("next");
+
     await js(
       'document.getElementById("duck-other-audio").checked = true; document.getElementById("duck-level").value = "45"; undefined'
     );
-    for (let i = 0; i < 5; i++) await click("next");
+    for (let i = 0; i < 3; i++) await click("next");
+    await click("save-finish");
     await waitFor(() => win.isDestroyed(), "concurrent-save Finish did not close wizard");
     const disk = JSON.parse(
       require("node:fs").readFileSync(
@@ -672,6 +761,169 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       "Finish still commits the wizard's audio choices",
       disk.audio.duckOtherAudio === true && disk.audio.duckLevelPercent === 45
     );
+    // The local models are installed now. Exercise edited drafts and return
+    // visits separately from download timing, restoring the profile at the end.
+    discardAndCloseSettings();
+    await waitFor(() => editor.isDestroyed(), "Settings did not close before checking the guide");
+    const savedProfile = settings.get();
+    const beforeReruns = starts.length;
+    try {
+      await open();
+      await js('document.querySelectorAll("input[name=example]")[2].click(); undefined');
+      await click("next");
+      await js('document.getElementById("mic-auto").click(); undefined');
+      check(
+        "automatic input filters only appear for automatic selection",
+        await js('document.getElementById("auto-options").hidden!==document.getElementById("mic-auto").checked')
+      );
+      await click("next");
+      await js('document.querySelector("input[name=style][value=off]").click(); undefined');
+      check(
+        "Off keeps the note verbatim and drops the cleanup cost",
+        await js(`document.getElementById("raw-example").textContent.includes("tickets") &&
+        document.getElementById("raw-example").textContent===document.getElementById("style-example").textContent &&
+        document.getElementById("cleanup-customize").hidden && !document.getElementById("next").textContent.includes("GB")`)
+      );
+      await js(`document.querySelector("input[name=style][value=polished]").click();
+        document.getElementById("spelling").value="A".repeat(150); undefined`);
+      await click("next");
+      check(
+        "invalid spelling is focused before leaving Words",
+        await js('document.activeElement.id==="spelling" && document.getElementById("spelling-error").textContent!==""')
+      );
+      await js(`document.getElementById("spelling").value="EarheartSmoke";
+        document.querySelector("#packs input").checked=false;
+        document.querySelector("#packs input").click(); undefined`);
+      await click("next");
+      await js(`document.querySelector('input[value="clipboard"]').click();
+        const line=document.getElementById("single-line");
+        line.checked=false; line.click(); undefined`);
+      check(
+        "the one-line clipboard preview follows both choices",
+        await js(
+          `document.getElementById("output-label").textContent.includes("clipboard") && !document.getElementById("output-example").textContent.includes("\\n")`
+        )
+      );
+      await click("next");
+      await js(
+        'document.getElementById("track-usage").checked=false;document.getElementById("keep-history").checked=true;document.querySelector("[data-step=step-words]").click(); undefined'
+      );
+      check(
+        "review edits preserve the words draft",
+        await js(
+          'document.getElementById("spelling").value==="EarheartSmoke" && document.querySelector("input[name=style]:checked").value==="polished"'
+        )
+      );
+      await click("next");
+      check(
+        "editing a group returns directly to Review with other choices intact",
+        await js(
+          'document.querySelector(".step.active").id==="step-finish" && !document.getElementById("track-usage").checked'
+        )
+      );
+      await click("save-finish");
+      await waitFor(() => win.isDestroyed(), "Save & finish did not close the wizard");
+      const persisted = settings.get();
+      check(
+        "the personalized local setup is saved",
+        persisted.cleanup.style === "polished" &&
+          persisted.cleanup.dictionary.includes("EarheartSmoke") &&
+          persisted.cleanup.vocabPacks.includes("coding-agents") &&
+          persisted.output.mode === "clipboard" &&
+          persisted.output.singleLine &&
+          !persisted.usage.enabled &&
+          persisted.history.enabled
+      );
+      for (const [section, tab] of Object.entries({
+        sound: "sound",
+        stt: "models",
+        snippets: "words",
+        history: "activity",
+        advanced: "system",
+      })) {
+        await open();
+        for (let i = 0; i < 5; i++) await click("next");
+        await until('document.querySelector(".step.active")?.id==="step-practice"', "could not reach practice");
+        await click("show-guide");
+        await js(`document.querySelector("[data-section=${section}]").click(); undefined`);
+        await waitFor(() => win.isDestroyed(), "the guide link did not close setup");
+        const destination = windows.openSettings();
+        externalSettings = destination;
+        const arrived = await poll(() =>
+          destination.webContents.executeJavaScript(`document.querySelector(".tab.active")?.dataset.tab==="${tab}"`)
+        );
+        check(`guide opens Settings on ${tab}`, !!arrived);
+        discardAndCloseSettings();
+        await waitFor(() => destination.isDestroyed(), "guide destination stayed open");
+      }
+      settings.save({
+        ...savedProfile,
+        stt: { ...savedProfile.stt, engine: "remote" },
+        cleanup: { ...savedProfile.cleanup, engine: "remote", style: "custom" },
+      });
+      await open();
+      check(
+        "a remote rerun explains data sharing up front",
+        await js('document.getElementById("privacy-info").textContent.includes("service")')
+      );
+      for (let i = 0; i < 4; i++) await click("next");
+      check(
+        "a remote rerun preserves custom settings and skips practice",
+        await js(`document.querySelector("input[name=style]:checked").value==="custom" &&
+        document.getElementById("next").textContent.includes("Settings") && document.getElementById("save-finish").hidden`)
+      );
+      await click("next");
+      await waitFor(() => win.isDestroyed(), "remote setup did not finish");
+      externalSettings = windows.openSettings();
+      await waitFor(
+        () =>
+          externalSettings.webContents.executeJavaScript(
+            'document.querySelector(".tab.active")?.dataset.tab==="models"'
+          ),
+        "remote rerun did not reach provider settings"
+      );
+      check(
+        "no download or provider switch on rerun",
+        starts.length === beforeReruns &&
+          settings.get().stt.engine === "remote" &&
+          settings.get().cleanup.engine === "remote" &&
+          settings.get().cleanup.style === "custom"
+      );
+      discardAndCloseSettings();
+      await waitFor(() => externalSettings.isDestroyed(), "remote Settings stayed open");
+
+      // Save early, before starting either model. A visit to the dialog
+      // itself must leave choices untouched and be reversible.
+      settings.save(savedProfile);
+      installed.clear();
+      await open();
+      await click("next");
+      await click("double-tap");
+      await click("skip");
+      check(
+        "deferring is a choice, not an immediate save",
+        (await js('document.getElementById("defer").open')) &&
+          settings.get().activationMode === savedProfile.activationMode
+      );
+      await click("continue");
+      await click("skip");
+      await click("save-later");
+      await waitFor(() => win.isDestroyed(), "early save did not close the wizard");
+      externalSettings = windows.openSettings();
+      await waitFor(
+        () =>
+          externalSettings.webContents.executeJavaScript('document.activeElement?.closest("#stt-model-manage")!==null'),
+        "early save did not focus the missing speech model"
+      );
+      check(
+        "saving early keeps the new input preference and defers both downloads",
+        settings.get().activationMode !== savedProfile.activationMode && starts.length === beforeReruns
+      );
+      discardAndCloseSettings();
+      await waitFor(() => externalSettings.isDestroyed(), "early save Settings stayed open");
+    } finally {
+      settings.save(savedProfile);
+    }
   } finally {
     discardAndCloseSettings();
     if (externalSettings) await waitFor(() => externalSettings.isDestroyed(), "Settings did not close");

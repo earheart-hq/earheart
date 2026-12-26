@@ -105,6 +105,8 @@ declare const PACK_TERMS_MAX: typeof import("../vocab-packs.js").PACK_TERMS_MAX;
 declare const PROMPT_TERMS_MAX: typeof import("../vocab-packs.js").PROMPT_TERMS_MAX;
 declare const mergePromptTerms: typeof import("../vocab-packs.js").mergePromptTerms;
 
+declare const rememberVocabulary: typeof import("../vocabulary.js").rememberVocabulary;
+declare const addVocabulary: typeof import("../vocabulary.js").addVocabulary;
 declare const vocabularyTerms: typeof import("../vocabulary.js").vocabularyTerms;
 declare const mergeVocabulary: typeof import("../vocabulary.js").mergeVocabulary;
 declare const mergeVocabularyText: typeof import("../vocabulary.js").mergeVocabularyText;

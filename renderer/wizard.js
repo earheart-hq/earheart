@@ -1,25 +1,9 @@
-// First-run setup wizard renderer. Walks through hotkey, microphone (and
-// whether to lower other audio while recording), speech-to-text, cleanup and
-// output; speech downloads while choices continue, with optional cleanup
-// following speech before saving and handing over to the settings window.
-//
-// An ES module (epic #427 M6): its state is its own, and what it shares with
-// Settings comes from renderer/forms/*.js. The shared helpers (i18n,
-// hotkey-capture.js, settings-sync.js, …) are classic scripts wizard.html
-// loads first, used here as the globals they define. The exports are read by
-// scripts/wizard-smoke.js through import("./wizard.js"), the same instance.
-
+// Six-step first-run setup. Draft settings are kept through review. Practice
+// begins only after a successful save, in an isolated local session.
+import { wireAudio, stopCheck } from "./forms/wizard-audio.js";
+import { example, sampleText, renderDemo, stopReplay, instructions, wireDemo } from "./forms/wizard-examples.js";
 import { $, loadedReply } from "./forms/dom.js";
-import {
-  checkOutputMode,
-  numInRange,
-  outputModeChanged,
-  showStyleLabel,
-  sliderStyleId,
-  styleIndex,
-  syncCleanupFields,
-  takeMainOwned,
-} from "./forms/controls.js";
+import { checkOutputMode, numInRange, outputModeChanged, takeMainOwned } from "./forms/controls.js";
 import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
 // The settings object being edited. Typed without null: the wizard loads it
@@ -66,67 +50,161 @@ let finishing = false; // Finish setup's save is in flight
 /* ---------- step navigation ---------- */
 
 const steps = [...document.querySelectorAll(".step")];
-let stepIndex = 0;
+let step = "step-preview";
+let editing = false;
 
-const dots = $("dots");
-steps.forEach(() => {
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  dots.appendChild(dot);
-});
-
-/** @param {number} index */
-function showStep(index) {
-  stepIndex = Math.max(0, Math.min(steps.length - 1, index));
-  steps.forEach((step, i) => {
-    step.classList.toggle("active", i === stepIndex);
-  });
-  [...dots.children].forEach((dot, i) => {
-    dot.classList.toggle("active", i === stepIndex);
-  });
-  renderStepText();
-  $("back").hidden = stepIndex === 0;
-  $("next").disabled = false;
-  if (steps[stepIndex].id === "step-mic" && !micLoaded) {
-    micLoaded = true;
-    loadMicrophones();
-  }
-  // Fresh each visit: what lowering other audio can do on this system.
-  if (steps[stepIndex].id === "step-mic") DuckingStatus.show($("duck-status"));
-  if (steps[stepIndex].id === "step-output") renderSummary();
-  if (steps[stepIndex].id === "step-finish") enterDownloadStep();
-  updateDownloadCopy();
+function focusHeading() {
+  const panel = $("guide").hidden ? document.getElementById(step) : $("guide");
+  panel?.querySelector("h2")?.focus({ preventScroll: true });
+  const main = document.querySelector("main");
+  if (main) main.scrollTop = 0;
 }
 
-// The step position and Next's label; updateDownloadCopy may refine Next.
 function renderStepText() {
-  // The step-dot row is visual; this is what it says, for keyboard/AT users.
-  $("step-position").textContent = i18n.t("rt.stepPosition", { current: stepIndex + 1, total: steps.length });
+  const index = steps.findIndex((s) => s.id === step);
+  $("step-position").textContent = i18n.t("rt.stepPosition", { current: index + 1, total: steps.length });
   $("next").textContent =
-    stepIndex === 0
-      ? i18n.t("wizard.getStarted")
-      : stepIndex === steps.length - 1
-        ? i18n.t("wizard.finishSetup")
-        : i18n.t("wizard.next");
+    step === "step-preview"
+      ? i18n.t("wizard.checkInput")
+      : step === "step-output"
+        ? i18n.t("wizard.nextReview")
+        : step === "step-practice"
+          ? i18n.t("wizard.finishSetup")
+          : i18n.t("wizard.next");
 }
 
-$("back").addEventListener("click", () => showStep(stepIndex - 1));
-$("next").addEventListener("click", () => {
-  if (stepIndex === steps.length - 1) finishSetup();
-  else {
-    if (stepIndex === 3) {
-      const t = transfer("stt", collect().stt.builtin.model);
-      startDownload(t, ["failed", "skipped"].includes(t.phase));
-    }
-    if (stepIndex === 5) {
-      cleanupConsent = collect().cleanup.enabled ? collect().cleanup.builtin.model : null;
-      later = false;
-    }
-    showStep(stepIndex + 1);
+/** @param {string} id */
+function showStep(id) {
+  stopCheck();
+  stopReplay();
+  step = id;
+  const index = steps.findIndex((s) => s.id === id);
+  steps.forEach((s) => {
+    s.classList.toggle("active", s.id === step);
+  });
+  [...$("track").children].forEach((label, i) => {
+    label.classList.toggle("current", i === index);
+    label.classList.toggle("past", i < index);
+    if (i === index) label.setAttribute("aria-current", "step");
+    else label.removeAttribute("aria-current");
+  });
+  const practice = step === "step-practice";
+  $("finish-status").textContent = "";
+  $("next").disabled = false;
+  $("save-finish").hidden = true;
+  $("guide").hidden = true;
+  $("show-guide").hidden = !practice;
+  $("skip").hidden = practice;
+  $("back").hidden = index === 0 || practice;
+  renderStepText();
+  switch (step) {
+    case "step-preview":
+      instructions($("demo-instructions"), collect(), false);
+      renderDemo(styleName("clean"));
+      break;
+    case "step-mic":
+      if (!micLoaded) {
+        micLoaded = true;
+        loadMicrophones();
+      }
+      DuckingStatus.show($("duck-status"));
+      break;
+    case "step-words":
+      renderWords();
+      break;
+    case "step-output":
+      renderOutput();
+      if (platform === "darwin") checkPaste();
+      break;
+    case "step-finish":
+      editing = false;
+      renderSummary();
+      enterDownloadStep();
+      break;
+    case "step-practice":
+      instructions($("practice-hint"), current, true);
+      $("practice-status").textContent = i18n.t("wizard.trySaying", { example: example().clean });
+      $("next-use").textContent =
+        current.output.mode === "clipboard"
+          ? i18n.t("wizard.nextCopy")
+          : displayedOutputMode(current.output) === "paste-copy"
+            ? i18n.t("wizard.keepCopy")
+            : i18n.t("wizard.nextPaste");
+      $("recovery").hidden = !current.history.enabled;
+      break;
   }
-});
+  updateDownloadCopy();
+  focusHeading();
+}
 
-$("skip").addEventListener("click", skipSetup);
+function inPractice() {
+  return step === "step-practice" && $("guide").hidden === true;
+}
+wireDemo();
+wireAudio(() => (inPractice() ? current : collect()), inPractice, refreshMicrophones);
+$("show-guide").addEventListener("click", () => {
+  stopCheck();
+  $("step-practice").classList.remove("active");
+  $("guide").hidden = false;
+  $("show-guide").hidden = true;
+  $("back").hidden = false;
+  focusHeading();
+});
+/** @param {string} [section] */
+function exitSetup(section) {
+  stopCheck();
+  earheart.send("wizard:exit", { section });
+}
+for (const button of document.querySelectorAll("button[data-section]")) {
+  button.addEventListener("click", () => exitSetup(button.getAttribute("data-section") || undefined));
+}
+for (const button of document.querySelectorAll("button[data-step]")) {
+  button.addEventListener("click", () => {
+    if (finishing || leaving) return;
+    editing = true;
+    showStep(/** @type {string} */ (button.getAttribute("data-step")));
+  });
+}
+
+$("back").addEventListener("click", () => {
+  if (finishing) return;
+  if (step === "step-practice") return showStep(step);
+  editing = false;
+  showStep(steps[steps.findIndex((s) => s.id === step) - 1].id);
+});
+$("next").addEventListener("click", () => {
+  if (finishing || leaving) return;
+  if (step === "step-practice") return exitSetup();
+  if (step === "step-finish") return finishSetup(!speechReady() || !localOnly(collect()) ? "later" : "practice");
+  if (step === "step-mic" && current.stt.engine === "builtin") {
+    const t = transfer("stt", current.stt.builtin.model);
+    startDownload(t, ["failed", "skipped"].includes(t.phase));
+  }
+  if (step === "step-words") {
+    if (!validSpelling()) return;
+    const cfg = collect();
+    cleanupConsent = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? cfg.cleanup.builtin.model : null;
+    later = false;
+    maybeStartCleanup();
+  }
+  showStep(editing ? "step-finish" : steps[steps.findIndex((s) => s.id === step) + 1].id);
+});
+$("save-finish").addEventListener("click", () => finishSetup("finish"));
+$("skip").addEventListener("click", () => {
+  if (finishing || leaving) return;
+  if (!current || !modelStatus) return skipSetup();
+  stopCheck();
+  $("defer").showModal();
+});
+$("continue").addEventListener("click", () => $("defer").close());
+$("keep").addEventListener("click", () => {
+  $("defer").close();
+  skipSetup();
+});
+$("save-later").addEventListener("click", () => {
+  $("defer").close();
+  finishSetup("later", true);
+});
 
 // Skip saves the settings as they are; main then opens Settings and closes
 // this window. A failed save ({ ok: false, error }, worded by main) leaves the
@@ -139,7 +217,7 @@ async function skipSetup() {
   leaving = true;
   cleanupConsent = null;
   const cancelled = [...transfers.values()].filter((t) => t.owned && t.phase === "downloading");
-  await Promise.all([...transfers.values()].map(cancelOwned));
+  await Promise.allSettled([...transfers.values()].map(cancelOwned));
   try {
     const result = await earheart.invoke("wizard:skip");
     if (!result) throw i18n.refusal(i18n.t("rt.noReply"));
@@ -163,46 +241,140 @@ async function skipSetup() {
 const hotkeyInput = $("hotkey");
 wireHotkeyCapture(hotkeyInput, {
   apply: (accelerator) => {
+    $("hotkey-status").textContent = "";
     current.hotkey = accelerator;
     hotkeyInput.value = displayHotkey(accelerator);
+    inputOptions();
   },
   restore: () => current?.hotkey || "",
 });
 $("hotkey-clear").addEventListener("click", () => {
+  $("hotkey-status").textContent = "";
   current.hotkey = defaults.hotkey;
   hotkeyInput.value = displayHotkey(defaults.hotkey);
+  inputOptions();
 });
 
-/* ---------- microphone list ---------- */
+/* ---------- input ---------- */
 
-let micMissing = false; // the device list couldn't be read (mic-hint says so)
-
-// The picker is shared with Settings (forms/microphones.js).
 async function loadMicrophones() {
   const select = $("mic-device");
-  // Preserve the saved device before permission or enumeration can finish, so
-  // saving the wizard cannot silently replace it with the system default.
   showSavedMicrophone(select, current.audio.deviceId, { document, t: i18n.t });
-  const listed = await listMicrophones(select, { document, mediaDevices: navigator.mediaDevices, t: i18n.t });
-  if (!listed) {
-    micMissing = true;
-    $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
+  const listed = await listMicrophones(select, {
+    document,
+    mediaDevices: navigator.mediaDevices,
+    t: i18n.t,
+    requestAccess: false,
+  });
+  if (!listed) $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
+}
+function refreshMicrophones() {
+  // Permission has now been granted. Preserve any selection made since boot.
+  void listMicrophones($("mic-device"), {
+    document,
+    mediaDevices: navigator.mediaDevices,
+    t: i18n.t,
+    requestAccess: false,
+  });
+}
+function inputOptions() {
+  $("auto-options").hidden = !$("mic-auto").checked;
+  $("duck-options").hidden = !$("duck-other-audio").checked;
+  $("shortcut-hint").textContent = $("double-tap").checked
+    ? i18n.t("wizard.useDouble", { hotkey: displayHotkey(current.hotkey) })
+    : i18n.t("wizard.shortcutHint");
+}
+for (const field of [$("mic-auto"), $("duck-other-audio"), $("double-tap")])
+  field.addEventListener("change", inputOptions);
+
+/* ---------- words ---------- */
+
+function styleId() {
+  return current.cleanup.enabled ? current.cleanup.style : "off";
+}
+/** @param {string} id */
+function styleName(id) {
+  return id === "off"
+    ? i18n.t("wizard.summaryOff")
+    : cleanupStyles.find((s) => s.id === id)?.label || i18n.t("wizard.custom");
+}
+function populateWords() {
+  const styles = ["off", ...cleanupStyles.map((s) => s.id)];
+  if (current.cleanup.style === "custom") styles.push("custom");
+  $("styles").replaceChildren(
+    ...styles.map((id) => {
+      const label = document.createElement("label");
+      const option = document.createElement("input");
+      option.type = "radio";
+      option.name = "style";
+      option.value = id;
+      option.checked = styleId() === id;
+      option.addEventListener("change", () => {
+        current.cleanup.enabled = id !== "off";
+        if (id !== "off") current.cleanup.style = id;
+        renderWords();
+        reconcileCleanup();
+      });
+      label.append(option, styleName(id));
+      return label;
+    })
+  );
+  $("packs").replaceChildren(
+    ...VOCAB_PACKS.map((pack) => {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = pack.id;
+      box.checked = current.cleanup.vocabPacks.includes(pack.id);
+      box.addEventListener("change", () => {
+        const wanted = new Set(current.cleanup.vocabPacks);
+        if (box.checked) wanted.add(pack.id);
+        else wanted.delete(pack.id);
+        current.cleanup.vocabPacks = [...wanted];
+      });
+      label.append(box, pack.label);
+      return label;
+    })
+  );
+  populateCleanupModels();
+}
+$("cleanup-builtin-model").addEventListener("change", () => {
+  current.cleanup.builtin.model = $("cleanup-builtin-model").value;
+  syncCleanupNote();
+  reconcileCleanup();
+});
+function renderWords() {
+  const id = styleId();
+  const style = cleanupStyles.find((s) => s.id === id);
+  $("raw-example").textContent = example().off;
+  $("style-label").textContent = i18n.t("wizard.exampleLabel", {
+    example: styleName(id),
+    style: i18n.t("wizard.result"),
+  });
+  $("style-example").textContent = id === "custom" ? "" : sampleText(id);
+  $("style-hint").textContent = style?.hint || (id === "off" ? i18n.t("wizard.offHint") : i18n.t("wizard.customHint"));
+  $("cleanup-customize").hidden = !current.cleanup.enabled;
+  $("cleanup-fields").hidden = current.cleanup.engine !== "builtin";
+}
+
+function validSpelling() {
+  if (!current.cleanup.enabled || !$("spelling").value.trim()) return true;
+  try {
+    rememberVocabulary(current.cleanup.dictionary, $("spelling").value);
+    $("spelling-error").textContent = "";
+    return true;
+  } catch (err) {
+    if (step !== "step-words") showStep("step-words");
+    $("cleanup-customize").open = true;
+    $("spelling-error").className = "status err";
+    $("spelling-error").textContent = /** @type {Error} */ (err).message;
+    $("spelling").focus();
+    return false;
   }
 }
-
-/* ---------- cleanup ---------- */
-//
-// The wizard always sets up the built-in (on-device) engines. Switching speech-
-// to-text or cleanup to a remote/OpenAI-compatible service is left to Settings,
-// so first-run setup stays on the happy path. The wizard preserves whatever
-// remote config already exists in settings (collect() spreads it through).
-
-function syncCleanupEnabled() {
-  syncCleanupFields($("cleanup-enabled"), $("cleanup-fields"));
-  reconcileCleanup();
-}
-
-$("cleanup-enabled").addEventListener("change", syncCleanupEnabled);
+$("spelling").addEventListener("input", () => {
+  $("spelling-error").textContent = "";
+});
 
 function populateCleanupModels() {
   const select = $("cleanup-builtin-model");
@@ -226,60 +398,36 @@ function syncCleanupNote() {
       : /** @type {string} */ (m.note) // undefined shows as ""
     : "";
 }
-// Bound after the select exists.
-
-// The wizard exposes only the named style stops (verbatim → clean → polished);
-// raw "custom" sampling stays in Settings. A migrated/custom config just starts
-// the slider at the default and leaves cleanup.custom untouched via collect().
-function populateCleanupStyle() {
-  $("cleanup-style").value = String(styleIndex(cleanupStyles, current.cleanup.style));
-  renderStyleLabel();
-}
-
-function renderStyleLabel() {
-  showStyleLabel(cleanupStyles, $("cleanup-style"), {
-    label: $("cleanup-style-label"),
-    hint: $("cleanup-style-hint"),
-  });
-}
-
-$("cleanup-style").addEventListener("input", renderStyleLabel);
-
-/* ---------- collect wizard choices into a settings object ---------- */
-
 /** @returns {IpcSettings} */
 export function collect() {
+  const spelling = $("spelling").value.trim();
   return {
     ...current,
+    activationMode: $("double-tap").checked ? "double-tap" : "toggle",
+    startOnBoot: $("start-on-boot").checked,
+    history: { ...current.history, enabled: $("keep-history").checked },
+    usage: { ...current.usage, enabled: $("track-usage").checked },
     output: {
       ...current.output,
       mode: /** @type {HTMLInputElement} */ (document.querySelector('input[name="output-mode"]:checked')).value,
-      // As in Settings: the explicit paste-copy mode replaces the legacy
-      // restoreClipboard: false, so plain paste always restores.
       restoreClipboard: true,
+      singleLine: $("single-line").checked,
     },
-    stt: {
-      ...current.stt,
-      engine: "builtin",
-      builtin: { ...current.stt.builtin },
-    },
+    stt: { ...current.stt, livePreview: { ...current.stt.livePreview, enabled: $("live-text").checked } },
     cleanup: {
       ...current.cleanup,
-      enabled: $("cleanup-enabled").checked,
-      engine: "builtin",
-      builtin: {
-        ...current.cleanup.builtin,
-        model: $("cleanup-builtin-model").value,
-      },
-      style: sliderStyleId(cleanupStyles, $("cleanup-style")),
+      dictionary:
+        spelling && current.cleanup.enabled
+          ? addVocabulary(current.cleanup.dictionary, [spelling]).terms
+          : current.cleanup.dictionary,
     },
     audio: {
       ...current.audio,
+      recordSounds: $("record-sounds").checked,
       deviceId: $("mic-device").value,
-      // Kept in step with Settings → Microphone (#339).
-      micMode: $("mic-auto").checked === true ? "auto" : "manual",
-      micIncludeBluetooth: $("mic-bluetooth").checked !== false,
-      micIncludeVirtual: $("mic-virtual").checked !== false,
+      micMode: $("mic-auto").checked ? "auto" : "manual",
+      micIncludeBluetooth: $("mic-bluetooth").checked,
+      micIncludeVirtual: $("mic-virtual").checked,
       duckOtherAudio: $("duck-other-audio").checked,
       duckLevelPercent: duckLevel(),
     },
@@ -293,68 +441,83 @@ function duckLevel() {
   return Math.round(numInRange($("duck-level"), current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent));
 }
 
-/* ---------- summary ---------- */
+/* ---------- output and review ---------- */
 
-export function renderSummary() {
-  const next = collect();
-  const mic = $("mic-device");
-  const speech = /** @type {ModelStatusReply} */ (modelStatus).stt.find((m) => m.id === next.stt.builtin.model);
-  const outputLabel =
-    /** @type {Record<string, string>} */ ({
-      clipboard: i18n.t("wizard.summaryClipboardOnly"),
-      "paste-copy": i18n.t("tray.output.pasteCopy"),
-    })[next.output.mode] || i18n.t("tray.output.paste");
-  // [label, value, accelerator?]
-  /** @type {[string, string, boolean?][]} */
-  const rows = [
-    [i18n.t("wizard.summaryHotkey"), next.hotkey, true],
-    [i18n.t("wizard.microphone"), mic.selectedOptions[0]?.textContent || i18n.t("wizard.systemDefault")],
-    [
-      i18n.t("wizard.summaryOtherAudio"),
-      next.audio.duckOtherAudio
-        ? i18n.t("wizard.summaryLowered", { percent: String(next.audio.duckLevelPercent) })
-        : i18n.t("wizard.summaryLeftAsIs"),
-    ],
-    [
-      i18n.t("settings.speechtotext"),
-      i18n.t("wizard.summaryBuiltin", { model: speech?.label || next.stt.builtin.model }),
-    ],
-  ];
-  if (!next.cleanup.enabled) {
-    rows.push([i18n.t("settings.cleanup"), i18n.t("wizard.summaryOff")]);
-  } else {
-    const m = /** @type {ModelStatusReply} */ (modelStatus).cleanup.find((x) => x.id === next.cleanup.builtin.model);
-    const style = cleanupStyles.find((s) => s.id === next.cleanup.style);
-    const model = m ? m.label : "";
-    rows.push([
-      i18n.t("settings.cleanup"),
-      style
-        ? i18n.t("wizard.summaryBuiltinStyle", { model, style: style.label })
-        : i18n.t("wizard.summaryBuiltin", { model }),
-    ]);
-  }
-  rows.push([i18n.t("wizard.summaryOutput"), outputLabel]);
-
-  const summary = $("summary");
-  summary.replaceChildren();
-  for (const [label, value, accel] of rows) {
-    const row = document.createElement("div");
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value;
-    // Accelerators are machine notation — mono here just like in Settings.
-    if (accel) dd.classList.add("accel");
-    row.append(dt, dd);
-    summary.appendChild(row);
-  }
+/** @param {string} mode */
+function destination(mode) {
+  if (mode === "clipboard") return i18n.t("wizard.clipboard");
+  return mode === "paste-copy" ? i18n.t("wizard.copy") : i18n.t("wizard.paste");
 }
 
-document.querySelectorAll('input[name="output-mode"]').forEach((radio) => {
-  radio.addEventListener("change", renderSummary);
+/** @type {IpcPastePermissions | null} */
+let permissions = null;
+async function checkPaste() {
+  permissions = await earheart.invoke("permissions:accessibility-check").catch(() => null);
+  if (step === "step-output") renderOutput();
+}
+function renderOutput() {
+  const output = collect().output;
+  const copy = output.mode === "clipboard";
+  const sample = sampleText(styleId());
+  // Split near the middle to illustrate a dictated line break.
+  const space = sample.indexOf(" ", Math.floor(sample.length / 3));
+  $("output-example").textContent =
+    output.singleLine || space === -1 ? sample : `${sample.slice(0, space)}\n${sample.slice(space + 1)}`;
+  $("output-label").textContent =
+    styleId() === "custom"
+      ? i18n.t("wizard.demoOff")
+      : i18n.t("wizard.exampleLabel", {
+          example: example().name,
+          style: destination(output.mode),
+        });
+  $("output-info").textContent = copy ? i18n.t("wizard.nextCopy") : i18n.t("wizard.enter");
+  const blocked = !copy && permissions?.granted === false;
+  $("paste-warning").textContent = blocked
+    ? i18n.t("wizard.pasteBlocked", { pane: permissions?.pane === "automation" ? "Automation" : "Accessibility" })
+    : !copy && platform === "linux"
+      ? i18n.t("wizard.linux")
+      : "";
+  $("copy-instead").hidden = !blocked;
+}
+$("copy-instead").addEventListener("click", () => {
+  checkOutputMode(document, "clipboard");
+  renderOutput();
 });
+$("single-line").addEventListener("change", renderOutput);
+for (const radio of document.querySelectorAll('input[name="output-mode"]'))
+  radio.addEventListener("change", renderOutput);
 
-/* ---------- download records outlive their visible rows ---------- */
+$("keep-history").addEventListener("change", renderSummary);
+export function renderSummary() {
+  const next = collect();
+  const mic =
+    next.audio.micMode === "auto"
+      ? i18n.t("wizard.micAuto")
+      : $("mic-device").selectedOptions[0]?.textContent || i18n.t("wizard.systemDefault");
+  $("summary-input").textContent = [
+    displayHotkey(next.hotkey),
+    mic,
+    next.audio.duckOtherAudio && i18n.t("wizard.summaryLowered", { percent: String(next.audio.duckLevelPercent) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const model =
+    next.cleanup.engine === "builtin"
+      ? infoFor("cleanup", next.cleanup.builtin.model)?.label.split(" · ").slice(0, 2).join(" · ")
+      : i18n.t("wizard.service");
+  $("summary-words").textContent = [styleName(styleId()), next.cleanup.enabled && model].filter(Boolean).join(" · ");
+  $("summary-output").textContent = [destination(next.output.mode), next.output.singleLine && i18n.t("wizard.single")]
+    .filter(Boolean)
+    .join(" · ");
+  $("history-hint").textContent = i18n.t("wizard.historyHint", { limit: String(next.history.limit) });
+  $("retention").textContent = !next.recordings.keep
+    ? i18n.t("wizard.audioOff")
+    : next.history.enabled
+      ? i18n.t("wizard.audioOn")
+      : i18n.t("wizard.audioInactive");
+}
+
+/* ---------- downloads ---------- */
 /** @type {Map<string, Transfer>} */
 const transfers = new Map();
 /** @type {Map<string, { status: HTMLSpanElement, fill: HTMLDivElement, retry: HTMLButtonElement }>} */
@@ -413,62 +576,138 @@ function cleanupNeedsRestart(cfg = collect()) {
   const t = transfer("cleanup", cfg.cleanup.builtin.model);
   return ["failed", "idle"].includes(t.phase) ? t : null;
 }
+/** @param {IpcSettings} cfg */
+function localOnly(cfg) {
+  return cfg.stt.engine === "builtin" && (!cfg.cleanup.enabled || cfg.cleanup.engine === "builtin");
+}
+/** @param {Transfer} t */
+function remaining(t) {
+  return t.phase === "ready" ? 0 : t.total ? Math.max(0, t.total - t.received) : NaN;
+}
+/** @param {Transfer} t */
+function size(t) {
+  return t.phase === "ready" ? i18n.t("wizard.ready") : ModelProgress.bytes(remaining(t));
+}
+/** @param {Transfer} t */
+function needsConsent(t) {
+  return !["ready", "downloading"].includes(t.phase);
+}
+
 function updateDownloadCopy() {
   if (!current || !modelStatus) return;
   const cfg = collect();
-  const speech = transfer("stt", cfg.stt.builtin.model);
-  const size = (/** @type {Transfer} */ t) =>
-    Number.isFinite(t.total)
-      ? ModelProgress.bytes(Math.max(0, /** @type {number} */ (t.total) - t.received))
-      : i18n.t("wizard.sizeUnknown");
-  $("speech-download-hint").textContent =
-    speech.phase === "ready"
-      ? i18n.t("wizard.speechAlreadyDownloaded")
+  const speech = cfg.stt.engine === "builtin" ? transfer("stt", cfg.stt.builtin.model) : null;
+  const cleanup =
+    cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
+  const local = localOnly(cfg);
+  const title = i18n.t("wizard.speech");
+  const optional = i18n.t("wizard.optional");
+  const service = i18n.t("wizard.serviceInfo");
+  $("transfer-status").hidden = step !== "step-words" && step !== "step-output";
+  if (!$("transfer-status").hidden) {
+    const labels = [];
+    for (const t of [speech, cleanup]) {
+      if (!t || t.phase === "idle") continue;
+      const label = t.kind === "stt" ? title : optional;
+      const status =
+        t.phase === "downloading"
+          ? ModelProgress.label(t)
+          : t.phase === "failed"
+            ? i18n.t("wizard.downloadFailed")
+            : t.phase === "skipped"
+              ? i18n.t("wizard.downloadLater")
+              : i18n.t("wizard.readyCheck");
+      labels.push(`${label} · ${status}`);
+    }
+    $("transfer-status").textContent = labels.join("     ");
+    $("transfer-status").hidden = !labels.length;
+  }
+  if (step === "step-preview") {
+    $("privacy-title").textContent = local ? i18n.t("wizard.local") : i18n.t("wizard.service");
+    const optionalModel = transfer("cleanup", cfg.cleanup.builtin.model);
+    $("privacy-info").textContent =
+      speech && local
+        ? cfg.cleanup.engine !== "builtin"
+          ? i18n.t("wizard.remoteCleanup")
+          : i18n.t("wizard.localInfo", {
+              speech: ModelProgress.bytes(speech.total ?? NaN),
+              cleanup: ModelProgress.bytes(optionalModel.total ?? NaN),
+            })
+        : service;
+  }
+  if (step === "step-mic") {
+    $("speech-title").textContent = speech ? `${title} · ${size(speech)}` : i18n.t("wizard.service");
+    $("speech-download-hint").textContent = !speech
+      ? service
       : speech.phase === "downloading"
         ? i18n.t("wizard.speechDownloadingContinue", { progress: ModelProgress.label(speech) })
-        : i18n.t("wizard.speechNeeds", { size: size(speech) });
-  if (stepIndex === 3) {
-    $("next").textContent = ["ready", "downloading"].includes(speech.phase)
-      ? i18n.t("wizard.next")
-      : i18n.t("wizard.downloadSpeechSize", { size: size(speech) });
-  }
-  if (stepIndex === 5) {
-    const cleanup = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
+        : speech.phase === "ready"
+          ? i18n.t("wizard.speechAlreadyDownloaded")
+          : i18n.t("wizard.speechHint", { model: infoFor("stt", speech.modelId)?.label || speech.modelId });
     $("next").textContent =
-      cleanup && !["ready", "downloading"].includes(cleanup.phase)
+      speech && needsConsent(speech)
+        ? i18n.t("wizard.downloadSpeechSize", { size: size(speech) })
+        : editing
+          ? i18n.t("wizard.nextReview")
+          : i18n.t("wizard.next");
+  }
+  if (step === "step-words") {
+    $("next").textContent =
+      cleanup && needsConsent(cleanup)
         ? i18n.t("wizard.downloadCleanupSize", { size: size(cleanup) })
-        : i18n.t("wizard.next");
-    // Two whole sentences: where speech stands, then what cleanup adds.
+        : editing
+          ? i18n.t("wizard.nextReview")
+          : i18n.t("wizard.nextOutput");
+    $("cleanup-title").textContent = cleanup
+      ? `${optional} · ${size(cleanup)}`
+      : cfg.cleanup.enabled
+        ? i18n.t("wizard.service")
+        : i18n.t("wizard.summaryOff");
+    const total = (speech ? remaining(speech) : 0) + (cleanup ? remaining(cleanup) : 0);
     $("download-cost").textContent = [
-      speech.phase === "ready"
-        ? i18n.t("wizard.costSpeechReady")
-        : speech.phase === "downloading"
-          ? i18n.t("wizard.costSpeechDownloading", { progress: ModelProgress.label(speech) })
-          : i18n.t("wizard.costSpeechNeeded"),
+      cleanup ? `${infoFor("cleanup", cleanup.modelId)?.label || cleanup.modelId}.` : "",
       cleanup && cleanup.phase !== "ready"
         ? i18n.t("wizard.costCleanupNeeds", { size: size(cleanup) })
-        : i18n.t("wizard.costNoMore"),
-    ].join(" ");
+        : cfg.cleanup.enabled && !cleanup
+          ? service
+          : i18n.t("wizard.costNoMore"),
+      total > 0 ? i18n.t("wizard.together", { size: ModelProgress.bytes(total) }) : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
-  if (stepIndex !== steps.length - 1) return;
-  $("next").disabled = finishing || (!speechReady() && !later);
-  $("next").textContent = speechReady() || later ? i18n.t("wizard.finishSetup") : i18n.t("wizard.downloadingSpeech");
-  const cleanupPhase = cfg.cleanup.enabled ? transfer("cleanup", cfg.cleanup.builtin.model).phase : "ready";
+  if (step !== "step-finish") return;
+  const ready = speechReady();
+  $("next").disabled = finishing || (!ready && !later);
+  $("save-finish").hidden = !ready || !local;
+  $("save-finish").disabled = finishing;
+  $("next").textContent =
+    !ready && !later
+      ? i18n.t("wizard.downloadingSpeech")
+      : !ready || !local
+        ? i18n.t("wizard.saveLater")
+        : i18n.t("wizard.saveTry");
+  $("download-list").hidden = !speech && !cleanup;
+  $("download-later-row").hidden =
+    later || neededModels(cfg).every((n) => transfer(n.kind, n.modelId).phase === "ready");
   const cleanupNote =
-    cleanupPhase === "ready"
+    !cleanup || cleanup.phase === "ready"
       ? ""
-      : cleanupPhase === "downloading"
+      : cleanup.phase === "downloading"
         ? i18n.t("wizard.finishCleanupDownloading")
         : cleanupNeedsRestart()
           ? i18n.t("wizard.finishCleanupRetry")
           : i18n.t("wizard.finishCleanupMissing");
-  $("finish-hint").textContent = speechReady()
-    ? [i18n.t("wizard.finishSaved", { hotkey: displayHotkey(current.hotkey) }), cleanupNote].filter(Boolean).join(" ")
+  $("finish-hint").textContent = ready
+    ? local
+      ? cleanupNote || i18n.t("wizard.readyHint")
+      : service
     : later
       ? i18n.t("wizard.finishLater")
-      : speech.phase === "failed"
+      : speech?.phase === "failed"
         ? i18n.t("wizard.finishSpeechFailed")
         : i18n.t("wizard.finishSpeechDownloading");
+
   const burden = neededModels(cfg)
     .map((n) => transfer(n.kind, n.modelId))
     .filter((t) => t.burden);
@@ -570,7 +809,7 @@ async function startDownload(t, retry = false) {
 function maybeStartCleanup() {
   if (leaving || later || !cleanupConsent || !speechReady()) return;
   const cfg = collect();
-  if (cfg.cleanup.enabled && cfg.cleanup.builtin.model === cleanupConsent) {
+  if (cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cfg.cleanup.builtin.model === cleanupConsent) {
     const t = transfer("cleanup", cleanupConsent);
     startDownload(t, t.phase === "skipped");
   }
@@ -600,7 +839,9 @@ function buildRow(t) {
   const head = document.createElement("div");
   head.className = "dl-head";
   const name = document.createElement("strong");
-  name.textContent = infoFor(t.kind, t.modelId)?.label || t.modelId;
+  name.title = infoFor(t.kind, t.modelId)?.label || t.modelId;
+  name.textContent = t.kind === "stt" ? i18n.t("wizard.speechShort") : i18n.t("wizard.optional");
+  name.append(" · ", name.title.split(" · ").slice(0, 2).join(" · "));
   const status = document.createElement("span");
   head.append(name, status);
   const bar = document.createElement("div");
@@ -643,17 +884,23 @@ earheart.on("models:done", (p) => {
   if (t) settleDownload(t, p);
 });
 $("download-later").addEventListener("click", () => {
-  later = true;
-  cleanupConsent = null;
-  for (const n of neededModels()) {
-    const t = transfer(n.kind, n.modelId);
-    if (t.phase === "ready") continue;
-    cancelOwned(t);
-    t.phase = "skipped";
-  }
+  deferDownloads();
   $("dl-announce").textContent = i18n.t("rt.downloadsSkippedSpeechIsRequired");
   updateDownloadCopy();
 });
+async function deferDownloads() {
+  later = true;
+  cleanupConsent = null;
+  const pending = [];
+  for (const n of neededModels()) {
+    const t = transfer(n.kind, n.modelId);
+    if (t.phase === "ready") continue;
+    if (!t.owned && t.phase === "downloading") continue;
+    pending.push(cancelOwned(t));
+    t.phase = "skipped";
+  }
+  await Promise.allSettled(pending);
+}
 
 /* ---------- changes saved elsewhere ---------- */
 
@@ -690,6 +937,7 @@ function applySettingsChange({ previous, current: saved }) {
     checkOutputMode(document, displayedOutputMode(saved.output));
     baseline.outputMode = sharedBaseline(saved).outputMode;
     renderSummary();
+    if (step === "step-output") renderOutput();
     if (shownBefore !== displayedOutputMode(saved.output)) {
       // Say why the choice just changed under the user.
       $("sync-announce").textContent = i18n.t("rt.outputModeChangedFromThe");
@@ -701,32 +949,34 @@ const settingsChangesReady = followSettingsChanges(applySettingsChange);
 
 /* ---------- finish ---------- */
 
-// Finish setup: one save per click burst, since progress updates must not
-// re-enable Finish while it is in flight (updateDownloadCopy reads
-// `finishing`).
-async function finishSetup() {
-  if (finishing) return;
+/** @param {NonNullable<IpcWizardCommitRequest["action"]>} action */
+async function finishSetup(action, defer = false) {
+  if (finishing || !validSpelling()) return;
   finishing = true;
   $("next").disabled = true;
+  $("save-finish").disabled = true;
+  $("skip").disabled = true;
+  $("back").disabled = true;
+  const main = /** @type {HTMLElement} */ (document.querySelector("main"));
+  main.inert = true;
   try {
-    // Restart a failed optional cleanup download before saving, as a
-    // background transfer like a fresh one: speech is already downloaded
-    // (Finish waits for it), and dictation uses raw transcripts until cleanup
-    // is ready.
+    if (defer) await deferDownloads();
     const cleanup = cleanupNeedsRestart();
-    if (cleanup) {
-      cleanupConsent = cleanup.modelId;
-      await startDownload(cleanup, cleanup.phase === "failed");
-    }
-    await finish();
+    if (cleanup && cleanupConsent === cleanup.modelId) await startDownload(cleanup, cleanup.phase === "failed");
+    await finish(action);
   } finally {
     finishing = false;
-    if (stepIndex === steps.length - 1) updateDownloadCopy();
-    else $("next").disabled = false;
+    main.inert = false;
+    $("skip").disabled = false;
+    $("back").disabled = false;
+    $("next").disabled = false;
+    updateDownloadCopy();
+    if (step === "step-practice" || step === "step-mic") focusHeading();
   }
 }
 
-async function finish() {
+/** @param {IpcWizardCommitRequest["action"]} [action] */
+async function finish(action) {
   const status = $("finish-status");
   status.textContent = i18n.t("rt.saving");
   status.className = "status";
@@ -737,7 +987,7 @@ async function finish() {
     // Typed as the response: nothing past the `settings` check below reads a
     // refusal's (absent) fields.
     result = /** @type {IpcCommitResponse & Partial<IpcFailure>} */ (
-      await earheart.invoke("wizard:complete", { settings: collect(), baseline })
+      await earheart.invoke("wizard:complete", { settings: collect(), baseline, action })
     );
     // A refused or failed save ({ ok: false, error }, worded by main) saved
     // nothing: keep the wizard as it is and say why.
@@ -755,12 +1005,15 @@ async function finish() {
   if (!result.hotkey.ok) {
     // Stay in the wizard so the user can pick a combination that registers.
     status.textContent = "";
-    showStep(steps.findIndex((s) => s.id === "step-hotkey"));
+    // The failed shortcut is displayed but was never persisted. Retrying
+    // the same value still needs to send it, even if the conflict clears.
+    delete baseline.wizard.hotkey;
+    populateDraft();
+    showStep("step-mic");
     const hotkeyStatus = $("hotkey-status");
     hotkeyStatus.textContent = i18n.t("rt.errorChooseADifferentCombination", { error: result.hotkey.error });
     hotkeyStatus.className = "status err";
-  }
-  // On success the main process opens Settings and closes this window.
+  } else if (action === "practice" && localOnly(current)) showStep("step-practice");
 }
 
 /* ---------- init ---------- */
@@ -810,8 +1063,22 @@ async function bootWizard() {
   // before any of them can (nothing below awaits).
   setLoaded(true);
 
+  populateDraft();
+  for (const n of neededModels()) transfer(n.kind, n.modelId);
+  showStep("step-preview");
+  settingsChangesReady();
+}
+
+function populateDraft() {
   hotkeyInput.value = displayHotkey(current.hotkey);
-  $("cleanup-enabled").checked = current.cleanup.enabled;
+  showSavedMicrophone($("mic-device"), current.audio.deviceId, { document, t: i18n.t });
+  $("double-tap").checked = current.activationMode === "double-tap";
+  $("live-text").checked = current.stt.livePreview.enabled;
+  $("record-sounds").checked = current.audio.recordSounds;
+  $("single-line").checked = current.output.singleLine;
+  $("keep-history").checked = current.history.enabled;
+  $("track-usage").checked = current.usage.enabled;
+  $("start-on-boot").checked = current.startOnBoot;
   // An earlier choice stands when setup is run again (#365).
   $("duck-other-audio").checked = current.audio.duckOtherAudio === true;
   $("mic-auto").checked = current.audio.micMode === "auto";
@@ -820,20 +1087,8 @@ async function bootWizard() {
   $("duck-level").value = current.audio.duckLevelPercent ?? defaults.audio.duckLevelPercent;
   checkOutputMode(document, displayedOutputMode(current.output));
 
-  populateCleanupModels();
-  populateCleanupStyle();
-  $("cleanup-builtin-model").addEventListener("change", () => {
-    current.cleanup.builtin.model = $("cleanup-builtin-model").value;
-    syncCleanupNote();
-    reconcileCleanup();
-  });
-
-  syncCleanupEnabled();
-  for (const n of neededModels()) transfer(n.kind, n.modelId);
-
-  if (platform === "darwin") $("demo-mod").textContent = "⌘";
-  showStep(0);
-  settingsChangesReady();
+  inputOptions();
+  populateWords();
 }
 
 // Every step's handlers read `current`, so none may run before bootWizard has
@@ -858,6 +1113,11 @@ i18n.onChange(() => {
   updateDownloadCopy();
   renderSummary();
   syncCleanupNote();
-  if (micMissing) $("mic-hint").textContent = i18n.t("wizard.noMicrophone");
-  if (steps[stepIndex].id === "step-mic") DuckingStatus.show($("duck-status"));
+  if (step === "step-preview") {
+    renderDemo(styleName("clean"));
+    instructions($("demo-instructions"), collect(), false);
+  }
+  if (step === "step-output") renderOutput();
+  if (step === "step-words") renderWords();
+  if (step === "step-mic") DuckingStatus.show($("duck-status"));
 });

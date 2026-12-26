@@ -145,12 +145,15 @@ const ROLES = {
     ],
   },
   wizard: {
-    LISTEN: ["models:progress", "models:done", "settings:changed", "i18n:changed"],
-    SEND: ["hotkeys:capture"],
+    LISTEN: ["wizard:toggle", "models:progress", "models:done", "settings:changed", "i18n:changed"],
+    SEND: ["hotkeys:capture", "wizard:cancel-practice", "wizard:exit"],
     INVOKE: [
       "i18n:get",
       "settings:get",
       "wizard:complete",
+      "wizard:practice",
+      "mics:classes",
+      "permissions:accessibility-check",
       "wizard:skip",
       "models:status",
       "models:download",

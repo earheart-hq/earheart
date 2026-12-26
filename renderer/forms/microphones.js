@@ -40,16 +40,18 @@ export function showSavedMicrophone(select, deviceId, { document, t }) {
  * Resolves { devices, microphones } (everything enumerated, and the inputs
  * other than the OS "default" alias), or null when access or discovery failed.
  * @param {HTMLSelectElement} select
- * @param {{ document: Document, mediaDevices: MediaDevices, t: Function }} deps
+ * @param {{ document: Document, mediaDevices: MediaDevices, t: Function, requestAccess?: boolean }} deps
  */
-export async function listMicrophones(select, { document, mediaDevices, t }) {
+export async function listMicrophones(select, { document, mediaDevices, t, requestAccess = true }) {
   try {
-    const stream = await mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => {
-      track.stop();
-    });
+    if (requestAccess) {
+      const stream = await mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => {
+        track.stop();
+      });
+    }
     const devices = await mediaDevices.enumerateDevices();
-    const microphones = devices.filter((d) => d.kind === "audioinput" && d.deviceId !== "default");
+    const microphones = devices.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default");
     for (const d of microphones) {
       const existing = optionFor(select, d.deviceId);
       if (existing) {

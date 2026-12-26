@@ -29,6 +29,7 @@ async function loadIpc(
     canCopy = canCorrect,
     clearResult = { ok: true },
     realHistory = false,
+    route = {},
     safeStorage = null,
     saveDialog = async () => ({ canceled: true }),
     retranscribe,
@@ -80,11 +81,15 @@ async function loadIpc(
     },
     [resolveFrom("./windows")]: {
       sendToForms: (channel, payload) => calls.broadcasts.push({ channel, payload }),
-      openSettings() {},
+      openSettings(opts) {
+        calls.opened = opts;
+      },
       openCorrection: (entry) => calls.corrections.push(entry),
       setCorrectionDirty() {},
       setSettingsDirty() {},
-      closeWizard() {},
+      closeWizard() {
+        calls.closed = true;
+      },
       closeSettings() {},
       sendToSettings: (channel, payload) => calls.broadcasts.push({ channel, payload }),
     },
@@ -101,7 +106,7 @@ async function loadIpc(
         return clearResult;
       },
     },
-    [resolveFrom("./services/route")]: {},
+    [resolveFrom("./services/route")]: route,
     [resolveFrom("./output/deliver")]: {
       deliver: async (text, cfg) => {
         calls.deliveries.push({ text, cfg });
@@ -1375,4 +1380,54 @@ test("wizard saves reviewed preferences and merges new spellings without reverti
   assert.equal(disk.cleanup.style, "polished");
   assert.deepEqual(disk.cleanup.dictionary, ["another window", "Earheart"]);
   assert.deepEqual(disk.cleanup.vocabPacks, ["coding-agents", "python-data"]);
+});
+
+test("practice requires a successful save, focus and the same wizard, and disarms on close", async (t) => {
+  const { EventEmitter } = require("node:events");
+  let focused = true;
+  const sender = Object.assign(new EventEmitter(), { isFocused: () => focused });
+  let finish;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  let count = 0;
+  let signal;
+  const route = {
+    transcribe: async (_wav, _cfg, s) => {
+      count++;
+      signal = s;
+      return pending;
+    },
+  };
+  const { handlers, listeners, settings, calls } = await loadIpc(t, { route });
+  const tryTake = (origin = sender) => handlers["wizard:practice"]({ sender: origin }, new Float32Array([0.25]));
+  assert.equal((await tryTake()).ok, false);
+  const cfg = settings.get();
+  cfg.cleanup.enabled = false;
+  await handlers["wizard:complete"]({ sender }, { settings: cfg, action: "practice" });
+  assert.ok(!calls.closed && !calls.opened);
+  focused = false;
+  assert.equal((await tryTake()).ok, false);
+  focused = true;
+  assert.equal((await tryTake({})).ok, false);
+  assert.equal(count, 0);
+  const first = tryTake();
+  assert.equal((await tryTake()).ok, false);
+  listeners["wizard:cancel-practice"]({ sender });
+  assert.equal(signal.aborted, true);
+  finish("late result");
+  assert.equal((await first).ok, false);
+  assert.equal(count, 1);
+  sender.emit("destroyed");
+  assert.equal((await tryTake()).ok, false);
+  assert.deepEqual(calls.deliveries, []);
+});
+test("a change to a remote provider during review redirects practice to Models", async (t) => {
+  const { handlers, settings, calls } = await loadIpc(t);
+  const wizard = settings.get();
+  settings.save({ ...wizard, stt: { ...wizard.stt, engine: "remote" } });
+  await handlers["wizard:complete"]({}, { settings: wizard, baseline: { wizard }, action: "practice" });
+  assert.equal(settings.get().stt.engine, "remote");
+  assert.equal(calls.opened.section, "stt");
+  assert.equal(calls.closed, true);
 });

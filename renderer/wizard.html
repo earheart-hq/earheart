@@ -13,277 +13,248 @@
   </head>
   <body>
     <header>
-      <img src="../assets/icon.png" alt="" width="34" height="34" />
-      <div>
-        <h1 data-i18n="wizard.welcomeToEarheart">Welcome to Earheart</h1>
-        <p data-i18n="wizard.aFewQuickChoicesThen">A few quick choices, then a one-time download.</p>
+      <div class="brand">
+        <img src="../assets/icon.png" alt="" width="32" height="32" />
+        <h1 data-i18n="wizard.setup">Earheart setup</h1>
+        <span id="step-position" aria-live="polite"></span>
       </div>
+      <ol id="track">
+        <li data-i18n="wizard.preview">Preview</li><li data-i18n="wizard.input">Input</li><li data-i18n="wizard.words">Words</li>
+        <li data-i18n="wizard.output">Output</li><li data-i18n="wizard.review">Review</li><li data-i18n="wizard.practice">Practice</li>
+      </ol>
     </header>
 
     <main>
-      <!-- 1. Welcome -->
-      <section class="step active">
-        <p class="lead" data-i18n="wizard.earheartIsPrivateHotkeydrivenVoice">
-          Earheart is private, hotkey-driven voice dictation. There is no
-          account, no cloud requirement and nothing to learn — using it looks
-          like this:
-        </p>
-
-        <div class="demo">
-          <div class="demo-card">
-            <div class="demo-visual">
-              <span class="keys"
-                ><kbd id="demo-mod">Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span
-              >
+      <section class="step active" id="step-preview">
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.previewTitle">Turn speech into text in any app</h2>
+          <p id="demo-instructions"></p>
+        </div>
+        <div class="tabs">
+          <label><input type="radio" name="example" value="0" checked /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16q1 0 1 1v12q0 1-1 1H4q-1 0-1-1V6q0-1 1-1ZM7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="wizard.prompt">Coding prompt</span></label>
+          <label><input type="radio" name="example" value="1" /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3V5Zm0 1 9 7 9-7"/></svg><span data-i18n="wizard.email">Email</span></label>
+          <label><input type="radio" name="example" value="2" /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v12l-6 6H5V3Zm8 18v-6h6M9 8h6m-6 4h3"/></svg><span data-i18n="wizard.note">Note</span></label>
+        </div>
+        <div class="example">
+          <div class="exline">
+            <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2m4-6v10m5-15v20m5-15v10m4-6v2"/></svg><span data-i18n="wizard.spoken">Example · What you say</span>
+              <button type="button" id="replay" class="ghost"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6"/></svg><span data-i18n="wizard.replay">Replay</span></button>
             </div>
-            <p class="demo-caption"><strong>1.</strong> <span data-i18n="wizard.demoPress">Press the hotkey anywhere</span></p>
+            <div class="livebox">
+              <div id="demo-spoken"></div>
+              <div class="bar" aria-hidden="true">
+                <i class="recording"></i><strong data-i18n="wizard.listening">Listening…</strong>
+                <span class="wave" id="wave"></span>
+                <span class="timer" id="demo-time">0:04</span>
+                <span class="symbol">Ⅱ</span><span class="symbol confirm">✓</span><span class="symbol">✕</span>
+              </div>
+            </div>
           </div>
-          <div class="demo-arrow">→</div>
-          <div class="demo-card">
-            <div class="demo-visual">
-              <span class="mini-bar" aria-hidden="true">
-                <span class="mini-dot"></span>
-                <span class="mini-wave"
-                  ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
-                  ><i></i><i></i><i></i></span
-                >
-                <span class="mini-timer">0:03</span>
-                <span class="mini-done">
-                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-                </span>
-              </span>
-            </div>
-            <p class="demo-caption"><strong>2.</strong> <span data-i18n="wizard.demoSpeak">Speak, press it again</span></p>
-          </div>
-          <div class="demo-arrow">→</div>
-          <div class="demo-card">
-            <div class="demo-visual">
-              <span class="typed"><span class="typed-text" data-i18n="wizard.yourWordsAppear">Your words appear.</span></span>
-            </div>
-            <p class="demo-caption"><strong>3.</strong> <span data-i18n="wizard.demoLands">Text lands where you type</span></p>
+          <div class="exline previewout">
+            <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg><span id="demo-label"></span></div>
+            <p><span id="demo-text"></span><i class="caret"></i></p>
           </div>
         </div>
-
-        <p class="lead" data-i18n="wizard.thisWizardPreconfiguresEverythingYou">
-          This wizard pre-configures everything; you can review and change all
-          of it on the settings screen afterwards.
-        </p>
+        <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14v11H5V10Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><div><b id="privacy-title"></b><p id="privacy-info"></p></div></div>
       </section>
 
-      <!-- 2. Hotkey -->
-      <section class="step" id="step-hotkey">
-        <h2 data-i18n="wizard.pickYourDictationHotkey">Pick your dictation hotkey</h2>
-        <p class="lead" data-i18n="wizard.oneKeyCombinationTogglesEverything">
-          One key combination toggles everything: press to start dictating,
-          press again to stop and transcribe.
-        </p>
-        <div class="field">
-          <label for="hotkey" data-i18n="wizard.globalHotkey">Global hotkey</label>
-          <div class="row">
-            <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:wizard.hotkeyPlaceholder" />
-            <button type="button" id="hotkey-clear" class="ghost" data-i18n="wizard.hotkeyClear">Reset</button>
-          </div>
-          <p class="hint">
-            <span data-i18n="wizard.hotkeyDefaultHint">The default works fine for most people — click the box to choose
-            your own.</span>
-            <span data-os="wayland" hidden><span data-i18n="wizard.waylandShortcuts">On Wayland, GNOME asks once to allow
-            Earheart's shortcuts. If the hotkey still does nothing, bind a system
-            shortcut to</span> <code>earheart --toggle</code>.</span>
-          </p>
-          <p id="hotkey-status" class="status" aria-live="polite"></p>
-        </div>
-      </section>
-
-      <!-- 3. Microphone -->
       <section class="step" id="step-mic">
-        <h2 data-i18n="wizard.chooseAMicrophone">Choose a microphone</h2>
-        <p class="lead" data-i18n="wizard.theSystemDefaultIsUsually">
-          The system default is usually right. Pick a specific device if you
-          have more than one.
-        </p>
-        <div class="field">
-          <label for="mic-device" data-i18n="wizard.microphone">Microphone</label>
-          <select id="mic-device">
-            <option value="" data-i18n="wizard.systemDefault">System default</option>
-          </select>
-          <p class="hint" id="mic-hint"></p>
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.inputTitle">Set up your shortcut and microphone</h2>
+          <p data-i18n="wizard.inputIntro">Keep the defaults or choose what works for you.</p>
         </div>
-        <!-- Same settings as Settings → Microphone &amp; sound → Microphone (audio.micMode,
-             micIncludeBluetooth, micIncludeVirtual). -->
-        <div class="field">
-          <label class="choice">
-            <input type="checkbox" id="mic-auto" />
-            <span data-i18n="wizard.micAuto">Choose automatically</span>
-          </label>
-          <label class="choice">
-            <input type="checkbox" id="mic-bluetooth" />
-            <span data-i18n="wizard.micBluetooth">Allow Bluetooth microphones</span>
-          </label>
-          <label class="choice">
-            <input type="checkbox" id="mic-virtual" />
-            <span data-i18n="wizard.micVirtual">Allow virtual microphones</span>
-          </label>
-          <p class="hint" data-i18n="wizard.micAutoHint">Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.</p>
-        </div>
-        <!-- The same two settings as Settings → Microphone &amp; sound → Background audio
-             (audio.duckOtherAudio / audio.duckLevelPercent), off unless chosen. -->
-        <div class="field">
-          <label class="choice">
-            <input type="checkbox" id="duck-other-audio" />
-            <span data-i18n="settings.lowerOtherAudioWhileRecording">Lower other audio while recording</span>
-          </label>
-          <p class="hint" data-i18n="wizard.musicVideosAndCallsGet">
-            Music, videos and calls get quieter while the microphone is
-            capturing, and come back when you stop, pause or cancel.
-          </p>
-        </div>
-        <div class="field">
-          <label for="duck-level" data-i18n="wizard.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
-          <input id="duck-level" type="number" min="0" max="80" step="5" />
-          <p id="duck-status" class="hint" aria-live="polite" data-i18n="wizard.checkingVolumeControls">Checking this system's volume controls…</p>
-        </div>
-      </section>
-
-      <!-- 4. Speech-to-text -->
-      <section class="step">
-        <h2 data-i18n="wizard.speechBecomesTextOnThis">Speech becomes text on this computer</h2>
-
-        <div id="stt-builtin-fields">
-          <div class="value-card">
-            <p class="lead">
-              <span data-i18n="wizard.runsParakeetBefore">Earheart runs NVIDIA's</span> <strong data-i18n="wizard.parakeet">Parakeet</strong> <span data-i18n="wizard.runsParakeetAfter">model right inside
-              the app — nothing to install, no separate program.</span>
-            </p>
-            <ul class="value-list">
-              <li data-i18n="wizard.yourVoiceNeverLeavesThis">Your voice never leaves this computer</li>
-              <li data-i18n="wizard.fasterThanRealTimeEven">Faster than real time, even without a graphics card</li>
-              <li data-i18n="wizard.understands25LanguagesAutomatically">Understands 25 languages automatically</li>
-            </ul>
-            <p class="hint" id="speech-download-hint"></p>
-            <p class="hint" data-i18n="wizard.compactModelHint">
-              Setup starts with the compact ~670 MB model for a quick download.
-              You can switch to the larger full-precision (~2.5 GB) model anytime
-              in Settings for maximum accuracy.
-            </p>
+        <div class="group">
+          <div>
+            <div class="controls">
+              <label for="hotkey" class="grow"><b data-i18n="wizard.shortcut">Dictation shortcut</b><span class="sub" id="shortcut-hint" data-i18n="wizard.shortcutHint">Click to change. Press once to start and again to stop.</span></label>
+              <input id="hotkey" readonly placeholder="Click, then press a key combination" data-i18n-attr="placeholder:wizard.hotkeyPlaceholder" />
+              <button type="button" id="hotkey-clear" class="ghost" data-i18n="wizard.hotkeyClear">Reset</button>
+            </div>
+            <span data-os="wayland" class="hint" hidden><span data-i18n="wizard.waylandShortcuts">On Wayland, GNOME asks once to allow Earheart's shortcuts. If the hotkey still does nothing, bind a system shortcut to</span> <code>earheart --toggle</code>.</span>
+            <p id="hotkey-status" class="status" role="alert"></p>
+          </div>
+          <div>
+            <div class="controls">
+              <label for="mic-device"><b data-i18n="wizard.microphone">Microphone</b></label>
+              <select id="mic-device"><option value="" data-i18n="wizard.systemDefault">System default</option></select>
+              <button type="button" id="test-mic" data-i18n="wizard.test">Test mic</button>
+            </div>
+            <div class="mic-result"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg><meter id="mic-level" hidden min="0" max="1" value="0" aria-hidden="true"></meter>
+              <span id="mic-hint" role="status" data-i18n="wizard.micInfo">Testing requests microphone access. No audio is saved.</span></div>
           </div>
         </div>
-
-        <p class="hint" data-i18n="wizard.preferARemoteServiceOpenai">
-          Prefer a remote service (OpenAI, Groq, your own server)? You can
-          switch to one anytime in Settings.
-        </p>
-      </section>
-
-      <!-- 5. Cleanup -->
-      <section class="step">
-        <h2 data-i18n="wizard.polishYourTranscriptsAutomatically">Polish your transcripts automatically?</h2>
-        <p class="lead" data-i18n="wizard.afterTranscriptionASmallLanguage">
-          After transcription, a small language model can fix punctuation and
-          capitalization and remove filler words and false starts — so what
-          lands is clean, not a raw stream of speech.
-        </p>
-        <div class="field">
-          <label class="choice">
-            <input type="checkbox" id="cleanup-enabled" checked />
-            <span data-i18n="wizard.cleanupAutomatically">Clean up transcripts automatically</span> <span class="muted" data-i18n="wizard.recommended">(recommended)</span>
-          </label>
-        </div>
-
-        <div id="cleanup-fields">
-          <div id="cleanup-builtin-fields">
-            <div class="value-card">
-              <p class="lead">
-                <span data-i18n="wizard.runsGraniteBefore">Runs a language model inside the app (</span><strong data-i18n="wizard.granite40Micro">Granite 4.0 Micro</strong>
-                <span data-i18n="wizard.runsGraniteAfter">by default) — like an editor that tidies every dictation for
-                you, fully offline.</span>
-              </p>
-              <details id="cleanup-customize">
-                <summary data-i18n="wizard.customize">Customize</summary>
-              <div class="field">
-                <label for="cleanup-builtin-model" data-i18n="wizard.quality">Quality</label>
-                <select id="cleanup-builtin-model"></select>
-                <p class="hint" id="cleanup-builtin-note"></p>
-              </div>
-              <div class="field">
-                <label for="cleanup-style" data-i18n="wizard.cleanupStyle">Cleanup style</label>
-                <input id="cleanup-style" type="range" min="0" max="2" step="1" />
-                <div class="row space-between" id="cleanup-style-labels">
-                  <span class="muted" data-i18n="wizard.closerToYourWords">Closer to your words</span>
-                  <span class="muted" data-i18n="wizard.morePolished">More polished</span>
-                </div>
-                <p class="hint"><strong id="cleanup-style-label"></strong> — <span id="cleanup-style-hint"></span></p>
-              </div>
-              </details>
+        <details id="more-input">
+          <summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h9m5 0h4M3 12h4m5 0h9M3 18h10m5 0h3M13 4h4v4h-4zM7 10h4v4H7zM14 16h4v4h-4z"/></svg><span data-i18n="wizard.moreInput">More input options</span></summary>
+          <div class="inside">
+            <label class="switchrow"><span><b data-i18n="wizard.micAuto">Choose automatically</b></span><input type="checkbox" id="mic-auto" /></label>
+            <div id="auto-options" hidden>
+              <label class="switchrow"><span><b data-i18n="wizard.micBluetooth">Allow Bluetooth microphones</b></span><input type="checkbox" id="mic-bluetooth" /></label>
+              <label class="switchrow"><span><b data-i18n="wizard.micVirtual">Allow virtual microphones</b></span><input type="checkbox" id="mic-virtual" /></label>
+              <p class="hint" data-i18n="wizard.micAutoHint">Automatic uses the system default when it is allowed, otherwise another allowed microphone, and falls back to the system default if none is.</p>
+            </div>
+            <label class="switchrow"><span><b data-i18n="wizard.doubleTap">Press twice to start dictation</b></span><input type="checkbox" id="double-tap" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.live">Show live text while recording</b></span><input type="checkbox" id="live-text" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.sounds">Play start and stop sounds</b></span><input type="checkbox" id="record-sounds" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.duck">Lower other audio while recording</b></span><input type="checkbox" id="duck-other-audio" /></label>
+            <div id="duck-options" hidden>
+              <div class="controls"><label for="duck-level" data-i18n="wizard.loweredVolumeOfTheVolume">Lowered volume (% of the volume before)</label>
+                <input id="duck-level" type="number" min="0" max="80" step="5" /></div>
+              <p id="duck-status" class="hint" aria-live="polite" data-i18n="wizard.checkingVolumeControls">Checking this system's volume controls…</p>
             </div>
           </div>
-
-          <p class="hint" data-i18n="wizard.preferAnOpenaicompatibleServiceOllama">
-            Prefer an OpenAI-compatible service (Ollama, LM Studio, OpenAI)? You
-            can point cleanup at one anytime in Settings.
-          </p>
-        </div>
+        </details>
+        <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"/></svg><div><b id="speech-title"></b><p id="speech-download-hint"></p></div></div>
       </section>
 
-      <!-- 6. Output + summary -->
+      <section class="step" id="step-words">
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.wordsTitle">How should your words read?</h2>
+          <p data-i18n="wizard.wordsIntro">Compare the same example with each cleanup style.</p>
+        </div>
+        <div class="tabs" id="styles"></div>
+        <div class="example">
+          <div class="exline">
+            <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2m4-6v10m5-15v20m5-15v10m4-6v2"/></svg><span data-i18n="wizard.raw">Speech transcript · Example</span></div>
+            <p id="raw-example"></p>
+          </div>
+          <div class="exline" aria-live="polite">
+            <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg><span id="style-label"></span></div>
+            <p id="style-example"></p>
+            <span class="sub" id="style-hint"></span>
+          </div>
+        </div>
+        <details id="cleanup-customize">
+          <summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5q5-2 9 1 4-3 9-1v14q-4-2-9 1-4-3-9-1V5Zm9 1v14"/></svg><span data-i18n="wizard.personalize">Teach a spelling or change the model</span></summary>
+          <div class="inside">
+            <div>
+              <div class="controls">
+                <label for="spelling" data-i18n="wizard.spelling">Preferred spelling</label>
+                <input class="grow" type="text" id="spelling" aria-describedby="spelling-help spelling-error" />
+              </div>
+              <p class="hint" id="spelling-help" data-i18n="wizard.spellingHint">Add a name or term, for example Earheart. Select packs to help with specialist terms.</p>
+              <p id="spelling-error" class="status" role="alert"></p>
+              <div id="packs"></div>
+            </div>
+            <div id="cleanup-fields">
+              <label for="cleanup-builtin-model" data-i18n="wizard.cleanupModel">Local cleanup model</label>
+              <select id="cleanup-builtin-model"></select>
+              <p class="hint" id="cleanup-builtin-note"></p>
+            </div>
+          </div>
+        </details>
+        <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V4h16v12M2 17h20l-1 3H3l-1-3Z"/></svg><div><b id="cleanup-title"></b><p id="download-cost"></p></div></div>
+      </section>
+
       <section class="step" id="step-output">
-        <h2 data-i18n="wizard.whereShouldTheTextGo">Where should the text go?</h2>
-        <div class="field">
-          <label class="choice">
-            <input type="radio" name="output-mode" value="paste" checked />
-            <span data-i18n="settings.pasteIntoTheActiveApp">Paste into the active app</span>
-          </label>
-          <label class="choice">
-            <input type="radio" name="output-mode" value="paste-copy" />
-            <span data-i18n="wizard.outputPasteCopy">Paste and keep the transcript on the clipboard</span>
-          </label>
-          <label class="choice">
-            <input type="radio" name="output-mode" value="clipboard" />
-            <span data-i18n="wizard.outputClipboard">Copy to clipboard only — I'll paste myself</span>
-          </label>
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.outputTitle">Where should your words go?</h2><p data-i18n="wizard.outputIntro">Choose what happens when you stop speaking.</p>
         </div>
+        <div class="group" id="destinations">
+          <label class="option"><input type="radio" name="output-mode" value="paste" checked /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7H3v14h14v-5M9 3h12v10H9V3ZM6 10v7m-1-7h2m-2 7h2"/></svg>
+            <span><b data-i18n="wizard.paste">Paste into the active app</b><span class="sub" data-i18n="wizard.pasteHint">Restore the previous clipboard when possible.</span></span></label>
+          <label class="option"><input type="radio" name="output-mode" value="paste-copy" /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h12v12H9V9Zm-4 6H3V3h12v2"/></svg>
+            <span><b data-i18n="wizard.copy">Paste and keep a copy</b><span class="sub" data-i18n="wizard.copyHint">Paste now and keep the transcript on the clipboard.</span></span></label>
+          <label class="option"><input type="radio" name="output-mode" value="clipboard" /><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9V3ZM9 12h6m-6 4h4"/></svg>
+            <span><b data-i18n="wizard.clipboard">Copy to clipboard only</b><span class="sub" data-i18n="wizard.clipboardHint">Paste the text yourself wherever you need it.</span></span></label>
+        </div>
+        <div class="group">
+          <label class="switchrow"><span><b data-i18n="wizard.single">Deliver as one line</b> <span data-i18n="wizard.singleHint">Avoid early sends in terminals. This also flattens paragraphs and code.</span></span><input type="checkbox" id="single-line" /></label>
+          <div class="exline" aria-live="polite">
+            <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16q1 0 1 1v12q0 1-1 1H4q-1 0-1-1V6q0-1 1-1ZM7 9l3 3-3 3m6 0h4"/></svg><span id="output-label"></span></div>
+            <p><span id="output-example"></span><i class="caret"></i></p>
+          </div>
+        </div>
+        <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 16v-5m0-4v1"/></svg><div>
+          <p id="output-info"></p>
+          <p id="paste-warning" role="status"></p>
+          <button type="button" class="ghost" id="copy-instead" hidden data-i18n="wizard.copyInstead">Use clipboard only</button>
+        </div></div>
+      </section>
 
-        <div class="field">
-          <span class="field-label" data-i18n="wizard.yourSetup">Your setup</span>
-          <dl id="summary"></dl>
-          <p class="hint" id="download-cost"></p>
+      <section class="step" id="step-finish">
+        <div class="intro">
+          <h2 id="download-title" tabindex="-1" data-i18n="wizard.reviewTitle">Review your setup</h2>
+          <p id="finish-hint"></p>
+        </div>
+        <div>
+          <div class="group" id="download-list"></div>
+          <div id="download-later-row" class="controls">
+            <span class="hint" id="download-total"></span>
+            <button type="button" id="download-later" class="ghost" data-i18n="wizard.downloadLater">Download later (from Settings)</button>
+          </div>
+        </div>
+        <div class="group" id="summary">
+          <button type="button" data-step="step-mic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg><b data-i18n="wizard.input">Input</b><span id="summary-input"></span><span class="sr-only" data-i18n="wizard.edit">Edit</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg></button>
+          <button type="button" data-step="step-words"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5q5-2 9 1 4-3 9-1v14q-4-2-9 1-4-3-9-1V5Zm9 1v14"/></svg><b data-i18n="wizard.words">Words</b><span id="summary-words"></span><span class="sr-only" data-i18n="wizard.edit">Edit</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg></button>
+          <button type="button" data-step="step-output"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7H3v14h14v-5M9 3h12v10H9V3ZM6 10v7m-1-7h2m-2 7h2"/></svg><b data-i18n="wizard.output">Output</b><span id="summary-output"></span><span class="sr-only" data-i18n="wizard.edit">Edit</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg></button>
+        </div>
+        <div>
+          <h3 data-i18n="wizard.onDevice">On this computer</h3>
+          <div class="group">
+            <label class="switchrow"><span><b data-i18n="wizard.history">Keep local History</b> <span id="history-hint"></span></span><input type="checkbox" id="keep-history" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.usage">Track usage</b> <span data-i18n="wizard.usageHint">Counts and speaking time only.</span></span><input type="checkbox" id="track-usage" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.startup">Start on login</b> <span data-i18n="wizard.startupHint">Run in the system tray.</span></span><input type="checkbox" id="start-on-boot" /></label>
+          </div>
+          <p class="hint" id="retention"></p>
         </div>
       </section>
 
-      <!-- 7. Download the on-device models -->
-      <section class="step" id="step-finish">
-        <h2 id="download-title" data-i18n="wizard.downloadTitle">Setting up the models that run on your computer</h2>
-        <p class="lead" id="download-intro" data-i18n="wizard.downloadIntro">
-          These run entirely on your machine, so your dictation stays private
-          and works offline. This is a one-time download.
-        </p>
-
-        <p id="download-total" class="hint"></p>
-        <div id="download-list"></div>
-        <p id="finish-hint" class="hint"></p>
-
-        <p class="hint" id="download-none" hidden data-i18n="wizard.downloadNone">
-          Nothing to download — you're using remote services. You're all set!
-        </p>
-
-        <div class="row" id="download-later-row" hidden>
-          <button type="button" id="download-later" class="ghost" data-i18n="wizard.downloadLater">Download later (from Settings)</button>
+      <section class="step" id="step-practice">
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.practiceTitle">Try a sentence</h2><p id="practice-hint"></p>
         </div>
-
-        <p id="finish-status" class="status" aria-live="polite"></p>
+        <div id="take" class="example">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg>
+          <p id="practice-status" role="status"></p>
+          <span class="sub" data-i18n="wizard.practiceLimit">Up to 30 seconds</span>
+          <meter id="practice-level" hidden min="0" max="1" value="0" aria-hidden="true"></meter>
+          <output id="practice-result"></output>
+          <div class="row">
+            <button type="button" id="pause" hidden data-i18n="wizard.pause">Pause</button>
+            <button type="button" id="record" data-i18n="wizard.practiceStart">Start practice</button>
+            <button type="button" id="discard" hidden data-i18n="wizard.discard">Discard</button>
+          </div>
+        </div>
+        <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14v11H5V10Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><p data-i18n="wizard.private">Practice stays in this window. It won’t paste, change the clipboard, save audio, or add to History or usage.</p></div>
+        <div class="example" id="after-setup"><p id="next-use"></p><p id="recovery" data-i18n="wizard.recover">Missed a paste? Open Settings → Activity to copy or correct a transcript.</p></div>
+      </section>
+      <section id="guide" hidden>
+        <div class="intro">
+          <h2 tabindex="-1" data-i18n="wizard.guide">Feature guide</h2><p data-i18n="wizard.guideIntro">Open a section in Settings to explore it. Your setup is saved.</p>
+        </div>
+        <div class="group">
+          <details><summary data-i18n="wizard.guideGeneral">Dictation</summary><p data-i18n="wizard.guideGeneralInfo">Customize pause, discard and Enter to stop. Commands searches by keyboard. Voice command drafts or rewrites on request for your review.</p><button type="button" class="ghost" data-section="general" data-i18n="wizard.openSettings">Open in Settings</button></details>
+          <details><summary data-i18n="wizard.guideSound">Microphone &amp; sound</summary><p data-i18n="wizard.guideSoundInfo">Set a fallback microphone, change cue volume and lower other audio while speaking.</p><button type="button" class="ghost" data-section="sound" data-i18n="wizard.openSettings">Open in Settings</button></details>
+          <details><summary data-i18n="wizard.guideModels">Models</summary><p data-i18n="wizard.guideModelsInfo">Manage downloads, memory and providers. A remote service receives your audio or text when selected.</p><button type="button" class="ghost" data-section="stt" data-i18n="wizard.openSettings">Open in Settings</button></details>
+          <details><summary data-i18n="wizard.words">Words</summary><p data-i18n="wizard.guideWordsInfo">Teach replacements, expand a spoken snippet such as “my sign-off” into a signature, and format by destination.</p><button type="button" class="ghost" data-section="snippets" data-i18n="wizard.openSettings">Open in Settings</button></details>
+          <details><summary data-i18n="wizard.guideActivity">Activity</summary><p data-i18n="wizard.guideActivityInfo">Find, copy or correct a transcript. Keeping audio requires History and secure storage.</p><button type="button" class="ghost" data-section="history" data-i18n="wizard.openSettings">Open in Settings</button></details>
+          <details><summary data-i18n="wizard.guideSystem">System</summary><p data-i18n="wizard.guideSystemInfo">Change appearance, language and updates, find help or run setup again.</p><button type="button" class="ghost" data-section="advanced" data-i18n="wizard.openSettings">Open in Settings</button></details>
+        </div>
       </section>
     </main>
 
+    <div id="transfer-status" hidden></div>
+    <p id="finish-status" class="status" role="alert"></p>
     <footer>
-      <button type="button" id="skip" class="ghost" data-i18n="wizard.skip">Skip setup</button>
-      <div class="dots" id="dots" aria-hidden="true"></div>
-      <span id="step-position" class="sr-only" aria-live="polite"></span>
+      <button type="button" id="skip" class="ghost" data-i18n="wizard.later">Set up later</button>
+      <button type="button" id="show-guide" class="ghost" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5q5-2 9 1 4-3 9-1v14q-4-2-9 1-4-3-9-1V5Zm9 1v14"/></svg><span data-i18n="wizard.guide">Feature guide</span></button>
       <span id="dl-announce" class="sr-only" aria-live="polite"></span>
       <span id="sync-announce" class="sr-only" aria-live="polite"></span>
       <div class="nav row">
         <button type="button" id="back" class="ghost" data-i18n="wizard.back">Back</button>
-        <button type="button" id="next" class="primary" data-i18n="wizard.getStarted">Get started</button>
+        <button type="button" id="save-finish" hidden data-i18n="wizard.saveFinish">Save &amp; finish</button>
+        <button type="button" id="next" class="primary" data-i18n="wizard.checkInput">Check shortcut &amp; mic</button>
       </div>
     </footer>
+    <dialog id="defer" aria-labelledby="defer-title" aria-describedby="defer-hint">
+      <h2 id="defer-title" data-i18n="wizard.deferTitle">Finish setup later?</h2>
+      <p id="defer-hint" data-i18n="wizard.deferHint">Save these choices or keep your previous settings. Downloads started here will stop. You can resume in Settings → Models. Earheart retries missing selected models at the next launch.</p>
+      <div class="row">
+        <button type="button" id="continue" autofocus data-i18n="wizard.continue">Continue setup</button>
+        <button type="button" id="keep" class="ghost" data-i18n="wizard.keep">Keep previous settings</button>
+        <button type="button" id="save-later" class="primary" data-i18n="wizard.saveLater">Save &amp; open Settings</button>
+      </div>
+    </dialog>
 
     <script src="i18n.js"></script>
     <script src="locales/en.js"></script>
@@ -295,6 +266,9 @@
     <script src="model-progress.js"></script>
     <script src="ducking-status.js"></script>
     <script src="mic-policy.js"></script>
+    <script src="microphone.js"></script>
+    <script src="vocabulary.js"></script>
+    <script src="vocab-packs.js"></script>
     <!-- The page itself: an ES module (deferred, so it runs after the classic
          helpers above, whose globals it uses). -->
     <script type="module" src="wizard.js"></script>

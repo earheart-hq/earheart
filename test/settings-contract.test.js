@@ -438,6 +438,7 @@ function microphonePage(source, page) {
         };
   const elements = {
     "mic-device": select,
+    spelling: { value: "" },
     "cleanup-enabled": { checked: true },
     "cleanup-builtin-model": { value: "cleanup-model" },
     "cleanup-style": { value: "0" },
@@ -511,6 +512,7 @@ function microphonePage(source, page) {
       t: require("../renderer/i18n").createTranslator({ locale: "en", catalogs: require("../renderer/locales") }).t,
     },
     current,
+    structuredClone,
     baseline: { outputMode: current.output.mode, remind: true },
     formBaseline: new Map(),
     // The page's own copy of the shared classic script's global.
@@ -623,9 +625,10 @@ for (const [page, source] of [
       assert.strictEqual(result.saved.output.mode, "paste-copy");
       // The explicit mode replaces the legacy restoreClipboard: false.
       assert.strictEqual(result.saved.output.restoreClipboard, true);
-      assert.strictEqual(result.saved.stt.engine, "builtin");
+      assert.strictEqual(result.saved.stt.engine, "remote");
+      assert.strictEqual(result.saved.cleanup.engine, "remote");
       assert.strictEqual(result.saved.cleanup.builtin.model, "cleanup-model");
-      assert.strictEqual(result.saved.cleanup.style, "verbatim");
+      assert.strictEqual(result.saved.cleanup.style, "custom");
       assert.strictEqual(result.saved.hotkey, "CommandOrControl+Shift+Space");
     }
   });

@@ -3,6 +3,7 @@
 const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
 const { guardIpc } = require("../ipc-guard");
 const { serviceOrigin } = require("../services/service-url");
+const { practice } = require("../wizard-practice");
 const { enqueueCommit } = require("./commit-queue");
 
 /**
@@ -570,20 +571,72 @@ function registerSettingsIpc(deps, hooks) {
     logger.warn("Settings closed with an unfinished snippet draft; it was not saved")
   );
 
-  // The setup wizard saves its choices, then hands over to the settings
-  // window so the user can review what was pre-configured. If the chosen
-  // hotkey can't be registered, the wizard stays open to let them fix it.
+  // Only a successful save arms the focused wizard for private practice.
+  /** @type {Electron.WebContents | null} */
+  let armed = null;
+  /** @type {AbortController | null} */
+  let take = null;
+  function disarm() {
+    armed = null;
+    take?.abort();
+  }
+  ipcMain.on("wizard:cancel-practice", (event) => {
+    if (event.sender === armed) take?.abort();
+  });
+  ipcMain.handle(
+    "wizard:practice",
+    wrap(async (event, samples) => {
+      if (event.sender !== armed || !armed?.isFocused() || take) throw new Error("Practice unavailable");
+      const controller = new AbortController();
+      take = controller;
+      try {
+        return await practice(deps, settings.get(), samples, controller.signal);
+      } finally {
+        if (take === controller) take = null;
+      }
+    })
+  );
+  ipcMain.on("wizard:exit", (event, { section }) => {
+    if (event.sender !== armed) return;
+    disarm();
+    if (section) windows.openSettings({ fromWizard: true, section });
+    windows.closeWizard();
+  });
+
   ipcMain.handle(
     "wizard:complete",
     wrap(
-      (_event, request) =>
+      (event, request) =>
         enqueueCommit(async () => {
           await sealCommitKeys(request);
           const { response, hotkeyResults } = commitSettings(request, { wizard: true });
-          if (hotkeyResults.hotkey.ok) {
+          if (!hotkeyResults.hotkey.ok) return response;
+          if (!request.action) {
             windows.openSettings({ fromWizard: true });
             windows.closeWizard();
+            return response;
           }
+          const cfg = response.settings;
+          const externalSpeech = cfg.stt.engine !== "builtin";
+          const externalCleanup = cfg.cleanup.enabled && cfg.cleanup.engine !== "builtin";
+          // Settings may have changed providers between Review and this commit.
+          const canPractice = request.action === "practice" && !externalSpeech && !externalCleanup;
+          if (canPractice) {
+            armed = event.sender;
+            armed.once("destroyed", disarm);
+          }
+          if (canPractice || request.action === "finish") {
+            // Refresh a Settings window that launched a rerun without raising it.
+            windows.sendToSettings("settings:navigate", { fromWizard: true, section: undefined, model: false });
+          } else {
+            const missing = !engines.getSttReadiness(cfg.stt).ok;
+            windows.openSettings({
+              fromWizard: true,
+              section: missing || externalSpeech ? "stt" : externalCleanup ? "cleanup" : undefined,
+              model: missing,
+            });
+          }
+          if (!canPractice) windows.closeWizard();
           return response;
         }),
       describeSaveFailure

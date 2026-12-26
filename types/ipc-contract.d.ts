@@ -113,7 +113,10 @@ interface IpcCommitRequest {
 }
 
 /** The wizard's save: it shows no API key, so it can't name keys to clear. */
-type IpcWizardCommitRequest = Omit<IpcCommitRequest, "clearKeys"> & { clearKeys?: never };
+type IpcWizardCommitRequest = Omit<IpcCommitRequest, "clearKeys"> & {
+  clearKeys?: never;
+  action?: "practice" | "finish" | "later";
+};
 
 /** What a form save answers. */
 interface IpcCommitResponse {
@@ -361,6 +364,7 @@ type IpcServiceConfig = IpcSettings;
 /* ---------- page → main, request/response (earheart.invoke) ---------- */
 
 interface IpcInvokeContract {
+  "wizard:practice": { payload: Float32Array; reply: { text: string; cleaned: boolean } | IpcFailure };
   "i18n:get": { reply: IpcLocaleState };
   "settings:get": { reply: IpcSettingsSnapshot };
   "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
@@ -462,6 +466,8 @@ interface IpcInvokeContract {
 type IpcAudio = ArrayBuffer | ArrayBufferView;
 
 interface IpcSendContract {
+  "wizard:cancel-practice": IpcNone;
+  "wizard:exit": { payload: { section?: string } };
   "audio:captured": { payload: { sid: number; wav: IpcAudio } };
   "audio:partial": {
     payload: { sid: number; seq: number; final: boolean; fromSample: number; hasSpeech?: boolean; wav: IpcAudio };
@@ -536,6 +542,7 @@ interface IpcUpdatePrompt {
 type IpcFormSync = IpcSettings;
 
 interface IpcEventContract {
+  "wizard:toggle": { payload: boolean };
   "i18n:changed": { payload: IpcLocaleState };
   "record:start": { payload: IpcRecordStart };
   "record:stop": IpcNone;

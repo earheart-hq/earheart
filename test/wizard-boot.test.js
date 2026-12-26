@@ -51,6 +51,9 @@ function fakeElement(id = "") {
       this.removed = true;
     },
     focus() {},
+    querySelector() {
+      return null;
+    },
     click() {
       for (const fn of this.listeners.click || []) fn();
     },
@@ -67,10 +70,14 @@ async function loadWizard(invoke) {
   const footer = fakeElement("footer");
   byId("next").parentElement = footer;
   const main = fakeElement("main");
-  const steps = ["", "step-hotkey", "step-mic", "", "", "step-output", "step-finish"].map((id) => fakeElement(id));
+  const steps = ["step-preview", "step-mic", "step-words", "step-output", "step-finish", "step-practice"].map((id) =>
+    fakeElement(id)
+  );
   const radios = ["paste", "paste-copy", "clipboard"].map((value) => Object.assign(fakeElement(), { value }));
   const created = [];
+  globalThis.window = { addEventListener() {} };
   globalThis.document = {
+    addEventListener() {},
     getElementById: byId,
     querySelector: (selector) => {
       if (selector === "main") return main;
@@ -119,7 +126,9 @@ test("wizard: before the settings load, the steps are inert and only Skip answer
 const SETTINGS = {
   hotkey: "CommandOrControl+Shift+Space",
   output: { mode: "paste", restoreClipboard: true },
-  stt: { engine: "builtin", builtin: { model: "stt-model" } },
+  history: { enabled: true },
+  usage: { enabled: true },
+  stt: { livePreview: { enabled: true }, engine: "builtin", builtin: { model: "stt-model" } },
   cleanup: { enabled: false, engine: "builtin", builtin: { model: "cleanup-model" }, style: "clean" },
   audio: { deviceId: "", duckOtherAudio: false, duckLevelPercent: 20 },
 };
@@ -142,6 +151,8 @@ const loaded = (channel) =>
 test("wizard: once the settings load, the steps answer", async (t) => {
   // Classic scripts wizard.html loads before the module; only what boot calls.
   Object.assign(globalThis, {
+    VOCAB_PACKS: [],
+    ModelProgress: require("../renderer/model-progress"),
     setHotkeyPlatform() {},
     showForPlatform() {},
     sharedBaseline: () => ({}),
@@ -150,6 +161,8 @@ test("wizard: once the settings load, the steps answer", async (t) => {
   });
   t.after(() => {
     for (const name of [
+      "VOCAB_PACKS",
+      "ModelProgress",
       "setHotkeyPlatform",
       "showForPlatform",
       "sharedBaseline",
