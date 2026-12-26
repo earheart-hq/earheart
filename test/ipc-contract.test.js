@@ -136,7 +136,7 @@ const handled = channels(main, /ipcMain\.handle\(\s*"([a-z0-9:-]+)"/g);
 // names its channel as a literal. The helper bodies in main/windows.js pass a
 // variable, so they are (correctly) not collected here.
 const PUSHED_RE =
-  /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send)\(\s*"([a-z0-9:-]+)"/g;
+  /(?:sendToForms|sendToSettings|sendToOverlay|sendToApproval|sendToCommand|broadcast|webContents\.send|sender\.send)\(\s*"([a-z0-9:-]+)"/g;
 const pushed = channels(main, PUSHED_RE);
 const listened = listenedBy(renderer);
 

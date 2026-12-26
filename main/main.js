@@ -85,7 +85,7 @@ function answerSecondInstances() {
 /** @param {string[]} argv the second instance's command line */
 function onSecondInstance(argv) {
   if (argv.includes("--toggle")) {
-    pipeline.toggle();
+    if (pipeline.getState() !== "idle" || !windows.handleWizardShortcut(true)) pipeline.toggle();
   } else if (argv.includes("--tap")) {
     // Wayland: bind a system shortcut to `earheart --tap` to get the same
     // activation as the built-in hotkey, double-tap included. The press is
@@ -134,6 +134,7 @@ const doubleTap = createDoubleTap({
 });
 
 function recordPress() {
+  if (pipeline.getState() === "idle" && windows.handleWizardShortcut()) return;
   if (settings.get().activationMode === "double-tap") doubleTap.press();
   else pipeline.toggle();
 }
@@ -297,7 +298,7 @@ function main() {
 
       // Refresh the login item's launch command (a moved AppImage) while it is
       // on both here and in the OS. A login item the user turned off in the OS
-      // stays off: only a save in Settings writes it (main/autostart.js).
+      // stays off until a Settings save or a change in setup (main/autostart.js).
       try {
         autostart.reconcile(cfg.startOnBoot);
       } catch (err) {

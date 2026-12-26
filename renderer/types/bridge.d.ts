@@ -134,12 +134,22 @@ interface EarheartRoles {
       | "command:close";
   };
   wizard: {
-    listen: "models:progress" | "models:done" | "settings:changed" | "i18n:changed";
-    send: "hotkeys:capture";
+    listen:
+      | "wizard:toggle"
+      | "wizard:practice-stage"
+      | "models:progress"
+      | "models:done"
+      | "settings:changed"
+      | "i18n:changed";
+    send: "hotkeys:capture" | "wizard:resize" | "wizard:cancel-practice" | "wizard:exit";
     invoke:
       | "i18n:get"
       | "settings:get"
       | "wizard:complete"
+      | "wizard:prepare-practice"
+      | "wizard:practice"
+      | "mics:classes"
+      | "permissions:accessibility-check"
       | "wizard:skip"
       | "models:status"
       | "models:download"

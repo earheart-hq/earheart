@@ -17,7 +17,7 @@ only runtime npm dependencies are the two native engines: `sherpa-onnx-node`
 | --- | --- | --- |
 | **Main** | `main/main.js` and everything under `main/` | Lifecycle and single-instance lock (a second launch with `--toggle`, `--pause`, `--command` or another CLI flag is forwarded here), tray, global hotkeys, the dictation pipeline, settings, history, delivery (clipboard and paste keystrokes), the updater, and all IPC handlers. It never touches the microphone. |
 | **Engine workers** (×2) | `main/engines/engine-worker.js`, managed by `main/engines/host.js` | Two Electron `utilityProcess` workers, one for STT (sherpa-onnx) and one for cleanup (node-llama-cpp). Each is forked lazily on its first request, loads its native runtime and model inside the worker, and is restarted if it dies, so a native crash or a long inference in one engine can't block or take down the other or the main process. `main/engines/index.js` is the facade the rest of main uses. |
-| **Renderer windows** | `renderer/*.html` + scripts, one `preload.js` | Each window is sandboxed and context-isolated and gets a role (below). The overlay owns the microphone. |
+| **Renderer windows** | `renderer/*.html` + scripts, one `preload.js` | Each window is sandboxed and context-isolated and gets a role (below). The overlay captures dictation audio. Setup handles its own mic test and practice recordings. |
 
 The optional `stt-server/` (Python, FastAPI) is a separate program a user can
 run and point remote STT at; the app does not start it.
@@ -32,7 +32,7 @@ permission guard from `main/window-guard.js`.
 | --- | --- | --- |
 | `overlay` | `overlay.html` | Recording pill: mic capture, live transcript, status. Never takes focus. |
 | `settings` | `settings.html` | The Settings window (`renderer/settings.js` + `renderer/settings/*.js`). |
-| `wizard` | `wizard.html` | First-run setup and model downloads. |
+| `wizard` | `wizard.html` | First-run setup, model downloads, a microphone check and local practice. |
 | `correction` | `correction.html` | Fix spellings in the last dictation, remember them. |
 | `palette` | `palette.html` | Commands: keyboard search over settings, actions and History. |
 | `command` | `command.html` | The voice-command card (review, then Replace or Copy). |
@@ -61,11 +61,12 @@ main/                 main process
                       everything persisted (see below)
   windows.js, window-guard.js, tray.js, hotkeys.js, double-tap.js, palette.js
                       windows, tray, shortcuts
+  wizard-practice.js  local transcription and optional cleanup for setup
   updates.js          in-app updater
 preload.js            per-role IPC allowlist exposed as window.earheart
 renderer/             window pages: Settings and the wizard as ES modules
                       (settings/, forms/), the rest classic scripts, some
-                      shared with main (aliases.js, snippets.js, vocab-packs.js, i18n.js)
+                      shared with main (double-tap.js, aliases.js, snippets.js, vocab-packs.js, i18n.js)
 stt-server/           optional Python STT server
 streamdeck/           the Stream Deck plugin (plain Node, no dependencies):
                       runs the CLI flags, reads status.json
@@ -77,7 +78,12 @@ test/                 node:test unit and contract tests
 
 1. **Hotkey.** `main/hotkeys.js` registers the global shortcut; `main/main.js`
    routes a press (through `main/double-tap.js` when double-tap is on) to
-   `pipeline.toggle()`. The tray and `earheart --toggle` call the same path.
+   `pipeline.toggle()`. The tray toggles directly. While the pipeline is idle,
+   a focused setup window handles the shortcut, `--tap` and `--toggle` itself.
+   Only the Practice step starts a recording there. It waits for the saved
+   local speech model to load before accepting the shortcut. Its meter and
+   shortcut recognizer are shared with normal dictation. Its private IPC
+   returns the result directly to the wizard.
 2. **Record.** `main/pipeline.js` starts a session (a session id travels with
    every overlay message so late events from an old take are ignored) and
    tells the overlay to record. Every move between dictation states goes

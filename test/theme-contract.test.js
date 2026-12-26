@@ -48,7 +48,7 @@ test("the select caret is drawn in its palette's --text-dim", () => {
 });
 
 test("the overlay waveform reads --accent and follows a scheme change", () => {
-  const js = read("renderer", "overlay.js");
+  const js = read("renderer", "speech-meter.js");
   assert.ok(!/WAVE_COLOR/.test(js), "the duplicated WAVE_COLOR constant is gone");
   assert.match(js, /getPropertyValue\("--accent"\)/, "the wave colour comes from the stylesheet");
   assert.match(js, /matchMedia\(\s*"\(prefers-color-scheme: dark\)"\s*\)\s*\.addEventListener\("change"/);

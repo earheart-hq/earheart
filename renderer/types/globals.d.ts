@@ -30,6 +30,9 @@ declare var i18n: {
   errorText(err: unknown): string;
 };
 
+/** Shared live waveform in the overlay and setup wizard. */
+declare var SpeechMeter: typeof import("../speech-meter.js");
+
 /** The localization core (i18n.js). */
 declare var EarheartI18n: typeof import("../i18n.js");
 
@@ -52,6 +55,7 @@ declare const quietestOffset: typeof import("../chunk-boundary.js").quietestOffs
 
 declare const DuckingStatus: typeof import("../ducking-status.js");
 
+declare const createDoubleTap: typeof import("../double-tap.js").createDoubleTap;
 declare const acceleratorFromEvent: typeof import("../hotkey-capture.js").acceleratorFromEvent;
 declare const displayHotkey: typeof import("../hotkey-capture.js").displayHotkey;
 declare const setHotkeyPlatform: typeof import("../hotkey-capture.js").setHotkeyPlatform;
@@ -105,6 +109,8 @@ declare const PACK_TERMS_MAX: typeof import("../vocab-packs.js").PACK_TERMS_MAX;
 declare const PROMPT_TERMS_MAX: typeof import("../vocab-packs.js").PROMPT_TERMS_MAX;
 declare const mergePromptTerms: typeof import("../vocab-packs.js").mergePromptTerms;
 
+declare const rememberVocabulary: typeof import("../vocabulary.js").rememberVocabulary;
+declare const addVocabulary: typeof import("../vocabulary.js").addVocabulary;
 declare const vocabularyTerms: typeof import("../vocabulary.js").vocabularyTerms;
 declare const mergeVocabulary: typeof import("../vocabulary.js").mergeVocabulary;
 declare const mergeVocabularyText: typeof import("../vocabulary.js").mergeVocabularyText;

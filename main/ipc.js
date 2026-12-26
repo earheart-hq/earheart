@@ -149,7 +149,7 @@ const modelsIpc = createModelsIpc(deps);
 
 /** @param {IpcHooks} [hooks] main.js always passes them; without, a save has no hotkeys to apply */
 function init(hooks = /** @type {IpcHooks} */ ({})) {
-  registerSettingsIpc(deps, hooks);
+  registerSettingsIpc({ ...deps, isDownloading: modelsIpc.isDownloading }, hooks);
   // Settings → Advanced → About: open the error log in the OS default handler.
   ipcMain.handle("logs:open", openLog);
   modelsIpc.register(hooks);

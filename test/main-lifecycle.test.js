@@ -45,6 +45,7 @@ async function loadMain({
   gotLock = true,
   cfg = makeCfg(),
   firstRun = false,
+  wizardFocused = false,
   occupied = [], // accelerators globalShortcut refuses
   updatesInit = () => {},
   updatesHandedOff = false, // updates.installHandedOff(): the installer is running
@@ -182,6 +183,10 @@ async function loadMain({
       init: () => {
         events.push("windows.init");
         windowsInit();
+      },
+      handleWizardShortcut: (force = false) => {
+        if (wizardFocused) events.push(force ? "wizard.toggle" : "wizard.press");
+        return wizardFocused;
       },
       isWizardOpen: () => wizardOpen,
       createPaletteWindow: () => {
@@ -613,6 +618,15 @@ test("a hidden launch with a failed record hotkey shows a notice instead of Sett
   assert.ok(!events.includes("openSettings"), "autostart does not pop a window");
   assert.strictEqual(notices.length, 1);
   assert.strictEqual(notices[0].title, "Earheart: hotkey not working");
+});
+
+test("record and both CLI shortcuts stay in focused setup while the normal pipeline is idle", async () => {
+  const { events, shortcuts, appHandlers } = await loadMain({ firstRun: true, wizardFocused: true });
+  events.length = 0;
+  shortcuts.get(RECORD)();
+  appHandlers["second-instance"]({}, ["earheart", "--tap"]);
+  appHandlers["second-instance"]({}, ["earheart", "--toggle"]);
+  assert.deepStrictEqual(events, ["wizard.press", "wizard.press", "wizard.toggle"]);
 });
 
 test("a first run opens the setup wizard", async () => {

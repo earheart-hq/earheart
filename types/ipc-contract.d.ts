@@ -113,7 +113,11 @@ interface IpcCommitRequest {
 }
 
 /** The wizard's save: it shows no API key, so it can't name keys to clear. */
-type IpcWizardCommitRequest = Omit<IpcCommitRequest, "clearKeys"> & { clearKeys?: never };
+type IpcWizardCommitRequest = Omit<IpcCommitRequest, "clearKeys"> & {
+  clearKeys?: never;
+  action?: "practice" | "finish" | "later";
+};
+type IpcWizardCommitFailure = IpcFailure & { cleanupChanged?: true; retentionChanged?: true };
 
 /** What a form save answers. */
 interface IpcCommitResponse {
@@ -360,12 +364,20 @@ type IpcServiceConfig = IpcSettings;
 
 /* ---------- page → main, request/response (earheart.invoke) ---------- */
 
+type IpcPracticeStage = "retrying" | "cleaning";
+type IpcPracticeReadiness =
+  | { state: "ready"; modelId: string; cleanupId?: string; cleanupReady: boolean }
+  | { state: "missing" | "downloading" | "loadFailed"; modelId: string }
+  | { state: "localOnly" | "inactive" | "changed" };
+
 interface IpcInvokeContract {
+  "wizard:prepare-practice": { reply: IpcPracticeReadiness | IpcFailure };
+  "wizard:practice": { payload: Float32Array; reply: { text: string; cleaned: boolean } | IpcFailure };
   "i18n:get": { reply: IpcLocaleState };
   "settings:get": { reply: IpcSettingsSnapshot };
   "settings:save": { payload: IpcCommitRequest; reply: IpcCommitResponse | IpcFailure };
   "wizard:open": IpcNone;
-  "wizard:complete": { payload: IpcWizardCommitRequest; reply: IpcCommitResponse | IpcFailure };
+  "wizard:complete": { payload: IpcWizardCommitRequest; reply: IpcCommitResponse | IpcWizardCommitFailure };
   "wizard:skip": { reply: { settings: IpcSettings; keys: IpcKeyFlags } | IpcFailure };
   "permissions:accessibility-check": { reply: IpcPastePermissions };
   "permissions:accessibility-fix": { reply: IpcPastePermissions };
@@ -462,6 +474,9 @@ interface IpcInvokeContract {
 type IpcAudio = ArrayBuffer | ArrayBufferView;
 
 interface IpcSendContract {
+  "wizard:resize": { payload: { height: number } };
+  "wizard:cancel-practice": IpcNone;
+  "wizard:exit": { payload: { section?: string } };
   "audio:captured": { payload: { sid: number; wav: IpcAudio } };
   "audio:partial": {
     payload: { sid: number; seq: number; final: boolean; fromSample: number; hasSpeech?: boolean; wav: IpcAudio };
@@ -539,6 +554,8 @@ interface IpcUpdatePrompt {
 type IpcFormSync = IpcSettings;
 
 interface IpcEventContract {
+  "wizard:practice-stage": { payload: IpcPracticeStage };
+  "wizard:toggle": { payload: boolean };
   "i18n:changed": { payload: IpcLocaleState };
   "record:start": { payload: IpcRecordStart };
   "record:stop": IpcNone;

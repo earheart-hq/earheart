@@ -108,11 +108,15 @@ const ROLES = {
     ],
   },
   wizard: {
-    SEND: ["hotkeys:capture"],
+    SEND: ["hotkeys:capture", "wizard:resize", "wizard:cancel-practice", "wizard:exit"],
     INVOKE: [
       "i18n:get",
       "settings:get",
       "wizard:complete",
+      "wizard:prepare-practice",
+      "wizard:practice",
+      "mics:classes",
+      "permissions:accessibility-check",
       "wizard:skip",
       "models:status",
       "models:download",

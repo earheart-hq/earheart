@@ -148,7 +148,9 @@ export function renderSetupBanner() {
   $("wizard-banner-title").textContent = unavailable ? i18n.t("rt.setupSavedTitle") : i18n.t("rt.setupDoneTitle");
   $("wizard-saved-message").textContent = unavailable
     ? i18n.t("rt.setupSavedDownloadSpeech")
-    : i18n.t("rt.setupSavedPressHotkey", { hotkey: displayHotkey(savedSetup.hotkey) });
+    : savedSetup.activationMode === "double-tap"
+      ? i18n.t("rt.setupSavedDoubleTap", { hotkey: displayHotkey(savedSetup.hotkey) })
+      : i18n.t("rt.setupSavedPressHotkey", { hotkey: displayHotkey(savedSetup.hotkey) });
   const id = savedSetup.cleanup.builtin?.model;
   const usesCleanup = savedSetup.cleanup.enabled && savedSetup.cleanup.engine === "builtin";
   const download = usesCleanup && modelDownloads.get(modelDownloadKey("cleanup", id));

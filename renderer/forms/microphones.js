@@ -34,22 +34,24 @@ export function showSavedMicrophone(select, deviceId, { document, t }) {
 }
 
 /**
- * Ask for microphone access once, so devices have labels, then add each input
- * device the picker lacks and relabel the ones it has. Never changes the
- * selection: a choice made while this runs stands.
+ * By default request access once for device labels. Setup passes
+ * requestAccess: false to list inputs without opening a stream. Add missing
+ * devices and refresh labels while preserving the user's selection.
  * Resolves { devices, microphones } (everything enumerated, and the inputs
  * other than the OS "default" alias), or null when access or discovery failed.
  * @param {HTMLSelectElement} select
- * @param {{ document: Document, mediaDevices: MediaDevices, t: Function }} deps
+ * @param {{ document: Document, mediaDevices: MediaDevices, t: Function, requestAccess?: boolean }} deps
  */
-export async function listMicrophones(select, { document, mediaDevices, t }) {
+export async function listMicrophones(select, { document, mediaDevices, t, requestAccess = true }) {
   try {
-    const stream = await mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => {
-      track.stop();
-    });
+    if (requestAccess) {
+      const stream = await mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => {
+        track.stop();
+      });
+    }
     const devices = await mediaDevices.enumerateDevices();
-    const microphones = devices.filter((d) => d.kind === "audioinput" && d.deviceId !== "default");
+    const microphones = devices.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default");
     for (const d of microphones) {
       const existing = optionFor(select, d.deviceId);
       if (existing) {

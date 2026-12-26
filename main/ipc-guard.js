@@ -196,6 +196,7 @@ const GUARD = Symbol("ipc-guard");
  *   FORMATTING_STYLES: typeof import("./formatting-profiles").FORMATTING_STYLES,
  *   wrap: IpcWrap,
  *   windows: typeof import("./windows"),
+ *   route: typeof import("./services/route"),
  *   engines: typeof import("./engines"),
  *   history: typeof import("./history"),
  *   recordings: typeof import("./recordings"),
