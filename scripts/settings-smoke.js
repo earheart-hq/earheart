@@ -1703,12 +1703,13 @@ app.whenReady().then(async () => {
 
     // 13. An unsupported speech model family is refused where the user pasted
     //     it. The bridge is frozen by contextBridge, so Hugging Face is stubbed
-    //     at the main process's fetch, which the IPC handler calls.
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async (url) => {
+    //     at the Electron transport used by main/util/http-fetch.js.
+    const { net } = require("electron");
+    const realFetch = net.fetch;
+    net.fetch = async (url) => {
       const body = String(url).includes("/tree/")
         ? ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"].map((p) => ({ type: "file", path: p, size: 1 }))
-        : { sha: "c" };
+        : { sha: "c".repeat(40) };
       return {
         ok: true,
         status: 200,
@@ -1741,7 +1742,7 @@ app.whenReady().then(async () => {
         )
       );
     } finally {
-      globalThis.fetch = realFetch;
+      net.fetch = realFetch;
       await js(`document.getElementById("stt-hf-url").value = ""`);
     }
     check(
