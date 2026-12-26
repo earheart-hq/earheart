@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. The bar can float, dock above the Windows taskbar or at any screen edge on Windows, or wrap around the MacBook notch.</sub>
+  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. The bar can float, dock at any screen edge or above the Windows taskbar, or wrap around the MacBook notch.</sub>
 </p>
 
 ## Watch Earheart in action
@@ -147,7 +147,7 @@ transcript switch.
 
 | Feature | How to use it | Details |
 | --- | --- | --- |
-| **Docked dictation bar** | See your last three lines above the Windows taskbar or below the MacBook notch. On Windows, drag the bar to any screen edge to dock it there. Drag it away to float it. | [Docking the bar](#docking-the-bar) |
+| **Docked dictation bar** | See your last three lines above the Windows taskbar or below the MacBook notch. On Windows, macOS and Linux (X11), drag the bar to any screen edge to dock it there. Drag it away to float it. | [Docking the bar](#docking-the-bar) |
 | **Microphone in use** | In Settings → Microphone & sound, check which mic Earheart will use next. Choose automatically or pick a device yourself. | [Microphone selection](docs/microphone-selection.md) |
 | **Stream Deck** | Start, pause or discard a dictation from a key. The live Record, Models and Usage keys show recording status, loaded models and dictation totals. | [Stream Deck setup](docs/stream-deck.md) |
 | **Model memory** | Settings → Models → More options → App statistics shows where models are loaded. Select **Unload models** to free memory between dictations. | [Model memory](#model-memory) |
@@ -495,20 +495,24 @@ noise, like a fan, fades from the display as Earheart adjusts to the room.
 
 ### Docking the bar
 
+Drag the bar to the top, bottom, left or right edge of any display and release
+when the docking cue appears. It docks where you drop it along the edge, and
+Earheart remembers the place. Drag it away to float it. This works on Windows,
+macOS and Linux with X11. On Wayland the bar always floats, because apps can't
+place their own windows there.
+
+A docked bar sits next to the taskbar, menu bar, Dock or panel at that edge. If
+a taskbar or panel is hidden, the bar stops just short of the edge so you can
+still open it with the pointer. It leaves no gap on a display where another app
+keeps its own bar at an edge, or on macOS, where the Dock opens without one.
+The bar always floats while it shows an update.
+
 **On Windows**, the bar docks above the center of the main display's bottom
 taskbar. The latest three lines appear above the controls. Drag the bar away
 to float it. If you've already moved it, Earheart keeps your saved position.
 
-You can also dock the bar at the top, bottom, left or right edge of any
-display, whether the taskbar is showing or hidden. Drag the bar to the edge and
-release when the docking cue appears. It docks where you drop it along the
-edge, and Earheart remembers the place. If the taskbar is hidden, the bar stops
-just short of the edge so you can still open the taskbar with the pointer. It
-leaves no gap on a display where another app keeps its own bar at an edge.
-
 Until you move the bar, it floats if the taskbar is auto-hidden, on another
-edge, or can't be detected. It always floats in Windows high contrast mode and
-while it shows an update.
+edge, or can't be detected. It always floats in Windows high contrast mode.
 
 Earheart checks the taskbar's position and reads up to seven pixels along its
 top edge to match the visible tint. This happens locally at startup and when
@@ -527,8 +531,9 @@ sits beside **Listening…**, above the latest three lines of transcription.
 
 If you’ve moved the bar before, Earheart keeps it at that spot. Drag the bar
 up to the notch during dictation. When you see **Release to dock at the
-notch**, let go. Once you’ve done this, the tip stays hidden, even if you
-drag the bar away to float it again.
+notch**, let go. Once you’ve done this, the tip about dragging it there stays
+hidden, even if you drag the bar away to float it again. Drop the bar beside
+the notch instead and it docks below the menu bar.
 
 <p align="center">
   <img src="docs/screenshots/overlay-notch.png" width="388" alt="Earheart at the Mac notch with the recording light and timer beside the camera, the waveform next to Listening and the transcript below" />
