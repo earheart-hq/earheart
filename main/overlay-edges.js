@@ -1,5 +1,6 @@
-// Where the Windows overlay docks: any edge of a display's work area. Pure
-// geometry in DIPs, so main/windows.js keeps the window and drag state.
+// Where the overlay docks: any edge of a display's work area. Pure geometry in
+// DIPs, so main/windows.js keeps the window and drag state.
+const { isWaylandSession } = require("./util/session");
 
 /** @typedef {"bottom" | "top" | "left" | "right"} Edge */
 /** @typedef {Pick<Electron.Display, "bounds" | "workArea" | "scaleFactor">} Screen */
@@ -24,8 +25,8 @@ const REVEAL_STRIP = 2;
 /** @param {Edge} edge */
 const isSide = (edge) => edge === "left" || edge === "right";
 
-// The demo scripts replace this to dock on any OS.
-const canDockToEdges = () => process.platform === "win32";
+// Wayland doesn't let an app place its own window. The demo scripts replace this.
+const canDockToEdges = () => process.platform !== "linux" || !isWaylandSession();
 
 /**
  * How far inside `outer` each edge of `inner` is, negative past it.
@@ -65,13 +66,21 @@ function nearestEdge(card, workArea) {
 }
 
 /**
- * Is a taskbar (or another app's bar) showing at this edge?
+ * Is a taskbar, a menu bar, the Dock or another app's bar showing at this edge?
  * @param {Edge} edge
  * @param {Screen} display
  */
 function isEdgeReserved(edge, { bounds, workArea }) {
   return insets(workArea, bounds)[edge] >= TASKBAR_MIN;
 }
+
+/**
+ * Is it the Windows taskbar, whose colour and name a dock there takes? The demo
+ * scripts replace this too.
+ * @param {Edge} edge
+ * @param {Screen} display
+ */
+const hasTaskbar = (edge, display) => process.platform === "win32" && isEdgeReserved(edge, display);
 
 /** @param {Edge} edge */
 function edgeMinHeight(edge) {
@@ -95,14 +104,16 @@ function alongEdge(edge, card, { bounds }) {
   return Math.min(Math.max((center - from) / length, 0), 1);
 }
 
-// A display has one taskbar. If none is showing, it may be hiding at any edge:
-// stop short of its strip. Another app's bar looks the same as a taskbar here,
-// so next to one a hidden taskbar gets no gap. Once scaled, Chromium rounds the far edges of a
-// window outward, by more on a display that doesn't start at the origin.
+// A display has one taskbar, or on most Linux desktops one panel. If none is
+// showing, it may be hiding at any edge: stop short of its strip. Another app's
+// bar looks the same as a taskbar here, so next to one a hidden taskbar gets no
+// gap. Once scaled, Chromium rounds the far edges of a window outward, by more
+// on a display that doesn't start at the origin. macOS opens a hidden Dock or
+// menu bar from under a window too, so there the dock goes right to the edge.
 /** @param {Screen} display */
 function clearOfHiddenTaskbar(display) {
   const { bounds, workArea, scaleFactor = 1 } = display;
-  if (EDGES.some((edge) => isEdgeReserved(edge, display))) return workArea;
+  if (process.platform === "darwin" || EDGES.some((edge) => isEdgeReserved(edge, display))) return workArea;
   const near = Math.ceil(REVEAL_STRIP / scaleFactor);
   const rounding = bounds.x || bounds.y ? 2 : 1;
   const far = scaleFactor === 1 ? near : near + rounding;
@@ -155,6 +166,7 @@ module.exports = {
   isNearEdge,
   nearestEdge,
   isEdgeReserved,
+  hasTaskbar,
   edgeMinHeight,
   alongEdge,
   edgeBounds,

@@ -82,8 +82,8 @@ never describe them as shipped.
 - Lives in the system tray. The always-on-top overlay shows status, a live
   waveform, the transcript and progress. It docks around the camera notch on
   a MacBook's primary display, above the bottom taskbar on the main Windows
-  display or at any screen edge the user drags it to on Windows, or floats
-  near the bottom of the screen. The other surfaces are a settings window, a
+  display or at any screen edge the user drags it to (not on Wayland), or
+  floats near the bottom of the screen. The other surfaces are a settings window, a
   first-run wizard and the tray menu.
 - Used mid-task inside other applications; the overlay must never interrupt or
   take focus from the app being dictated into.

@@ -754,9 +754,9 @@ button:focus-visible {
   padding: 0 16px 8px;
 }
 
-/* ---------- Windows screen edges and macOS camera housing ---------- */
+/* ---------- Screen edges and macOS camera housing ---------- */
 
-/* data-taskbar is the palette of a Windows dock, with or without a taskbar
+/* data-taskbar is the palette of an edge dock, with or without a taskbar
    beside it. data-edge says which edge it meets. The rules here are for the
    bottom one. The other three are adjusted further down.
 

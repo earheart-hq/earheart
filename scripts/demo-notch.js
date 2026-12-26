@@ -3,7 +3,6 @@
 function installDemoDocks() {
   let report;
   let taskbar;
-  let onWindows = false;
   let taskbarHeight = 0;
   const docks = require("../main/overlay-edges");
   const { alongEdge, edgeBounds, isEdgeReserved } = docks;
@@ -14,17 +13,16 @@ function installDemoDocks() {
     bounds: { ...workArea, height: workArea.height + taskbarHeight },
     scaleFactor: 1,
   });
-  docks.canDockToEdges = () => onWindows;
+  docks.canDockToEdges = () => true;
   docks.alongEdge = (edge, card, display) => alongEdge(edge, card, simulated(display));
   docks.edgeBounds = (edge, along, height, display) => edgeBounds(edge, along, height, simulated(display));
-  docks.isEdgeReserved = (edge, display) => isEdgeReserved(edge, simulated(display));
+  docks.hasTaskbar = (edge, display) => isEdgeReserved(edge, simulated(display));
   require("../main/windows-taskbar").watchTaskbar = ({ screen }, _win, changed) => {
     taskbar = (sample) => {
       const { workArea } = screen.getPrimaryDisplay();
       const x = workArea.x + workArea.width / 2;
       const y = workArea.y + workArea.height;
       const tint = sample == null ? null : require("../main/windows-taskbar").taskbarColor([sample, sample, sample]);
-      onWindows = !!tint;
       taskbarHeight = tint ? 48 : 0;
       changed(tint ? { x, y, tint } : null);
       return y;
@@ -41,12 +39,8 @@ function installDemoDocks() {
   };
   return {
     setNotch: (enabled, width = 180, height = 32) => report(enabled, width, height),
+    // Without a colour the taskbar is gone, and every edge of the screen is bare.
     setTaskbar: (sample) => taskbar(sample),
-    // Windows with an auto-hidden taskbar: every edge of the screen is bare.
-    setHiddenTaskbar: (enabled) => {
-      taskbar(null);
-      onWindows = enabled;
-    },
   };
 }
 

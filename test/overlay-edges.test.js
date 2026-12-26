@@ -20,6 +20,12 @@ const gaps = (dock, { x, y, width, height }) => ({
   right: x + width - dock.x - dock.width,
 });
 
+function onPlatform(t, platform) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: platform });
+  t.after(() => Object.defineProperty(process, "platform", original));
+}
+
 test("the nearest edge within reach is the target, and in a corner the one pushed into most", () => {
   const screen = area(0, 0, 1920, 1080);
   assert.equal(nearestEdge(card(700, 400), screen), null);
@@ -45,34 +51,41 @@ test("an edge counts as reserved with a taskbar showing, not with a hidden one's
   assert.deepEqual(reserved(area(0, 0, 1474, 864)), ["right"]);
 });
 
-test("every dock stays on its display and meets the work area, or stops at a hidden taskbar's strip", () => {
-  // Bare, then a taskbar on each side, on a display left of and above the primary.
-  const bounds = area(-1707, -200, 1707, 960);
-  for (const workArea of [
-    bounds,
-    area(-1707, -200, 1707, 912),
-    area(-1707, -152, 1707, 912),
-    area(-1645, -200, 1645, 960),
-    area(-1707, -200, 1645, 960),
-  ]) {
-    for (const edge of EDGES) {
-      for (const along of [0, 0.31, 0.5, 1]) {
-        for (const height of [edgeMinHeight(edge), 159, 400]) {
-          const dock = edgeBounds(edge, along, height, { bounds, workArea, scaleFactor: 1 });
-          assert.equal(dock.height, height);
-          const inset = gaps(dock, workArea);
-          assert.ok(Math.min(...Object.values(inset)) >= 0, `${edge} ${JSON.stringify(dock)}`);
-          assert.equal(inset[edge], workArea === bounds ? 2 : 0, edge);
+for (const [platform, strip] of [
+  ["win32", 2],
+  ["linux", 2],
+  ["darwin", 0],
+])
+  test(`${platform}: every dock stays on its display and meets the work area, or stops ${strip}px from a bare edge`, (t) => {
+    onPlatform(t, platform);
+    // Bare, then a taskbar on each side, on a display left of and above the primary.
+    const bounds = area(-1707, -200, 1707, 960);
+    for (const workArea of [
+      bounds,
+      area(-1707, -200, 1707, 912),
+      area(-1707, -152, 1707, 912),
+      area(-1645, -200, 1645, 960),
+      area(-1707, -200, 1645, 960),
+    ]) {
+      for (const edge of EDGES) {
+        for (const along of [0, 0.31, 0.5, 1]) {
+          for (const height of [edgeMinHeight(edge), 159, 400]) {
+            const dock = edgeBounds(edge, along, height, { bounds, workArea, scaleFactor: 1 });
+            assert.equal(dock.height, height);
+            const inset = gaps(dock, workArea);
+            assert.ok(Math.min(...Object.values(inset)) >= 0, `${edge} ${JSON.stringify(dock)}`);
+            assert.equal(inset[edge], workArea === bounds ? strip : 0, edge);
+          }
         }
       }
     }
-  }
-});
+  });
 
 // Chromium turns DIPs into pixels with a rounded origin and a size rounded
 // outward, and a display's pixels into DIPs the same way
 // (ui/display/win/screen_win.cc).
-test("the hidden taskbar's strip stays reachable in real pixels at every scale and height", () => {
+test("the hidden taskbar's strip stays reachable in real pixels at every scale and height", (t) => {
+  onPlatform(t, "win32");
   const panels = [
     [1366, 768],
     [1920, 1080],

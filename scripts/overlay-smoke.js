@@ -32,7 +32,7 @@ const { app, ipcMain, session, nativeTheme } = require("electron");
 const { isolateProfile, assertIsolated } = require("./demo-profile");
 const profile = isolateProfile(app, { prefix: "earheart-overlay-smoke-" });
 const { installDemoDocks, notchLayoutIssues } = require("./demo-notch");
-const { setNotch, setTaskbar, setHiddenTaskbar } = installDemoDocks();
+const { setNotch, setTaskbar } = installDemoDocks();
 const windows = require("../main/windows");
 // The overlay's drag and resize handlers, as main.js registers them.
 windows.init();
@@ -1769,7 +1769,13 @@ app.whenReady().then(async () => {
     start(win, 900, null, 300);
     await waitForStatus(win, "recording");
     const checkFit = async (label, camera) => {
-      const issues = await notchLayoutIssues(win, camera);
+      // The card eases to its height, and until then its last line can be cut off.
+      const deadline = Date.now() + 2000;
+      let issues = await notchLayoutIssues(win, camera);
+      while (issues.length && Date.now() < deadline) {
+        await sleep(10);
+        issues = await notchLayoutIssues(win, camera);
+      }
       check(label, !issues.length, issues.join(", "));
     };
     const layout = () =>
@@ -1945,9 +1951,9 @@ app.whenReady().then(async () => {
     );
     await checkTaskbarContrast(win);
 
-    // Windows with a taskbar that hides itself. One live take is dropped on
-    // every edge of the bare screen in turn, with the pointer's own IPC.
-    setHiddenTaskbar(true);
+    // No taskbar, menu bar or Dock in the way. One live take is dropped on every
+    // edge of the bare screen in turn, with the pointer's own IPC.
+    setTaskbar(null);
     nativeTheme.themeSource = "dark";
     start(win, 901, null, 300);
     await waitForStatus(win, "recording");
@@ -2011,8 +2017,11 @@ app.whenReady().then(async () => {
         right: rest.card.right === width,
       }[edge];
       check(
-        `${edge}: the bar meets the edge, leaving the last pixels for a hidden taskbar`,
-        gap === 2 && flush && !rest.clipped.length && rest.ink === "rgb(9, 11, 12)",
+        `${edge}: the bar meets the edge, leaving the last pixels for a hidden taskbar or panel`,
+        gap === (process.platform === "darwin" ? 0 : 2) &&
+          flush &&
+          !rest.clipped.length &&
+          rest.ink === "rgb(9, 11, 12)",
         JSON.stringify({ gap, ...rest })
       );
       win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
@@ -2072,7 +2081,6 @@ app.whenReady().then(async () => {
         check(`${edge}: ${name} fits`, !result.clipped.length, JSON.stringify(result));
       }
     }
-    setHiddenTaskbar(false);
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 
     const failed = checks.filter((c) => !c.ok);
