@@ -261,8 +261,19 @@ function createFormWindow(role, options) {
   });
 }
 
-/** @param {{x: number, y: number}} point */
-const displayAt = ({ x, y }) => screen.getDisplayNearestPoint({ x, y });
+// The menu bar keeps the work area below the camera. If it is hidden the work
+// area may reach the top of the screen, where the camera would cover the card.
+/**
+ * @param {{x: number, y: number}} point
+ * @returns {Electron.Display}
+ */
+function displayAt({ x, y }) {
+  const display = screen.getDisplayNearestPoint({ x, y });
+  const { workArea } = display;
+  const covered = overlayNotch ? overlayNotch.y + overlayNotch.height - workArea.y : 0;
+  if (covered <= 0 || display.id !== screen.getPrimaryDisplay().id) return display;
+  return { ...display, workArea: { ...workArea, y: workArea.y + covered, height: workArea.height - covered } };
+}
 
 // Clamp a top-left position so the window stays on-screen. The height matters
 // for the bottom bound: a transcript-grown overlay is taller than OVERLAY_HEIGHT,
@@ -353,9 +364,11 @@ function moveOverlay(win, bounds) {
   overlayScale = scaleFactor;
 }
 
-// An update prompt floats, and so does the bar in high contrast, where a dock
-// would have no outline. A saved edge is kept for afterwards.
-const dockingSuspended = () => overlayPinned || nativeTheme.shouldUseHighContrastColors;
+// An update prompt floats, and so does the bar in Windows high contrast, where a
+// dock would have no outline. A saved edge is kept for afterwards. "Increase
+// contrast" on macOS sets the same flag, but leaves the dock's colours alone.
+const dockingSuspended = () =>
+  overlayPinned || (process.platform === "win32" && nativeTheme.shouldUseHighContrastColors);
 
 // The edge the card was dropped on, or the Windows taskbar if it was never
 // moved. The notch is placeOverlay()'s.
@@ -527,10 +540,9 @@ function aim(origin) {
 
 /** @param {HeldCard} held */
 function atNotch({ card, display }) {
-  const primary = screen.getPrimaryDisplay();
-  if (!overlayNotch || overlayPinned || display.id !== primary.id) return false;
+  if (!overlayNotch || overlayPinned || display.id !== screen.getPrimaryDisplay().id) return false;
   const dx = card.x + card.width / 2 - (overlayNotch.x + overlayNotch.width / 2);
-  return Math.abs(dx) <= 80 && card.y - primary.workArea.y <= 16;
+  return Math.abs(dx) <= 80 && card.y - display.workArea.y <= 16;
 }
 
 // Put the floating window where the pointer holds its card. Also run when the
@@ -791,13 +803,13 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   const stopWatching = watchNotch(screen, (notch) => {
     const hadNotch = !!overlayNotch;
     overlayNotch = notch;
-    if ((!notch && !hadNotch) || overlayPinned || !isOverlayVisible()) return;
-    if (!overlayCustomPosition) {
+    if ((!notch && !hadNotch) || !isOverlayVisible()) return;
+    if (!overlayCustomPosition && !overlayPinned) {
       // A press that hasn't detached the bar belongs to the old display.
       overlayDragOrigin = null;
       placeOverlay(win);
-    } else if (overlayDragOrigin?.moved) {
-      aim(overlayDragOrigin);
+    } else {
+      settleOnEdges(win); // clear of the camera
     }
     showOverlayCard();
   });

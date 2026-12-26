@@ -1878,6 +1878,64 @@ test("darwin: only the display with the camera has the notch as a target", async
   assert.strictEqual(lastOf(calls, "send")[2].notchHint, "release");
 });
 
+test("darwin: with the menu bar hidden, a top dock still clears the camera", async (t) => {
+  onPlatform(t, "darwin");
+  const options = laptop();
+  options.displays[0] = { x: 0, y: 0, width: 1512, height: 982 };
+  const { windows, calls, ipc } = loadWindows({ ...options, stored: { overlay: { x: 106, y: 400 } } });
+  const win = windows.createOverlay();
+  await measuredDisplay();
+  windows.showOverlay();
+  drag(ipc, [356, 440], [600, 0]); // close enough for the bar to reach behind the camera
+  const docked = { x: 387, y: 32, width: 426, height: 50 };
+  assert.deepStrictEqual(win.bounds, docked);
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, docked);
+  drag(ipc, [600, 50], [603, 60]);
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar?.edge, "top", "a nudge doesn't undock it");
+  drag(ipc, [600, 50], [756, 50]);
+  assert.strictEqual(win.bounds.y, 0, "the notch is still a dock");
+  assert.strictEqual(win.bounds.width, 388);
+});
+
+test("darwin: a camera that comes back pushes out whatever is behind it", async (t) => {
+  onPlatform(t, "darwin");
+  // Docked at the top beside the middle, floating there, and an update prompt.
+  for (const [overlay, pinned, settled] of [
+    [{ x: 350, y: 0, edge: "top", along: 600 / 1512, display: 1 }, false, { x: 387, y: 32, width: 426, height: 50 }],
+    [{ x: 700, y: 0 }, false, { x: 700, y: 32, width: 500, height: 95 }],
+    [{ x: 506, y: 0 }, true, { x: 506, y: 32, width: 500, height: 95 }],
+  ]) {
+    const options = laptop();
+    options.displays[0] = { x: 0, y: 0, width: 1512, height: 982 }; // the menu bar is hidden
+    options.primary.internal = false;
+    const { windows, screen } = loadWindows({ ...options, stored: { overlay } });
+    const win = windows.createOverlay();
+    await measuredDisplay();
+    windows.setOverlayPinned(pinned);
+    windows.showOverlay();
+    assert.strictEqual(win.bounds.y, 0);
+    options.primary.internal = true;
+    screen.emit("display-metrics-changed");
+    await measuredDisplay();
+    assert.deepStrictEqual(win.bounds, settled);
+    windows.destroyOverlay();
+  }
+});
+
+test("darwin: Increase contrast doesn't stop the bar from docking", (t) => {
+  onPlatform(t, "darwin");
+  const nativeTheme = Object.assign(new EventEmitter(), {
+    shouldUseDarkColors: true,
+    shouldUseHighContrastColors: true,
+  });
+  const { windows, calls, ipc } = loadWindows({ ...bareDesktop({ x: 710, y: 400 }), nativeTheme });
+  windows.createOverlay();
+  windows.showOverlay();
+  drag(ipc, [960, 447], [100, 647]);
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar?.edge, "left");
+});
+
 test("darwin: nothing but a pull or a display change takes the bar off the notch", async (t) => {
   onPlatform(t, "darwin");
   const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });

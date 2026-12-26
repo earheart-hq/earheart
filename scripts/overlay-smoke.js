@@ -1769,7 +1769,13 @@ app.whenReady().then(async () => {
     start(win, 900, null, 300);
     await waitForStatus(win, "recording");
     const checkFit = async (label, camera) => {
-      const issues = await notchLayoutIssues(win, camera);
+      // The card eases to its height, and until then its last line can be cut off.
+      const deadline = Date.now() + 2000;
+      let issues = await notchLayoutIssues(win, camera);
+      while (issues.length && Date.now() < deadline) {
+        await sleep(10);
+        issues = await notchLayoutIssues(win, camera);
+      }
       check(label, !issues.length, issues.join(", "));
     };
     const layout = () =>
