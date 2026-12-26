@@ -200,6 +200,27 @@ test("remember a confirmed notch drop independently of the floating position", (
   assert.deepStrictEqual(loadChain({ overlay: both }).overlay, both);
 });
 
+test("a docked edge is one of the four, and needs the position it was dropped at", () => {
+  const position = { x: 10, y: 20 };
+  const load = (overlay) => loadChain({ overlay }).overlay;
+  for (const edge of ["bottom", "top", "left", "right"]) {
+    for (const along of [0, 0.3, 1]) {
+      assert.deepStrictEqual(load({ ...position, edge, along }), { ...position, edge, along });
+    }
+    for (const along of [-0.1, 1.1, "0.3", null, undefined]) {
+      assert.deepStrictEqual(load({ ...position, edge, along }), { ...position, edge, along: 0.5 });
+    }
+  }
+  for (const edge of ["center", "", null, 1]) assert.deepStrictEqual(load({ ...position, edge, along: 1 }), position);
+  const dock = { ...position, edge: "left", along: 0.3 };
+  assert.deepStrictEqual(load({ ...dock, display: 2779098405 }), { ...dock, display: 2779098405 });
+  for (const display of ["1", null, {}]) assert.deepStrictEqual(load({ ...dock, display }), dock);
+  assert.deepStrictEqual(load({ ...position, display: 1 }), position);
+  assert.deepStrictEqual(load({ edge: "left", along: 0.3 }), {});
+  assert.deepStrictEqual(load({ x: "10", y: 20, edge: "left", along: 0.3 }), {});
+  assert.deepStrictEqual(load({ ...position, along: 0.3 }), position);
+});
+
 // Each fixture: an unversioned file runs every migration once, with the
 // outcome load() had before versions existed (the value guesses included).
 test("a v0.2.0 file (HTTP services, local server, bare temperature) keeps its services", () => {

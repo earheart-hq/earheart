@@ -197,9 +197,17 @@ function loadWindows({
   // distance to its work area — a fair stand-in for Electron's choice.
   const nearest = ({ x, y }) => {
     const dist = (a) =>
-      Math.hypot(Math.max(a.x - x, 0, x - (a.x + a.width)), Math.max(a.y - y, 0, y - (a.y + a.height)));
+      Math.hypot(Math.max(a.x - x, 0, x - (a.x + a.width - 1)), Math.max(a.y - y, 0, y - (a.y + a.height - 1)));
     return displays.reduce((best, a) => (dist(a) < dist(best) ? a : best));
   };
+  // `primary` carries the first display's bounds where they differ.
+  const displayOf = (workArea) => ({
+    bounds: workArea,
+    workArea,
+    id: workArea.id,
+    scaleFactor: workArea.scaleFactor ?? 1,
+    ...(workArea === displays[0] && primary),
+  });
   const electron = {
     app: { isPackaged },
     nativeTheme,
@@ -217,9 +225,9 @@ function loadWindows({
       },
     },
     screen: Object.assign(new EventEmitter(), {
-      getPrimaryDisplay: () => ({ workArea: displays[0], ...primary }),
-      getAllDisplays: () => displays.map((workArea) => ({ workArea })),
-      getDisplayNearestPoint: (point) => ({ workArea: nearest(point) }),
+      getPrimaryDisplay: () => displayOf(displays[0]),
+      getAllDisplays: () => displays.map(displayOf),
+      getDisplayNearestPoint: (point) => displayOf(nearest(point)),
     }),
   };
   const realLoad = Module._load;
@@ -567,10 +575,8 @@ for (const platform of ["darwin", "linux", "win32"]) {
   });
 }
 
-// Runs on darwin, but none of the code it asserts has a platform branch: the
-// constructor options and the size nudge are unconditional. One platform proves
-// them — the title says darwin anyway, so nobody reads this as linux or win32
-// coverage that exists when it does not.
+// Runs on darwin, but the constructor options it asserts are unconditional and
+// Linux shares its size nudge. Windows has a nudge of its own, tested below.
 test("darwin: the card never takes focus and the hit-testing nudge survives", (t) => {
   onPlatform(t, "darwin");
   const { windows, calls } = loadWindows();
@@ -595,6 +601,24 @@ test("darwin: the card never takes focus and the hit-testing nudge survives", (t
   assert.strictEqual(nudge.length, 2, "the one-pixel nudge must still be a pair of setSize calls");
   assert.deepStrictEqual(calls[nudge[0]], ["setSize", 500, 96]);
   assert.deepStrictEqual(calls[nudge[1]], ["setSize", 500, 95]);
+});
+
+test("win32: the hit-testing nudge survives, and never pushes a dock past its edge", (t) => {
+  onPlatform(t, "win32");
+  for (const [overlay, by] of [
+    [{ x: 710, y: 400 }, 1],
+    [{ x: 0, y: 588, edge: "left", along: 0.6 }, -1],
+  ]) {
+    const { windows, calls } = loadWindows(bareDesktop(overlay));
+    const win = windows.createOverlay();
+    windows.showOverlay();
+    const nudge = calls.slice(indexOf(calls, "showInactive")).filter(([name]) => name === "setBounds");
+    assert.deepStrictEqual(
+      nudge.map(([, bounds]) => bounds),
+      [{ ...win.bounds, height: win.bounds.height + by }, win.bounds]
+    );
+    windows.destroyOverlay();
+  }
 });
 
 // --- The macOS Spaces fix ---------------------------------------------------
@@ -1104,7 +1128,12 @@ test("win32: dock above the scaled taskbar, grow upward and float for pinned upd
   await measuredDisplay();
   const compact = { x: 555, y: 766, width: 426, height: 50 };
   assert.deepStrictEqual(win.bounds, compact);
-  assert.deepStrictEqual(lastOf(calls, "send")[2].taskbar, { color: "rgb(25 41 69)", dark: true, muted: true });
+  assert.deepStrictEqual(lastOf(calls, "send")[2].taskbar, {
+    color: "rgb(25 41 69)",
+    dark: true,
+    muted: true,
+    edge: "bottom",
+  });
   ipc["overlay:resize"]({}, { height: 138.9 });
   assert.deepStrictEqual(win.bounds, { ...compact, y: 677, height: 139 });
   ipc["overlay:resize"]({}, { height: 4 });
@@ -1115,6 +1144,8 @@ test("win32: dock above the scaled taskbar, grow upward and float for pinned upd
   windows.setOverlayPinned(false);
   windows.showOverlay();
   assert.deepStrictEqual(win.bounds, compact);
+  // Resize handles would sit on the card, and shrink the drag surface.
+  assert.strictEqual(lastOf(calls, "construct")[1].resizable, false);
   windows.destroyOverlay();
   assert.strictEqual(screen.listenerCount("display-metrics-changed"), 0);
   assert.strictEqual(preferences.listenerCount("accent-color-changed"), 0);
@@ -1142,17 +1173,17 @@ test("win32: drag away, restore the saved spot, then re-dock after the cue resiz
   send("resize", { height: 160 });
   send("drag-start", { x: 568, y: 590 });
   send("drag", { x: 768, y: 790 });
-  assert.strictEqual(layout().taskbarHint, true);
+  assert.strictEqual(layout().edgeHint, "taskbar");
   send("resize", { height: 195 });
   send("drag-end", { cancelled: true });
-  assert.strictEqual(layout().taskbarHint, undefined);
+  assert.strictEqual(layout().edgeHint, undefined);
   assert.strictEqual(bar.bounds.width, 500);
   send("drag-start", { x: 768, y: 790 });
   send("drag", { x: 768, y: 780 });
   send("resize", { height: 156 });
   send("drag-end", { cancelled: false });
-  assert.strictEqual(bar.bounds.width, 426);
-  assert.deepStrictEqual(next.saved.at(-1), { overlay: {} });
+  assert.deepStrictEqual(bar.bounds, { x: 555, y: 766, width: 426, height: 50 });
+  assert.deepStrictEqual(next.saved.at(-1), { overlay: { x: 518, y: 711, edge: "bottom", along: 0.5, display: 1 } });
 });
 
 test("win32: reflow between press and first movement keeps the taskbar drop zone fixed", async (t) => {
@@ -1287,6 +1318,496 @@ test("win32: an auto-hidden, non-bottom, stale or unavailable taskbar leaves dic
     assert.strictEqual(win.bounds.width, 500);
     assert.strictEqual(lastOf(calls, "send")[2].taskbar, undefined);
   }
+});
+
+// Windows with a taskbar that hides itself: nothing reserves space, so the
+// work area is the whole screen and there is no taskbar to report.
+const bareDesktop = (overlay = {}) => ({
+  primary: { id: 1, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+  displays: [{ x: 0, y: 0, width: 1920, height: 1080 }],
+  probe: async () => assert.fail("a hidden taskbar has no colour to measure"),
+  stored: { overlay },
+});
+// Press at one point of the screen, move to another, and let go.
+const press = (ipc, x, y) => ipc["overlay:drag-start"]({}, { x, y });
+const moveTo = (ipc, x, y) => ipc["overlay:drag"]({}, { x, y });
+const release = (ipc, cancelled = false) => ipc["overlay:drag-end"]({}, { cancelled });
+const drag = (ipc, from, to, cancelled) => {
+  press(ipc, ...from);
+  moveTo(ipc, ...to);
+  release(ipc, cancelled);
+};
+const resize = (ipc, height) => ipc["overlay:resize"]({}, { height });
+
+test("win32: with the taskbar hidden, a drop docks at every edge and comes back after a restart", async (t) => {
+  onPlatform(t, "win32");
+  // The pointer goes on to the edge while the window stops at the screen. The
+  // last two pixels stay clear, so the hidden taskbar can still be opened.
+  for (const [edge, pointer, docked, grown] of [
+    ["bottom", [560, 1079], { x: 347, y: 1028, width: 426, height: 50 }, { y: 939, height: 139 }],
+    ["top", [560, 0], { x: 347, y: 2, width: 426, height: 50 }, { y: 2, height: 139 }],
+    ["left", [100, 647], { x: 2, y: 625, width: 406, height: 70 }, { y: 536, height: 159 }],
+    ["right", [1900, 647], { x: 1512, y: 625, width: 406, height: 70 }, { y: 536, height: 159 }],
+  ]) {
+    const { windows, calls, ipc, saved } = loadWindows(bareDesktop({ x: 710, y: 400 }));
+    const win = windows.createOverlay();
+    await measuredDisplay();
+    windows.showOverlay();
+    assert.deepStrictEqual(win.bounds, { x: 710, y: 400, width: 500, height: 95 }, "a saved spot floats");
+    press(ipc, 960, 447);
+    moveTo(ipc, ...pointer);
+    assert.strictEqual(lastOf(calls, "send")[2].edgeHint, edge);
+    assert.strictEqual(win.bounds.width, 500, "float until it is released");
+    release(ipc);
+    assert.deepStrictEqual(win.bounds, docked, edge);
+    assert.deepStrictEqual(lastOf(calls, "send")[2], {
+      notchHeight: 0,
+      notchHint: null,
+      taskbar: { color: "#090b0c", dark: true, muted: true, edge },
+    });
+    assert.strictEqual(saved.at(-1).overlay.edge, edge);
+    resize(ipc, grown.height);
+    assert.deepStrictEqual(win.bounds, { ...docked, ...grown }, `${edge}: the keys stay where they were`);
+    resize(ipc, 1);
+    assert.deepStrictEqual(win.bounds, docked);
+    windows.destroyOverlay();
+
+    const next = loadWindows(bareDesktop(saved.at(-1).overlay));
+    const bar = next.windows.createOverlay();
+    next.windows.showOverlay(); // No taskbar check to wait for.
+    assert.deepStrictEqual(bar.bounds, docked, `${edge} after a restart`);
+    next.windows.destroyOverlay();
+  }
+});
+
+test("win32: a docked card slides along its edge, then floats when pulled away", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc, saved } = loadWindows(bareDesktop({ x: 0, y: 588, edge: "left", along: 0.6 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  const at = (y, height = 70) => ({ x: 2, y, width: 406, height });
+  assert.deepStrictEqual(win.bounds, at(613));
+  drag(ipc, [200, 650], [203, 653]);
+  drag(ipc, [200, 650], [212, 650]);
+  assert.deepStrictEqual(saved, [], "a nudge changes nothing");
+  drag(ipc, [200, 650], [210, 550]);
+  assert.deepStrictEqual(win.bounds, at(505), "settle in the middle of the edge");
+  assert.strictEqual(saved.at(-1).overlay.along, 0.5);
+  drag(ipc, [200, 540], [200, 740]);
+  assert.deepStrictEqual(win.bounds, at(705));
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 2, y: 680, edge: "left", along: 740 / 1080, display: 1 } });
+  drag(ipc, [200, 740], [200, 0]);
+  assert.deepStrictEqual(win.bounds, at(132), "leave room for the words above the keys");
+  resize(ipc, 184);
+  assert.deepStrictEqual(win.bounds, at(18, 184));
+  resize(ipc, 70);
+  drag(ipc, [200, 160], [500, 460], true);
+  assert.strictEqual(win.bounds.width, 500);
+  assert.strictEqual(lastOf(calls, "send")[2].taskbar, undefined);
+  assert.strictEqual(saved.at(-1).overlay.edge, undefined);
+  drag(ipc, [500, 460], [0, 460], true);
+  assert.strictEqual(win.bounds.width, 500, "a cancelled drag never docks");
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, undefined);
+});
+
+test("win32: only the pointer picks the edge, never the words growing under it", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc } = loadWindows(bareDesktop({ x: 700, y: 400 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  const hint = () => lastOf(calls, "send")[2].edgeHint;
+  for (const [edge, x, y] of [
+    ["bottom", 950, 1079],
+    ["top", 950, 10],
+    ["left", 200, 540],
+    ["right", 1700, 540],
+  ]) {
+    const { x: left, y: top } = win.bounds;
+    press(ipc, left + 200, top + 40);
+    moveTo(ipc, 960, 540);
+    assert.strictEqual(hint(), undefined);
+    for (const height of [127, 1032, 95, 160]) {
+      resize(ipc, height);
+      assert.ok(win.bounds.y >= 0 && win.bounds.y + win.bounds.height <= 1080);
+    }
+    moveTo(ipc, 960, 600);
+    assert.strictEqual(hint(), undefined, "a tall card touching the top is not a drop there");
+    moveTo(ipc, x, y);
+    for (const height of [127, 160, 128, 1032, 95]) resize(ipc, height);
+    assert.strictEqual(hint(), edge);
+    release(ipc);
+    assert.strictEqual(lastOf(calls, "send")[2].taskbar.edge, edge);
+  }
+});
+
+test("win32: in a corner the edge the pointer pushes against wins", async (t) => {
+  onPlatform(t, "win32");
+  for (const [edge, x, y] of [
+    ["left", 30, 100],
+    ["top", 240, 0],
+    ["right", 1900, 990],
+    ["bottom", 1680, 1079],
+  ]) {
+    const { windows, calls, ipc } = loadWindows(bareDesktop({ x: 710, y: 400 }));
+    windows.createOverlay();
+    windows.showOverlay();
+    drag(ipc, [960, 447], [x, y]);
+    assert.strictEqual(lastOf(calls, "send")[2].taskbar?.edge, edge);
+    windows.destroyOverlay();
+  }
+});
+
+test("win32: a drag never grows the window, though Windows reads it back larger at 125%", async (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc } = loadWindows(bareDesktop({ x: 700, y: 400 }));
+  const win = windows.createOverlay();
+  win.getSize = () => [win.bounds.width + 2, win.bounds.height + 2];
+  windows.showOverlay();
+  press(ipc, 900, 440);
+  for (let x = 900; x < 1200; x += 5) moveTo(ipc, x, 440);
+  assert.deepStrictEqual([win.bounds.width, win.bounds.height], [500, 95]);
+  moveTo(ipc, 1900, 440);
+  release(ipc);
+  windows.showOverlay();
+  assert.deepStrictEqual([win.bounds.width, win.bounds.height], [406, 70]);
+});
+
+test("win32: a docked take follows the taskbar as it hides and returns, and floats in high contrast", async (t) => {
+  onPlatform(t, "win32");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const nativeTheme = Object.assign(new EventEmitter(), {
+    shouldUseDarkColors: false,
+    shouldUseDarkColorsForSystemIntegratedUI: true,
+  });
+  const { windows, calls, displays, screen } = loadWindows({
+    ...desktop(),
+    nativeTheme,
+    stored: { overlay: { x: 100, y: 721, edge: "bottom", along: 350 / 1536 } },
+  });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  const tint = () => lastOf(calls, "send")[2].taskbar;
+  const docked = { x: 137, y: 766, width: 426, height: 50 };
+  assert.deepStrictEqual(win.bounds, docked);
+  assert.deepStrictEqual(tint(), { color: null, dark: true, muted: true, edge: "bottom" }, "before it is measured");
+  await measuredDisplay();
+  assert.strictEqual(tint().color, "rgb(25 41 69)");
+  displays[0].height = 864;
+  screen.emit("display-metrics-changed");
+  assert.deepStrictEqual(win.bounds, { ...docked, y: 811 }, "at once, down to the bare edge");
+  assert.deepStrictEqual(tint(), { color: "#ffffff", dark: false, muted: true, edge: "bottom" });
+  nativeTheme.shouldUseHighContrastColors = true;
+  nativeTheme.emit("updated");
+  assert.strictEqual(win.bounds.width, 500);
+  assert.strictEqual(tint(), undefined);
+  nativeTheme.shouldUseHighContrastColors = false;
+  nativeTheme.emit("updated");
+  t.mock.timers.tick(300);
+  assert.deepStrictEqual(win.bounds, { ...docked, y: 811 });
+  displays[0].height = 816;
+  screen.emit("display-metrics-changed");
+  t.mock.timers.tick(300);
+  await measuredDisplay();
+  assert.deepStrictEqual(win.bounds, docked);
+  assert.strictEqual(tint().color, "rgb(25 41 69)");
+  windows.destroyOverlay();
+});
+
+test("win32: a dock keeps its edge through a resolution change and on the display that is left", async (t) => {
+  onPlatform(t, "win32");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const options = bareDesktop({ x: 3340, y: 300, edge: "right", along: 0.35 });
+  options.displays.push({ x: 1920, y: 0, width: 1920, height: 1040 });
+  const { windows, displays, screen } = loadWindows(options);
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, { x: 3432, y: 329, width: 406, height: 70 });
+  displays[1] = { x: 1920, y: 0, width: 1280, height: 720 };
+  screen.emit("display-metrics-changed");
+  assert.deepStrictEqual(win.bounds, { x: 2792, y: 217, width: 406, height: 70 }, "without waiting for the taskbar");
+  displays.pop();
+  screen.emit("display-removed");
+  assert.deepStrictEqual(win.bounds, { x: 1512, y: 343, width: 406, height: 70 });
+  windows.destroyOverlay();
+  for (const event of ["display-added", "display-removed", "display-metrics-changed"]) {
+    assert.strictEqual(screen.listenerCount(event), 0);
+  }
+});
+
+test("win32: the display under the pointer owns the drop", async (t) => {
+  onPlatform(t, "win32");
+  const options = bareDesktop({ x: 710, y: 400 });
+  options.displays.push({ x: 1920, y: 0, width: 1920, height: 1080 });
+  const { windows, calls, ipc } = loadWindows(options);
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  press(ipc, 960, 447);
+  moveTo(ipc, 1900, 447);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "right");
+  moveTo(ipc, 1950, 447);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "left");
+  assert.strictEqual(win.bounds.x, 1920, "the card is on the screen the pointer is on");
+  release(ipc);
+  assert.deepStrictEqual(win.bounds, { x: 1922, y: 505 - 80, width: 406, height: 70 });
+  drag(ipc, [2000, 460], [1990, 460]);
+  assert.strictEqual(win.bounds.x, 1922, "a nudge does not hop to the next display");
+  drag(ipc, [2000, 460], [2600, 460]);
+  assert.strictEqual(win.bounds.width, 500);
+});
+
+test("win32: moving an update prompt or a high-contrast bar keeps the saved dock", async (t) => {
+  onPlatform(t, "win32");
+  const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
+  const dock = { edge: "right", along: 0.25, display: 1 };
+  const { windows, calls, ipc, saved } = loadWindows({ ...bareDesktop({ x: 1420, y: 200, ...dock }), nativeTheme });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  const docked = win.bounds;
+  windows.setOverlayPinned(true);
+  assert.deepStrictEqual(win.bounds, { x: 1420, y: 200, width: 500, height: 95 });
+  drag(ipc, [1600, 240], [1600, 1079]);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, undefined, "a prompt never docks");
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 1420, y: 985, ...dock } });
+  windows.setOverlayPinned(false);
+  nativeTheme.shouldUseHighContrastColors = true;
+  windows.showOverlay();
+  drag(ipc, [1600, 1000], [1500, 900]);
+  assert.deepStrictEqual(saved.at(-1), { overlay: { x: 1320, y: 885, ...dock } });
+  nativeTheme.shouldUseHighContrastColors = false;
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, docked);
+});
+
+test("win32: a drag cut short by the card hiding or a crash leaves the dock where it was", async (t) => {
+  onPlatform(t, "win32");
+  for (const interrupt of ["hide", "crash"]) {
+    const { windows, ipc, saved, webContentsHandlers } = loadWindows(
+      bareDesktop({ x: 0, y: 588, edge: "left", along: 0.6 })
+    );
+    const win = windows.createOverlay();
+    windows.showOverlay();
+    const docked = win.bounds;
+    press(ipc, 200, 650);
+    moveTo(ipc, 900, 300);
+    assert.strictEqual(win.bounds.width, 500);
+    if (interrupt === "hide") windows.hideOverlay();
+    else webContentsHandlers["render-process-gone"]();
+    moveTo(ipc, 950, 350);
+    release(ipc);
+    windows.showOverlay();
+    assert.deepStrictEqual(win.bounds, docked, interrupt);
+    assert.deepStrictEqual(saved, []);
+    windows.destroyOverlay();
+  }
+});
+
+test("win32: an update prompt leaves a bar pulled off its dock in the user's hand", (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc, saved } = loadWindows(bareDesktop({ x: 0, y: 588, edge: "left", along: 0.6 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  press(ipc, 200, 650);
+  moveTo(ipc, 900, 300);
+  const held = win.bounds;
+  windows.setOverlayPinned(true);
+  assert.deepStrictEqual(win.bounds, held);
+  moveTo(ipc, 950, 350);
+  assert.deepStrictEqual(win.bounds, { ...held, x: held.x + 50, y: held.y + 50 });
+  // Over an edge as the prompt arrives: the cue goes, and the drop floats.
+  windows.setOverlayPinned(false);
+  moveTo(ipc, 950, 1079);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "bottom");
+  windows.setOverlayPinned(true);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, undefined);
+  moveTo(ipc, 950, 350);
+  release(ipc);
+  windows.setOverlayPinned(false);
+  windows.showOverlay();
+  assert.deepStrictEqual(saved, [{ overlay: { x: win.bounds.x, y: win.bounds.y } }]);
+  assert.strictEqual(win.bounds.x, held.x + 50);
+  windows.destroyOverlay();
+});
+
+test("win32: a tall dock held by its words stays put when nudged, and slides with the pointer", (t) => {
+  onPlatform(t, "win32");
+  for (const [edge, height] of [
+    ["bottom", 164],
+    ["top", 164],
+    ["left", 160],
+    ["right", 160],
+  ]) {
+    const { windows, calls, ipc, saved } = loadWindows(bareDesktop({ x: 0, y: 700, edge, along: 0.7 }));
+    const win = windows.createOverlay();
+    windows.showOverlay();
+    resize(ipc, height);
+    const docked = win.bounds;
+    const side = edge === "left" || edge === "right";
+    for (const from of [15, 80, height - 15]) {
+      const x = docked.x + 200;
+      const y = docked.y + from;
+      drag(ipc, [x, y], side ? [x + 7, y] : [x, y + 7]);
+      assert.deepStrictEqual(win.bounds, docked, `${edge}, held ${from} px down`);
+      assert.deepStrictEqual(saved, []);
+      // Along its edge it moves exactly as far as the pointer, then back.
+      const [dx, dy] = side ? [0, 40] : [40, 0];
+      press(ipc, x, y);
+      moveTo(ipc, x + dx, y + dy);
+      assert.deepStrictEqual(win.bounds, { ...docked, x: docked.x + dx, y: docked.y + dy });
+      moveTo(ipc, x, y);
+      release(ipc, true);
+      assert.deepStrictEqual(win.bounds, docked);
+      saved.length = 0;
+    }
+    assert.strictEqual(lastOf(calls, "send")[2]?.edgeHint, undefined);
+    windows.destroyOverlay();
+  }
+});
+
+test("win32: a bar grown by live words follows the pointer and docks", (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc } = loadWindows(bareDesktop({ x: 710, y: 780 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  resize(ipc, 600);
+  press(ipc, 960, 295); // 20 px below its top
+  moveTo(ipc, 960, 375);
+  assert.deepStrictEqual(win.bounds, { x: 710, y: 355, width: 500, height: 600 });
+  moveTo(ipc, 960, 0);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "top");
+  release(ipc);
+  resize(ipc, 139);
+  drag(ipc, [960, 25], [960, 425]);
+  assert.deepStrictEqual(win.bounds, { x: 710, y: 358, width: 500, height: 139 });
+  windows.destroyOverlay();
+});
+
+test("win32: an update prompt stays on screen when its display goes away", (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc, displays, screen } = loadWindows({
+    ...bareDesktop({ x: 2500, y: 500 }),
+    displays: [
+      { x: 0, y: 0, width: 1920, height: 1080 },
+      { x: 1920, y: 0, width: 1920, height: 1080 },
+    ],
+  });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  windows.setOverlayPinned(true);
+  resize(ipc, 200);
+  assert.strictEqual(win.bounds.x, 2500);
+  displays.pop();
+  screen.emit("display-removed");
+  resize(ipc, 180);
+  assert.deepStrictEqual(win.bounds, { x: 1420, y: 415, width: 500, height: 180 });
+  windows.destroyOverlay();
+});
+
+test("win32: a taskbar that appears during a drag changes the cue, not the bar in hand", (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc, displays, screen } = loadWindows(bareDesktop({ x: 710, y: 400 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  press(ipc, 960, 447);
+  moveTo(ipc, 960, 1079);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "bottom");
+  displays[0].height = 1032;
+  screen.emit("display-metrics-changed");
+  assert.strictEqual(win.bounds.y, 985);
+  assert.strictEqual(lastOf(calls, "send")[2].edgeHint, "taskbar");
+  windows.destroyOverlay();
+});
+
+test("win32: a dock stays on its display when that one shrinks under the saved position", (t) => {
+  onPlatform(t, "win32");
+  const setup = {
+    ...bareDesktop({ x: 710, y: 400 }),
+    primary: undefined,
+    displays: [
+      { id: 1, x: 0, y: 0, width: 1920, height: 1080 },
+      { id: 2, x: 0, y: 1080, width: 1920, height: 1080 },
+    ],
+  };
+  const { windows, ipc, saved, displays, screen } = loadWindows(setup);
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  drag(ipc, [960, 447], [960, 1079]);
+  assert.deepStrictEqual(win.bounds, { x: 747, y: 1028, width: 426, height: 50 });
+  // From 100% to 125%: the display below now starts above the saved position.
+  Object.assign(displays[0], { width: 1536, height: 864 });
+  Object.assign(displays[1], { y: 864 });
+  screen.emit("display-metrics-changed");
+  const docked = { x: 555, y: 812, width: 426, height: 50 };
+  assert.deepStrictEqual(win.bounds, docked);
+  windows.destroyOverlay();
+  const again = loadWindows({ ...setup, displays, stored: saved.at(-1) });
+  const restarted = again.windows.createOverlay();
+  again.windows.showOverlay();
+  assert.deepStrictEqual(restarted.bounds, docked);
+  again.windows.destroyOverlay();
+});
+
+test("win32: a top dock pulled loose by its words stays under the pointer", (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc } = loadWindows(bareDesktop({ x: 710, y: 0, edge: "top", along: 0.5 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  resize(ipc, 139);
+  for (const from of [10, 60, 95, 112, 135]) {
+    press(ipc, 960, from);
+    moveTo(ipc, 960, 540);
+    const { y, height } = win.bounds;
+    assert.ok(540 >= y + 12 && 540 <= y + height - 12, `held at ${from}: ${y} to ${y + height}`);
+    moveTo(ipc, 960, 0);
+    release(ipc);
+    assert.strictEqual(win.bounds.y, 2);
+    resize(ipc, 139);
+  }
+  windows.destroyOverlay();
+});
+
+test("win32: a bar that crosses to a display with another scale is sized twice", (t) => {
+  onPlatform(t, "win32");
+  const { windows, calls, ipc } = loadWindows({
+    ...bareDesktop({ x: 1300, y: 500 }),
+    displays: [
+      { x: 0, y: 0, width: 1920, height: 1080 },
+      { x: 1920, y: 0, width: 1920, height: 1080, scaleFactor: 1.5 },
+    ],
+  });
+  windows.createOverlay();
+  windows.showOverlay();
+  press(ipc, 1500, 550);
+  const moved = (x) => {
+    const before = calls.length;
+    moveTo(ipc, x, 550);
+    return calls.slice(before).filter(([name]) => name === "setBounds");
+  };
+  assert.strictEqual(moved(1600).length, 1);
+  // Windows resizes the window after the first one.
+  const [first, second] = moved(2300);
+  assert.deepStrictEqual(second, first);
+  assert.strictEqual(moved(2310).length, 1);
+  windows.destroyOverlay();
+});
+
+test("win32: a dock saved on a display that is gone starts at the same edge of another", (t) => {
+  onPlatform(t, "win32");
+  const { windows } = loadWindows(bareDesktop({ x: 2500, y: 500, edge: "left", along: 0.4 }));
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, { x: 2, y: 397, width: 406, height: 70 });
+  windows.destroyOverlay();
+});
+
+test("an edge saved on Windows is only a floating position elsewhere", (t) => {
+  onPlatform(t, "linux");
+  const { windows, calls, ipc } = loadWindows({ stored: { overlay: { x: 0, y: 600, edge: "left", along: 0.6 } } });
+  const win = windows.createOverlay();
+  windows.showOverlay();
+  assert.deepStrictEqual(win.bounds, { x: 0, y: 600, width: 500, height: 95 });
+  drag(ipc, [200, 640], [200, 0]);
+  assert.deepStrictEqual(win.bounds, { x: 0, y: 0, width: 500, height: 95 });
+  assert.deepStrictEqual(lastOf(calls, "send")[2], { notchHeight: 0, notchHint: null });
 });
 
 // Exercise the real JavaScript for Automation bridge on the Mac CI runner.
@@ -1558,7 +2079,8 @@ test("showing the overlay re-clamps a remembered spot after the display shrinks"
   assert.deepStrictEqual(bounds, { x: 1280 - 500, y: 720 - 95, width: 500, height: 95 });
 });
 
-test("dragging a grown overlay keeps it on-screen and saves its bottom-anchored spot", () => {
+test("dragging a grown overlay keeps it on-screen and saves its bottom-anchored spot", (t) => {
+  onPlatform(t, "linux");
   const { windows, calls, ipc, saved } = loadWindows({ stored: { output: { mode: "paste" } } });
   windows.createOverlay();
   // A live transcript grows the card upward to 200 px.
@@ -1584,7 +2106,8 @@ test("dragging a grown overlay keeps it on-screen and saves its bottom-anchored 
   assert.deepStrictEqual(bounds, { x: 1420, y: 985, width: 500, height: 95 });
 });
 
-test("dragging clamps to an offset work area's top-left corner", () => {
+test("dragging clamps to an offset work area's top-left corner", (t) => {
+  onPlatform(t, "linux");
   const { windows, calls, ipc, saved } = loadWindows({
     displays: [{ x: 100, y: 50, width: 1600, height: 900 }],
   });
@@ -1632,7 +2155,8 @@ test("overlay resize is capped by the work area and floored at the base height",
   assert.deepStrictEqual(withoutQueries(calls.slice(before)), []);
 });
 
-test("overlay growth near the top of the screen is floored at the work-area top", () => {
+test("overlay growth near the top of the screen is floored at the work-area top", (t) => {
+  onPlatform(t, "linux");
   const { windows, calls, ipc } = loadWindows();
   windows.createOverlay();
   ipc["overlay:drag-start"]({}, { x: 0, y: 0 });
