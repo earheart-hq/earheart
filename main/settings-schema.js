@@ -15,6 +15,7 @@ const i18nCore = require("../renderer/i18n");
 const { normalizePackIds } = require("../renderer/vocab-packs");
 const { normalizeSnippets } = require("../renderer/snippets");
 const { TRANSFORM_MAX_TOKENS } = require("./util/transform-turn");
+const { EDGES } = require("./overlay-edges");
 
 /**
  * A settings object as read from disk or sent by a page: parsed JSON whose
@@ -416,13 +417,24 @@ function sanitize(merged, defaults, { onInvalid = () => {} } = {}) {
   );
   // Custom model rows the registry validates on use; only non-objects go.
   out.customModels = Array.isArray(out.customModels) ? out.customModels.filter(isPlainObject) : [];
-  // Docking clears the floating coordinates but keeps the learned gesture.
-  const { x, y, notchDockedOnce } = out.overlay;
+  // Docking at the Mac notch clears the floating coordinates but keeps the
+  // learned gesture.
+  const { x, y, edge, along, display, notchDockedOnce } = out.overlay;
   if (notchDockedOnce !== true) delete out.overlay.notchDockedOnce;
   if (("x" in out.overlay || "y" in out.overlay) && !(Number.isFinite(x) && Number.isFinite(y))) {
     report("overlay", out.overlay, {});
     delete out.overlay.x;
     delete out.overlay.y;
+  }
+  // A docked edge only means something with the position dropped on it, which
+  // picks the display if its id doesn't. Without a usable place along it, dock at its middle.
+  if (!("x" in out.overlay) || !EDGES.includes(edge)) {
+    delete out.overlay.edge;
+    delete out.overlay.along;
+    delete out.overlay.display;
+  } else {
+    if (!(Number.isFinite(along) && along >= 0 && along <= 1)) out.overlay.along = 0.5;
+    if (!Number.isFinite(display)) delete out.overlay.display;
   }
   out.schemaVersion = SCHEMA_VERSION;
   return out;

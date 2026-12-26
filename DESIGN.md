@@ -498,8 +498,16 @@ from the visible taskbar tint. Text follows the contrast of that fill even
 when the app appearance differs. During capture the 50px control row stays
 fixed against the edge. Up to three lines of live words grow above it.
 Delivery warnings wrap and take the space of the inactive Pause and Done
-keys. Dragging away restores the floating bar. During a live or paused
-take, a release cue appears in the drop zone.
+keys. Dragging away restores the floating bar. While dragging, a release cue
+appears in the drop zone.
+
+**The Windows screen edges.** The same card docks at any edge of any display,
+with or without a taskbar there. It stays horizontal. Its shoulders join the
+edge it sits on, so at the left and right they are above and below the card.
+At the top the live words grow down; elsewhere they grow up. The keys never
+move during a take. An edge with a taskbar uses its tint, or the Windows light
+or dark color. A bare edge uses Bar Ink. When the taskbar may be hidden, the
+dock stops a few pixels short of the edge so the pointer can still open it.
 
 **The Mac notch.** When the main display has a camera cutout, the bar extends
 its black silhouette with curved shoulders and rounded lower corners. It keeps
@@ -782,7 +790,7 @@ square, not a glyph.
   days of 6px Track bars fill in Chart Orange, with a mono count beside each.
 
 ### Status dot and word (overlay)
-- When floating or docked at the taskbar, the overlay pairs an 8px dot with a
+- When floating or docked on Windows, the overlay pairs an 8px dot with a
   12.5px word. At the notch a 10px dot sits beside the camera and a 14px
   label below. Working states pulse the dot in Dim. Done, error and idle
   are steady green, red and gray.
@@ -790,7 +798,7 @@ square, not a glyph.
   moving waveform and the running timer together mean "audio is being captured
   right now". Mic warm-up is a pulsing hollow coral ring, and paused is a
   steady hollow ring. Never show the filled dot before samples actually flow.
-  With reduced motion, the warming ring uses a dotted border at the taskbar
+  With reduced motion, the warming ring uses a dotted border in a Windows dock
   and dims to 55% elsewhere.
 
 ### Waveform (signature component)
@@ -846,13 +854,13 @@ square, not a glyph.
 
 ### Motion
 - The floating card fades in from `translateY(8px) scale(0.98)` over 0.2s.
-  The Windows dock slides up from the taskbar. The notch fades in place.
+  A Windows dock slides in from its edge. The notch fades in place.
   Height changes ease over 0.18s.
 - State changes: 0.12s ease for keys, buttons, rail entries, inputs and
   options; 0.16s for switches; 0.15s for the fold chevron. Presses take 0.08s.
 - Dot pulses fade opacity from 1 to 0.45: 2s while recording, 1.2s while
   working, 1s while warming. During recording at either dock only the halo pulses.
-  At the taskbar, the warming and working indicators pulse in size at full opacity.
+  In a Windows dock, the warming and working indicators pulse in size at full opacity.
 - Under `prefers-reduced-motion`, the framed windows collapse transitions to
   0.01ms and run infinite animations once. On the overlay, the dot pulses stop
   and transitions collapse, while the waveform keeps rippling as live capture
@@ -861,7 +869,7 @@ square, not a glyph.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep every surface under text solid. Framed windows and the floating bar use Bar Ink (#090b0c dark, #ffffff light). Keep `INK_COLORS` in `main/windows.js` in sync with these values. The Mac notch uses black and the Windows dock follows the taskbar tint.
+- **Do** keep every surface under text solid. Framed windows and the floating bar use Bar Ink (#090b0c dark, #ffffff light). Keep `INK_COLORS` in `main/windows.js` in sync with these values. The Mac notch uses black. A Windows dock follows the taskbar tint, or uses Bar Ink at an edge without a taskbar.
 - **Do** reserve Coral Voice for the dictation itself (capture dot, waveform, dictation progress, countdown) and the two Capture Exception moments, and declare it only as `--accent` in `tokens.css`.
 - **Do** use teal for the primary action and the checked state, Focus Teal for rings, and Chart Orange only for the Usage bars.
 - **Do** show Settings as six job pages, one at a time, chosen from the rail. Each page opens with its page head, leads with the controls people come to change, and folds the rest into "More options".

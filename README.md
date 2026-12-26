@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. The bar can float, dock above the Windows taskbar, or wrap around the MacBook notch.</sub>
+  <sub>The overlay transcribes live as you speak, shows progress while it finishes up, then confirms where the text landed — without stealing focus. The bar can float, dock above the Windows taskbar or at any screen edge on Windows, or wrap around the MacBook notch.</sub>
 </p>
 
 ## Watch Earheart in action
@@ -147,7 +147,7 @@ transcript switch.
 
 | Feature | How to use it | Details |
 | --- | --- | --- |
-| **Docked dictation bar** | See your last three lines above the Windows taskbar or below the MacBook notch. Drag the bar away to float it. | [Docking the bar](#docking-the-bar) |
+| **Docked dictation bar** | See your last three lines above the Windows taskbar or below the MacBook notch. On Windows, drag the bar to any screen edge to dock it there. Drag it away to float it. | [Docking the bar](#docking-the-bar) |
 | **Microphone in use** | In Settings → Microphone & sound, check which mic Earheart will use next. Choose automatically or pick a device yourself. | [Microphone selection](docs/microphone-selection.md) |
 | **Stream Deck** | Start, pause or discard a dictation from a key. The live Record, Models and Usage keys show recording status, loaded models and dictation totals. | [Stream Deck setup](docs/stream-deck.md) |
 | **Model memory** | Settings → Models → More options → App statistics shows where models are loaded. Select **Unload models** to free memory between dictations. | [Model memory](#model-memory) |
@@ -258,7 +258,7 @@ transcript switch.
   Linux.
 - **Light, dark or system appearance** — choose under Settings → System →
   Appearance. The floating bar and app windows follow your OS by default.
-  The Windows dock matches the taskbar and the Mac notch stays black.
+  A dock at the Windows taskbar matches it and the Mac notch stays black.
   On Linux, following the OS depends on your
   desktop reporting its colour scheme.
 
@@ -498,15 +498,23 @@ noise, like a fan, fades from the display as Earheart adjusts to the room.
 **On Windows**, the bar docks above the center of the main display's bottom
 taskbar. The latest three lines appear above the controls. Drag the bar away
 to float it. If you've already moved it, Earheart keeps your saved position.
-During a live or paused recording, drag it back to the bottom center and
-release when the docking cue appears.
+
+You can also dock the bar at the top, bottom, left or right edge of any
+display, whether the taskbar is showing or hidden. Drag the bar to the edge and
+release when the docking cue appears. It docks where you drop it along the
+edge, and Earheart remembers the place. If the taskbar is hidden, the bar stops
+just short of the edge so you can still open the taskbar with the pointer. It
+leaves no gap on a display where another app keeps its own bar at an edge.
+
+Until you move the bar, it floats if the taskbar is auto-hidden, on another
+edge, or can't be detected. It always floats in Windows high contrast mode and
+while it shows an update.
 
 Earheart checks the taskbar's position and reads up to seven pixels along its
 top edge to match the visible tint. This happens locally at startup and when
 display or color settings change. No screenshot is saved. If the taskbar is
-covered, the dock can use the Windows light or dark theme instead. The bar
-floats when the taskbar is auto-hidden, on another edge, or can't be
-detected, and in Windows high contrast mode.
+covered, the dock can use the Windows light or dark theme instead. At an edge
+without a taskbar, the bar follows Earheart's own appearance setting.
 
 <p align="center">
   <img src="docs/screenshots/overlay-taskbar-dark.png" width="426" alt="Earheart docked above a dark Windows taskbar with live text above the controls" />

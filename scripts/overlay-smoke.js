@@ -32,7 +32,7 @@ const { app, ipcMain, session, nativeTheme } = require("electron");
 const { isolateProfile, assertIsolated } = require("./demo-profile");
 const profile = isolateProfile(app, { prefix: "earheart-overlay-smoke-" });
 const { installDemoDocks, notchLayoutIssues } = require("./demo-notch");
-const { setNotch, setTaskbar } = installDemoDocks();
+const { setNotch, setTaskbar, setHiddenTaskbar } = installDemoDocks();
 const windows = require("../main/windows");
 // The overlay's drag and resize handlers, as main.js registers them.
 windows.init();
@@ -1944,6 +1944,135 @@ app.whenReady().then(async () => {
         $("cancel").getBoundingClientRect().right <= innerWidth`)
     );
     await checkTaskbarContrast(win);
+
+    // Windows with a taskbar that hides itself. One live take is dropped on
+    // every edge of the bare screen in turn, with the pointer's own IPC.
+    setHiddenTaskbar(true);
+    nativeTheme.themeSource = "dark";
+    start(win, 901, null, 300);
+    await waitForStatus(win, "recording");
+    const { workArea: area } = require("electron").screen.getPrimaryDisplay();
+    // Everything on the card is inside the window, and nothing overlaps.
+    const edgeLayout = () => {
+      const { y } = win.getBounds();
+      return win.webContents.executeJavaScript(`(() => {
+        const box = (id) => $(id).getBoundingClientRect();
+        const shown = ["status-dot", "status-text", "timer", "pause", "stop", "cancel", "transcript",
+          "detail-text", "destination", "take-note", "take-retry", "take-discard"].filter((id) => box(id).width && box(id).height);
+        const clipped = shown.filter((id) => {
+          const { left, top, right, bottom } = box(id);
+          return left < 0 || top < 0 || right > innerWidth || bottom > innerHeight + 0.5;
+        });
+        const card = box("card");
+        const row = box("controls");
+        const text = $("transcript").hidden ? null : box("transcript");
+        return {
+          edge: document.documentElement.dataset.edge, width: innerWidth, height: innerHeight,
+          ink: getComputedStyle($("card")).backgroundColor, clipped,
+          card: { top: card.top, bottom: card.bottom, left: card.left, right: card.right },
+          keys: ["pause", "stop", "cancel"].map((id) => ${y} + box(id).top),
+          words: text && (text.bottom <= row.top + 1 ? "above" : text.top >= row.bottom - 1 ? "below" : "over"),
+          textHeight: $("transcript").clientHeight,
+          // The card's height has eased to its target and the window fits it.
+          settled: Math.abs(card.height - parseFloat($("card").style.height)) < 0.6 &&
+            Math.abs(innerHeight - card.height - ($("card").offsetLeft ? 0 : 20)) < 1
+        };
+      })()`);
+    };
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    const reach = { bottom: [0, area.height], top: [0, -area.height], left: [-area.width, 0], right: [area.width, 0] };
+    for (const [edge, [dx, dy]] of Object.entries(reach)) {
+      win.webContents.send("pipeline:partial", { kind: "raw", text: "" });
+      const { x: wx, y: wy, width: ww, height: wh } = win.getBounds();
+      await sendDrag("overlay:drag-start", { x: wx + ww / 2, y: wy + wh / 2 });
+      await sendDrag("overlay:drag", middle);
+      await waitFor(() => layout().then((g) => g.width === 500), `the ${edge} drag never pulled the bar loose`);
+      await sendDrag("overlay:drag", { x: middle.x + dx, y: middle.y + dy });
+      await waitFor(() => hint().then((s) => s.startsWith("Release to dock at this edge")), `no cue at the ${edge}`);
+      await sendDrag("overlay:drag-end", { cancelled: false });
+      const side = edge === "left" || edge === "right";
+      const [width, height] = side ? [406, 70] : [426, 50];
+      await waitFor(
+        () => edgeLayout().then((g) => g.edge === edge && g.width === width && g.height === height && g.settled),
+        `the bar never docked at the ${edge}`
+      );
+      const rest = await edgeLayout();
+      const at = win.getBounds();
+      const gap = {
+        bottom: area.y + area.height - at.y - at.height,
+        top: at.y - area.y,
+        left: at.x - area.x,
+        right: area.x + area.width - at.x - at.width,
+      }[edge];
+      const flush = {
+        bottom: rest.card.bottom === height,
+        top: rest.card.top === 0,
+        left: rest.card.left === 0,
+        right: rest.card.right === width,
+      }[edge];
+      check(
+        `${edge}: the bar meets the edge, leaving the last pixels for a hidden taskbar`,
+        gap === 2 && flush && !rest.clipped.length && rest.ink === "rgb(9, 11, 12)",
+        JSON.stringify({ gap, ...rest })
+      );
+      win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
+      await waitFor(() => edgeLayout().then((g) => g.height > height + 60 && g.settled), `no words at the ${edge}`);
+      const spoken = await edgeLayout();
+      check(
+        `${edge}: three lines of words open away from the edge and the keys stay still`,
+        spoken.textHeight === 68 &&
+          spoken.words === (edge === "top" ? "below" : "above") &&
+          !spoken.clipped.length &&
+          spoken.keys.every((y, i) => Math.abs(y - rest.keys[i]) < 1),
+        JSON.stringify({ rest: rest.keys, ...spoken })
+      );
+    }
+    // High on a side there is room for the words and where they are going.
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "" });
+    await waitFor(() => edgeLayout().then((g) => g.height === 70 && g.settled), "the side dock never emptied");
+    const side = win.getBounds();
+    await sendDrag("overlay:drag-start", { x: side.x + 200, y: side.y + 35 });
+    await sendDrag("overlay:drag", { x: side.x + 200, y: area.y });
+    await sendDrag("overlay:drag-end", { cancelled: false });
+    await waitFor(async () => win.getBounds().y < area.y + 200, "the side dock never slid up");
+    const high = await edgeLayout();
+    win.webContents.send("record:destination", { sid: 901, label: "mail.example.com" });
+    win.webContents.send("pipeline:partial", { kind: "raw", text: "Long live preview ".repeat(80) });
+    await waitFor(() => edgeLayout().then((g) => g.height > 170 && g.settled), "no destination on the side dock");
+    const full = await edgeLayout();
+    check(
+      "a side dock slid to the top keeps its keys still under the words and destination",
+      full.edge === "right" &&
+        !full.clipped.length &&
+        win.getBounds().y >= area.y &&
+        full.keys.every((y, i) => Math.abs(y - high.keys[i]) < 1),
+      JSON.stringify({ high: high.keys, ...full })
+    );
+    const edgeCapture = waitForMessage("audio:captured");
+    await win.webContents.executeJavaScript('$("stop").click()');
+    check("one take records through all four docks", (await edgeCapture).sid === 901);
+    // The bar is at the right edge. Show results there, then at the top.
+    for (const edge of ["right", "top"]) {
+      if (edge === "top") {
+        const { x: wx, y: wy } = win.getBounds();
+        await sendDrag("overlay:drag-start", { x: wx + 200, y: wy + 40 });
+        await sendDrag("overlay:drag", middle);
+        await sendDrag("overlay:drag", { x: middle.x, y: middle.y - area.height });
+        await waitFor(() => hint().then((s) => s.startsWith("Release to dock")), "no cue after the take ended");
+        await sendDrag("overlay:drag-end", { cancelled: false });
+      }
+      for (const [name, status] of [
+        ["an incomplete paste", { status: "done", detail: { method: "clipboard-changed", incomplete: true } }],
+        ["a failed take", { status: "error", detail: { message: "Timed out", failedTake: { expiresInSec: 600 } } }],
+      ]) {
+        win.webContents.send("pipeline:status", status);
+        await waitForStatus(win, status.status);
+        await waitFor(() => edgeLayout().then((g) => g.edge === edge && g.settled), `${name} never settled`);
+        const result = await edgeLayout();
+        check(`${edge}: ${name} fits`, !result.clipped.length, JSON.stringify(result));
+      }
+    }
+    setHiddenTaskbar(false);
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 
     const failed = checks.filter((c) => !c.ok);
