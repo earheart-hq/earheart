@@ -159,9 +159,9 @@ function applyLinux(enabled) {
   unlinkIfPresent(legacyAutostartPath());
 }
 
-// Set whether Earheart launches at login. Idempotent. Called when the user
-// saves Settings; a launch calls reconcile() instead, which never overrides a
-// choice made in the OS.
+// Set whether Earheart launches at login. Called on a Settings save or when
+// the wizard changes this preference. Launch uses reconcile() to respect
+// choices made in the OS.
 /** @param {boolean} enabled */
 function apply(enabled) {
   if (process.platform === "linux") {
@@ -219,7 +219,7 @@ function isEnabled() {
 // enabled. Nothing else is written. A login item the user turned off in the
 // OS (Task Manager's Startup apps, System Settings ▸ Login Items, GNOME Tweaks)
 // stays off, and Settings shows it off (settings:get reads isEnabled()); one
-// they added there stays on. Only a save in Settings changes the OS state.
+// they added there stays on. Settings or the wizard can change the OS state.
 // → whether it wrote.
 /**
  * @param {boolean} wanted

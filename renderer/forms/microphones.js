@@ -34,9 +34,9 @@ export function showSavedMicrophone(select, deviceId, { document, t }) {
 }
 
 /**
- * Ask for microphone access once, so devices have labels, then add each input
- * device the picker lacks and relabel the ones it has. Never changes the
- * selection: a choice made while this runs stands.
+ * By default request access once for device labels. Setup passes
+ * requestAccess: false to list inputs without opening a stream. Add missing
+ * devices and refresh labels while preserving the user's selection.
  * Resolves { devices, microphones } (everything enumerated, and the inputs
  * other than the OS "default" alias), or null when access or discovery failed.
  * @param {HTMLSelectElement} select

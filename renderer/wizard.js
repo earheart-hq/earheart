@@ -1,9 +1,10 @@
 // Six-step first-run setup. Draft settings are kept through review. Practice
 // begins only after a successful save, in an isolated local session.
-import { wireAudio, stopCheck } from "./forms/wizard-audio.js";
+import { wireMicrophone } from "./forms/wizard-audio.js";
+import { wirePractice } from "./forms/wizard-practice.js";
 import { example, sampleText, renderDemo, stopReplay, instructions, wireDemo } from "./forms/wizard-examples.js";
 import { $, loadedReply } from "./forms/dom.js";
-import { checkOutputMode, numInRange, outputModeChanged, takeMainOwned } from "./forms/controls.js";
+import { checkOutputMode, httpOrigin, numInRange, outputModeChanged, takeMainOwned } from "./forms/controls.js";
 import { listMicrophones, showSavedMicrophone } from "./forms/microphones.js";
 
 // The settings object being edited. Typed without null: the wizard loads it
@@ -44,7 +45,7 @@ let micLoaded = false;
 /** @type {ModelStatusReply | null} */
 export let modelStatus = null; // { stt: [...], cleanup: [...] } from the main process
 /** @type {IpcSettingsSnapshot["cleanupStyles"]} */
-let cleanupStyles = []; // [{ id, label, hint }] — the cleanup style slider stops
+let cleanupStyles = [];
 let finishing = false; // Finish setup's save is in flight
 
 /* ---------- step navigation ---------- */
@@ -52,6 +53,25 @@ let finishing = false; // Finish setup's save is in flight
 const steps = [...document.querySelectorAll(".step")];
 let step = "step-preview";
 let editing = false;
+
+// Measure the active section at its natural height, even when it overflows
+// the scroller. The space outside main includes the fixed actions, step
+// indicator and any status messages. Neither depends on the scroll offset.
+function watchContentSize() {
+  const main = document.querySelector("main");
+  if (!main) return;
+  const observer = new ResizeObserver(() => {
+    const panel = main.querySelector(".step.active, #guide:not([hidden])");
+    if (!panel) return;
+    const { paddingTop, paddingBottom } = getComputedStyle(main);
+    const chrome = document.body.getBoundingClientRect().height - main.getBoundingClientRect().height;
+    const height = panel.getBoundingClientRect().height + parseFloat(paddingTop) + parseFloat(paddingBottom) + chrome;
+    earheart.send("wizard:resize", { height: Math.ceil(height) + 1 });
+  });
+  for (const element of document.querySelectorAll("header, main > section, #transfer-status, #finish-status, footer")) {
+    observer.observe(element, { box: "border-box" });
+  }
+}
 
 function focusHeading() {
   const panel = $("guide").hidden ? document.getElementById(step) : $("guide");
@@ -73,6 +93,16 @@ function renderStepText() {
           : i18n.t("wizard.next");
 }
 
+function renderPracticeOutput() {
+  const mode = displayedOutputMode(current.output);
+  $("next-use").textContent =
+    mode === "clipboard"
+      ? i18n.t("wizard.nextCopy")
+      : mode === "paste-copy"
+        ? i18n.t("wizard.keepCopy")
+        : i18n.t("wizard.nextPaste");
+}
+
 /** @param {string} id */
 function showStep(id) {
   stopCheck();
@@ -88,14 +118,14 @@ function showStep(id) {
     if (i === index) label.setAttribute("aria-current", "step");
     else label.removeAttribute("aria-current");
   });
-  const practice = step === "step-practice";
+  const practicing = step === "step-practice";
   $("finish-status").textContent = "";
   $("next").disabled = false;
   $("save-finish").hidden = true;
   $("guide").hidden = true;
-  $("show-guide").hidden = !practice;
-  $("skip").hidden = practice;
-  $("back").hidden = index === 0 || practice;
+  $("show-guide").hidden = !practicing;
+  $("skip").hidden = practicing;
+  $("back").hidden = index === 0 || practicing;
   renderStepText();
   switch (step) {
     case "step-preview":
@@ -122,14 +152,8 @@ function showStep(id) {
       enterDownloadStep();
       break;
     case "step-practice":
-      instructions($("practice-hint"), current, true);
-      $("practice-status").textContent = i18n.t("wizard.trySaying", { example: example().clean });
-      $("next-use").textContent =
-        current.output.mode === "clipboard"
-          ? i18n.t("wizard.nextCopy")
-          : displayedOutputMode(current.output) === "paste-copy"
-            ? i18n.t("wizard.keepCopy")
-            : i18n.t("wizard.nextPaste");
+      void practice.enter();
+      renderPracticeOutput();
       $("recovery").hidden = !current.history.enabled;
       break;
   }
@@ -141,7 +165,12 @@ function inPractice() {
   return step === "step-practice" && $("guide").hidden === true;
 }
 wireDemo();
-wireAudio(() => (inPractice() ? current : collect()), inPractice, refreshMicrophones);
+const stopMicrophone = wireMicrophone(collect, refreshMicrophones);
+const practice = wirePractice(() => current, inPractice, transfer);
+function stopCheck() {
+  stopMicrophone();
+  practice.leave();
+}
 $("show-guide").addEventListener("click", () => {
   stopCheck();
   $("step-practice").classList.remove("active");
@@ -167,7 +196,7 @@ for (const button of document.querySelectorAll("button[data-step]")) {
 }
 
 $("back").addEventListener("click", () => {
-  if (finishing) return;
+  if (finishing || leaving) return;
   if (step === "step-practice") return showStep(step);
   editing = false;
   showStep(steps[steps.findIndex((s) => s.id === step) - 1].id);
@@ -184,8 +213,9 @@ $("next").addEventListener("click", () => {
     if (!validSpelling()) return;
     const cfg = collect();
     cleanupConsent = cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? cfg.cleanup.builtin.model : null;
-    later = false;
-    maybeStartCleanup();
+    // Editing Words doesn't restart speech after Download later.
+    if (speechReady()) later = false;
+    maybeStartCleanup(true);
   }
   showStep(editing ? "step-finish" : steps[steps.findIndex((s) => s.id === step) + 1].id);
 });
@@ -197,9 +227,11 @@ $("skip").addEventListener("click", () => {
   $("defer").showModal();
 });
 $("continue").addEventListener("click", () => $("defer").close());
+$("defer").addEventListener("close", renderRetention);
 $("keep").addEventListener("click", () => {
   $("defer").close();
   skipSetup();
+  updateDownloadCopy();
 });
 $("save-later").addEventListener("click", () => {
   $("defer").close();
@@ -211,8 +243,6 @@ $("save-later").addEventListener("click", () => {
 // wizard open: say why next to the buttons and let the user carry on or retry.
 // The downloads Skip cancelled show as cancelled, with Retry: their outcome
 // was ignored while leaving, so they would otherwise stay "downloading".
-/** @type {HTMLSpanElement | null} */
-let skipFailure = null;
 async function skipSetup() {
   leaving = true;
   cleanupConsent = null;
@@ -226,13 +256,9 @@ async function skipSetup() {
     leaving = false;
     for (const t of cancelled) Object.assign(t, { phase: "failed", cancelled: true, error: "" });
     updateDownloadCopy();
-    if (!skipFailure) {
-      skipFailure = document.createElement("span");
-      skipFailure.className = "status err";
-      skipFailure.setAttribute("role", "alert");
-      /** @type {HTMLElement} */ ($("next").parentElement).prepend(skipFailure);
-    }
-    skipFailure.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
+    const status = $("finish-status");
+    status.className = "status err";
+    status.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
   }
 }
 
@@ -346,6 +372,11 @@ $("cleanup-builtin-model").addEventListener("change", () => {
 function renderWords() {
   const id = styleId();
   const style = cleanupStyles.find((s) => s.id === id);
+  // Show only the origin. A service URL may include credentials or a secret query.
+  $("words-intro").textContent =
+    current.cleanup.engine === "remote"
+      ? i18n.t("wizard.remoteWords", { service: httpOrigin(current.cleanup.baseUrl) || i18n.t("wizard.service") })
+      : i18n.t("wizard.wordsIntro");
   $("raw-example").textContent = example().off;
   $("style-label").textContent = i18n.t("wizard.exampleLabel", {
     example: styleName(id),
@@ -487,7 +518,19 @@ $("single-line").addEventListener("change", renderOutput);
 for (const radio of document.querySelectorAll('input[name="output-mode"]'))
   radio.addEventListener("change", renderOutput);
 
-$("keep-history").addEventListener("change", renderSummary);
+$("keep-history").addEventListener("change", renderRetention);
+function renderRetention() {
+  // A change behind the defer dialog or during a save hasn't been reviewed.
+  if (step !== "step-finish" || finishing || $("defer").open) return;
+  const keep = current.recordings.keep;
+  $("retention").textContent = !keep
+    ? i18n.t("wizard.audioOff")
+    : $("keep-history").checked
+      ? i18n.t("wizard.audioOn")
+      : i18n.t("wizard.audioInactive");
+  baseline.wizard.recordings.keep = keep;
+}
+
 export function renderSummary() {
   const next = collect();
   const mic =
@@ -510,11 +553,7 @@ export function renderSummary() {
     .filter(Boolean)
     .join(" · ");
   $("history-hint").textContent = i18n.t("wizard.historyHint", { limit: String(next.history.limit) });
-  $("retention").textContent = !next.recordings.keep
-    ? i18n.t("wizard.audioOff")
-    : next.history.enabled
-      ? i18n.t("wizard.audioOn")
-      : i18n.t("wizard.audioInactive");
+  renderRetention();
 }
 
 /* ---------- downloads ---------- */
@@ -567,12 +606,12 @@ export function transfer(kind, modelId) {
   return /** @type {Transfer} */ (transfers.get(key));
 }
 function speechReady() {
-  return collect().stt.engine !== "builtin" || transfer("stt", collect().stt.builtin.model).phase === "ready";
+  return current.stt.engine !== "builtin" || transfer("stt", current.stt.builtin.model).phase === "ready";
 }
-// The selected optional cleanup whose download failed or never started, which
-// Finish setup starts again (Download later is the explicit way to skip it).
+// Review and Save must agree on whether a retry is still authorized.
 function cleanupNeedsRestart(cfg = collect()) {
   if (later || !cfg.cleanup.enabled || cfg.cleanup.engine !== "builtin" || !speechReady()) return null;
+  if (cleanupConsent !== cfg.cleanup.builtin.model) return null;
   const t = transfer("cleanup", cfg.cleanup.builtin.model);
   return ["failed", "idle"].includes(t.phase) ? t : null;
 }
@@ -678,12 +717,14 @@ function updateDownloadCopy() {
   }
   if (step !== "step-finish") return;
   const ready = speechReady();
-  $("next").disabled = finishing || (!ready && !later);
+  $("next").disabled = finishing || leaving || (!ready && !later);
   $("save-finish").hidden = !ready || !local;
-  $("save-finish").disabled = finishing;
+  $("save-finish").disabled = finishing || leaving;
   $("next").textContent =
     !ready && !later
-      ? i18n.t("wizard.downloadingSpeech")
+      ? speech?.phase === "failed"
+        ? i18n.t("wizard.downloadFailed")
+        : i18n.t("wizard.downloadingSpeech")
       : !ready || !local
         ? i18n.t("wizard.saveLater")
         : i18n.t("wizard.saveTry");
@@ -695,7 +736,7 @@ function updateDownloadCopy() {
       ? ""
       : cleanup.phase === "downloading"
         ? i18n.t("wizard.finishCleanupDownloading")
-        : cleanupNeedsRestart()
+        : cleanupNeedsRestart(cfg)
           ? i18n.t("wizard.finishCleanupRetry")
           : i18n.t("wizard.finishCleanupMissing");
   $("finish-hint").textContent = ready
@@ -764,7 +805,8 @@ function announceDownload(t, message) {
  * @param {IpcDownloadResult} result
  */
 function settleDownload(t, result) {
-  if (t.phase === "skipped" || leaving || t.phase === "ready") return;
+  // Ignore a deferred transfer's cancellation. Settings can still install it.
+  if (leaving || t.phase === "ready" || (t.phase === "skipped" && !result.ok)) return;
   if (result.running) {
     t.owned = false;
     return;
@@ -806,12 +848,14 @@ async function startDownload(t, retry = false) {
       if (generation === t.generation) settleDownload(t, { ok: false, error: i18n.errorText(err) });
     });
 }
-function maybeStartCleanup() {
-  if (leaving || later || !cleanupConsent || !speechReady()) return;
+// A new click on Download cleanup can retry a failure. A completion event
+// must never recursively retry the download it just reported as failed.
+function maybeStartCleanup(retryFailed = false) {
+  if (leaving || step === "step-practice" || later || !cleanupConsent || !speechReady()) return;
   const cfg = collect();
   if (cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" && cfg.cleanup.builtin.model === cleanupConsent) {
     const t = transfer("cleanup", cleanupConsent);
-    startDownload(t, t.phase === "skipped");
+    startDownload(t, t.phase === "skipped" || (retryFailed && t.phase === "failed"));
   }
 }
 /** @param {Transfer} t */
@@ -856,7 +900,6 @@ function buildRow(t) {
     if (t.kind === "cleanup") cleanupConsent = t.modelId;
     if (t.kind === "cleanup" && !speechReady()) {
       t.phase = "idle";
-      later = false;
       updateDownloadCopy();
     } else startDownload(t, true);
   });
@@ -867,21 +910,21 @@ function buildRow(t) {
 function enterDownloadStep() {
   dlRows.clear();
   $("download-list").replaceChildren(...neededModels().map((n) => buildRow(transfer(n.kind, n.modelId))));
-  $("download-later-row").hidden = neededModels().every((n) => transfer(n.kind, n.modelId).phase === "ready");
-  updateDownloadCopy();
   maybeStartCleanup();
 }
 earheart.on("models:progress", (p) => {
   const t = transfer(p.kind, p.modelId);
-  if (["skipped", "ready"].includes(t.phase) || leaving) return;
+  if ((!inPractice() && ["skipped", "ready"].includes(t.phase)) || leaving) return;
   t.phase = "downloading";
   t.received = Math.max(0, p.received || 0);
   if (!t.total && p.total) t.total = p.total;
+  practice.modelChanged(p.kind, p.modelId);
   updateDownloadCopy();
 });
 earheart.on("models:done", (p) => {
   const t = transfers.get(`${p.kind}:${p.modelId}`);
   if (t) settleDownload(t, p);
+  practice.modelChanged(p.kind, p.modelId, p.ok);
 });
 $("download-later").addEventListener("click", () => {
   deferDownloads();
@@ -925,6 +968,11 @@ function applySettingsChange({ previous, current: saved }) {
     baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
   }
   takeMainOwned(current, saved);
+  // Settings alone owns audio retention. Leave the History switch as drafted.
+  if (typeof saved.recordings?.keep === "boolean" && current.recordings.keep !== saved.recordings.keep) {
+    current.recordings.keep = saved.recordings.keep;
+    renderRetention();
+  }
   // The wizard has no update controls, so it carries all of main's `updates`
   // (Settings keeps its own form's autoCheck and remind instead).
   current.updates = { ...saved.updates };
@@ -938,6 +986,7 @@ function applySettingsChange({ previous, current: saved }) {
     baseline.outputMode = sharedBaseline(saved).outputMode;
     renderSummary();
     if (step === "step-output") renderOutput();
+    if (step === "step-practice") renderPracticeOutput();
     if (shownBefore !== displayedOutputMode(saved.output)) {
       // Say why the choice just changed under the user.
       $("sync-announce").textContent = i18n.t("rt.outputModeChangedFromThe");
@@ -951,7 +1000,7 @@ const settingsChangesReady = followSettingsChanges(applySettingsChange);
 
 /** @param {NonNullable<IpcWizardCommitRequest["action"]>} action */
 async function finishSetup(action, defer = false) {
-  if (finishing || !validSpelling()) return;
+  if (finishing || leaving || !validSpelling()) return;
   finishing = true;
   $("next").disabled = true;
   $("save-finish").disabled = true;
@@ -959,11 +1008,12 @@ async function finishSetup(action, defer = false) {
   $("back").disabled = true;
   const main = /** @type {HTMLElement} */ (document.querySelector("main"));
   main.inert = true;
+  let focusAfterSave;
   try {
     if (defer) await deferDownloads();
     const cleanup = cleanupNeedsRestart();
-    if (cleanup && cleanupConsent === cleanup.modelId) await startDownload(cleanup, cleanup.phase === "failed");
-    await finish(action);
+    if (cleanup) await startDownload(cleanup, cleanup.phase === "failed");
+    focusAfterSave = await finish(action);
   } finally {
     finishing = false;
     main.inert = false;
@@ -971,8 +1021,25 @@ async function finishSetup(action, defer = false) {
     $("back").disabled = false;
     $("next").disabled = false;
     updateDownloadCopy();
-    if (step === "step-practice" || step === "step-mic") focusHeading();
+    renderRetention();
+    focusAfterSave?.focus();
+    if (step === "step-practice" || step === "step-mic" || step === "step-words") focusHeading();
   }
+}
+
+// A provider conflict saved nothing. Refresh only the destination, keeping
+// the draft spelling, vocabulary packs, shortcut and other edits. A new
+// style selection is required before this draft can enable the service.
+async function reviewCleanupChange() {
+  const data = loadedReply(await earheart.invoke("settings:get"), "settings", i18n.t);
+  const { engine, baseUrl, model, enabled } = data.settings.cleanup;
+  Object.assign(baseline.wizard.cleanup, { engine, baseUrl, model, enabled });
+  Object.assign(current.cleanup, { engine, baseUrl, model, enabled: false });
+  cleanupConsent = null;
+  reconcileCleanup();
+  populateWords();
+  if (step === "step-finish") editing = true;
+  showStep("step-words");
 }
 
 /** @param {IpcWizardCommitRequest["action"]} [action] */
@@ -980,18 +1047,21 @@ async function finish(action) {
   const status = $("finish-status");
   status.textContent = i18n.t("rt.saving");
   status.className = "status";
-  /** @type {(IpcCommitResponse & Partial<IpcFailure>) | undefined} */
   let result;
   try {
-    // The reply is a save's response or main's { ok: false, error } refusal.
-    // Typed as the response: nothing past the `settings` check below reads a
-    // refusal's (absent) fields.
-    result = /** @type {IpcCommitResponse & Partial<IpcFailure>} */ (
-      await earheart.invoke("wizard:complete", { settings: collect(), baseline, action })
-    );
-    // A refused or failed save ({ ok: false, error }, worded by main) saved
-    // nothing: keep the wizard as it is and say why.
-    if (!result?.settings) throw i18n.refusal(result?.error || i18n.t("rt.noReply"));
+    result = await earheart.invoke("wizard:complete", { settings: collect(), baseline, action });
+    if (result && "error" in result) {
+      if (result.retentionChanged) {
+        const data = loadedReply(await earheart.invoke("settings:get"), "settings", i18n.t);
+        current.recordings.keep = data.settings.recordings.keep;
+        if (step !== "step-finish") showStep("step-finish");
+      } else if (result.cleanupChanged) await reviewCleanupChange();
+      else throw i18n.refusal(result.error);
+      status.textContent = result.error;
+      status.className = "status err";
+      return result.retentionChanged ? $("keep-history") : undefined;
+    }
+    if (!result?.settings) throw i18n.refusal(i18n.t("rt.noReply"));
   } catch (err) {
     status.textContent = i18n.t("rt.couldNotSaveMessage", { message: i18n.errorText(err) });
     status.className = "status err";
@@ -1103,6 +1173,7 @@ function setLoaded(loaded) {
   $("next").disabled = !loaded;
 }
 setLoaded(false);
+watchContentSize();
 bootWizard();
 
 // A UI-language change (#349): data-i18n markup is already re-applied; redo
@@ -1118,6 +1189,10 @@ i18n.onChange(() => {
     instructions($("demo-instructions"), collect(), false);
   }
   if (step === "step-output") renderOutput();
+  if (step === "step-practice") {
+    renderPracticeOutput();
+    if (inPractice()) practice.render();
+  }
   if (step === "step-words") renderWords();
   if (step === "step-mic") DuckingStatus.show($("duck-status"));
 });

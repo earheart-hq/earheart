@@ -76,6 +76,9 @@ async function loadWizard(invoke) {
   const radios = ["paste", "paste-copy", "clipboard"].map((value) => Object.assign(fakeElement(), { value }));
   const created = [];
   globalThis.window = { addEventListener() {} };
+  globalThis.ResizeObserver = class {
+    observe() {}
+  };
   globalThis.document = {
     addEventListener() {},
     getElementById: byId,

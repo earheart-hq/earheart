@@ -1,6 +1,7 @@
 // Static examples never touch the microphone or change a preference.
 import { $ } from "./dom.js";
 
+const DEMO_SECONDS = 4;
 let index = 0;
 let cleanName = "";
 let replayTimer = 0;
@@ -46,11 +47,12 @@ export function sampleText(style) {
   }
 }
 
-/** @param {HTMLElement} target @param {IpcSettings} cfg @param {boolean} practice */
-export function instructions(target, cfg, practice) {
+/** @param {HTMLElement} target @param {IpcSettings} cfg @param {boolean} practice @param {boolean} [recording] */
+export function instructions(target, cfg, practice, recording = false) {
   const marker = "{keys}";
-  const sentence =
-    cfg.activationMode === "double-tap"
+  const sentence = recording
+    ? i18n.t("wizard.finishSpeaking", { hotkey: marker })
+    : cfg.activationMode === "double-tap"
       ? i18n.t("wizard.useDouble", { hotkey: marker })
       : practice
         ? i18n.t("wizard.practiceHint", { hotkey: marker })
@@ -68,7 +70,8 @@ export function instructions(target, cfg, practice) {
 
 export function stopReplay() {
   clearInterval(replayTimer);
-  $("wave").classList.remove("play");
+  replayTimer = 0;
+  $("step-preview").classList.remove("replaying");
 }
 
 /** @param {string} cleanLabel */
@@ -78,7 +81,7 @@ export function renderDemo(cleanLabel) {
   const sample = example();
   $("demo-spoken").textContent = sample.off;
   $("demo-text").textContent = sample.clean;
-  $("demo-time").textContent = "0:04";
+  $("demo-time").textContent = `0:0${DEMO_SECONDS}`;
   $("demo-label").textContent = i18n.t("wizard.exampleLabel", { example: sample.name, style: cleanLabel });
 }
 
@@ -90,20 +93,26 @@ export function wireDemo() {
     $("wave").append(bar);
   }
   function replay() {
-    stopReplay();
-    const sample = example();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return renderDemo(cleanName);
-    const words = sample.off.split(" ");
-    let tick = 0;
-    $("demo-text").textContent = "";
-    $("wave").classList.add("play");
+    if (replayTimer) return renderDemo(cleanName);
+    // Keep the full spoken example still with reduced motion. The clock and
+    // cleanup message still show the transition from speech to the result.
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const interval = reduced ? 1 : 0.25;
+    const words = example().off.split(" ");
+    let elapsed = 0;
+    $("step-preview").classList.add("replaying");
+    $("demo-text").textContent = i18n.t("wizard.demoCleanup");
     const show = () => {
-      $("demo-spoken").textContent = words.slice(0, 1 + Math.floor((words.length * tick) / 16)).join(" ");
-      $("demo-time").textContent = `0:0${Math.floor(tick / 4)}`;
-      if (tick++ >= 16) renderDemo(cleanName);
+      if (elapsed >= DEMO_SECONDS) return renderDemo(cleanName);
+      if (!reduced) {
+        const count = 1 + Math.floor((words.length * elapsed) / DEMO_SECONDS);
+        $("demo-spoken").textContent = words.slice(0, count).join(" ");
+      }
+      $("demo-time").textContent = `0:0${Math.floor(elapsed)}`;
+      elapsed += interval;
     };
     show();
-    replayTimer = setInterval(show, 250);
+    replayTimer = setInterval(show, interval * 1000);
   }
   $("replay").addEventListener("click", replay);
   for (const radio of document.querySelectorAll('input[name="example"]')) {

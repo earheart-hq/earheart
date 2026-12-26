@@ -321,7 +321,8 @@ main/                    Electron main process
   cleanup-styles.js      cleanup style presets (Verbatim / Clean / Polished)
   autostart.js           start-on-login per OS
   hotkeys.js             global shortcut registration (released while a field captures)
-  double-tap.js          double-tap-to-start recognizer for the record hotkey (docs/double-tap.md)
+  double-tap.js          re-exports the shared recognizer (docs/double-tap.md)
+  wizard-practice.js     local practice transcription and optional cleanup
   i18n.js                effective UI language: tray, notices, window titles (docs/localization.md)
   text-expansions.js     spoken trigger → saved snippet matcher (docs/snippets.md)
   formatting-profiles.js destination-aware formatting styles and rules (docs/formatting-profiles.md)
@@ -387,6 +388,8 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   speech-probe.js        did a committed chunk carry speech?
   hotkey-capture.js      shared classic-script hotkey capture (settings + wizard);
                          suspends the global hotkeys while capturing
+  double-tap.js          shortcut recognizer shared by main and wizard practice
+  speech-meter.js        live waveform shared by the overlay and Practice
   settings-sync.js       forms follow settings saved while open (settings + wizard)
   correction.js          selected-range spelling edits and explicit corrected copy
   vocabulary.js          bounded remember operation + concurrent dictionary merge
@@ -452,9 +455,9 @@ download keeps the previous model and says so in the header's save line; the
 chosen model stays selected with its row's Retry, and later unrelated saves
 keep holding it back without restarting the download (`failedSwitches`). Always replace or Dictionary text that doesn't parse is
 likewise held at its last good value, with "Not applied — …" under the field.
-The wizard's Finish setup restarts a failed optional cleanup download in the
-background before saving. Speech starts after explicit consent, with optional cleanup queued
-behind speech readiness. The selected default comes from settings. Pipeline
+The wizard starts the speech download after explicit consent and queues optional
+cleanup until speech is ready. Saving retries a failed cleanup download in the
+background if consent still applies to that model. The selected default comes from settings. Pipeline
 availability checks bypass known missing cleanup files; successful downloads
 signal readiness through injected main-process hooks and prime only while idle.
 Settings destinations use an initial query or a navigation push to an existing
@@ -505,12 +508,20 @@ Design constraints worth keeping:
   A new IPC channel goes into the role table of each window that uses it;
   `test/ipc-contract.test.js` fails on a channel a page uses but its role
   lacks, and on one its role carries but the page never uses.
-- **The overlay window owns the microphone.** The main process never touches
-  raw audio; it receives finished WAVs from the renderer — the final one on stop,
-  plus chunk WAVs while recording. Their decodes drive the live preview
+- **The overlay captures dictation audio.** Main receives chunk WAVs while
+  recording and a final WAV on stop. Their decodes drive the live preview
   (re-cleaned on pauses, best-effort) and, with the built-in engine, become the
   final transcript's prefix, so stop decodes only the tail (`main/live-preview.js`;
   see [docs/live-transcription-plan.md](docs/live-transcription-plan.md)).
+- **Setup captures its own audio** in `renderer/forms/wizard-audio.js`. The
+  microphone test only meters input. In `renderer/forms/wizard-practice.js`,
+  Practice waits for the local speech worker to load the saved model before
+  accepting the dictation shortcut. The first audio batch starts the clock
+  and the overlay's waveform. Practice sends up to 30 seconds of mono samples
+  at 16 kHz to `main/wizard-practice.js`. Only the requesting wizard receives
+  progress and text. This path bypasses delivery, History, saved recordings
+  and usage counts. Leaving the step cancels the take. If the worker is still
+  processing it, Practice waits for it to finish before accepting another.
 - **Audio ducking follows capture, not the state machine.** The overlay
   reports `record:capture` (first samples, pause, resume, a mic track that
   ended); `main/dictation/session.js` turns any exit from `recording` into "not
@@ -567,22 +578,25 @@ Design constraints worth keeping:
   successful save fires `settings.onChanged`, which rebuilds the tray and
   sends `settings:changed` to the open forms; they apply only the fields that
   changed, so unsaved edits survive.
-  Wizard completion first projects only the leaves it edits onto live settings:
-  the record hotkey, output mode/clipboard restoration, STT engine, cleanup
-  enabled/engine/built-in model/style, and microphone/other-audio choices.
-  Settings-only values (including nested siblings, credentials, and future
-  properties) stay live even when the wizard carries an older full snapshot.
-  This projection precedes shared-field reconciliation so an unseen output
-  change still wins; wizard vocabulary comes from live settings too.
+  Wizard completion applies edits from `WIZARD_FIELDS` to live settings before
+  reconciling shared fields. These include the record shortcut and activation
+  mode, microphone and sound, live preview, cleanup preferences and vocabulary,
+  output, History, usage and start on login. Speech and cleanup providers stay
+  under Settings' control. If remote cleanup would be active while Review
+  shows Off, or its destination changed, main returns the user to Words
+  before applying edits. Review follows the live Keep recordings preference.
+  If enabling History would activate audio retention the user hasn't seen,
+  main refuses the save and the wizard returns to Review with the draft intact.
+  Vocabulary changes merge with the current lists.
 - **Settings on disk are crash-safe and keys are encrypted where that's real.**
   `settings.json` is written to a temp file, fsynced, and renamed over the old
   one (owner-only `0600`); a file that isn't a JSON object is renamed to
   `settings.json.corrupt-<timestamp>` before defaults load. Remote API keys
   are stored as Electron `safeStorage` ciphertext (`apiKeyEncrypted`) when
   the OS provides real secret storage; on Linux without a keyring
-  (`basic_text` backend) they stay plaintext and Settings says so. Memory,
-  `settings.get()` and the renderer only ever see plaintext keys, never
-  ciphertext. Only the async `safeStorage` methods are used (the sync ones
+  (`basic_text` backend) they stay plaintext and Settings says so. In main,
+  `settings.get()` returns decrypted keys. `withoutSecrets` strips saved keys
+  from replies to the forms. Only the async `safeStorage` methods are used (the sync ones
   are deprecated in Electron 45 and removed in 46): startup awaits
   `settings.init()` after app `ready`, which decrypts the keys once (and
   re-encrypts any `shouldReEncrypt` asks for); before it, `get()` isn't

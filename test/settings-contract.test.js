@@ -729,18 +729,9 @@ test("wizard Finish shows a refused save and keeps the wizard's settings", async
 // buttons and the wizard becomes usable again (`leaving` is cleared, and the
 // downloads it cancelled can be retried), rather than ignoring the reply.
 test("wizard Skip shows a refused save and keeps the wizard usable", async () => {
-  const added = [];
-  const row = { prepend: (...nodes) => added.push(...nodes) };
+  const status = { textContent: "", className: "" };
   const context = {
-    $: (id) => (id === "next" ? { parentElement: row } : assert.fail(`unexpected element ${id}`)),
-    document: {
-      createElement: () => ({
-        attrs: {},
-        setAttribute(name, value) {
-          this.attrs[name] = value;
-        },
-      }),
-    },
+    $: (id) => (id === "finish-status" ? status : assert.fail(`unexpected element ${id}`)),
     // The window's i18n client (renderer/i18n-client.js), in English.
     i18n: require("./helpers/i18n-client").i18nClient(),
     transfers: new Map([
@@ -752,16 +743,14 @@ test("wizard Skip shows a refused save and keeps the wizard usable", async () =>
     updateDownloadCopy: () => {},
     leaving: false,
     cleanupConsent: "model",
-    skipFailure: null,
     earheart: { invoke: async () => ({ ok: false, error: "Settings couldn't be written." }) },
   };
   require("node:vm").runInNewContext(`${extractFunction(wizardJs, "skipSetup")}; this.skipSetup = skipSetup;`, context);
   await context.skipSetup();
   await context.skipSetup();
-  assert.strictEqual(added.length, 1, "a repeated failure reuses one message");
-  assert.strictEqual(added[0].textContent, "Could not save: Settings couldn't be written.");
-  assert.strictEqual(added[0].className, "status err");
-  assert.strictEqual(added[0].attrs.role, "alert");
+  assert.strictEqual(status.textContent, "Could not save: Settings couldn't be written.");
+  assert.strictEqual(status.className, "status err");
+  assert.match(wizardHtml, /id="finish-status"[^>]*role="alert"/);
   assert.strictEqual(context.leaving, false);
   assert.strictEqual(context.cleanupConsent, null);
   // The cancelled download offers Retry instead of waiting on an ignored outcome.
@@ -794,30 +783,24 @@ test("a rejected wizard Finish or Skip never shows the raw rejection", async () 
   assert.strictEqual(status.textContent, expected);
   assert.ok(!leaksRaw(status.textContent));
 
-  const added = [];
+  status.textContent = "";
   const skipping = {
-    $: (id) => (id === "next" ? { parentElement: { prepend: (...nodes) => added.push(...nodes) } } : assert.fail(id)),
-    document: { createElement: () => ({ setAttribute() {} }) },
+    $: finishing.$,
     i18n,
     transfers: new Map(),
     cancelOwned: async () => {},
     updateDownloadCopy: () => {},
     leaving: false,
     cleanupConsent: null,
-    skipFailure: null,
-    earheart: {
-      invoke: async (channel) => {
-        throw rejection(channel);
-      },
-    },
+    earheart: finishing.earheart,
   };
   require("node:vm").runInNewContext(
     `${extractFunction(wizardJs, "skipSetup")}; this.skipSetup = skipSetup;`,
     skipping
   );
   await skipping.skipSetup();
-  assert.strictEqual(added[0].textContent, expected);
-  assert.ok(!leaksRaw(added[0].textContent));
+  assert.strictEqual(status.textContent, expected);
+  assert.ok(!leaksRaw(status.textContent));
 });
 test("record-cues.js loads before settings.js, whose Play preview uses it (#341)", () => {
   // playCue only runs when Play is clicked, so a dropped tag passes the smoke

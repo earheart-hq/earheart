@@ -18,12 +18,18 @@ The window defaults to **500 ms** and can be set from 250 to 1000 ms
 ## How it works
 
 Electron's `globalShortcut` reports key-down only: no key-up, and a held key
-repeats the callback. The recognizer (`main/double-tap.js`) therefore uses press
+repeats the callback. The recognizer (`renderer/double-tap.js`, also exported
+by `main/double-tap.js`) therefore uses press
 timestamps alone: presses closer than 100 ms are auto-repeat, and after the
 second press it waits `SETTLE_MS` (120 ms) with no further press before it
 starts. Pending state is reset on every pipeline state change and settings
 save, and cancelled on quit. True hold-to-talk would need a native key hook
 and is out of scope.
+
+The wizard uses its own instance of the same recognizer in Practice. Once
+the speech model is ready, tap twice to start and once to finish. Leaving
+Practice or switching to another window cancels any pending taps.
+`earheart --toggle` still toggles immediately when Practice is ready.
 
 ## What follows the mode
 

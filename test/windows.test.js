@@ -39,10 +39,12 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
       calls.push(["construct", options]);
       this.handlers = {};
       this.visible = options.show !== false;
+      this.minimum = [options.minWidth ?? 0, options.minHeight ?? 0];
       // Geometry is tracked so the drag and resize handlers can be driven
       // against a window that really moves.
       this.bounds = { x: options.x ?? 0, y: options.y ?? 0, width: options.width, height: options.height };
       this.webContents = {
+        getZoomFactor: () => 1,
         on: (event, handler) => {
           webContentsHandlers[event] = handler;
         },
@@ -89,6 +91,30 @@ function makeFakeWindow(calls, { refuseRejoin = false, webContentsHandlers = {},
     }
     getSize() {
       return [this.bounds.width, this.bounds.height];
+    }
+    getBounds() {
+      return { ...this.bounds };
+    }
+    getMinimumSize() {
+      return this.minimum;
+    }
+    setMinimumSize(width, height) {
+      this.minimum = [width, height];
+    }
+    getContentBounds() {
+      return { ...this.bounds, height: this.bounds.height - 36 };
+    }
+    isMaximized() {
+      return false;
+    }
+    isMinimized() {
+      return false;
+    }
+    isFullScreen() {
+      return false;
+    }
+    isSnapped() {
+      return false;
     }
     setSize(w, h) {
       calls.push(["setSize", w, h]);
@@ -220,6 +246,7 @@ function loadWindows({
       getPrimaryDisplay: () => ({ workArea: displays[0], ...primary }),
       getAllDisplays: () => displays.map((workArea) => ({ workArea })),
       getDisplayNearestPoint: (point) => ({ workArea: nearest(point) }),
+      getDisplayMatching: ({ x, y, width, height }) => ({ workArea: nearest({ x: x + width / 2, y: y + height / 2 }) }),
     }),
   };
   const realLoad = Module._load;
@@ -1040,6 +1067,66 @@ test("Settings and the wizard are created in their palette's --ink", () => {
   }
 });
 
+test("wizard fits the active step, including zoom and frame, and contracts when details close", () => {
+  const { windows, calls, ipc, screen } = loadWindows();
+  const win = windows.openWizard();
+  const fit = (height) => ipc["wizard:resize"]({ sender: win.webContents }, { height });
+  win.setPosition(100, 200);
+  win.webContents.getZoomFactor = () => 1.25;
+  const initial = win.getBounds();
+  ipc["wizard:resize"]({}, { height: 900 });
+  assert.deepEqual(win.getBounds(), initial, "ignore a different window");
+  fit(640);
+  assert.deepEqual(win.getBounds(), { ...initial, height: 836, y: 122 });
+  fit(640);
+  assert.equal(calls.filter(([op]) => op === "setBounds").length, 1, "stable measurements do not move the frame");
+  fit(300);
+  assert.deepEqual(win.getBounds(), { ...initial, height: 716, y: 182 });
+  win.close();
+  assert.equal(screen.listenerCount("display-metrics-changed"), 0);
+  windows.openWizard();
+  fit(840);
+  assert.equal(calls.filter(([op]) => op === "setBounds").length, 2, "ignore stale messages after a reopen");
+});
+
+test("wizard uses the current display's work area and keeps the footer on short desktops", () => {
+  const displays = [
+    { x: 0, y: 0, width: 1920, height: 1080 },
+    { x: -1280, y: -40, width: 1280, height: 700 },
+  ];
+  const { windows, ipc, screen } = loadWindows({ displays });
+  const win = windows.openWizard();
+  win.setPosition(-1080, 40);
+  ipc["wizard:resize"]({ sender: win.webContents }, { height: 5000 });
+  assert.deepEqual(win.getBounds(), { x: -1080, y: -28, width: 700, height: 676 });
+  displays[1].height = 550;
+  screen.emit("display-metrics-changed");
+  assert.equal(win.getSize()[1], 526);
+  assert.equal(win.getMinimumSize()[1], 526);
+  win.setPosition(600, 150);
+  win.handlers.moved();
+  assert.deepEqual(win.getBounds(), { x: 600, y: 12, width: 700, height: 1056 });
+});
+
+test("wizard never fights a user resize, snapped layout, or maximized window", (t) => {
+  onPlatform(t, "win32");
+  const { windows, ipc, calls } = loadWindows();
+  const win = windows.openWizard();
+  const fit = () => ipc["wizard:resize"]({ sender: win.webContents }, { height: 910 });
+  for (const state of ["isMaximized", "isMinimized", "isFullScreen", "isSnapped"]) {
+    win[state] = () => true;
+    fit();
+    win[state] = () => false;
+  }
+  assert.ok(!calls.some(([op]) => op === "setBounds"));
+  win.handlers.unmaximize();
+  assert.equal(win.getSize()[1], 946);
+  win.handlers["will-resize"]({}, { ...win.getBounds(), height: 600 });
+  win.setSize(730, 600);
+  fit();
+  assert.deepEqual(win.getSize(), [730, 600]);
+});
+
 test("re-opening Settings or the wizard shows the existing window instead of a second one", () => {
   const { windows, calls } = loadWindows();
   const first = windows.openSettings();
@@ -1706,7 +1793,13 @@ test("requiring windows.js registers no IPC handler until init(), which is idemp
   assert.deepStrictEqual(Object.keys(ipc), []);
   windows.init();
   const channels = Object.keys(ipc).sort();
-  assert.deepStrictEqual(channels, ["overlay:drag", "overlay:drag-end", "overlay:drag-start", "overlay:resize"]);
+  assert.deepStrictEqual(channels, [
+    "overlay:drag",
+    "overlay:drag-end",
+    "overlay:drag-start",
+    "overlay:resize",
+    "wizard:resize",
+  ]);
   const handlers = channels.map((c) => ipc[c]);
   windows.init();
   assert.deepStrictEqual(

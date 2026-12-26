@@ -23,7 +23,7 @@ async function chooseInput(audio) {
 }
 
 /** @typedef {{audio:IpcSettings["audio"], practice:boolean, signal:AbortSignal,
- *   onLevel:(n:number)=>void, onReady:()=>void, onEnd:(samples:Float32Array | null, sound:boolean)=>void,
+ *   onLevel:(n:number, rms:number)=>void, onReady:()=>void, onEnd:(samples:Float32Array | null, sound:boolean)=>void,
  *   onLost:()=>void}} CheckOptions */
 /** @param {CheckOptions} options */
 export function capture({ audio, practice, signal, onLevel, onReady, onEnd, onLost }) {
@@ -34,11 +34,12 @@ export function capture({ audio, practice, signal, onLevel, onReady, onEnd, onLo
   /** @type {AudioWorkletNode | undefined} */
   let node;
   let length = 0;
+  let heardBatch = false;
   let sound = false;
-  let paused = false;
   let stopped = false;
   let closed = false;
   let timer = 0;
+  const durationMs = practice ? (LIMIT * 1000) / RATE : 4500;
   // Never accumulate audio in the input check.
   const buffer = practice ? new Float32Array(LIMIT) : null;
   function release() {
@@ -61,8 +62,8 @@ export function capture({ audio, practice, signal, onLevel, onReady, onEnd, onLo
     stopped = true;
     if (!node || !practice) return finish();
     clearTimeout(timer);
-    node.port.postMessage("stop");
     timer = setTimeout(finish, 400);
+    node.port.postMessage("stop");
   }
   async function start() {
     signal.addEventListener("abort", release, { once: true });
@@ -87,9 +88,15 @@ export function capture({ audio, practice, signal, onLevel, onReady, onEnd, onLo
     node.port.onmessage = ({ data }) => {
       if (closed) return;
       if (data.flushed) return finish();
-      if (paused || !data.samples) return;
+      if (!data.samples) return;
+      if (!heardBatch && !stopped) {
+        heardBatch = true;
+        clearTimeout(timer);
+        timer = setTimeout(stop, durationMs);
+        onReady();
+      }
       sound ||= data.rms > 0.008;
-      onLevel(Math.min(1, data.rms * 7));
+      onLevel(Math.min(1, data.rms * 7), data.rms);
       if (buffer) {
         const part = data.samples.subarray(0, LIMIT - length);
         buffer.set(part, length);
@@ -99,169 +106,80 @@ export function capture({ audio, practice, signal, onLevel, onReady, onEnd, onLo
     };
     context.createMediaStreamSource(stream).connect(node);
     node.connect(context.destination);
-    timer = setTimeout(stop, practice ? 30000 : 4500);
-    onReady();
+    // A connected device may never deliver samples. Like the real overlay,
+    // show Listening and start the clock only when the worklet sends audio.
+    timer = setTimeout(() => {
+      release();
+      onLost();
+    }, 5000);
   }
-  function togglePause() {
-    paused = !paused;
-    stream?.getAudioTracks().forEach((track) => {
-      track.enabled = !paused;
-    });
-    if (paused) onLevel(0);
-    return paused;
-  }
-  return { start, stop, togglePause };
+  return { start, stop };
 }
 
-/** @type {{controller:AbortController, recorder: ReturnType<typeof capture>, practice:boolean, ready:boolean} | null} */
-let session = null;
-let lastTap = -Infinity;
-function resetTake() {
-  $("record").textContent = i18n.t("wizard.practiceStart");
-  $("record").hidden = false;
-  $("record").disabled = false;
-  $("pause").hidden = true;
-  $("discard").hidden = true;
-  $("practice-level").hidden = true;
-  $("practice-result").textContent = "";
-  $("practice-status").textContent = "";
-}
-export function stopCheck() {
-  lastTap = -Infinity;
-  if (session) {
-    session.controller.abort();
-    if (session.practice) earheart.send("wizard:cancel-practice");
-    else $("mic-hint").textContent = i18n.t("wizard.micInfo");
-    session = null;
-  }
-  $("test-mic").textContent = i18n.t("wizard.test");
-  $("mic-level").hidden = true;
-  resetTake();
-}
-
-/** @param {()=>IpcSettings} settings
- * @param {()=>boolean} inPractice
+/** A level check never sends audio to main.
+ * @param {()=>IpcSettings} settings
  * @param {()=>void} refreshDevices */
-export function wireAudio(settings, inPractice, refreshDevices) {
-  function discard() {
-    stopCheck();
-    $("record").focus();
+export function wireMicrophone(settings, refreshDevices) {
+  /** @type {AbortController | null} */
+  let check = null;
+  let endCheck = stop;
+  function reset() {
+    check = null;
+    endCheck = stop;
+    $("test-mic").textContent = i18n.t("wizard.test");
+    $("mic-level").hidden = true;
   }
-  /** @param {boolean} practice */
-  function toggle(practice) {
-    if (session) {
-      if (session.ready) session.recorder.stop();
-      else if (!practice) stopCheck();
-      return;
-    }
+  function stop() {
+    if (!check) return;
+    check.abort();
+    $("mic-hint").textContent = i18n.t("wizard.micInfo");
+    reset();
+  }
+  $("test-mic").addEventListener("click", () => {
+    if (check) return endCheck();
     const controller = new AbortController();
+    check = controller;
     const { signal } = controller;
-    const cfg = settings();
-    const message = practice ? $("practice-status") : $("mic-hint");
-    const level = practice ? $("practice-level") : $("mic-level");
-    if (practice) {
-      resetTake();
-      $("record").disabled = true;
-      $("discard").hidden = false;
-    } else $("test-mic").textContent = i18n.t("wizard.stop");
-    message.textContent = i18n.t("wizard.checking");
-    /** @param {string} result */
-    function complete(result) {
+    $("test-mic").textContent = i18n.t("wizard.stop");
+    $("mic-hint").textContent = i18n.t("wizard.checking");
+    /** @param {string} key */
+    function finish(key) {
       if (signal.aborted) return;
-      session = null;
-      level.hidden = true;
-      if (practice) {
-        $("pause").hidden = true;
-        $("record").hidden = false;
-        $("record").disabled = false;
-        $("record").textContent = i18n.t("wizard.tryAgain");
-      } else $("test-mic").textContent = i18n.t("wizard.test");
-      message.textContent = result;
+      $("mic-hint").textContent = i18n.t(key);
+      reset();
     }
     const recorder = capture({
-      audio: cfg.audio,
-      practice,
+      audio: settings().audio,
+      practice: false,
       signal,
       onReady() {
-        if (!session || signal.aborted) return;
-        session.ready = true;
-        message.textContent = practice ? i18n.t("wizard.listening") : i18n.t("wizard.levelTest");
-        level.hidden = false;
-        if (practice) {
-          $("pause").hidden = false;
-          $("pause").textContent = i18n.t("wizard.pause");
-          $("record").textContent = i18n.t("wizard.stop");
-          $("record").disabled = false;
-        } else refreshDevices();
+        endCheck = recorder.stop;
+        $("mic-hint").textContent = i18n.t("wizard.levelTest");
+        $("mic-level").hidden = false;
+        refreshDevices();
       },
       onLevel(value) {
-        level.value = value;
+        $("mic-level").value = value;
       },
-      onLost() {
-        complete(i18n.t("wizard.lost"));
-      },
-      async onEnd(samples, sound) {
-        if (!session || signal.aborted) return;
-        if (!sound) return complete(i18n.t("wizard.silence"));
-        if (!samples) return complete(i18n.t("wizard.detected"));
-        session.ready = false;
-        level.hidden = true;
-        $("pause").hidden = true;
-        $("record").hidden = true;
-        message.textContent = i18n.t("wizard.processing");
-        try {
-          const result = await earheart.invoke("wizard:practice", samples);
-          if (signal.aborted) return;
-          if ("error" in result) return complete(i18n.t("wizard.practiceFailure"));
-          if (!result.text.trim()) return complete(i18n.t("wizard.silence"));
-          $("practice-result").textContent = result.text;
-          complete(cfg.cleanup.enabled && !result.cleaned ? i18n.t("wizard.rawPractice") : i18n.t("wizard.transcript"));
-        } catch {
-          complete(i18n.t("wizard.practiceFailure"));
-        }
-      },
+      onLost: () => finish("wizard.lost"),
+      onEnd: (_, sound) => finish(sound ? "wizard.detected" : "wizard.silence"),
     });
-    session = { controller, recorder, practice, ready: false };
     recorder.start().catch((err) => {
       if (signal.aborted) return;
-      complete(err?.name === "NotAllowedError" ? i18n.t("wizard.denied") : i18n.t("wizard.lost"));
+      finish(err?.name === "NotAllowedError" ? "wizard.denied" : "wizard.lost");
       controller.abort();
     });
-  }
-  $("record").addEventListener("click", () => toggle(true));
-  $("discard").addEventListener("click", discard);
-  $("pause").addEventListener("click", () => {
-    if (!session?.ready) return;
-    const paused = session.recorder.togglePause();
-    $("pause").textContent = paused ? i18n.t("wizard.resume") : i18n.t("wizard.pause");
-    $("practice-status").textContent = paused ? i18n.t("wizard.paused") : i18n.t("wizard.listening");
   });
-  $("test-mic").addEventListener("click", () => toggle(false));
   for (const input of [$("mic-device"), $("mic-auto"), $("mic-bluetooth"), $("mic-virtual")]) {
     input.addEventListener("change", () => {
-      stopCheck();
+      stop();
       $("mic-hint").textContent = i18n.t("wizard.micInfo");
     });
   }
-  earheart.on("wizard:toggle", (force) => {
-    if (!inPractice() || !document.hasFocus()) return;
-    const cfg = settings();
-    if (!session && !force && cfg.activationMode === "double-tap") {
-      const now = performance.now();
-      if (now - lastTap > cfg.doubleTapWindowMs) {
-        lastTap = now;
-        return;
-      }
-    }
-    lastTap = -Infinity;
-    toggle(true);
-  });
-  window.addEventListener("blur", () => {
-    if (session) stopCheck();
-    lastTap = -Infinity;
-  });
-  window.addEventListener("pagehide", stopCheck);
+  window.addEventListener("blur", stop);
+  window.addEventListener("pagehide", stop);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopCheck();
+    if (document.hidden) stop();
   });
+  return stop;
 }

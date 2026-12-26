@@ -134,7 +134,7 @@ export function showStyleLabel(styles, slider, { label, hint }) {
 /** The origin (scheme, host, port) of a complete http(s) URL, else null. Must
  * agree with serviceOrigin in main/services/service-url.js.
  * @param {string | null | undefined} url */
-function httpOrigin(url) {
+export function httpOrigin(url) {
   try {
     const parsed = new URL(String(url ?? "").trim());
     if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return null;

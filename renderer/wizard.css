@@ -69,7 +69,7 @@ svg {
 }
 #track li:before {
   content: "";
-  height: 3px;
+  height: 5px;
   background: var(--track);
   width: 100%;
   border-radius: 4px;
@@ -87,6 +87,7 @@ svg {
 .intro p {
   margin-top: 5px;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .group > *,
 .inside > * {
@@ -403,8 +404,11 @@ details .inside {
 main {
   display: flex;
   flex-direction: column;
-  padding: 18px 26px;
+  padding: 18px 14px;
   min-height: 0;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: auto;
+  scrollbar-color: var(--text-dim) transparent;
 }
 .step {
   display: none;
@@ -513,6 +517,14 @@ summary:focus-visible,
 }
 #replay {
   min-height: 30px;
+}
+#step-preview:not(.replaying) .replay-skip,
+.replaying .replay-start,
+.replaying .caret {
+  display: none;
+}
+.replaying #demo-text {
+  color: var(--text-mid);
 }
 #hotkey {
   width: 175px;
@@ -623,12 +635,17 @@ meter::-webkit-meter-optimum-value {
 }
 .dl-head strong {
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 .dl-head .status {
   margin: 0;
+  flex-shrink: 0;
+  max-width: 48%;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 .dl-item .dl-bar {
+  height: 8px;
   margin: 6px 0 0;
 }
 .dl-item:has(.ok) .dl-bar {
@@ -639,27 +656,132 @@ meter::-webkit-meter-optimum-value {
   min-height: 28px;
   padding-block: 4px;
 }
-#take {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 24px;
-  min-height: 175px;
-  gap: 13px;
-  flex-direction: column;
+#step-practice {
+  gap: 12px;
 }
-#take > svg {
-  width: 24px;
-  height: 24px;
+.practice-limit {
+  margin-left: auto;
+  text-align: right;
+}
+#practice-phrase {
+  font-size: 17px;
+  font-weight: 500;
+}
+#practice-bar {
+  margin-top: 13px;
+  gap: 8px;
+  min-height: 52px;
+  padding: 9px 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-card);
+  background: var(--ink);
+  color: var(--text-mid);
+}
+#practice-bar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--idle);
+}
+#practice-bar strong {
+  font: 550 12.5px var(--font-sans);
+}
+#take:is([data-state="ready"], [data-state="done"]) #practice-bar i {
+  background: var(--ok);
+}
+#take[data-state="starting"] #practice-bar i {
+  background: transparent;
+  border: 2px solid var(--accent);
+}
+#take[data-state="recording"] #practice-bar {
+  color: var(--text);
+}
+#take[data-state="recording"] #practice-bar i {
+  background: var(--accent);
+  box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.45);
+}
+#take[data-problem] #practice-bar i {
+  background: var(--err);
+}
+.practice-wave {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+}
+#meter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(to right, transparent, var(--text) 24px, var(--text) calc(100% - 24px), transparent);
+}
+#practice-time {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+#practice-detail,
+#practice-progress {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-mid);
+}
+#practice-detail:empty {
+  display: none;
+}
+#practice-actions {
+  margin-top: 9px;
+}
+#practice-actions button {
+  min-height: 30px;
+  padding: 5px 10px;
+}
+#practice-placeholder {
   color: var(--text-dim);
-}
-#take:has(meter:not([hidden])) > svg {
-  color: var(--focus);
 }
 #practice-result {
   font-size: 16px;
   user-select: text;
+}
+#practice-download {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 6px 0;
+  appearance: none;
+  border: none;
+  border-radius: 2px;
+  overflow: hidden;
+}
+#practice-download::-webkit-progress-bar {
+  background: var(--track);
+}
+#practice-download::-webkit-progress-value {
+  background: var(--text);
+  border-radius: 2px;
+  transition: width 0.15s linear;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #take:is(
+      [data-state="loading"],
+      [data-state="transcribing"],
+      [data-state="cleaning"],
+      [data-state="retrying"],
+      [data-state="starting"]
+    )
+    #practice-bar
+    i {
+    animation: practice-pulse 1.2s ease-in-out infinite;
+  }
+  #take[data-state="recording"] #practice-bar i {
+    animation: practice-pulse 2s ease-in-out infinite;
+  }
+}
+@keyframes practice-pulse {
+  50% {
+    opacity: 0.45;
+  }
 }
 #after-setup {
   font-size: 13px;
@@ -701,7 +823,7 @@ dialog .row {
   flex-wrap: wrap;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .wave.play i {
+  .replaying .wave i {
     animation: ripple 0.58s infinite alternate ease-in-out;
   }
 }
@@ -710,7 +832,7 @@ dialog .row {
     padding-inline: 18px;
   }
   main {
-    padding-inline: 19px;
+    padding-inline: 9px;
   }
   footer {
     padding-inline: 12px;
@@ -725,9 +847,6 @@ dialog .row {
 
 #step-finish .hint {
   margin-top: 4px;
-}
-#practice-status + .sub {
-  margin-top: -9px;
 }
 #step-finish .dl-item {
   padding-block: 6px;
@@ -751,9 +870,8 @@ dialog .row {
   white-space: normal;
 }
 
-/* At higher page zoom keep the action and current step readable, and
-   leave the remaining height for scrolling the active form. */
-@media (max-height: 510px) {
+/* Save space on short screens and at higher page zoom before scrolling. */
+@media (max-height: 679px) {
   .brand {
     height: 46px;
   }
@@ -772,6 +890,29 @@ dialog .row {
   }
   #transfer-status {
     padding: 4px 14px;
+  }
+  .step.active,
+  #step-finish,
+  #step-output,
+  #step-practice,
+  #guide {
+    gap: 9px;
+  }
+  #step-finish .group > * {
+    padding-block: 6px;
+  }
+  #step-finish .dl-item {
+    padding-block: 5px;
+  }
+  #step-practice .exline {
+    padding-block: 10px;
+  }
+  #practice-bar {
+    margin-top: 7px;
+    min-height: 48px;
+  }
+  #after-setup {
+    padding-block: 8px;
   }
 }
 @media (max-width: 520px) {

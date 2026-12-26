@@ -32,6 +32,15 @@ function rootTokens(source, file) {
 
 const htmlIds = new Set([...html.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
 
+test("dictation and Practice load the same live meter before their controllers", () => {
+  for (const page of ["overlay", "wizard"]) {
+    const markup = fs.readFileSync(path.join(RENDERER, `${page}.html`), "utf8");
+    assert.match(markup, /<canvas id="meter"/);
+    const meter = markup.indexOf('src="speech-meter.js"');
+    assert.ok(meter >= 0 && meter < markup.indexOf(`src="${page}.js"`), page);
+  }
+});
+
 test("every id overlay.js references exists in overlay.html", () => {
   // Lookups go through the page's typed `$` helper (or getElementById).
   const referenced = new Set([...js.matchAll(/(?:\$|getElementById)\(\s*"([a-z0-9-]+)"\s*\)/g)].map((m) => m[1]));

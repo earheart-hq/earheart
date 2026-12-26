@@ -30,6 +30,9 @@ declare var i18n: {
   errorText(err: unknown): string;
 };
 
+/** Shared live waveform in the overlay and setup wizard. */
+declare var SpeechMeter: typeof import("../speech-meter.js");
+
 /** The localization core (i18n.js). */
 declare var EarheartI18n: typeof import("../i18n.js");
 
@@ -52,6 +55,7 @@ declare const quietestOffset: typeof import("../chunk-boundary.js").quietestOffs
 
 declare const DuckingStatus: typeof import("../ducking-status.js");
 
+declare const createDoubleTap: typeof import("../double-tap.js").createDoubleTap;
 declare const acceleratorFromEvent: typeof import("../hotkey-capture.js").acceleratorFromEvent;
 declare const displayHotkey: typeof import("../hotkey-capture.js").displayHotkey;
 declare const setHotkeyPlatform: typeof import("../hotkey-capture.js").setHotkeyPlatform;

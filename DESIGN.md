@@ -567,11 +567,12 @@ in when nothing matches.
 - Inline rows stack: label and hint first, then the control at full width
   9px below.
 
-**The setup wizard** (620×680, 560×560 minimum) shares the Settings tokens
-and form controls. A fixed header shows six named steps and the current
-position. The middle scrolls, with short steps centred vertically. The footer
-keeps Set up later, Back and a teal action in reach. After saving, the
-optional Practice step offers a feature guide and Finish setup.
+**The setup wizard** opens 700px wide and fits its height to the active step.
+It allows 680px of space for short steps and grows for expanded controls,
+messages and transcripts. The frame stays within the display's work area.
+When space runs out, only the middle scrolls, using a standard-width
+scrollbar. The six-step header and footer actions stay in reach. After
+saving, the optional Practice step offers a feature guide and Finish setup.
 
 **Commands** (620×600, 420×360 minimum) is a singleton window that opens only
 while dictation is idle. A labelled combobox owns an active descendant in a
@@ -823,8 +824,8 @@ square, not a glyph.
 ### Progress fills
 - Overlay tracks are 3px Track with a 2px radius. Dictation progress fills in
   Coral Voice; the update download fills white.
-- Settings and wizard download bars are 6px Track with Primary Text fills,
-  never coral.
+- Download bars use Track with Primary Text fills. They are 6px high in
+  Settings and 8px high in the wizard.
 - All fills ease `width 0.15s linear`.
 
 ### Update panel (overlay) and banners (settings)
@@ -836,16 +837,21 @@ square, not a glyph.
   and a ghost button on the right.
 
 ### Wizard
-- Preview, Input, Words, Output, Review and Practice have 3px progress
+- Preview, Input, Words, Output, Review and Practice have 5px progress
   segments. A tick marks a step the user has passed. Device checks and model
   readiness have their own text. Focus moves to the heading on each step.
 - Preview shows the configured shortcut as mono keycaps and a miniature
-  dictation bar. Only Replay moves the waveform. With reduced motion the
-  full example appears immediately. Each example carries through Words and
-  Output without changing a preference.
+  dictation bar. Replay shows the cleanup step and offers Show result.
+  With reduced motion the waveform and full spoken sentence stay still
+  while the timer advances. Each example carries through Words and Output
+  without changing a preference.
 - Name the download and remaining size on each consent button. Review
   distinguishes required speech from optional cleanup and offers practice
-  as soon as speech is ready. Keep the practice result in the wizard.
+  as soon as speech is installed.
+- Practice waits for the speech model to load before showing the shortcut.
+  Keep the selected example visible. Use the saved shortcut to start and
+  finish, with the overlay's live waveform, timer and processing states.
+  Show optional cleanup progress separately and keep the result in the wizard.
 
 ### Motion
 - The floating card fades in from `translateY(8px) scale(0.98)` over 0.2s.

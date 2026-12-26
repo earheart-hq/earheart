@@ -30,7 +30,7 @@ function fixture() {
     settings,
     services,
     controller,
-    run: () => practice(services, settings, new Float32Array(1600), controller.signal),
+    run: (report) => practice(services, settings, new Float32Array(1600), controller.signal, report),
   };
 }
 test("practice only returns text to its caller, using the local speech and optional cleanup engines", async () => {
@@ -40,6 +40,19 @@ test("practice only returns text to its caller, using the local speech and optio
     ["speech", "builtin", 1600, 16000],
     ["clean", "builtin", "um fix the bug"],
   ]);
+});
+test("a worker exit retries the same local take and reports progress through cleanup", async () => {
+  const { run, services } = fixture();
+  const stages = [];
+  const { transcribe } = services.route;
+  let attempts = 0;
+  services.route.transcribe = (...args) => {
+    if (++attempts === 1) throw Object.assign(new Error("worker stopped"), { code: "ENGINE_EXITED" });
+    return transcribe(...args);
+  };
+  assert.deepEqual(await run((stage) => stages.push(stage)), { text: "Fix the bug.", cleaned: true });
+  assert.equal(attempts, 2);
+  assert.deepEqual(stages, ["retrying", "cleaning"]);
 });
 for (const key of ["stt", "cleanup"])
   test(`practice refuses remote ${key} before processing any samples`, async () => {

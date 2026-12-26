@@ -38,7 +38,10 @@
         <div class="example">
           <div class="exline">
             <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2m4-6v10m5-15v20m5-15v10m4-6v2"/></svg><span data-i18n="wizard.spoken">Example · What you say</span>
-              <button type="button" id="replay" class="ghost"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6"/></svg><span data-i18n="wizard.replay">Replay</span></button>
+              <button type="button" id="replay" class="ghost">
+                <span class="replay-start"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6"/></svg><span data-i18n="wizard.replay">Replay</span></span>
+                <span class="replay-skip"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 4 11 8-11 8zM19 4v16"/></svg><span data-i18n="wizard.showResult">Show result</span></span>
+              </button>
             </div>
             <div class="livebox">
               <div id="demo-spoken"></div>
@@ -52,7 +55,7 @@
           </div>
           <div class="exline previewout">
             <div class="example-label"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg><span id="demo-label"></span></div>
-            <p><span id="demo-text"></span><i class="caret"></i></p>
+            <p><span id="demo-text" role="status"></span><i class="caret"></i></p>
           </div>
         </div>
         <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14v11H5V10Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><div><b id="privacy-title"></b><p id="privacy-info"></p></div></div>
@@ -109,7 +112,7 @@
       <section class="step" id="step-words">
         <div class="intro">
           <h2 tabindex="-1" data-i18n="wizard.wordsTitle">How should your words read?</h2>
-          <p data-i18n="wizard.wordsIntro">Compare the same example with each cleanup style.</p>
+          <p id="words-intro" data-i18n="wizard.wordsIntro">Compare the same example with each cleanup style.</p>
         </div>
         <div class="tabs" id="styles"></div>
         <div class="example">
@@ -191,11 +194,11 @@
         <div>
           <h3 data-i18n="wizard.onDevice">On this computer</h3>
           <div class="group">
-            <label class="switchrow"><span><b data-i18n="wizard.history">Keep local History</b> <span id="history-hint"></span></span><input type="checkbox" id="keep-history" /></label>
+            <label class="switchrow"><span><b data-i18n="wizard.history">Keep local History</b> <span id="history-hint"></span></span><input type="checkbox" id="keep-history" aria-describedby="retention" /></label>
             <label class="switchrow"><span><b data-i18n="wizard.usage">Track usage</b> <span data-i18n="wizard.usageHint">Counts and speaking time only.</span></span><input type="checkbox" id="track-usage" /></label>
             <label class="switchrow"><span><b data-i18n="wizard.startup">Start on login</b> <span data-i18n="wizard.startupHint">Run in the system tray.</span></span><input type="checkbox" id="start-on-boot" /></label>
           </div>
-          <p class="hint" id="retention"></p>
+          <p class="hint" id="retention" role="status"></p>
         </div>
       </section>
 
@@ -203,20 +206,41 @@
         <div class="intro">
           <h2 tabindex="-1" data-i18n="wizard.practiceTitle">Try a sentence</h2><p id="practice-hint"></p>
         </div>
-        <div id="take" class="example">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg>
-          <p id="practice-status" role="status"></p>
-          <span class="sub" data-i18n="wizard.practiceLimit">Up to 30 seconds</span>
-          <meter id="practice-level" hidden min="0" max="1" value="0" aria-hidden="true"></meter>
-          <output id="practice-result"></output>
-          <div class="row">
-            <button type="button" id="pause" hidden data-i18n="wizard.pause">Pause</button>
-            <button type="button" id="record" data-i18n="wizard.practiceStart">Start practice</button>
-            <button type="button" id="discard" hidden data-i18n="wizard.discard">Discard</button>
+        <div id="take" class="example" data-state="loading">
+          <div class="exline">
+            <div class="example-label">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 11v2m4-6v10m5-15v20m5-15v10m4-6v2"/></svg>
+              <span data-i18n="wizard.sayWhenListening">Say this when you see “Listening”</span>
+              <span class="practice-limit" data-i18n="wizard.practiceLimit">Up to 30 seconds</span>
+            </div>
+            <p id="practice-phrase"></p>
+            <div id="practice-bar" class="bar">
+              <i aria-hidden="true"></i>
+              <strong id="practice-status" role="status"></strong>
+              <div class="practice-wave"><canvas id="meter" aria-hidden="true"></canvas></div>
+              <span class="timer" id="practice-time" aria-hidden="true">0:00</span>
+            </div>
+            <p id="practice-detail" role="status"></p>
+            <div id="practice-actions" class="row" hidden>
+              <button type="button" class="ghost" id="practice-retry" data-i18n="rt.retry">Retry</button>
+              <button type="button" class="ghost" id="practice-models" data-section="stt" data-i18n="wizard.openModels">Open Models</button>
+            </div>
+          </div>
+          <div class="exline">
+            <div class="example-label">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6 3 3M5 16 17 4q1-1 2 0l1 1q1 1 0 2L8 19l-5 2 2-5Z"/></svg>
+              <span id="practice-label"></span>
+            </div>
+            <p><span id="practice-placeholder" data-i18n="wizard.practicePlaceholder">Your words will appear here.</span><output id="practice-result"></output></p>
           </div>
         </div>
+        <div id="practice-model" hidden>
+          <div id="practice-progress"></div>
+          <progress id="practice-download" max="1" aria-hidden="true"></progress>
+          <p id="practice-model-hint" class="hint"></p>
+        </div>
         <div class="message"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14v11H5V10Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><p data-i18n="wizard.private">Practice stays in this window. It won’t paste, change the clipboard, save audio, or add to History or usage.</p></div>
-        <div class="example" id="after-setup"><p id="next-use"></p><p id="recovery" data-i18n="wizard.recover">Missed a paste? Open Settings → Activity to copy or correct a transcript.</p></div>
+        <div class="example" id="after-setup" hidden><p id="next-use"></p><p id="recovery" data-i18n="wizard.recover">Missed a paste? Open Settings → Activity to copy or correct a transcript.</p></div>
       </section>
       <section id="guide" hidden>
         <div class="intro">
@@ -262,11 +286,13 @@
     <script src="platform-context.js"></script>
     <script src="hotkey-names.js"></script>
     <script src="hotkey-capture.js"></script>
+    <script src="double-tap.js"></script>
     <script src="settings-sync.js"></script>
     <script src="model-progress.js"></script>
     <script src="ducking-status.js"></script>
     <script src="mic-policy.js"></script>
     <script src="microphone.js"></script>
+    <script src="speech-meter.js"></script>
     <script src="vocabulary.js"></script>
     <script src="vocab-packs.js"></script>
     <!-- The page itself: an ES module (deferred, so it runs after the classic

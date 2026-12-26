@@ -25,6 +25,9 @@ async function loadIpc(
   t,
   {
     remove = async () => {},
+    getSttReadiness = () => ({ ok: true }),
+    ensureStt = async () => {},
+    getCleanupReadiness = () => ({ ok: true }),
     canCorrect = () => true,
     canCopy = canCorrect,
     clearResult = { ok: true },
@@ -40,6 +43,8 @@ async function loadIpc(
   const handlers = {};
   const listeners = {};
   const calls = {
+    hotkeyChanges: 0,
+    loginItems: [],
     warnings: [],
     broadcasts: [],
     trayRefresh: 0,
@@ -73,7 +78,9 @@ async function loadIpc(
       },
       remove,
       isInstalled: () => false,
-      getSttReadiness: () => ({ ok: true }),
+      getSttReadiness,
+      ensureStt,
+      getCleanupReadiness,
     },
     [resolveFrom("./engines/registry")]: {
       DEFAULT_STT_MODEL: "stt-default",
@@ -113,7 +120,10 @@ async function loadIpc(
         return { method: "clipboard" };
       },
     },
-    [resolveFrom("./autostart")]: { apply() {}, isEnabled: () => false },
+    [resolveFrom("./autostart")]: {
+      apply: (enabled) => calls.loginItems.push(enabled),
+      isEnabled: () => calls.loginItems.at(-1) ?? false,
+    },
     [resolveFrom("./updates")]: {},
     [resolveFrom("./util/logger")]: { info() {}, warn: (...args) => calls.warnings.push(args.join(" ")), error() {} },
   };
@@ -128,7 +138,10 @@ async function loadIpc(
     withStubs(stubs, [ipcPath, settingsPath, recordingsPath, ...(realHistory ? [historyPath] : [])], () => {
       settings = require(settingsPath);
       require(ipcPath).init({
-        applyHotkeys: () => ({ hotkey: { ok: true }, pauseHotkey: { ok: true } }),
+        applyHotkeys: () => {
+          calls.hotkeyChanges++;
+          return { hotkey: { ok: true }, pauseHotkey: { ok: true } };
+        },
         onSettingsChanged() {},
         canCorrect,
         canCopy,
@@ -316,9 +329,10 @@ test("every successful save broadcasts settings:changed and refreshes the tray",
   for (const side of ["previous", "current"]) {
     assert.deepStrictEqual(
       Object.keys(changed[0].payload[side]).sort(),
-      ["aliases", "customModels", "dictionary", "output", "overlay", "snippets", "updates"],
+      ["aliases", "customModels", "dictionary", "output", "overlay", "recordings", "snippets", "updates"],
       side
     );
+    assert.deepStrictEqual(changed[0].payload[side].recordings, { keep: false });
   }
   assert.doesNotMatch(JSON.stringify(changed[0].payload), /apiKey/);
   assert.strictEqual(calls.trayRefresh, 1);
@@ -1348,8 +1362,19 @@ test("the prompt offer, a skipped wizard and a correction wait for a save still 
   assert.ok(settings.get().cleanup.dictionary.includes("kubectl"));
 });
 
+test("an untouched wizard login switch respects a login item disabled outside Earheart", async (t) => {
+  const { handlers, settings, calls, readFile } = await loadIpc(t);
+  settings.save({ ...settings.get(), startOnBoot: true });
+  const { settings: wizard } = handlers["settings:get"]({});
+  assert.equal(wizard.startOnBoot, false);
+  const reply = await handlers["wizard:complete"]({}, { settings: wizard, baseline: { wizard }, action: "finish" });
+  assert.equal(reply.settings.startOnBoot, false);
+  assert.equal(readFile().startOnBoot, false);
+  assert.deepEqual(calls.loginItems, []);
+});
+
 test("wizard saves reviewed preferences and merges new spellings without reverting concurrent changes", async (t) => {
-  const { handlers, settings, readFile } = await loadIpc(t);
+  const { handlers, settings, readFile, calls } = await loadIpc(t);
   const old = settings.get();
   const baseline = { ...sharedBaseline(old), wizard: old };
   settings.save({
@@ -1372,6 +1397,7 @@ test("wizard saves reviewed preferences and merges new spellings without reverti
   const disk = readFile();
   assert.equal(disk.activationMode, "double-tap");
   assert.equal(disk.startOnBoot, true);
+  assert.deepEqual(calls.loginItems, [true]);
   assert.equal(disk.stt.livePreview.enabled, false);
   assert.equal(disk.output.singleLine, true);
   assert.equal(disk.history.enabled, false);
@@ -1381,6 +1407,115 @@ test("wizard saves reviewed preferences and merges new spellings without reverti
   assert.deepEqual(disk.cleanup.dictionary, ["another window", "Earheart"]);
   assert.deepEqual(disk.cleanup.vocabPacks, ["coding-agents", "python-data"]);
 });
+
+test("Practice checks files and loads the saved local speech model only for the focused, armed wizard", async (t) => {
+  const { EventEmitter } = require("node:events");
+  let focused = true;
+  const sender = Object.assign(new EventEmitter(), { isFocused: () => focused });
+  let installed = true,
+    failed = false;
+  const loads = [];
+  const { handlers, settings } = await loadIpc(t, {
+    getSttReadiness: () => ({ ok: installed }),
+    getCleanupReadiness: () => ({ ok: false }),
+    async ensureStt(id) {
+      loads.push(id);
+      if (failed) throw new Error("worker could not load speech");
+    },
+  });
+  const prepare = () => handlers["wizard:prepare-practice"]({ sender });
+  const cfg = settings.get();
+  cfg.cleanup.enabled = true;
+  const modelId = cfg.stt.builtin.model;
+  assert.equal((await prepare()).state, "inactive");
+  await handlers["wizard:complete"]({ sender }, { settings: cfg, action: "practice" });
+  focused = false;
+  assert.equal((await prepare()).state, "inactive");
+  focused = true;
+  installed = false;
+  assert.deepEqual(await prepare(), { state: "missing", modelId });
+  assert.deepEqual(loads, []);
+  installed = failed = true;
+  assert.deepEqual(await prepare(), { state: "loadFailed", modelId });
+  failed = false;
+  assert.deepEqual(await prepare(), {
+    state: "ready",
+    modelId,
+    cleanupId: cfg.cleanup.builtin.model,
+    cleanupReady: false,
+  });
+  sender.emit("destroyed");
+  assert.equal((await prepare()).state, "inactive");
+  assert.deepEqual(loads, [modelId, modelId]);
+});
+
+for (const outcome of ["cancel", "remote", "removed"]) {
+  test(`Practice rechecks the local model after a slow load (${outcome})`, async (t) => {
+    const { EventEmitter } = require("node:events");
+    const sender = Object.assign(new EventEmitter(), { isFocused: () => true });
+    let installed = true;
+    let release;
+    const { handlers, listeners, settings } = await loadIpc(t, {
+      getSttReadiness: () => ({ ok: installed }),
+      ensureStt: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    const cfg = settings.get();
+    await handlers["wizard:complete"]({ sender }, { settings: cfg, action: "practice" });
+    const pending = handlers["wizard:prepare-practice"]({ sender });
+    if (outcome === "cancel") listeners["wizard:cancel-practice"]({ sender });
+    if (outcome === "remote") settings.save({ ...cfg, stt: { ...cfg.stt, engine: "remote" } });
+    if (outcome === "removed") installed = false;
+    release();
+    assert.equal((await pending).state, { cancel: "inactive", remote: "localOnly", removed: "missing" }[outcome]);
+  });
+}
+
+for (const outcome of ["retry", "reopen", "blur", "cancel", "remote"]) {
+  test(`practice waits for a discarded decode and rechecks the next take (${outcome})`, async (t) => {
+    const { EventEmitter } = require("node:events");
+    let focused = true;
+    const makeSender = () => Object.assign(new EventEmitter(), { isFocused: () => focused });
+    let sender = makeSender();
+    let release;
+    const stalled = new Promise((resolve) => {
+      release = resolve;
+    });
+    let count = 0;
+    const route = { transcribe: async () => (++count === 1 ? stalled : "New take") };
+    const { handlers, listeners, settings } = await loadIpc(t, { route });
+    const cfg = settings.get();
+    cfg.cleanup.enabled = false;
+    const arm = () => handlers["wizard:complete"]({ sender }, { settings: cfg, action: "practice" });
+    const take = () => handlers["wizard:practice"]({ sender }, new Float32Array([0.25]));
+    await arm();
+    const first = take();
+    if (outcome === "reopen") {
+      const old = sender;
+      listeners["wizard:exit"]({ sender }, {});
+      sender = makeSender();
+      await arm();
+      old.emit("destroyed");
+    } else listeners["wizard:cancel-practice"]({ sender });
+    const next = take();
+    assert.equal((await take()).ok, false, "only one successor can wait");
+    assert.equal(count, 1, "the native worker is still decoding the discarded take");
+    if (outcome === "blur") focused = false;
+    if (outcome === "cancel") listeners["wizard:cancel-practice"]({ sender });
+    if (outcome === "remote") settings.save({ ...cfg, stt: { ...cfg.stt, engine: "remote" } });
+    release("Discarded");
+    assert.equal((await first).ok, false);
+    if (outcome === "retry" || outcome === "reopen") {
+      assert.deepEqual(await next, { text: "New take", cleaned: false });
+      assert.equal(count, 2);
+    } else {
+      assert.equal((await next).ok, false);
+      assert.equal(count, 1);
+    }
+  });
+}
 
 test("practice requires a successful save, focus and the same wizard, and disarms on close", async (t) => {
   const { EventEmitter } = require("node:events");
@@ -1422,12 +1557,160 @@ test("practice requires a successful save, focus and the same wizard, and disarm
   assert.equal((await tryTake()).ok, false);
   assert.deepEqual(calls.deliveries, []);
 });
-test("a change to a remote provider during review redirects practice to Models", async (t) => {
+for (const action of ["practice", "finish"]) {
+  test(`switching to remote speech during Review redirects ${action} to Models`, async (t) => {
+    const { handlers, settings, calls } = await loadIpc(t);
+    const wizard = settings.get();
+    settings.save({ ...wizard, stt: { ...wizard.stt, engine: "remote" } });
+    await handlers["wizard:complete"]({}, { settings: wizard, baseline: { wizard }, action });
+    assert.equal(settings.get().stt.engine, "remote");
+    assert.equal(calls.opened?.section, "stt");
+    assert.equal(calls.closed, true);
+  });
+}
+
+test("Review cannot finish showing Off after Settings enables the same remote cleanup service", async (t) => {
   const { handlers, settings, calls } = await loadIpc(t);
-  const wizard = settings.get();
-  settings.save({ ...wizard, stt: { ...wizard.stt, engine: "remote" } });
-  await handlers["wizard:complete"]({}, { settings: wizard, baseline: { wizard }, action: "practice" });
-  assert.equal(settings.get().stt.engine, "remote");
-  assert.equal(calls.opened.section, "stt");
-  assert.equal(calls.closed, true);
+  const initial = settings.get();
+  settings.save({ ...initial, cleanup: { ...initial.cleanup, engine: "remote", enabled: false } });
+  const { settings: wizard } = handlers["settings:get"]();
+  settings.save({ ...wizard, cleanup: { ...wizard.cleanup, enabled: true } });
+  const draft = { ...wizard, hotkey: "F9" };
+  const finish = (base) =>
+    handlers["wizard:complete"]({}, { settings: draft, baseline: { wizard: base }, action: "finish" });
+  assert.equal((await finish(wizard)).cleanupChanged, true);
+  assert.ok(!calls.closed && !calls.opened);
+  assert.equal(settings.get().hotkey, wizard.hotkey);
+  assert.equal(settings.get().cleanup.enabled, true, "the Settings edit survives until the wizard reviews it");
+  // Words refreshes its baseline and offers Off again.
+  assert.ok((await finish(handlers["settings:get"]().settings)).hotkey.ok);
+  assert.equal(settings.get().cleanup.enabled, false);
+  assert.equal(settings.get().hotkey, "F9");
 });
+
+for (const action of ["practice", "finish", "later"]) {
+  test(`wizard ${action} cannot turn on audio retention with a stale History disclosure`, async (t) => {
+    const { handlers, settings, calls, readFile, recordings } = await loadIpc(t, { safeStorage: keyring() });
+    const initial = settings.get();
+    settings.save({ ...initial, history: { ...initial.history, enabled: false } });
+    const { settings: wizard } = handlers["settings:get"]();
+    const baseline = { ...sharedBaseline(wizard), wizard };
+    const draft = { ...wizard, hotkey: "F9", startOnBoot: true, history: { ...wizard.history, enabled: true } };
+    const keep = { ...wizard.recordings, keep: true };
+    const save = handlers["settings:save"]({}, { settings: { ...wizard, recordings: keep } });
+    const finish = handlers["wizard:complete"]({}, { settings: draft, baseline, action });
+    await save;
+    const conflict = { ok: false, error: catalogs.en["wizard.retentionChanged"], retentionChanged: true };
+    assert.deepEqual(await finish, conflict);
+    // A broadcast can change the draft while Review is hidden or the save is in flight.
+    const updated = { ...draft, recordings: keep };
+    assert.deepEqual(await handlers["wizard:complete"]({}, { settings: updated, baseline, action }), conflict);
+    assert.equal(calls.hotkeyChanges, 1, "only Settings changed the shortcuts");
+    assert.deepEqual(calls.loginItems, [false]);
+    assert.ok(!calls.closed && !calls.opened);
+    assert.equal(readFile().hotkey, wizard.hotkey);
+    assert.equal(readFile().recordings.keep, true);
+    assert.equal(recordings.shouldKeep(readFile()), false);
+
+    // The user can confirm History on Review or leave it off without changing Keep recordings.
+    const enabled = action !== "later";
+    const reviewed = handlers["settings:get"]().settings;
+    const retry = await handlers["wizard:complete"](
+      {},
+      {
+        settings: { ...updated, history: { ...updated.history, enabled } },
+        baseline: { wizard: reviewed },
+        action: "finish",
+      }
+    );
+    assert.ok(retry.hotkey.ok);
+    assert.equal(readFile().hotkey, "F9");
+    assert.equal(readFile().recordings.keep, true);
+    assert.equal(recordings.shouldKeep(readFile()), enabled);
+  });
+
+  test(`wizard ${action} cannot apply local cleanup consent to a remote service`, async (t) => {
+    const { handlers, settings, calls, readFile } = await loadIpc(t, { safeStorage: keyring() });
+    const initial = settings.get();
+    settings.save({ ...initial, cleanup: { ...initial.cleanup, enabled: false } });
+    const { settings: wizard } = handlers["settings:get"]();
+    const baseline = { ...sharedBaseline(wizard), wizard };
+    const draft = {
+      ...wizard,
+      hotkey: "F9",
+      startOnBoot: true,
+      cleanup: { ...wizard.cleanup, enabled: true, dictionary: ["Private name"] },
+    };
+    const change = {
+      ...wizard.cleanup,
+      engine: "remote",
+      baseUrl: "https://service.invalid/v1?token=private",
+      model: "remote-cleanup",
+      apiKey: KEYS.cleanup,
+    };
+    // Both commits arrive together. The wizard must check after the Settings save lands.
+    const save = handlers["settings:save"]({}, { settings: { ...wizard, cleanup: change } });
+    const finish = handlers["wizard:complete"]({}, { settings: draft, baseline, action });
+    await save;
+    const result = await finish;
+    assert.deepEqual(result, { ok: false, error: catalogs.en["wizard.cleanupChanged"], cleanupChanged: true });
+    assert.equal(calls.hotkeyChanges, 1, "only Settings changed the shortcuts");
+    assert.deepEqual(calls.loginItems, [false]);
+    assert.ok(!calls.closed && !calls.opened);
+    assert.equal(readFile().hotkey, wizard.hotkey);
+    assert.equal(readFile().cleanup.engine, "remote");
+    assert.equal(readFile().cleanup.enabled, false);
+    assert.deepEqual(readFile().cleanup.dictionary, wizard.cleanup.dictionary);
+    assert.equal(settings.get().cleanup.apiKey, KEYS.cleanup);
+    // Turning cleanup off remains a safe way to save the other edits.
+    const off = { ...draft, cleanup: { ...wizard.cleanup, enabled: false } };
+    const reply = await handlers["wizard:complete"]({}, { settings: off, baseline, action: "finish" });
+    assert.ok(reply.hotkey.ok);
+    assert.equal(readFile().hotkey, "F9");
+    assert.equal(readFile().cleanup.enabled, false);
+  });
+}
+
+test("cleanup consent follows the reviewed service URL and model, including a change on the same origin", async (t) => {
+  const { handlers, settings, calls } = await loadIpc(t);
+  const initial = settings.get();
+  const remote = {
+    ...initial.cleanup,
+    engine: "remote",
+    baseUrl: "https://service.invalid/v1",
+    model: "one",
+    enabled: false,
+  };
+  settings.save({ ...initial, cleanup: remote });
+  const enable = (wizard) =>
+    handlers["wizard:complete"](
+      {},
+      {
+        settings: { ...wizard, cleanup: { ...wizard.cleanup, enabled: true } },
+        baseline: { wizard },
+        action: "later",
+      }
+    );
+  for (const patch of [{ baseUrl: "https://service.invalid/v2" }, { model: "two" }]) {
+    const { settings: wizard } = handlers["settings:get"]();
+    settings.save({ ...wizard, cleanup: { ...wizard.cleanup, ...patch } });
+    assert.equal((await enable(wizard)).cleanupChanged, true);
+    assert.equal(settings.get().cleanup.enabled, false);
+  }
+  assert.equal((await enable(handlers["settings:get"]().settings)).hotkey.ok, true);
+  assert.equal(settings.get().cleanup.enabled, true);
+  assert.equal(calls.opened.section, "cleanup");
+});
+
+for (const action of ["practice", "finish"]) {
+  test(`wizard ${action} opens the download if speech was removed during Review`, async (t) => {
+    const { handlers, settings, calls } = await loadIpc(t, {
+      getSttReadiness: () => ({ ok: false, reason: "missing" }),
+    });
+    const wizard = settings.get();
+    const reply = await handlers["wizard:complete"]({}, { settings: wizard, baseline: { wizard }, action });
+    assert.ok(reply.hotkey.ok);
+    assert.deepEqual(calls.opened, { fromWizard: true, section: "stt", model: true });
+    assert.equal(calls.closed, true);
+  });
+}

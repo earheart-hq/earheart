@@ -241,6 +241,7 @@ const VALID = {
     ],
   },
   "settings:save": { settings: { hotkey: "F9" }, baseline: {}, clearKeys: ["stt"] },
+  "wizard:resize": { height: 750 },
   "wizard:practice": new Float32Array([0.1]),
   "wizard:exit": { section: "stt" },
   "wizard:complete": { settings: { hotkey: "F9" }, baseline: {} },
@@ -290,6 +291,7 @@ const MALFORMED = {
     { settings: {}, clearKeys: "stt" },
     { settings: {}, baseline: [] },
   ],
+  "wizard:resize": [null, {}, { height: -5 }, { height: NaN }, { height: "640" }],
   "wizard:practice": [null, [], new Float32Array(), new Float32Array(480001)],
   "wizard:exit": [null, { section: 4 }],
   "wizard:complete": [

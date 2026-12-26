@@ -20,6 +20,12 @@
     "wizard.keepCopy":
       "Data viitoare, selectează un câmp de text. Earheart va păstra și o copie în clipboard. Proba nu verifică permisiunile de lipire.",
     "wizard.remoteCleanup": "Serviciul de corectare poate primi transcrieri când corectarea este activată.",
+    "wizard.remoteWords":
+      "Când corectarea este activată, {service} primește transcrierile și vocabularul tău. Alege Dezactivată pentru a omite corectarea.",
+    "wizard.cleanupChanged":
+      "Serviciul de corectare s-a schimbat în Setări. Nu s-a salvat nimic. Verifică serviciul și alege din nou un stil sau lasă corectarea dezactivată.",
+    "wizard.retentionChanged":
+      "Nu s-a salvat nimic. Activarea istoricului ar salva acum și înregistrările audio. Verifică opțiunea pentru istoric înainte de a salva.",
     "wizard.audioInactive":
       "Salvarea audio este suspendată cât timp istoricul este oprit. Gestioneaz-o în Setări → Activitate.",
     "wizard.summaryLowered": "Redus la {percent}% în timpul înregistrării",
@@ -40,6 +46,8 @@
     "wizard.note": "Notiță",
     "wizard.spoken": "Exemplu · Ce spui",
     "wizard.replay": "Repetă",
+    "wizard.showResult": "Arată rezultatul",
+    "wizard.demoCleanup": "Se elimină cuvintele de umplutură și se adaugă punctuația…",
     "wizard.listening": "Ascult…",
     "wizard.exampleLabel": "{example} · {style}",
     "wizard.codeRaw": "ăă repară eroarea de conectare și ă adaugă un test de regresie",
@@ -119,22 +127,45 @@
     "wizard.audioOff": "Salvarea audio e oprită. Gestioneaz-o în Setări → Activitate.",
     "wizard.audioOn": "Salvarea audio este activată pentru istoric. Gestioneaz-o în Setări → Activitate.",
     "wizard.readyHint": "Salvează opțiunile și încearcă o propoziție sau termină acum.",
-    "wizard.practiceTitle": "Încearcă o propoziție",
-    "wizard.practiceHint": "Apasă {hotkey} pentru a porni și din nou pentru a opri sau folosește butoanele de mai jos.",
-    "wizard.trySaying": "Încearcă să spui „{example}”",
+    "wizard.practiceTitle": "Încearcă scurtătura de dictare",
+    "wizard.practiceHint": "Apasă {hotkey} pentru a începe, apoi apasă din nou pentru a termina.",
+    "wizard.finishSpeaking": "Apasă {hotkey} o dată când ai terminat de vorbit.",
+    "wizard.sayWhenListening": "Spune asta când apare „Ascult”",
+    "wizard.trySaying": "„{example}”",
+    "wizard.practicePlaceholder": "Cuvintele tale vor apărea aici.",
+    "wizard.transcript": "Textul tău",
+    "wizard.rawPractice": "Transcriere brută · Fără corectare",
+    "wizard.practiceInactive": "Revino la această fereastră pentru a exersa",
+    "wizard.loadingSpeech": "Se încarcă modelul vocal…",
+    "wizard.waitSpeech": "Așteaptă să apară „Gata” înainte de a apăsa scurtătura. Prima încărcare poate dura puțin.",
+    "wizard.practiceDownloading": "Așteaptă puțin. Poți folosi scurtătura imediat ce modelul vocal este gata.",
+    "wizard.speechMissing": "Lipsește modelul vocal",
+    "wizard.practiceMissing":
+      "Deschide Modele pentru a descărca sau a alege un model vocal. Dacă descărcarea tocmai s-a încheiat, apasă Reîncearcă.",
+    "wizard.speechFailed": "Modelul vocal nu s-a putut încărca",
+    "wizard.practiceLoadFailed":
+      "Modelul este descărcat. Reîncearcă încărcarea sau deschide Modele pentru a testa alt model vocal.",
+    "wizard.practiceUnavailable": "Proba nu este disponibilă",
+    "wizard.practiceLocalOnly":
+      "Proba folosește doar modele locale. Deschide Modele și verifică opțiunile de vorbire și corectare.",
+    "wizard.practiceCheckFailed": "Modelul vocal nu a putut fi verificat. Apasă Reîncearcă pentru a verifica din nou.",
+    "wizard.practiceChanged": "Modelul vocal s-a schimbat. Apasă Reîncearcă pentru a-l încărca pe cel nou.",
+    "wizard.practiceCleanupDownloading":
+      "Vei primi transcrierea brută până la finalizarea descărcării modelului de corectare.",
+    "wizard.practiceCleanupMissing":
+      "Poți exersa cu text brut. Descarcă modelul de corectare mai târziu din Setări → Modele.",
+    "wizard.openModels": "Deschide Modele",
+    "wizard.retrySpeech": "Se reîncearcă recunoașterea vocală…",
+    "wizard.processing": "Așteaptă cât timp Earheart transformă înregistrarea în text pe acest calculator.",
+    "wizard.waitCleanup": "Vorbirea a fost transcrisă. Prima corectare poate dura puțin.",
+    "wizard.practiceDone": "Gata",
+    "wizard.practiceFailed": "Nu s-a putut transcrie această probă",
+    "wizard.practiceFailure":
+      "Modelul vocal este încărcat. Încearcă din nou scurtătura sau deschide Modele pentru a testa recunoașterea vocală.",
     "wizard.private":
       "Proba rămâne în această fereastră. Nu lipește, nu schimbă clipboardul și nu salvează sunet, istoric sau statistici.",
-    "wizard.practiceStart": "Începe proba",
     "wizard.stop": "Oprește",
-    "wizard.pause": "Pauză",
-    "wizard.resume": "Reia",
-    "wizard.discard": "Renunță",
-    "wizard.paused": "În pauză",
-    "wizard.processing": "Se transcrie pe acest calculator…",
-    "wizard.transcript": "Transcrierea probei",
-    "wizard.rawPractice": "Transcriere brută · Corectare indisponibilă",
     "wizard.tryAgain": "Încearcă din nou",
-    "wizard.practiceFailure": "Transcriere nereușită. Verifică modelul vocal local în Setări și încearcă din nou.",
     "wizard.checking": "Se așteaptă accesul la microfon…",
     "wizard.detected": "Sunet detectat",
     "wizard.silence": "Nu s-a detectat voce. Verifică intrarea și încearcă din nou.",
@@ -1049,6 +1080,8 @@
       "Configurarea ta este salvată. Descarcă modelul de voce în Setări → Modele înainte de a dicta.",
     "rt.setupSavedPressHotkey":
       "Configurarea ta este salvată — fă clic în orice câmp de text și apasă {hotkey} pentru a dicta.",
+    "rt.setupSavedDoubleTap":
+      "Configurarea ta este salvată. Într-un câmp de text, apasă {hotkey} de două ori pentru a începe dictarea și o dată pentru a o opri.",
     "rt.setupCleanupDownloading":
       "Se descarcă modelul de curățare — {message}. Dictările folosesc transcrieri brute până e gata.",
     "rt.setupCleanupFailed":

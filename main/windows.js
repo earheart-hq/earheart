@@ -56,6 +56,8 @@ let overlayWindow = null;
 let settingsWindow = null;
 /** @type {Electron.BrowserWindow | null} */
 let wizardWindow = null;
+/** @type {((height: number) => void) | null} */
+let fitWizard = null;
 /** @type {Electron.BrowserWindow | null} */
 let correctionWindow = null;
 /** @type {Electron.BrowserWindow | null} */
@@ -345,7 +347,7 @@ function atDockTarget([x, y], height) {
   return Math.abs(dx) <= 80 && Math.abs(y - workArea.y) <= 16;
 }
 
-// The overlay's own IPC: drag and resize. Registered by init() from the
+// Window geometry IPC. Registered by init() from the
 // composition root (main/main.js), like every other module's handlers, not
 // as a side effect of requiring this file (#204). Idempotent.
 let initialized = false;
@@ -353,6 +355,9 @@ function init() {
   if (initialized) return;
   initialized = true;
   const ipcMain = guardIpc(electron.ipcMain);
+  ipcMain.on("wizard:resize", ({ sender }, { height }) => {
+    if (sender === wizardWindow?.webContents && height > 0) fitWizard?.(height);
+  });
   // Click-and-drag for the overlay card. The renderer streams absolute screen
   // coordinates; positioning from a recorded origin (instead of incremental
   // deltas) keeps the card glued to the cursor even if events are dropped.
@@ -1306,19 +1311,88 @@ function isCommandSender(sender) {
   return alive(commandWindow) && sender === commandWindow.webContents;
 }
 
+const WIZARD_WIDTH = 700;
+const WIZARD_HEIGHT = 680;
+const WIZARD_MARGIN = 12;
+
+// Keep a small margin around the frame, including on scaled laptop screens.
+/** @param {Electron.Rectangle} area */
+function wizardLimits(area) {
+  return {
+    width: Math.max(1, area.width - 2 * WIZARD_MARGIN),
+    height: Math.max(1, area.height - 2 * WIZARD_MARGIN),
+  };
+}
+
+/** @param {Electron.BrowserWindow} win */
+function watchWizardSize(win) {
+  let contentHeight = 0;
+  let manual = false;
+  function fit() {
+    if (!contentHeight || manual || win.isMaximized() || win.isMinimized() || win.isFullScreen()) return;
+    if (process.platform === "win32" && win.isSnapped()) return;
+    const bounds = win.getBounds();
+    const { workArea } = screen.getDisplayMatching(bounds);
+    const limit = wizardLimits(workArea);
+    // The renderer measures CSS pixels. Electron places the native frame in
+    // display-independent units, including the OS title bar and borders.
+    const frame = bounds.height - win.getContentBounds().height;
+    const needed = Math.ceil(contentHeight * win.webContents.getZoomFactor());
+    const height = Math.min(limit.height, Math.max(WIZARD_HEIGHT, needed) + frame);
+    const width = Math.min(limit.width, bounds.width);
+    // A move to a smaller display can put the old minimum above the cap.
+    const [minWidth, minHeight] = win.getMinimumSize();
+    if (minWidth > limit.width || minHeight > limit.height) {
+      win.setMinimumSize(Math.min(minWidth, limit.width), Math.min(minHeight, limit.height));
+    }
+    // Fractional display scaling can round a native resize by one DIP.
+    if (Math.abs(height - bounds.height) <= 1 && width === bounds.width) return;
+    const centered = bounds.y + Math.floor(bounds.height / 2) - Math.floor(height / 2);
+    const y = workArea.y + WIZARD_MARGIN;
+    const x = workArea.x + WIZARD_MARGIN;
+    win.setBounds({
+      width,
+      height,
+      x: Math.max(x, Math.min(bounds.x, x + limit.width - width)),
+      y: Math.max(y, Math.min(centered, y + limit.height - height)),
+    });
+  }
+  // will-resize is a user gesture, never our own setBounds. Leave the
+  // user's chosen height alone for the rest of this wizard session.
+  win.on("will-resize", (_event, bounds) => {
+    if (bounds.height !== win.getBounds().height) manual = true;
+  });
+  win.on("moved", fit);
+  win.on("restore", fit);
+  win.on("unmaximize", fit);
+  win.on("leave-full-screen", fit);
+  screen.on("display-metrics-changed", fit);
+  win.once("closed", () => {
+    screen.removeListener("display-metrics-changed", fit);
+    if (wizardWindow === win) {
+      fitWizard = null;
+      wizardWindow = null;
+    }
+  });
+  /** @param {number} height */
+  return (height) => {
+    contentHeight = height;
+    fit();
+  };
+}
+
 function openWizard() {
   if (alive(wizardWindow)) return bringForward(wizardWindow);
+  const limit = wizardLimits(screen.getPrimaryDisplay().workArea);
   wizardWindow = createFormWindow("wizard", {
-    width: 620,
-    height: 680,
-    minWidth: 560,
-    minHeight: 560,
+    width: Math.min(WIZARD_WIDTH, limit.width),
+    height: Math.min(WIZARD_HEIGHT, limit.height),
+    minWidth: Math.min(560, limit.width),
+    minHeight: Math.min(560, limit.height),
     title: t("window.wizard.title"),
   });
+  fitWizard = watchWizardSize(wizardWindow);
   loadPage(wizardWindow, "wizard", "wizard.html");
-  wizardWindow.on("closed", () => {
-    wizardWindow = null;
-  });
   return wizardWindow;
 }
 

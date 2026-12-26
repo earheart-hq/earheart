@@ -298,7 +298,7 @@ function main() {
 
       // Refresh the login item's launch command (a moved AppImage) while it is
       // on both here and in the OS. A login item the user turned off in the OS
-      // stays off: only a save in Settings writes it (main/autostart.js).
+      // stays off until a Settings save or a change in setup (main/autostart.js).
       try {
         autostart.reconcile(cfg.startOnBoot);
       } catch (err) {

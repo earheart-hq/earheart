@@ -28,8 +28,8 @@ const { installPermissionHandler } = require(path.join(ROOT, "main", "window-gua
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// The overlay mid-dictation, as the README's hero shot shows it. setStatus/
-// waveBars/drawMeter/timerEl are top-level bindings in overlay.js.
+// The overlay mid-dictation, as the README's hero shot shows it. These
+// bindings come from the classic scripts overlay.js and speech-meter.js.
 const STAGE_RECORDING = `
     // The meter's width depends on the label and it is hidden for results.
     setStatus("recording", "Listening…");
@@ -243,9 +243,7 @@ async function main() {
   await shootPalette("palette-dark");
   if (comparisonDir) await shootDialogs();
 
-  // Overlay: staged recording and done states. setStatus/waveBars/
-  // drawMeter/timerEl are top-level bindings in overlay.js, reachable from
-  // executeJavaScript.
+  // The overlay's classic scripts expose their bindings to executeJavaScript.
   const overlay = windows.createOverlay();
   await waitForLoad(overlay.webContents);
   windows.showOverlay();

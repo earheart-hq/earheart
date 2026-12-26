@@ -87,6 +87,7 @@ const PAYLOADS = {
   // settings:dirty take anything but `true` as "off", so a malformed one can't
   // strand the hotkeys or hold a quit; they have no entry.)
   "settings:save": commitRequest,
+  "wizard:resize": shape({ height: isCount }),
   "wizard:complete": wizardCommitRequest,
   "wizard:practice": (v) => v instanceof Float32Array && v.length > 0 && v.length <= 16000 * 30,
   "wizard:exit": shape({ section: optional(isString) }),

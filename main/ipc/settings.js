@@ -3,7 +3,8 @@
 const { SECRET_SECTIONS, ENCRYPTED_FIELD, withoutSecrets } = require("../secret-store");
 const { guardIpc } = require("../ipc-guard");
 const { serviceOrigin } = require("../services/service-url");
-const { practice } = require("../wizard-practice");
+const { localPractice, practice } = require("../wizard-practice");
+const { withRetry } = require("../util/retry");
 const { enqueueCommit } = require("./commit-queue");
 
 /**
@@ -226,6 +227,18 @@ function withWizardOwned(next, live, original, merge) {
   return out;
 }
 
+// Cleanup consent belongs to the provider shown in Words. Check the full
+// destination, since two services can share an origin. Older forms without
+// a wizard baseline can retain an active service but cannot switch one on.
+/** @param {IpcSettings} cleanup @param {IpcSettings} live @param {IpcSettings} draft @param {IpcSettings} baseline */
+function needsCleanupReview(cleanup, live, draft, baseline) {
+  if (cleanup?.engine !== "remote" || cleanup.enabled === false) return false;
+  // Settings may have enabled the same service while Review still says Off.
+  if (draft.cleanup?.enabled === false) return true;
+  const reviewed = baseline.wizard?.cleanup ?? (live.cleanup.enabled ? draft.cleanup : undefined);
+  return reviewed?.engine !== "remote" || reviewed.baseUrl !== cleanup.baseUrl || reviewed.model !== cleanup.model;
+}
+
 // The sections an open form takes from a settings:changed event (see
 // applySettingsChange in renderer/settings.js and renderer/wizard.js). Only
 // these are sent, so API keys never ride the event; no renderer ever holds a
@@ -239,6 +252,7 @@ const FORM_SYNC_KEYS = ["output", "updates", "overlay", "customModels"];
 function formSyncFields(cfg) {
   return {
     ...Object.fromEntries(FORM_SYNC_KEYS.map((key) => [key, cfg[key]])),
+    recordings: { keep: cfg.recordings?.keep === true },
     dictionary: cfg.cleanup?.dictionary || [],
     aliases: cfg.cleanup?.aliases || [],
     snippets: cfg.snippets || [],
@@ -345,6 +359,17 @@ function registerSettingsIpc(deps, hooks) {
     }
   }
 
+  // The OS owns the current state. A user can disable a login item outside
+  // Earheart without changing the last value written to settings.json.
+  /** @param {IpcSettings} cfg */
+  function readAutostart(cfg) {
+    try {
+      cfg.startOnBoot = autostart.isEnabled();
+    } catch {
+      // Fall back to the stored value if the OS query fails.
+    }
+  }
+
   // Every successful save, from any writer, reaches the open forms (so they
   // show a tray or updater change) and rebuilds the tray menu (so its radios
   // show a form change).
@@ -368,13 +393,7 @@ function registerSettingsIpc(deps, hooks) {
 
   ipcMain.handle("settings:get", () => {
     const cfg = settings.get();
-    // Report the real OS login-item state so the toggle reflects reality even
-    // if it was changed outside the app (e.g. the autostart file was removed).
-    try {
-      cfg.startOnBoot = autostart.isEnabled();
-    } catch {
-      // Fall back to the stored value if the OS query fails.
-    }
+    readAutostart(cfg);
     // Keys stay in main: the form learns only which ones are set.
     const { settings: shown, keys } = withoutSecrets(cfg);
     return {
@@ -428,6 +447,28 @@ function registerSettingsIpc(deps, hooks) {
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.
     const prepared = wizard ? withWizardOwned(next, previous, baseline.wizard || {}, mergeVocabulary) : next;
+    // Inside the serialized commit, after any keyring wait and before changing
+    // hotkeys, settings or the login item. Every wizard save goes through here.
+    if (wizard && needsCleanupReview(prepared.cleanup, previous, next, baseline)) {
+      /** @type {IpcWizardCommitFailure} */
+      const response = { ok: false, error: i18n.t("wizard.cleanupChanged"), cleanupChanged: true };
+      return { response, hotkeyResults: null };
+    }
+    // History can activate a previously dormant Keep recordings preference.
+    // Check exactly what Review showed, even if a Settings save beat its event.
+    if (
+      wizard &&
+      deps.recordings.shouldKeep(prepared) &&
+      !deps.recordings.shouldKeep(previous) &&
+      (baseline.wizard?.recordings?.keep !== true || !deps.recordings.shouldKeep(next))
+    ) {
+      /** @type {IpcWizardCommitFailure} */
+      const response = { ok: false, error: i18n.t("wizard.retentionChanged"), retentionChanged: true };
+      return { response, hotkeyResults: null };
+    }
+    const changeLoginItem =
+      !wizard || (typeof next.startOnBoot === "boolean" && next.startOnBoot !== baseline.wizard?.startOnBoot);
+    if (!changeLoginItem) readAutostart(prepared);
     const { settings: candidate, dropped: droppedKeys } = withResolvedKeys(
       withMainOwned(prepared, previous, baseline),
       previous,
@@ -476,7 +517,7 @@ function registerSettingsIpc(deps, hooks) {
     // Disk keeps only working values; the form keeps the attempted values so
     // the user can see each error and correct the field without re-entering it.
     const responseSettings = withoutSecrets(withFields(saved, candidate, rejectedFields));
-    applyAutostart(saved);
+    if (changeLoginItem) applyAutostart(saved);
     return {
       hotkeyResults,
       response: {
@@ -574,25 +615,89 @@ function registerSettingsIpc(deps, hooks) {
   // Only a successful save arms the focused wizard for private practice.
   /** @type {Electron.WebContents | null} */
   let armed = null;
-  /** @type {AbortController | null} */
+  /** @type {{controller: AbortController, work: ReturnType<typeof practice> | null} | null} */
   let take = null;
+  /** @type {AbortController | null} */
+  let preparation = null;
+  function cancelPractice() {
+    preparation?.abort();
+    take?.controller.abort();
+  }
   function disarm() {
     armed = null;
-    take?.abort();
+    cancelPractice();
   }
   ipcMain.on("wizard:cancel-practice", (event) => {
-    if (event.sender === armed) take?.abort();
+    if (event.sender === armed) cancelPractice();
   });
+  // Review checks files on disk. Before inviting the user to speak, load
+  // those files into the actual worker. Only the saved local model qualifies.
+  /** @param {Electron.WebContents} sender @returns {Promise<IpcPracticeReadiness>} */
+  async function preparePractice(sender) {
+    const active = () => sender === armed && sender.isFocused();
+    if (!active() || (take && !take.controller.signal.aborted)) return { state: "inactive" };
+    preparation?.abort();
+    const controller = new AbortController();
+    preparation = controller;
+    const { signal } = controller;
+    try {
+      if (take?.work) await take.work.catch(() => {});
+      if (signal.aborted || !active()) return { state: "inactive" };
+      const cfg = settings.get();
+      if (!localPractice(cfg)) return { state: "localOnly" };
+      const modelId = cfg.stt.builtin.model;
+      /** @returns {IpcPracticeReadiness} */
+      const missing = () => ({ state: deps.isDownloading("stt", modelId) ? "downloading" : "missing", modelId });
+      if (!engines.getSttReadiness(cfg.stt).ok) return missing();
+      try {
+        await withRetry(() => engines.ensureStt(modelId), { signal, stale: () => !active() });
+      } catch {
+        if (signal.aborted || !active()) return { state: "inactive" };
+        return engines.getSttReadiness(cfg.stt).ok ? { state: "loadFailed", modelId } : missing();
+      }
+      if (signal.aborted || !active()) return { state: "inactive" };
+      const live = settings.get();
+      if (!localPractice(live)) return { state: "localOnly" };
+      if (live.stt.builtin.model !== modelId) return { state: "changed" };
+      if (!engines.getSttReadiness(live.stt).ok) return missing();
+      return {
+        state: "ready",
+        modelId,
+        cleanupId: live.cleanup.enabled ? live.cleanup.builtin.model : undefined,
+        cleanupReady: !live.cleanup.enabled || engines.getCleanupReadiness(live.cleanup).ok,
+      };
+    } finally {
+      if (preparation === controller) preparation = null;
+    }
+  }
+  ipcMain.handle(
+    "wizard:prepare-practice",
+    wrap(({ sender }) => preparePractice(sender))
+  );
   ipcMain.handle(
     "wizard:practice",
-    wrap(async (event, samples) => {
-      if (event.sender !== armed || !armed?.isFocused() || take) throw new Error("Practice unavailable");
+    wrap(async ({ sender }, samples) => {
+      const available = () => sender === armed && armed?.isFocused();
+      // A discarded decode can outlive its wizard window. Allow one successor
+      // to wait for that worker, but never queue behind another waiting take.
+      if (!available() || (take && (!take.controller.signal.aborted || !take.work))) {
+        throw new Error("Practice unavailable");
+      }
+      const previous = take?.work;
       const controller = new AbortController();
-      take = controller;
+      take = { controller, work: null };
       try {
-        return await practice(deps, settings.get(), samples, controller.signal);
+        if (previous) {
+          await previous.catch(() => {}); // The original request owns its result.
+          controller.signal.throwIfAborted();
+          if (!available()) throw new Error("Practice unavailable");
+        }
+        take.work = practice(deps, settings.get(), samples, controller.signal, (stage) => {
+          if (!controller.signal.aborted && available()) sender.send("wizard:practice-stage", stage);
+        });
+        return await take.work;
       } finally {
-        if (take === controller) take = null;
+        if (take?.controller === controller) take = null;
       }
     })
   );
@@ -610,7 +715,7 @@ function registerSettingsIpc(deps, hooks) {
         enqueueCommit(async () => {
           await sealCommitKeys(request);
           const { response, hotkeyResults } = commitSettings(request, { wizard: true });
-          if (!hotkeyResults.hotkey.ok) return response;
+          if (!hotkeyResults?.hotkey.ok) return response;
           if (!request.action) {
             windows.openSettings({ fromWizard: true });
             windows.closeWizard();
@@ -619,17 +724,21 @@ function registerSettingsIpc(deps, hooks) {
           const cfg = response.settings;
           const externalSpeech = cfg.stt.engine !== "builtin";
           const externalCleanup = cfg.cleanup.enabled && cfg.cleanup.engine !== "builtin";
-          // Settings may have changed providers between Review and this commit.
-          const canPractice = request.action === "practice" && !externalSpeech && !externalCleanup;
+          // Settings can switch providers or remove the model after Review loads.
+          const missing = !engines.getSttReadiness(cfg.stt).ok;
+          const localReady = !missing && !externalSpeech && !externalCleanup;
+          const canPractice = request.action === "practice" && localReady;
           if (canPractice) {
-            armed = event.sender;
-            armed.once("destroyed", disarm);
+            const sender = event.sender;
+            armed = sender;
+            sender.once("destroyed", () => {
+              if (armed === sender) disarm();
+            });
           }
-          if (canPractice || request.action === "finish") {
+          if (canPractice || (request.action === "finish" && localReady)) {
             // Refresh a Settings window that launched a rerun without raising it.
             windows.sendToSettings("settings:navigate", { fromWizard: true, section: undefined, model: false });
           } else {
-            const missing = !engines.getSttReadiness(cfg.stt).ok;
             windows.openSettings({
               fromWizard: true,
               section: missing || externalSpeech ? "stt" : externalCleanup ? "cleanup" : undefined,

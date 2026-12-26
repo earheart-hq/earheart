@@ -254,7 +254,7 @@ transcript switch.
   from History. Off by default; 30 days and 1 GB unless you change them.
 - **Start on login (optional)** — have Earheart launch into the tray
   automatically when you sign in, so the hotkey is always ready. Off by
-  default; toggle it under Settings → System. Works on Windows, macOS and
+  default. Enable it in setup on Review or in Settings → System. Works on Windows, macOS and
   Linux.
 - **Light, dark or system appearance** — choose under Settings → System →
   Appearance. The floating bar and app windows follow your OS by default.
@@ -365,8 +365,9 @@ npm run dist     # installers for the current platform land in dist/
   <img src="docs/screenshots/wizard.png" width="560" alt="Earheart setup wizard" />
 </p>
 
-Choose a coding prompt, an email or a note in **Preview**. Replay it to see
-what Earheart hears and what it would type. The examples work without
+Choose a coding prompt, an email or a note in **Preview**. **Replay** shows
+how Earheart turns speech into text in a silent, four-second demo. Select
+**Show result** to skip to the cleaned text. The examples work without
 microphone access or downloads. Switching examples leaves your settings alone.
 
 In **Input**, choose a shortcut and a microphone. **Test mic** checks the level
@@ -388,12 +389,19 @@ including those in code and paragraphs. Earheart never adds a submit keystroke.
 
 **Review** shows download progress and lets you edit your choices. History
 and usage counts have separate switches. Both start on. Audio retention and
-start on login start off. Once speech is ready, **Save & finish** returns to
-the tray. Cleanup can finish in the background. If its download failed,
-saving retries it. You can dictate raw text in the meantime.
+start on login start off. If **Keep recordings** is on in Settings → Activity,
+enabling History also saves audio for future dictations. Review shows this
+before you save. Once speech is ready, **Save & finish** returns to
+the tray. Cleanup can finish in the background. Saving retries a failed
+cleanup download unless you deferred it. You can dictate raw text in the meantime.
 
-**Save & try it** opens **Practice**. Use your shortcut or **Start practice**
-for a local take of up to 30 seconds. Pause, resume, stop or discard it.
+**Save & try it** opens **Practice**. Wait for **Ready** while Earheart
+loads the speech model. Press your shortcut to start (twice in double-tap
+mode). When the bar says **Listening**, read the example or say something
+of your own for up to 30 seconds. Press the shortcut once to finish.
+The bar shows transcription and any cleanup. If cleanup is still
+downloading, you can practice with the raw transcript.
+
 The transcript stays in this window. Practice leaves other apps, the clipboard,
 History, saved recordings and usage counts untouched. To test real delivery,
 finish setup, focus a text field and use your shortcut there.
@@ -402,6 +410,11 @@ finish setup, focus a text field and use your shortcut there.
 can reopen setup from Settings → System. Existing providers and custom styles
 are preserved. Configurations that send speech or text to a service skip
 local practice and open the provider settings.
+
+If you enable remote cleanup in Settings while setup shows it as **Off**,
+or change the service or remote model while setup is open, the wizard asks
+you to review the service in **Words** before saving with cleanup on. Leave
+cleanup **Off** or choose a style to use that service for future dictations.
 
 **Set up later** lets you save your choices or keep the previous settings.
 **Download later** on Review defers the remaining transfers. Both stop only

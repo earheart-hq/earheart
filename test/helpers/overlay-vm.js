@@ -305,6 +305,7 @@ function createOverlayVm({
   for (const file of [
     "chunk-boundary.js",
     "microphone.js",
+    "speech-meter.js",
     "mic-policy.js",
     "record-cues.js",
     "speech-probe.js",
