@@ -1997,6 +1997,13 @@ const switchDownloads = new Set();
 // Switch downloads that failed or were cancelled: not restarted by an
 // unrelated change. Choosing the model again, or its row's Retry, does.
 const failedSwitches = new Set();
+// That includes a Download click that failed, or was cancelled, before the
+// save of the choice itself got here.
+earheart.on("models:done", ({ kind, modelId, ok }) => {
+  // Main only downloads the two built-in kinds.
+  const select = $(`${/** @type {import("./settings/models.js").ModelKind} */ (kind)}-builtin-model`);
+  if (!ok && select.value === modelId) failedSwitches.add(modelDownloadKey(kind, modelId));
+});
 /** @param {MissingModel} model */
 function downloadThenSwitch({ kind, modelId, label }) {
   const key = modelDownloadKey(kind, modelId);
@@ -2147,7 +2154,8 @@ async function saveSettings() {
   // so choosing it again starts a fresh attempt.
   const heldKeys = new Set(downloads.map((m) => modelDownloadKey(m.kind, m.modelId)));
   for (const key of failedSwitches) if (!heldKeys.has(key)) failedSwitches.delete(key);
-  const starting = downloads.filter((m) => !failedSwitches.has(modelDownloadKey(m.kind, m.modelId)));
+  /** @type {MissingModel[]} */
+  let starting = [];
   setSaveStatus(i18n.t("rt.saving"));
   // settings:save answers IpcCommitResponse, or IpcFailure (a refusal): read
   // as either until the check below throws on the failure.
@@ -2172,6 +2180,8 @@ async function saveSettings() {
     result = await earheart.invoke("settings:save", { settings: current, baseline, clearKeys });
     // A refused or malformed reply ({ ok: false, error }) saved nothing.
     if (!result?.settings) throw i18n.refusal(result?.error || i18n.t("rt.noReply"));
+    // Only now: a download can fail or be cancelled while main saves.
+    starting = downloads.filter((m) => !failedSwitches.has(modelDownloadKey(m.kind, m.modelId)));
     // Captures made while waiting are kept over main's answer and applied by
     // the next save.
     const capturedMeanwhile = unsavedEdits(sentSettings, current);
