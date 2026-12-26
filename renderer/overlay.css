@@ -1,5 +1,5 @@
-/* Earheart dictation overlay — the quiet transcription bar. Floating or
-   docked at the Mac camera notch or Windows taskbar, the live words are the interface,
+/* Earheart dictation overlay — the quiet transcription bar. Floating or docked
+   at the Mac camera notch or a Windows screen edge, the live words are the interface,
    one coral accent (from the app icon's waveform-heart) means "Earheart is
    working with your voice", and the three keys are glyphs the whole world
    already reads — pause, done, discard.
@@ -134,17 +134,27 @@ body {
   color: inherit;
 }
 
-#card:not([data-status="recording"], [data-status="paused"]) #notch-hint,
+#card:not([data-status="recording"], [data-status="paused"])
+  #notch-hint:is([data-target="drag"], [data-target="notch"]),
 #card[data-update] #notch-hint,
-#notch-hint[data-ready] span:first-of-type,
-#notch-hint:not([data-ready]) span:not(:first-of-type),
-#notch-hint[data-bottom] span:nth-of-type(2),
-#notch-hint:not([data-bottom]) span:last-of-type {
+#notch-hint:not([data-target="drag"]) [data-cue="drag"],
+#notch-hint:not([data-target="notch"]) [data-cue="notch"],
+#notch-hint:not([data-target="taskbar"]) [data-cue="taskbar"],
+#notch-hint:is([data-target="drag"], [data-target="notch"], [data-target="taskbar"]) [data-cue="edge"] {
   display: none;
 }
 
-#notch-hint[data-bottom] svg {
+/* The arrow points at the edge the bar will meet. */
+#notch-hint:is([data-target="taskbar"], [data-target="bottom"]) svg {
   transform: rotate(180deg);
+}
+
+#notch-hint[data-target="left"] svg {
+  transform: rotate(-90deg);
+}
+
+#notch-hint[data-target="right"] svg {
+  transform: rotate(90deg);
 }
 
 /* Update prompt: a quiet panel pinned above the transcript and the control
@@ -744,9 +754,13 @@ button:focus-visible {
   padding: 0 16px 8px;
 }
 
-/* ---------- Windows taskbar and macOS camera housing ---------- */
+/* ---------- Screen edges and macOS camera housing ---------- */
 
-/* Keep the bottom row flush with the work area. Only the transcript grows.
+/* data-taskbar is the palette of an edge dock, with or without a taskbar
+   beside it. data-edge says which edge it meets. The rules here are for the
+   bottom one. The other three are adjusted further down.
+
+   Keep the bottom row flush with the work area. Only the transcript grows.
    The native window clips the slide at the taskbar, leaving its icons free. */
 [data-taskbar] #card {
   position: relative;
@@ -823,6 +837,61 @@ button:focus-visible {
   padding-top: 12px;
 }
 
+/* The top dock mirrors the bottom one: fixed controls against the edge, and
+   the words grow down from them. */
+[data-edge="top"] body {
+  justify-content: flex-start;
+}
+
+[data-edge="top"] #card {
+  flex-shrink: 0;
+  border-radius: 0 0 21px 21px;
+}
+
+[data-edge="top"] #controls {
+  order: -1;
+}
+
+[data-edge="top"] #card[data-transcript] #transcript {
+  margin: 9px 0 12px;
+}
+
+[data-edge="top"] #card[data-transcript] #controls {
+  border-top: none;
+  border-bottom: 1px solid var(--seam);
+}
+
+[data-edge="top"] #card:not([data-transcript]):has(:is(#destination, #raw-reason, #take-actions):not([hidden])) {
+  padding-top: 0;
+  padding-bottom: 4px;
+}
+
+/* At a side the card is flush with that edge and its shoulders sit above and
+   below it. The controls stay at the bottom, as they do when floating. */
+[data-edge="left"] #card {
+  margin: 10px 0;
+  border-radius: 0 21px 21px 0;
+}
+
+[data-edge="right"] #card {
+  margin: 10px 0;
+  border-radius: 21px 0 0 21px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-edge="top"] #card:not(.visible) {
+    transform: translateY(-100%);
+  }
+
+  [data-edge="left"] #card:not(.visible) {
+    transform: translateX(-100%);
+  }
+
+  [data-edge="right"] #card:not(.visible) {
+    transform: translateX(100%);
+  }
+}
+
 /* A single silhouette with two concave shoulders against the top edge.
    The dark palette and black ground come from tokens.css. */
 [data-notch] body {
@@ -862,6 +931,37 @@ button:focus-visible {
 :is([data-taskbar], [data-notch]) #card::after {
   left: 100%;
   transform: scaleX(-1);
+}
+
+[data-edge="top"] #card::before,
+[data-edge="top"] #card::after {
+  top: 0;
+  bottom: auto;
+  background: radial-gradient(circle at bottom left, transparent 9.5px, var(--ink) 10px);
+}
+
+[data-edge="left"] #card::before,
+[data-edge="left"] #card::after,
+[data-edge="right"] #card::before,
+[data-edge="right"] #card::after {
+  inset: auto auto 100% 0;
+  transform: none;
+  background: radial-gradient(circle at top right, transparent 9.5px, var(--ink) 10px);
+}
+
+[data-edge="left"] #card::after {
+  inset: 100% auto auto 0;
+  transform: scaleY(-1);
+}
+
+[data-edge="right"] #card::before {
+  inset: auto 0 100% auto;
+  transform: scaleX(-1);
+}
+
+[data-edge="right"] #card::after {
+  inset: 100% 0 auto auto;
+  transform: scale(-1);
 }
 
 :is([data-taskbar], [data-notch]) #grip {

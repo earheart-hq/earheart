@@ -675,11 +675,13 @@ function clearTranscript() {
   renderTranscript();
 }
 
-// The floating and taskbar cards grow upward. At the notch the top stays fixed and the
-// live preview follows the newest lines in a bounded area below the controls.
+// The floating card and most docks grow upward. At the notch, or docked at the
+// top of the screen, the top stays fixed and the live preview follows the
+// newest lines in a bounded area below the controls.
 const CARD_MARGIN = 12; // matches #card margin in overlay.css
+const SIDE_MARGIN = 10; // the shoulders above and below a card docked at a side
 let lastReportedHeight = 0;
-let docked = false;
+let cardMargin = CARD_MARGIN; // above and below the card, in this layout
 let measuredWidth = 0;
 function syncOverlayHeight() {
   measuredWidth = window.innerWidth;
@@ -695,7 +697,7 @@ function syncOverlayHeight() {
   // (it can't animate `height: auto`); the window resizes instantly around it.
   card.style.height = `${content}px`;
   if (!transcriptEl.hidden) transcriptEl.scrollTop = transcriptEl.scrollHeight;
-  const height = docked ? content : content + CARD_MARGIN * 2;
+  const height = content + cardMargin * 2;
   if (height !== lastReportedHeight) {
     lastReportedHeight = height;
     earheart.send("overlay:resize", { height });
@@ -1796,23 +1798,37 @@ updateSkip.addEventListener("click", () => earheart.invoke("updates:skip"));
 updateNever.addEventListener("click", () => earheart.invoke("updates:remind-off"));
 updateClose.addEventListener("click", () => earheart.invoke("updates:dismiss"));
 
-earheart.on("overlay:show", ({ notchHeight, notchHint, taskbar, taskbarHint }) => {
+earheart.on("overlay:show", ({ notchHeight, notchHint, taskbar, edgeHint }) => {
   // This can also be a drag to or from a dock during a live take. Only
   // change layout and palette, keeping the meter and microphone running.
-  docked = notchHeight > 0 || !!taskbar;
+  const side = taskbar?.edge === "left" || taskbar?.edge === "right";
+  cardMargin = side ? SIDE_MARGIN : notchHeight > 0 || taskbar ? 0 : CARD_MARGIN;
   const hint = $("notch-hint");
-  hint.hidden = !notchHint && !taskbarHint;
-  hint.toggleAttribute("data-ready", notchHint === "release" || !!taskbarHint);
-  hint.toggleAttribute("data-bottom", !!taskbarHint);
+  hint.hidden = !notchHint && !edgeHint;
+  hint.toggleAttribute("data-ready", notchHint === "release" || !!edgeHint);
+  hint.dataset.target = edgeHint ?? (notchHint === "release" ? "notch" : "drag");
   const root = document.documentElement;
+  const wasAt = root.dataset.edge;
   root.toggleAttribute("data-notch", notchHeight > 0);
-  if (taskbar) root.dataset.taskbar = taskbar.dark ? "dark" : "light";
-  else delete root.dataset.taskbar;
+  if (taskbar) {
+    root.dataset.taskbar = taskbar.dark ? "dark" : "light";
+    root.dataset.edge = taskbar.edge;
+  } else {
+    delete root.dataset.taskbar;
+    delete root.dataset.edge;
+  }
   root.toggleAttribute("data-midtone", !!taskbar && !taskbar.muted);
   root.style.setProperty("--ink", taskbar?.color ?? "");
   card.style.setProperty("--notch-height", `${notchHeight}px`);
   SpeechMeter.refresh();
   lastReportedHeight = 0;
+  if (wasAt !== root.dataset.edge && !card.classList.contains("visible")) {
+    // Start hidden beyond the new edge, so the card slides in from there and
+    // not from where the last layout hid it.
+    card.style.transition = "none";
+    void card.offsetWidth;
+    card.style.transition = "";
+  }
   card.classList.add("visible");
   syncOverlayHeight();
 });

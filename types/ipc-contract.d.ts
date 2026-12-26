@@ -532,6 +532,9 @@ interface IpcRecordStart {
   livePreview: { enabled: boolean; display?: boolean; [field: string]: IpcSettingsValue };
 }
 
+/** A side of the screen the overlay docks at (main/overlay-edges.js). */
+type IpcOverlayEdge = "bottom" | "top" | "left" | "right";
+
 /** updates:prompt: the overlay's update card, or null to take it down. */
 interface IpcUpdatePrompt {
   /** "update" or "whatsnew". */
@@ -568,8 +571,9 @@ interface IpcEventContract {
     payload: {
       notchHeight: number;
       notchHint: "drag" | "release" | null;
-      taskbar?: { color: string | null; dark: boolean; muted: boolean };
-      taskbarHint?: boolean;
+      /** Docked on Windows: at the taskbar, or at any edge of the screen. */
+      taskbar?: { color: string | null; dark: boolean; muted: boolean; edge: IpcOverlayEdge };
+      edgeHint?: IpcOverlayEdge | "taskbar";
     };
   };
   "overlay:hide": IpcNone;

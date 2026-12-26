@@ -6,6 +6,14 @@ release.yml turns it into the `release-notes.json` asset the in-app updater
 shows before you update, and the app ships this file so it can show what
 changed right after it updates.
 
+## v0.70.0 — 2026-12-26
+
+- Dock the bar at any screen edge on macOS and Linux, and keep cancelled model downloads stopped (#474)
+
+## v0.69.0 — 2026-12-26
+
+- Dock the bar at any screen edge on Windows (#471)
+
 ## v0.68.1 — 2026-12-18
 
 - Make the waveform respond to the first word (#461)

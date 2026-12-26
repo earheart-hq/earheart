@@ -510,6 +510,7 @@
     "overlay.notchDrag": "Drag this bar up to the notch",
     "overlay.notchRelease": "Release to dock at the notch",
     "overlay.taskbarRelease": "Release to dock above the taskbar",
+    "overlay.edgeRelease": "Release to dock at this edge",
     "overlay.dismiss": "Dismiss",
     "overlay.dismissKeep": "Dismiss — the recording stays in the tray menu",
     "overlay.dismissKeepMac": "Dismiss — the recording stays in the menu bar icon's menu",

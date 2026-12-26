@@ -504,6 +504,7 @@
     "overlay.notchDrag": "Trage bara în sus, spre decupajul camerei",
     "overlay.notchRelease": "Eliberează bara pentru a o fixa la decupaj",
     "overlay.taskbarRelease": "Eliberează pentru a fixa bara deasupra barei de activități",
+    "overlay.edgeRelease": "Eliberează pentru a fixa bara la această margine",
     "overlay.dismiss": "Închide",
     "overlay.dismissKeep": "Închide — înregistrarea rămâne în meniul din bara de sistem",
     "overlay.dismissKeepMac": "Închide — înregistrarea rămâne în meniul pictogramei din bara de meniu",

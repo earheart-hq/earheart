@@ -1899,8 +1899,16 @@ app.whenReady().then(async () => {
       () => downloads.get(`stt:${failedModel}`),
       "failed download did not reach the engine"
     );
+    // Choosing the model also saves it a moment later. That save must not
+    // start a download that just failed or was cancelled again.
+    const choiceSaved = () =>
+      waitFor(
+        () => js(`document.getElementById("save-status").textContent.includes("switches in once it's downloaded")`),
+        "the chosen model was never saved as waiting for its download",
+        500
+      );
     failedDownload.reject(downloadError("DOWNLOAD_UNREACHABLE", "Download failed for model.onnx: offline"));
-    await sleep(150);
+    await choiceSaved();
     const failedState = await js(`JSON.stringify({
       button: document.querySelector("#stt-model-manage button")?.textContent,
       status: document.querySelector("#stt-model-manage .status")?.textContent,
@@ -1911,7 +1919,8 @@ app.whenReady().then(async () => {
     const failedText = require("../main/i18n").t("error.downloadUnreachable");
     check(
       "failed downloads retain an error and retry action",
-      failedState.button === "Retry download" &&
+      downloadCalls.filter((call) => call === `stt:${failedModel}`).length === 1 &&
+        failedState.button === "Retry download" &&
         failedState.status === failedText &&
         failedState.announcement.endsWith(failedText),
       JSON.stringify(failedState)
@@ -1923,8 +1932,9 @@ app.whenReady().then(async () => {
       "cancel action did not render"
     );
     if (cancelButton !== true) throw new Error("cancel action was not available");
-    await js(`document.querySelector("#stt-model-manage button").click()`);
-    await sleep(150);
+    await js(`document.getElementById("save-status").textContent = "";
+      document.querySelector("#stt-model-manage button").click()`);
+    await choiceSaved();
     const cancelledState = await js(`JSON.stringify({
       button: document.querySelector("#stt-model-manage button")?.textContent,
       status: document.querySelector("#stt-model-manage .status")?.textContent,
@@ -1932,8 +1942,10 @@ app.whenReady().then(async () => {
     })`).then(JSON.parse);
     check(
       "cancelling a download restores its retryable state and announcement",
-      cancelledState.button === "Download" &&
-        cancelledState.status === "Cancelled" &&
+      downloadCalls.filter((call) => call === `stt:${cancelModel}`).length === 1 &&
+        cancelledState.button === "Download" &&
+        // The save redrew the row, which only names a failure.
+        cancelledState.status === "Not downloaded" &&
         cancelledState.announcement.endsWith("Cancelled"),
       JSON.stringify(cancelledState)
     );

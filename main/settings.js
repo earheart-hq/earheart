@@ -318,8 +318,11 @@ const DEFAULTS = {
   },
   // Where the user last dragged the recording overlay: `{ x, y }` screen
   // coordinates of the base-height card's top-left corner. No coordinates
-  // selects automatic placement. notchDockedOnce remembers a successful
-  // drag to the Mac notch even if the user floats the card again. Owned by
+  // selects automatic placement. `edge` docks it at that side of the display
+  // with the id `display`, or the one holding the position if that is gone,
+  // `along` of the way from its top or left end (0 to 1).
+  // notchDockedOnce remembers a successful drag to the Mac notch even if the
+  // user floats the card again. Owned by
   // main/windows.js (persisted on drag end, validated against
   // the connected displays on startup); the settings/wizard forms never edit
   // it, so main/ipc/settings.js commitSettings re-injects the live value when they
