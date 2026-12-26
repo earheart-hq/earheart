@@ -203,7 +203,7 @@ for (const channel of ["settings:save", "wizard:complete"]) {
     assert.deepStrictEqual(disk.overlay, { x: 10, y: 20 });
     assert.deepStrictEqual(disk.customModels, [customModel]);
     assert.strictEqual(disk.hotkey, "F9", "the form's own edit still lands");
-    assert.strictEqual(disk.history.enabled, channel === "wizard:complete", "only Settings edits history");
+    assert.strictEqual(disk.history.enabled, false, "both forms can edit local History");
   });
 
   test(`${channel} applies a form change to a shared field main left alone`, async (t) => {
@@ -851,7 +851,7 @@ const wizardSettingsOnly = {
 };
 
 for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
-  test(`wizard preserves concurrent Settings-only ${section} changes on disk and in its reply`, async (t) => {
+  test(`wizard preserves concurrent untouched ${section} changes on disk and in its reply`, async (t) => {
     const { handlers, settings, readFile } = await loadIpc(t, { safeStorage: keyring() });
     const wizard = settings.get();
     const editor = settings.get();
@@ -866,7 +866,7 @@ for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
     if (section === "recordings") assert.strictEqual(live.recordings.keep, true);
     const reply = await handlers["wizard:complete"](
       {},
-      { settings: { ...wizard, hotkey: "F9" }, baseline: sharedBaseline(wizard) }
+      { settings: { ...wizard, hotkey: "F9" }, baseline: { ...sharedBaseline(wizard), wizard } }
     );
     assert.deepStrictEqual(reply.settings[section], shown(live)[section]);
     // Secret fields are encrypted on disk; reading via settings.get checks their plaintext value.
@@ -881,7 +881,7 @@ for (const [section, patch] of Object.entries(wizardSettingsOnly)) {
   });
 }
 
-test("wizard applies all 14 owned leaves without replacing their live siblings", async (t) => {
+test("wizard applies its own edits without replacing live providers or siblings", async (t) => {
   const { handlers, settings, readFile } = await loadIpc(t);
   const wizard = settings.get();
   const live = settings.save({
@@ -908,8 +908,13 @@ test("wizard applies all 14 owned leaves without replacing their live siblings",
     ...live,
     ...owned,
     output: { ...live.output, ...owned.output },
-    stt: { ...live.stt, ...owned.stt },
-    cleanup: { ...live.cleanup, ...owned.cleanup, builtin: { ...live.cleanup.builtin, ...owned.cleanup.builtin } },
+    stt: live.stt,
+    cleanup: {
+      ...live.cleanup,
+      ...owned.cleanup,
+      engine: live.cleanup.engine,
+      builtin: { ...live.cleanup.builtin, ...owned.cleanup.builtin },
+    },
     audio: { ...live.audio, ...owned.audio },
   };
   assert.deepStrictEqual(reply.settings, shown(expected));
@@ -954,7 +959,7 @@ for (const baseline of [undefined, { outputMode: "paste-copy" }, { outputMode: "
     settings.save({ ...initial, output: { ...initial.output, mode: "paste", restoreClipboard: false } });
     const wizard = settings.get();
     settings.save({ ...wizard, output: { ...wizard.output, restoreClipboard: true, singleLine: true } });
-    await handlers["wizard:complete"]({}, { settings: wizard, baseline });
+    await handlers["wizard:complete"]({}, { settings: wizard, baseline: { ...baseline, wizard } });
     assert.strictEqual(readFile().output.restoreClipboard, baseline?.outputMode === "paste-copy");
     assert.strictEqual(readFile().output.singleLine, true);
   });
@@ -1336,4 +1341,38 @@ test("the prompt offer, a skipped wizard and a correction wait for a save still 
   ]);
   assert.deepStrictEqual(order, ["save", "offer", "skip", "correction"]);
   assert.ok(settings.get().cleanup.dictionary.includes("kubectl"));
+});
+
+test("wizard saves reviewed preferences and merges new spellings without reverting concurrent changes", async (t) => {
+  const { handlers, settings, readFile } = await loadIpc(t);
+  const old = settings.get();
+  const baseline = { ...sharedBaseline(old), wizard: old };
+  settings.save({
+    ...old,
+    audio: { ...old.audio, recordSounds: true },
+    cleanup: { ...old.cleanup, dictionary: ["another window"], vocabPacks: ["python-data"], style: "polished" },
+  });
+  const edited = {
+    ...old,
+    activationMode: "double-tap",
+    startOnBoot: true,
+    stt: { ...old.stt, livePreview: { ...old.stt.livePreview, enabled: false } },
+    cleanup: { ...old.cleanup, dictionary: ["Earheart"], vocabPacks: ["coding-agents"] },
+    history: { ...old.history, enabled: false },
+    usage: { ...old.usage, enabled: false },
+    output: { ...old.output, singleLine: true },
+  };
+  const reply = await handlers["wizard:complete"]({}, { settings: edited, baseline, action: "later" });
+  assert.ok(reply.hotkey.ok);
+  const disk = readFile();
+  assert.equal(disk.activationMode, "double-tap");
+  assert.equal(disk.startOnBoot, true);
+  assert.equal(disk.stt.livePreview.enabled, false);
+  assert.equal(disk.output.singleLine, true);
+  assert.equal(disk.history.enabled, false);
+  assert.equal(disk.usage.enabled, false);
+  assert.equal(disk.audio.recordSounds, true);
+  assert.equal(disk.cleanup.style, "polished");
+  assert.deepEqual(disk.cleanup.dictionary, ["another window", "Earheart"]);
+  assert.deepEqual(disk.cleanup.vocabPacks, ["coding-agents", "python-data"]);
 });

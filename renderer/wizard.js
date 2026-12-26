@@ -748,7 +748,7 @@ async function finish() {
     return;
   }
   current = result.settings;
-  baseline = sharedBaseline(current);
+  baseline = { ...sharedBaseline(current), wizard: structuredClone(current) };
   // Main may have kept its own output mode (a tray change the wizard hadn't
   // seen yet); show what was actually saved.
   checkOutputMode(document, displayedOutputMode(current.output));
@@ -805,7 +805,7 @@ async function bootWizard() {
   setHotkeyPlatform(platform);
   showForPlatform(document, { platform, wayland: data.wayland });
   cleanupStyles = data.cleanupStyles || [];
-  baseline = sharedBaseline(current);
+  baseline = { ...sharedBaseline(current), wizard: structuredClone(current) };
   // What the steps' handlers read is set. The rest of this function runs
   // before any of them can (nothing below awaits).
   setLoaded(true);

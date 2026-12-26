@@ -165,17 +165,13 @@ function buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnipp
   return SHARED_FIELDS;
 }
 
-// The wizard carries a full snapshot but edits only these leaves (collect()
-// and hotkey capture in renderer/wizard.js). Start from live settings so every
-// other value, including future settings and siblings inside these sections,
-// survives a Settings save made while the wizard was open.
+// Only project edits onto live settings. A second window can be editing even
+// the same section, and early exit may leave whole steps untouched.
 const WIZARD_FIELDS = [
   ["hotkey"],
   ["output", "mode"],
   ["output", "restoreClipboard"],
-  ["stt", "engine"],
   ["cleanup", "enabled"],
-  ["cleanup", "engine"],
   ["cleanup", "builtin", "model"],
   ["cleanup", "style"],
   ["audio", "deviceId"],
@@ -184,14 +180,25 @@ const WIZARD_FIELDS = [
   ["audio", "micIncludeVirtual"],
   ["audio", "duckOtherAudio"],
   ["audio", "duckLevelPercent"],
+  ["activationMode"],
+  ["output", "singleLine"],
+  ["audio", "recordSounds"],
+  ["stt", "livePreview", "enabled"],
+  ["history", "enabled"],
+  ["usage", "enabled"],
+  ["startOnBoot"],
+  ["cleanup", "dictionary"],
+  ["cleanup", "vocabPacks"],
 ];
 
 /**
  * @param {IpcSettings} next
  * @param {IpcSettings} live
+ * @param {IpcSettings} original the unchanged values from settings:get
+ * @param {import("../ipc-guard").IpcDeps["mergeVocabulary"]} merge
  * @returns {IpcSettings}
  */
-function withWizardOwned(next, live) {
+function withWizardOwned(next, live, original, merge) {
   const out = { ...live };
   for (const path of WIZARD_FIELDS) {
     /** @type {unknown} */
@@ -200,12 +207,20 @@ function withWizardOwned(next, live) {
     // Every path names at least its leaf.
     const leaf = /** @type {string} */ (path.at(-1));
     if (!isPlainObject(source) || !Object.hasOwn(source, leaf) || source[leaf] === undefined) continue;
+    const before = path.reduce((obj, key) => obj?.[key], original);
+    // Output follows the tray, including a change the user deliberately
+    // reverts. Its moving baseline is reconciled separately below.
+    if (leaf !== "mode" && leaf !== "restoreClipboard" && source[leaf] === before) continue;
     let target = out;
     for (const key of path.slice(0, -1)) {
       target[key] = { ...target[key] };
       target = target[key];
     }
-    target[leaf] = source[leaf];
+    if (leaf === "vocabPacks") {
+      target[leaf] = merge(before, source[leaf], target[leaf]);
+    } else {
+      target[leaf] = source[leaf];
+    }
   }
   return out;
 }
@@ -411,7 +426,7 @@ function registerSettingsIpc(deps, hooks) {
     const previous = settings.get();
     // Project before reconciliation: an unseen output-mode change must still
     // win, and vocabulary must reconcile from live values, not the snapshot.
-    const prepared = wizard ? withWizardOwned(next, previous) : next;
+    const prepared = wizard ? withWizardOwned(next, previous, baseline.wizard || {}, mergeVocabulary) : next;
     const { settings: candidate, dropped: droppedKeys } = withResolvedKeys(
       withMainOwned(prepared, previous, baseline),
       previous,
