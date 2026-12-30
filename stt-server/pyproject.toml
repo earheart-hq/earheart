@@ -16,7 +16,7 @@ dependencies = [
     # No ONNX Runtime here: pick it with the cpu or gpu extra. Both wheels
     # install the same `onnxruntime` import package, so they must never be
     # installed together (onnx-asr's own cpu extra would always add the CPU one).
-    "onnx-asr[hub]>=0.12,<0.13",
+    "onnx-asr[hub]>=0.12,<0.14",
     "soundfile>=0.12",
     "numpy>=1.26",
 ]
