@@ -15,13 +15,11 @@ const { resolveFormatting, freezeFormatting, formattingStyleById } = require("..
  * @typedef {{
  *   sid: number,
  *   frozen: Formatting | null,
- *   promise: Promise<Formatting> | null,
+ *   promise: Promise<Formatting>,
  *   targetApp: string | null,
  *   overlayPressed: boolean,
  * }} TakeContext
  */
-
-/** @typedef {TakeContext & { promise: Promise<Formatting> }} StartedTake a take as begin() returns it */
 
 const DEFAULT_FORMATTING = freezeFormatting({ styleId: "standard", source: "default" });
 
@@ -38,7 +36,7 @@ function withFormatting(cleanupCfg, formatting) {
 function createTakeContexts({ session }) {
   const contextDetector = createContextDetector();
   /** @type {TakeContext | null} */
-  let takeContext = null; // { sid, frozen, promise, targetApp, overlayPressed } of the newest recording
+  let takeContext = null;
 
   // Start looking at the destination WITHOUT delaying capture: the mic and
   // overlay start now; this resolves on its own (bounded by the detector's
@@ -48,7 +46,7 @@ function createTakeContexts({ session }) {
   /**
    * @param {number} sid
    * @param {IpcSettingsValue} formattingCfg the formatting settings (sanitized by resolveFormatting)
-   * @returns {StartedTake}
+   * @returns {TakeContext}
    */
   function begin(sid, formattingCfg) {
     const rules = structuredClone(formattingCfg ?? {});
@@ -57,39 +55,42 @@ function createTakeContexts({ session }) {
     // Earheart to the front. Only then does delivery hand the front back to
     // targetApp: without a press, Earheart in front means the user went there
     // (a Settings field, say) and the paste belongs there.
+    const frozen = contextDetector.supported ? null : freezeFormatting(resolveFormatting(rules, null));
     /** @type {TakeContext} */
-    const take = { sid, frozen: null, promise: null, targetApp: null, overlayPressed: false };
-    if (!contextDetector.supported) {
-      take.frozen = freezeFormatting(resolveFormatting(rules, null));
-      take.promise = Promise.resolve(take.frozen);
-      takeContext = take;
-      return /** @type {StartedTake} */ (take);
-    }
-    take.promise = Promise.resolve()
-      .then(() => contextDetector.detect())
-      .catch(() => null)
-      .then((ctx) => {
-        take.targetApp = ctx?.app?.id ?? null;
-        take.frozen = freezeFormatting(resolveFormatting(rules, ctx));
-        if (take.frozen.source !== "default" && session.isCurrent(sid) && session.phase() === "recording") {
-          // The destination and style only (never text or the full URL).
-          try {
-            windows.sendToOverlay("record:destination", {
-              sid,
-              label: `${take.frozen.label} · ${formattingStyleById(take.frozen.styleId).label}`,
-            });
-          } catch {
-            // Feedback only; never let it break the take.
-          }
-        }
-        return take.frozen;
-      });
-    // Nothing may await `promise` until the take stops (or ever, if it is
-    // discarded): log a failure here so it is never an unhandled rejection.
-    // A side branch, so processTake's own await still sees the rejection.
-    take.promise.catch((err) => logger.warn("take formatting failed:", err));
+    const take = {
+      sid,
+      frozen,
+      promise: frozen ? Promise.resolve(frozen) : detect(),
+      targetApp: null,
+      overlayPressed: false,
+    };
+    // A discarded take may never await detection. Log on a side branch so
+    // processTake still sees the rejection when it does await the promise.
+    if (!frozen) take.promise.catch((err) => logger.warn("take formatting failed:", err));
     takeContext = take;
-    return /** @type {StartedTake} */ (take);
+    return take;
+
+    function detect() {
+      return Promise.resolve()
+        .then(() => contextDetector.detect())
+        .catch(() => null)
+        .then((ctx) => {
+          take.targetApp = ctx?.app?.id ?? null;
+          take.frozen = freezeFormatting(resolveFormatting(rules, ctx));
+          if (take.frozen.source !== "default" && session.isCurrent(sid) && session.phase() === "recording") {
+            // The destination and style only (never text or the full URL).
+            try {
+              windows.sendToOverlay("record:destination", {
+                sid,
+                label: `${take.frozen.label} · ${formattingStyleById(take.frozen.styleId).label}`,
+              });
+            } catch {
+              // Feedback only; never let it break the take.
+            }
+          }
+          return take.frozen;
+        });
+    }
   }
 
   /**
@@ -107,10 +108,7 @@ function createTakeContexts({ session }) {
    */
   function formattingFor(sid) {
     if (!takeContext || takeContext.sid !== sid) return Promise.resolve(DEFAULT_FORMATTING);
-    // begin() sets `promise` before the take becomes takeContext.
-    return takeContext.frozen
-      ? Promise.resolve(takeContext.frozen)
-      : /** @type {Promise<Formatting>} */ (takeContext.promise);
+    return takeContext.frozen ? Promise.resolve(takeContext.frozen) : takeContext.promise;
   }
 
   // A press on the overlay while the current take is live.

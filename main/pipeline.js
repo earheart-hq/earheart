@@ -46,7 +46,7 @@ const { createIdleEviction } = require("./dictation/idle-eviction");
 const { registerPipelineIpc } = require("./dictation/ipc");
 const { createNotices } = require("./dictation/notices");
 
-/** @import { Formatting, TakeContext } from "./dictation/take-context" */
+/** @import { Formatting } from "./dictation/take-context" */
 
 const isIdle = () => session.phase() === "idle";
 
@@ -238,7 +238,7 @@ function startRecording(command = null) {
   session.commandHandlers = command;
   session.dispatch("start");
   // takes.begin sets `promise` on every path (take-context.js), so it is never null here.
-  const take = /** @type {TakeContext & { promise: Promise<Formatting> }} */ (takes.begin(sid, cfg.formatting));
+  const take = takes.begin(sid, cfg.formatting);
   // Warm the built-in models as recording begins, so their load time is hidden
   // under the time the user spends speaking instead of being paid after stop.
   // STT: with live preview on this also keeps the first partials from all being
