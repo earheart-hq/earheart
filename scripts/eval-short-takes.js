@@ -52,7 +52,8 @@ const path = require("node:path");
 
 const e = require("./stt-eval");
 const registry = require("../main/engines/registry");
-const { dictationRecording } = require("./eval-long-decode");
+const { createWorker } = require("./decode-worker");
+const { dictationRecording, score } = require("./eval-long-decode");
 const { encodeWav, wavPcm16, wavSlice, SAMPLE_RATE } = require("../main/util/wav");
 // The decode under test: this checkout's, or --code <dir>'s (another
 // checkout's main/ and renderer/, to measure the code before a change on
@@ -131,13 +132,6 @@ function strayCapitals(ref, hyp) {
   return out;
 }
 
-function score(ref, hyp) {
-  const r = e.normalise(ref);
-  const h = e.normalise(hyp || "");
-  const counts = e.editCounts(r, h);
-  return { refWords: r.length, hypWords: h.length, counts };
-}
-
 // Where the overlay commits live-preview chunks over `pcm` (renderer/overlay.js
 // sendPartial): on a tick once the chunk holds chunkSeconds and the trailing
 // 0.3 s is below the silence level; at twice that, forced at the quietest
@@ -185,7 +179,6 @@ function summarise(rows) {
         partial: 0,
         audioSec: 0,
         decodeMs: 0,
-        worse: 0,
       };
       const s = by[k];
       s.takes++;
@@ -247,8 +240,8 @@ function buildTakes(rows, clip, opts) {
     if (pcm.length <= maxFrames) takes.push({ shape: "single", id: r.file, ref: r.raw, pcm });
   }
   // Multis: clips in tsv order, one speaker gender, distinct sentences, each
-  // clip used once, kept when the take fits 20 s: pairs of clips of at most
-  // 8 s, then threes of clips of at most 5.5 s (longer threes never fit).
+  // clip used once, kept when the take fits 20 s: threes of clips of at most
+  // 5.5 s (longer threes never fit), then pairs of clips of at most 8 s.
   const used = new Set();
   const groups = (size, maxSec, count) => {
     const pool = rows.filter((r) => r.numSamples <= maxSec * SAMPLE_RATE);
@@ -289,29 +282,6 @@ function buildTakes(rows, clip, opts) {
 
 const log = (...args) => console.error("[eval-short-takes]", ...args);
 
-function createWorker(model, dir) {
-  const { createHost } = require("../main/engines/host");
-  const host = createHost({ serviceName: "earheart-short-takes" });
-  let loaded = false;
-  host.onExit(() => {
-    loaded = false;
-  });
-  return {
-    async transcribe(wav, { onDecodeMs } = {}) {
-      if (!loaded) {
-        await host.request("load-stt", { dir, sherpa: model.sherpa, modelId: model.id }, { timeoutMs: 600000 });
-        loaded = true;
-      }
-      const ab = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength);
-      const reply = await host.request("transcribe", { wav: ab }, { timeoutMs: 180000 });
-      if (onDecodeMs && Number.isFinite(reply?.decodeMs)) onDecodeMs(reply.decodeMs);
-      return (reply?.text || "").trim();
-    },
-    restart: () => host.stop(),
-    stop: () => host.stop(),
-  };
-}
-
 async function measure(mode, take, worker, opts) {
   const wav = encodeWav(take.pcm);
   let decodeMs = 0;
@@ -322,7 +292,7 @@ async function measure(mode, take, worker, opts) {
         o?.onDecodeMs?.(ms);
       },
     });
-  const base = { runTranscribe, restartStt: worker.restart, log: { warn: () => {} } };
+  const base = { runTranscribe, restartStt: worker.stop, log: { warn: () => {} } };
   const pieces = [];
   let text = "";
   let partial = false;
@@ -370,7 +340,7 @@ async function measure(mode, take, worker, opts) {
       pieces.push(...r.pieces);
     }
   }
-  const s = score(take.ref, text);
+  const { refWords, hypWords, counts, wer } = score(take.ref, text);
   return {
     mode,
     shape: take.shape,
@@ -380,8 +350,10 @@ async function measure(mode, take, worker, opts) {
     text,
     partial,
     chose,
-    ...s,
-    wer: s.refWords ? s.counts.errors / s.refWords : 0,
+    refWords,
+    hypWords,
+    counts,
+    wer,
     strayCapitals: strayCapitals(take.ref, text),
     pieces: pieces.length,
     failedPieces: pieces.filter((p) => !p.ok).length,
@@ -401,7 +373,7 @@ async function run(opts) {
   loadCode(opts.code);
   const takes = buildTakes(rows, clip, opts);
   log(`${takes.length} takes, modes ${opts.modes.join(",")}`);
-  const worker = createWorker(model, path.resolve(opts.modelDir));
+  const worker = createWorker(model, path.resolve(opts.modelDir), "earheart-short-takes", () => 180000);
   const result = {
     model: model.id,
     electron: process.versions.electron,

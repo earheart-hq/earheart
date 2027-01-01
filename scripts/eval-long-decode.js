@@ -49,6 +49,7 @@ const path = require("node:path");
 
 const e = require("./stt-eval");
 const manifest = require("./stt-eval-manifest");
+const { createWorker } = require("./decode-worker");
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const { encodeWav, toPcm16, toPcm16Sample, wavDurationSec, SAMPLE_RATE } = require("../main/util/wav");
@@ -56,8 +57,6 @@ const { transcribeChunked, MAX_DECODE_SECONDS, EVERY_PAUSE } = require("../main/
 const { quietestOffset } = require("../renderer/chunk-boundary");
 
 const GAP_SAMPLES = Math.round(0.3 * SAMPLE_RATE);
-const LOAD_TIMEOUT_MS = 600000;
-const transcribeTimeoutMs = (audioSec) => Math.max(180000, audioSec * 20000);
 
 /* ---------------- pure helpers (unit-tested) ---------------- */
 
@@ -315,37 +314,6 @@ function markdown(result) {
 
 const log = (...args) => console.error("[eval-long-decode]", ...args);
 
-// A real engine worker with the model loaded on demand — reloaded after the
-// worker dies, the way the app's facade does it.
-function createWorker(model, dir) {
-  const { createHost } = require("../main/engines/host");
-  const host = createHost({ serviceName: "earheart-long-decode" });
-  let loaded = false;
-  host.onExit(() => {
-    loaded = false;
-  });
-  async function ensure() {
-    if (loaded) return;
-    await host.request("load-stt", { dir, sherpa: model.sherpa, modelId: model.id }, { timeoutMs: LOAD_TIMEOUT_MS });
-    loaded = true;
-  }
-  return {
-    async transcribe(wav, { onDecodeMs } = {}) {
-      await ensure();
-      const ab = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength);
-      const reply = await host.request(
-        "transcribe",
-        { wav: ab },
-        { timeoutMs: transcribeTimeoutMs(wavDurationSec(wav)) }
-      );
-      if (onDecodeMs && Number.isFinite(reply?.decodeMs)) onDecodeMs(reply.decodeMs);
-      return (reply?.text || "").trim();
-    },
-    restart: () => host.stop(),
-    stop: () => host.stop(),
-  };
-}
-
 // One (recording, mode) measurement: decode, score against the reference,
 // check the worker still answers, and judge a pieces run against the gate.
 async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, baseline, aliveWav, opts }) {
@@ -371,7 +339,7 @@ async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, 
     } else {
       const r = await transcribeChunked(wav, {
         runTranscribe,
-        restartStt: worker.restart,
+        restartStt: worker.stop,
         maxSec: m.cap,
         minPauseSec: m.pauses ? undefined : Infinity,
         // "before": cut at every pause, decode every piece — the splitter
@@ -445,7 +413,9 @@ async function run(opts) {
     return new Int16Array(buf.buffer.slice(buf.byteOffset + 44, buf.byteOffset + buf.length));
   };
 
-  const worker = createWorker(model, manager.modelDir(cacheDir, model));
+  const worker = createWorker(model, manager.modelDir(cacheDir, model), "earheart-long-decode", (wav) =>
+    Math.max(180000, wavDurationSec(wav) * 20000)
+  );
   const result = {
     model: model.id,
     electron: process.versions.electron,
