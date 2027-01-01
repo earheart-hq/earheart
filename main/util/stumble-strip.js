@@ -350,14 +350,9 @@ function stripFillers(text) {
   // The markers are in-band: text that already holds one is left as it is.
   if (text.includes(CUT) || text.includes(CAP)) return text;
 
-  let hit = false;
   const strippable = fillerFilter(text);
-  const marked = text.replace(FILLER, (m) => {
-    if (!strippable(m)) return m;
-    hit = true;
-    return CUT;
-  });
-  if (!hit) return text;
+  const marked = text.replace(FILLER, (m) => (strippable(m) ? CUT : m));
+  if (marked === text) return text;
 
   // Take the filler with the comma that only existed to fence it off. A comma
   // BEFORE the filler belongs to the preceding clause ("So, um, we" -> "So,
@@ -414,10 +409,7 @@ function stripFillers(text) {
     }
   );
 
-  out = out
-    .replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (_m, ch) => ch.toUpperCase())
-    .split(CAP)
-    .join("");
+  out = out.replace(new RegExp(`${CAP}(\\p{Ll})`, "gu"), (_m, ch) => ch.toUpperCase()).replaceAll(CAP, "");
 
   return out.length > 0 ? out : text;
 }
@@ -476,13 +468,12 @@ function collapsible(word) {
  */
 function collapseRepeats(text) {
   if (typeof text !== "string" || text === "") return text;
-  const out = text.replace(REPEAT, (m, /** @type {string} */ word, /** @type {string} */ rest) => {
+  return text.replace(REPEAT, (m, /** @type {string} */ word, /** @type {string} */ rest) => {
     if (!collapsible(word)) return m;
     const echoes = rest.trim().split(/[^\S\n]+/);
     const stutter = echoes.every((e) => e === e.toLowerCase() || (word === "I" && e === "I"));
     return stutter ? word : m;
   });
-  return out.length > 0 ? out : text;
 }
 
 // Literal text both passes must leave alone (#290). The cleanup model was told
