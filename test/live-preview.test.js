@@ -558,6 +558,38 @@ test("snapshotFinal covers contiguous committed chunks", async () => {
   assert.strictEqual(snap.broken, false);
 });
 
+test("a repeated final range leaves a contiguous snapshot unchanged", async () => {
+  const h = harness();
+  const chunk = finalChunk(0, 0, 16000);
+  h.setTranscribe(async () => "first");
+  await h.lp.handleAudio(1, chunk);
+  h.setTranscribe(async () => "duplicate");
+  await h.lp.handleAudio(1, chunk);
+  const snap = h.lp.snapshotFinal();
+  assert.strictEqual(snap.broken, false);
+  assert.strictEqual(snap.decodedSamples, 16000);
+  assert.strictEqual(snap.committedRaw, "first");
+  assert.deepStrictEqual(snap.chunks, [{ from: 0, to: 16000, text: "first" }]);
+});
+
+test("a final without a valid range keeps only fully decoded preview text", async () => {
+  for (const from of [undefined, -1, 0.5]) {
+    const h = harness();
+    h.setTranscribe(async () => "complete");
+    await h.lp.handleAudio(1, finalChunk(0, from, 16000));
+    h.setTranscribe(async () => {
+      throw Object.assign(new Error("incomplete"), { partialText: "partial" });
+    });
+    await h.lp.handleAudio(1, finalChunk(1, from, 16000));
+    const snap = h.lp.snapshotFinal();
+    assert.strictEqual(snap.broken, true);
+    assert.strictEqual(snap.decodedSamples, 0);
+    assert.strictEqual(snap.committedRaw, "complete");
+    assert.deepStrictEqual(snap.chunks, []);
+    h.lp.cancel();
+  }
+});
+
 test("a gap between committed chunks breaks the snapshot (fallback to full decode)", async () => {
   const h = harness();
   h.setTranscribe(async () => "chunk zero");
