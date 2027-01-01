@@ -1,12 +1,12 @@
 // How a form follows settings main saved while it was open — shared by the
 // settings window and the setup wizard (both load this as a classic script
 // before their own, like hotkey-capture.js). The main half of the contract is
-// commitSettings in main/ipc.js.
+// commitSettings in main/ipc/settings.js.
 
 // The shared fields (written by both a form and main) as a form last saw them
 // from main. Sent with every save so main can tell a change made in the form
 // from a stale value main has since replaced. The keys must match the `name`s
-// of SHARED_FIELDS in main/ipc.js — test/ipc-contract.test.js pins that, since
+// of SHARED_FIELDS in main/ipc/settings.js — test/ipc-contract.test.js pins that, since
 // a key main doesn't know is skipped silently and the stale value wins.
 /** @typedef {{ term: string, heard: string[] }} SyncAlias settings.cleanup.aliases[] */
 /** @typedef {{ id: string, triggers: string[], content: string }} SyncSnippet settings.snippets[] */

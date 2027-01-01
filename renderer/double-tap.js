@@ -1,5 +1,5 @@
 // Shared by the record hotkey in main and private practice in the wizard.
-// Double-tap activation for the record hotkey (opt-in; Settings → General).
+// Double-tap activation for the record hotkey (opt-in; Settings → Dictation).
 //
 // Electron's globalShortcut reports key-down only: no key-up, and a held key
 // repeats the same callback. So the recognizer works on press timestamps

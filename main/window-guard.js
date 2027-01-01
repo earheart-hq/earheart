@@ -1,5 +1,5 @@
 // Least-privilege guards for the app's own windows. Every window loads one of
-// five local pages and keeps the window.earheart bridge for as long as it
+// the app's local pages and keeps the window.earheart bridge for as long as it
 // lives, so anything that swaps the page out — a dropped file or link
 // (Chromium navigates on drop), a stray location assignment, window.open —
 // would hand that bridge, and the settings it can read and write, to foreign

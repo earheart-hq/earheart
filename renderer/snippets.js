@@ -1,6 +1,6 @@
 // Text snippets (#334): "when you say X, type this saved block". Records,
 // validation, merging and the placeholder tags. Shared by main (settings load,
-// IPC, the pipeline) and the Settings window and wizard, like aliases.js is
+// IPC, the pipeline) and the Settings window, like aliases.js is
 // (classic-script globals there, so everything sits in one IIFE).
 //
 // Stored as a top-level `snippets` setting (it must work with cleanup off):

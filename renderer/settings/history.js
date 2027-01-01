@@ -533,7 +533,7 @@ function historyDeleteButton(item, report) {
   button.title = i18n.t("rt.deleteThisTranscription");
   button.addEventListener("click", async () => {
     report("");
-    // Its kept recording goes with it (main/ipc.js history:delete): say so.
+    // Its kept recording goes with it (main/ipc/history.js history:delete): say so.
     const question = item.audio ? i18n.t("history.deleteWithRecordingQuestion") : i18n.t("history.deleteQuestion");
     if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
     // Deleted mid-playback: stop and release it before the audio goes.
@@ -604,7 +604,7 @@ function historyEntryDeleteError(code) {
 $("history-clear").addEventListener("click", async () => {
   // Unlike a removed model, cleared history is gone for good — gate it the
   // same way model removal already is. Every kept recording goes with it
-  // (main/ipc.js history:clear), so the question says so.
+  // (main/ipc/history.js history:clear), so the question says so.
   const question = i18n.t("history.clearQuestion");
   if (!(await confirmDialog(question, { confirmLabel: i18n.t("rt.delete"), danger: true }))) return;
   const res = await invokeSafe("history:clear");

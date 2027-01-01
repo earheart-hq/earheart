@@ -49,7 +49,7 @@ let hotkey = { accelerator: "", status: { ok: true, empty: true } };
 let suspended = false;
 
 // The command settings as the session reads them: an unknown engine value runs
-// locally, and Apply is off wherever the platform can't vouch for the target.
+// locally.
 function commandConfig() {
   const cfg = settings.get().commands;
   return { ...cfg, engine: cfg.engine === "remote" ? "remote" : "builtin" };

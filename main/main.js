@@ -212,7 +212,7 @@ const commandsNotifier = createNotifier({
 
 // The new-default-prompt notice opens Settings at the offer. Not news worth a
 // Settings window on its own when notifications are unavailable: the offer
-// waits in Settings → Cleanup either way.
+// waits in Settings → Words either way.
 const promptNotifier = createNotifier({
   Notification,
   openSettings: () => windows.openSettings({ section: "cleanup" }),
@@ -367,7 +367,7 @@ function main() {
           commands.suspend(on);
         },
         getCommandCapabilities: commands.capabilities,
-        // The tray rebuilds itself on every settings save (main/ipc.js).
+        // The tray rebuilds itself on every settings save (main/ipc/settings.js).
         getHotkeyStatus: () =>
           lastHotkeyStatus ? { ...lastHotkeyStatus, commandsHotkey: commands.getHotkeyStatus() } : lastHotkeyStatus,
       });

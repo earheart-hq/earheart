@@ -1,7 +1,7 @@
 // Dictionary aliases (#335): explicit "when you hear X, write Y" rules, applied
 // to every delivered transcript whether cleanup runs or not. Shared by main
-// (settings load, the pipeline, IPC) and the settings and correction windows
-// (classic-script globals there, like vocabulary.js).
+// (settings load, the pipeline, IPC) and the settings window (classic-script
+// globals there, like vocabulary.js).
 //
 // Stored as cleanup.aliases: [{ term: "Earheart", heard: ["air heart"] }], one
 // record per canonical term, beside cleanup.dictionary (which is unchanged).

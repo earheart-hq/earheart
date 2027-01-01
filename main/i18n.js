@@ -1,7 +1,7 @@
 // The UI-language controller (#349): the one place that knows the effective
 // locale. main.js binds it to the saved `uiLanguage` preference and the OS
-// language list; the tray, notices, window titles and dialogs call t(); ipc.js
-// pushes changes to every window. Electron-free so it is testable on its own.
+// language list; the tray, notices, window titles and dialogs call t();
+// ipc/settings.js pushes changes to every window. Electron-free so it is testable on its own.
 //
 // Unbound (tests, early startup) it speaks English.
 

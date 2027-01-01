@@ -162,7 +162,7 @@ function buildMenu(app) {
 // from: other writers (overlay drag, custom models, the updater) save without
 // rebuilding the tray, and saving the old snapshot would roll them back. A
 // successful save rebuilds the menu through the settings change listener
-// (main/ipc.js); a failed one rebuilds it here so the radio goes back to the
+// (main/ipc/settings.js); a failed one rebuilds it here so the radio goes back to the
 // mode that is actually saved.
 /** @param {string} mode */
 function setOutputMode(mode) {
