@@ -700,6 +700,19 @@ function init() {
   );
 }
 
+// A fade-out belongs to the old card. It must never hide its replacement.
+function cancelOverlayHide() {
+  if (overlayHideTimer) clearTimeout(overlayHideTimer);
+  overlayHideTimer = null;
+}
+
+function finishOverlayReload() {
+  overlayRendererReloading = false;
+  const status = pendingOverlayStatus;
+  pendingOverlayStatus = null;
+  return status;
+}
+
 function clearOverlayReload() {
   if (overlayReloadTimer) clearTimeout(overlayReloadTimer);
   overlayReloadTimer = null;
@@ -731,14 +744,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     if (overlayGaveUp) logger.warn("overlay: replacing the window whose renderer kept crashing");
     else logger.info(`overlay: replacing the window after ${overlayStaleAfter}`);
     overlayWakeCheck = overlayGaveUp ? null : overlayStaleAfter;
-    if (overlayHideTimer) {
-      // The old card's fade-out must not hide the new window.
-      clearTimeout(overlayHideTimer);
-      overlayHideTimer = null;
-    }
+    cancelOverlayHide();
     clearOverlayReload();
-    overlayRendererReloading = false;
-    pendingOverlayStatus = null;
+    finishOverlayReload();
     const dead = overlayWindow;
     if (overlayWakeCheck) logWindowState(dead, `overlay before the ${overlayWakeCheck} replacement`);
     overlayWindow = null;
@@ -831,6 +839,25 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   // On Windows watchTaskbar() reports these, once Explorer has settled.
   const followsTheme = canDockToEdges() && process.platform !== "win32";
   if (followsTheme) nativeTheme.on("updated", onDisplays);
+  watchOverlayCrashes(win);
+  overlayWindow.on("closed", () => {
+    stopWatching?.();
+    stopTaskbar?.();
+    for (const event of DISPLAY_EVENTS) displays.removeListener(event, onDisplays);
+    nativeTheme.removeListener("updated", onDisplays);
+    if (win !== overlayWindow) return; // replaced: the state is the new window's
+    clearOverlayReload();
+    finishOverlayReload();
+    overlayStaleAfter = null;
+    overlayWakeCheck = null;
+    clearWakeTimer();
+    overlayWindow = null;
+  });
+  return overlayWindow;
+}
+
+/** @param {Electron.BrowserWindow} win */
+function watchOverlayCrashes(win) {
   // The listeners of this window's reload in progress. A renderer that dies
   // mid-reload reports neither the reload's finish nor its failure, so the
   // next death lets go of them before they fire on some later load.
@@ -855,8 +882,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     if (crashes > OVERLAY_MAX_RELOADS) {
       // Give up. Nothing will load, so no error card is held for it.
       overlayGaveUp = true;
-      overlayRendererReloading = false;
-      pendingOverlayStatus = null;
+      finishOverlayReload();
       logger.error(
         `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`
       );
@@ -872,10 +898,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     // would be held for a load that never comes.
     const loaded = () => {
       win.webContents.removeListener("did-fail-load", failed);
-      overlayRendererReloading = false;
-      if (!pendingOverlayStatus) return;
-      const { channel, payload } = pendingOverlayStatus;
-      pendingOverlayStatus = null;
+      const status = finishOverlayReload();
+      if (!status) return;
+      const { channel, payload } = status;
       // The new page starts hidden and floating, even if the native panel
       // is still up at the notch. Restore its layout before the error.
       if (isOverlayVisible()) showOverlayCard();
@@ -883,8 +908,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     };
     const failed = () => {
       win.webContents.removeListener("did-finish-load", loaded);
-      overlayRendererReloading = false;
-      pendingOverlayStatus = null;
+      finishOverlayReload();
     };
     const reload = () => {
       clearOverlayReload();
@@ -909,21 +933,6 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     overlayReloadTimer = setTimeout(reload, delay);
     overlayReloadTimer.unref?.();
   });
-  overlayWindow.on("closed", () => {
-    if (stopWatching) stopWatching();
-    stopTaskbar?.();
-    for (const event of DISPLAY_EVENTS) displays.removeListener(event, onDisplays);
-    nativeTheme.removeListener("updated", onDisplays);
-    if (win !== overlayWindow) return; // replaced: the state is the new window's
-    clearOverlayReload();
-    overlayRendererReloading = false;
-    pendingOverlayStatus = null;
-    overlayStaleAfter = null;
-    overlayWakeCheck = null;
-    clearWakeTimer();
-    overlayWindow = null;
-  });
-  return overlayWindow;
 }
 
 function getOverlay() {
@@ -936,10 +945,7 @@ function getOverlay() {
 function destroyOverlay() {
   clearOverlayReload();
   clearWakeTimer();
-  if (overlayHideTimer) {
-    clearTimeout(overlayHideTimer);
-    overlayHideTimer = null;
-  }
+  cancelOverlayHide();
   if (alive(overlayWindow)) overlayWindow.destroy();
   overlayWindow = null;
 }
@@ -1097,11 +1103,7 @@ function logWakeShow(win) {
 function showOverlay() {
   const win = getOverlay();
   if (!win) return;
-  if (overlayHideTimer) {
-    // A fade-out is in flight; this show supersedes it.
-    clearTimeout(overlayHideTimer);
-    overlayHideTimer = null;
-  }
+  cancelOverlayHide();
   // Reset to the base size before showing. The renderer re-reports its
   // height as the new transcript fills in.
   placeOverlay(win);
