@@ -195,6 +195,21 @@ test("suspending releases the hotkey while a Settings field captures a combinati
   assert.ok(t.log.registered.has("Ctrl+Alt+1"));
 });
 
+test("resuming reports a command key taken while registration was suspended", () => {
+  const hotkey = "Ctrl+Alt+1";
+  const occupied = [];
+  const t = load({ commands: { hotkey }, occupied });
+  t.commandsModule.init({ pipeline: t.pipeline });
+  t.commandsModule.suspend(true);
+  occupied.push(hotkey);
+  t.commandsModule.suspend(false);
+  const status = t.commandsModule.getHotkeyStatus();
+  assert.strictEqual(status.ok, false);
+  assert.strictEqual(status.accelerator, hotkey);
+  assert.match(status.error, /Could not register/);
+  assert.strictEqual(t.log.registered.size, 0);
+});
+
 test("a command doesn't start while a dictation is running", async () => {
   const t = load({ pipelineState: "processing" });
   t.commandsModule.init({ pipeline: t.pipeline });
