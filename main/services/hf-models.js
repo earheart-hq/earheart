@@ -619,8 +619,6 @@ const PRECISION_TOKENS = new Set([
   "half",
   "fp32",
 ]);
-/** @type {Record<string, string>} */
-const PRECISION_ALIASES = { half: "fp16" };
 
 // Recommended-first. int8 is what sherpa's bundles ship and what the built-in
 // Parakeet models use. Labels missing here (q4, uint8, bnb4 …) are still
@@ -638,12 +636,8 @@ function precisionOf(filePath) {
     .toLowerCase()
     .split(/[/.\-_]+/);
   // Last match wins, so the file name beats the directory it sits in.
-  for (let i = segments.length - 1; i >= 0; i--) {
-    if (PRECISION_TOKENS.has(segments[i])) {
-      return PRECISION_ALIASES[segments[i]] || segments[i];
-    }
-  }
-  return "fp32";
+  const precision = segments.findLast((token) => PRECISION_TOKENS.has(token));
+  return precision === "half" ? "fp16" : (precision ?? "fp32");
 }
 
 /**
@@ -712,10 +706,7 @@ function tokensFor(candidates, encoder) {
 /** @param {string} word */
 const markerRe = (word) => new RegExp(`(^|[^a-z0-9])${word}([^a-z0-9]|$)`, "i");
 const WHISPER_RE = markerRe("whisper");
-
-// Encoder-decoder families sherpa-onnx ships that Earheart has no config for,
-// by the marker their exports carry. The label is what the user is told.
-const UNSUPPORTED_STT_FAMILIES = [{ marker: markerRe("canary"), label: "NeMo Canary" }];
+const CANARY_RE = markerRe("canary");
 
 // The k2-fsa Whisper exports name every file of a bundle after the Whisper
 // model ("tiny.en-encoder.onnx", "distil-small.en-tokens.txt", "turbo-…").
@@ -730,8 +721,7 @@ const WHISPER_PREFIX_RE = /^(distil-)?(tiny|base|small|medium|large(-v\d)?|turbo
  * @returns {string|null}
  */
 function unsupportedSttFamily(text) {
-  const hit = UNSUPPORTED_STT_FAMILIES.find((f) => f.marker.test(text || ""));
-  return hit ? hit.label : null;
+  return CANARY_RE.test(text || "") ? "NeMo Canary" : null;
 }
 
 // Name a few of the files we did find, so "this isn't a model Earheart can
@@ -814,8 +804,11 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
   // First (shallowest) file per component+precision.
   /** @type {Map<string, TreeFile>} */
   const component = new Map(); // "encoder:int8" -> file
+  const precisions = new Set();
   for (const f of onnx) {
-    const key = `${componentOf(f.name)}:${precisionOf(f.path)}`;
+    const precision = precisionOf(f.path);
+    precisions.add(precision);
+    const key = `${componentOf(f.name)}:${precision}`;
     if (!component.has(key)) component.set(key, f);
   }
   // Quantized bundles often keep the small decoder/joiner at full precision;
@@ -828,8 +821,6 @@ function assembleVariants({ byDepth, onnx, tokensFiles, family, modelType, fileO
 
   // One variant per precision that actually has an encoder, rather than a fixed
   // int8/fp16/fp32 list, so repos shipping other quantizations still show up.
-  const precisions = [...new Set(onnx.map((f) => precisionOf(f.path)))];
-
   /** @type {Variant[]} */
   const variants = [];
   for (const precision of precisions) {
@@ -893,7 +884,7 @@ async function listSttVariants({ owner, repo, ref }, fetchImpl, options = {}) {
 
   // Shallowest path wins when the same file name appears twice (files land in
   // one flat directory on disk), so flat bundles keep their top-level files.
-  const byDepth = [...files].sort((a, b) => a.path.split("/").length - b.path.split("/").length);
+  const byDepth = files.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
   const { onnx, tokensFiles, family } = assertSttFamily(`${owner}/${repo}`, byDepth);
 
   // sherpa-onnx needs to know the model flavor; for transducers the NeMo
