@@ -17,6 +17,7 @@
 
 const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert");
 const Module = require("node:module");
 const path = require("node:path");
@@ -509,8 +510,8 @@ test("a window load cut off by a close is logged, not left as an unhandled rejec
     windows.createOverlay();
     windows.openSettings();
     windows.openCorrection({ text: "x" });
-    await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
+    await nextTurn();
     assert.deepStrictEqual(unhandled, []);
     assert.ok(warnings.filter((line) => /ERR_ABORTED/.test(line)).length >= 3, warnings.join("\n"));
   } finally {
@@ -1197,7 +1198,7 @@ const laptop = () => ({
   displays: [{ x: 0, y: 32, width: 1512, height: 900 }],
   probe: async () => measured,
 });
-const measuredDisplay = () => new Promise((resolve) => setImmediate(resolve));
+const measuredDisplay = nextTurn;
 
 const desktop = () => ({
   primary: { id: 1, scaleFactor: 1.25, bounds: { x: 0, y: 0, width: 1536, height: 864 } },

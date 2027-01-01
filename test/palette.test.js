@@ -1,4 +1,5 @@
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { createPalette } = require("../main/palette");
@@ -160,7 +161,7 @@ test("failed load releases the reservation and allows a new open", async () => {
   });
   palette.open();
   rejectLoad(new Error("load failed"));
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(palette.isOpen(), false);
   assert.equal(palette.open(), true);
   palette.close();
@@ -296,12 +297,12 @@ test("a refused palette close shows its error instead of doing nothing", async (
       ? { ok: true, items: [], notice: "" }
       : { ok: false, error: "Not available from this window" }
   );
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   await p.nodes.close.listeners.click();
   assert.equal(p.nodes.status.textContent, "Not available from this window");
   p.nodes.status.textContent = "";
   p.document.listeners.keydown({ key: "Escape", target: p.nodes.search, preventDefault() {} });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(p.nodes.status.textContent, "Not available from this window");
 });
 
@@ -319,13 +320,13 @@ test("a rejected palette call shows translated text, never the raw rejection", a
     }
     throw rejection(channel);
   }, i18n);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(p.nodes.status.textContent, generic);
   failQuery = false;
   p.nodes.search.listeners.input();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   p.document.listeners.keydown({ key: "Enter", target: p.nodes.search, preventDefault() {} });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(!leaksRaw(p.nodes.status.textContent), p.nodes.status.textContent);
   assert.equal(p.nodes.status.textContent, i18n.t("palette.executeFailed", { message: generic }));
   p.nodes.status.textContent = "";

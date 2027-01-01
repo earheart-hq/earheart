@@ -11,6 +11,7 @@
 
 const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert");
 const path = require("node:path");
 const { withStubs, onPlatform } = require("./helpers/stub-modules");
@@ -373,7 +374,7 @@ async function loadMain({
     process.argv = originalArgv;
   }
   // Let the whenReady().then(...) startup body run.
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   return {
     events,
     overlayOptions,
@@ -475,7 +476,7 @@ test("a second instance launched while settings still load is answered once star
   assert.ok(!events.includes("pipeline.toggle"), "nothing runs before the app is wired");
 
   release();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.strictEqual(events.filter((e) => e === "pipeline.toggle").length, 1);
   before(events, "windows.init", "pipeline.toggle");
   before(events, `register:${RECORD}`, "pipeline.toggle");
@@ -718,7 +719,7 @@ test("after a late startup failure, second-instance launches are still answered"
   // One arrives while startup is still under way...
   appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--pause"]);
   release();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(events.some((e) => e.startsWith("error:") && e.includes("models dir unreadable")));
   assert.deepStrictEqual(
     events.filter((e) => e === "pipeline.pauseToggle"),
@@ -773,7 +774,7 @@ test("a smoke-test launch skips updates and notices, then quits", async (t) => {
   assert.ok(!events.includes("app.quit"));
 
   t.mock.timers.tick(1500);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(events.includes("app.quit"));
   // CI greps for this exact line.
   assert.ok(logged.includes("[earheart] smoke test OK"), logged.join("\n"));
@@ -854,7 +855,7 @@ test("quitting while other audio is lowered waits for the restore, then quits ag
   assert.deepStrictEqual(events, ["destroyOverlay", "ducking.shutdown:2000"]);
   holding = false;
   finish();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   // The second pass finds nothing held and lets the quit through.
   prevented = false;
@@ -893,7 +894,7 @@ test("quitting inside a paste's restore window puts the clipboard back first, th
   assert.strictEqual(prevented, true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
   finish();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   prevented = false;
   appHandlers["before-quit"]({
@@ -920,7 +921,7 @@ test("a clipboard restore that never settles holds the quit only briefly", async
   appHandlers["before-quit"]({ preventDefault() {} });
   assert.ok(!events.includes("app.quit"));
   t.mock.timers.tick(1000);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
 });
 
@@ -1106,7 +1107,7 @@ test("palette hotkey, tray and second instance share the singleton and busy gate
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     assert.equal(rig.events.filter((e) => e === "palette.create").length, pipelineState === "idle" ? 1 : 0);
     assert.equal(rig.events.filter((e) => e === "palette.show").length, pipelineState === "idle" ? 1 : 0);
     assert.ok(!rig.events.includes("pipeline.toggle"));
@@ -1132,7 +1133,7 @@ test("Commands refusal never opens Settings without notification support", async
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     assert.deepStrictEqual(rig.events, [], JSON.stringify(options));
   }
 });
@@ -1248,7 +1249,7 @@ test("a launch with selected models missing downloads them, speech first, and sa
       cleanup: { enabled: true, engine: "builtin", builtin: { model: "granite" } },
     }),
   });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
 
   assert.ok(events.includes("notify:Earheart: downloading the speech model"), events.join(", "));
   before(events, "download:stt:parakeet", "download:cleanup:granite");
@@ -1278,7 +1279,7 @@ test("earheart --enter presses Enter unless a take is processing, and a failure 
     const { events, appHandlers } = await loadMain({ pipelineState });
     events.length = 0;
     appHandlers["second-instance"]({}, ["earheart", "--enter"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     // Processing: the paste hasn't landed, so Enter would send without it.
     // Never Settings: that is the fallback for a flag main doesn't know.
     assert.deepEqual(events, pipelineState === "processing" ? [] : ["pressEnter"], pipelineState);
@@ -1290,7 +1291,7 @@ test("earheart --enter presses Enter unless a take is processing, and a failure 
   });
   events.length = 0;
   appHandlers["second-instance"]({}, ["earheart", "--enter"]);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepEqual(events, ["pressEnter", "warn:--enter failed: No keystroke tool found"]);
 });
 
