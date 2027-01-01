@@ -18,6 +18,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
+const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const { readCameraAreas, watchNotch } = require("../main/mac-notch");
@@ -1028,6 +1029,15 @@ test("every window main creates is registered with the guard under its preload r
     const [arg] = constructs[0][1].webPreferences.additionalArguments;
     const role = arg.replace("--earheart-role=", "");
     assert.strictEqual(senderRole({ sender: win.webContents }).role, role, `${role} is registered with the guard`);
+    if (role === "palette") {
+      assert.ok(!calls.some(([name]) => name === "loadFile"), "palette waits for its controller");
+      windows.loadPalette(win);
+    }
+    const loads = calls.filter(([name]) => name === "loadFile");
+    assert.deepStrictEqual(
+      loads.map(([, file]) => path.basename(file)),
+      [`${role}.html`]
+    );
     roles.push(role);
   }
   assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
