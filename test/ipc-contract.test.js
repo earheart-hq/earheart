@@ -81,7 +81,7 @@ const INVOKE = union("INVOKE");
 const invokedBy = (source) =>
   new Set([
     ...channels(source, /earheart\s*\.invoke\(\s*"([a-z0-9:-]+)"/g),
-    // Settings' invokeSafe (renderer/settings/models.js) wraps earheart.invoke.
+    // Settings' invokeSafe (renderer/settings/request.js) wraps earheart.invoke.
     ...channels(source, /invokeSafe\(\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /channel:\s*"([a-z0-9:-]+)"/g),

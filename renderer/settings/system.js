@@ -39,7 +39,8 @@ import {
   syncStyleMode,
   updateVocabCount,
 } from "../settings.js";
-import { invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
+import { invokeSafe } from "./request.js";
+import { modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
 import { historyRender, navigateHistory } from "./history.js";
 import { renderSnippets, snippetsList } from "./automation.js";
 

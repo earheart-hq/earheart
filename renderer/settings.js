@@ -40,10 +40,10 @@ import {
   setKeys,
   setPromptOffer,
 } from "./settings/state.js";
+import { invokeSafe } from "./settings/request.js";
 import {
   engineValue,
   finishModelDownload,
-  invokeSafe,
   modelDownloadKey,
   modelDownloads,
   refreshModels,

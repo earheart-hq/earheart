@@ -2,7 +2,7 @@
 
 import { $ } from "../forms/dom.js";
 import { settingsNavigation } from "./state.js";
-import { invokeSafe } from "./models.js";
+import { invokeSafe } from "./request.js";
 
 /** Which control in which card held focus before a redraw (historyFocus).
  * @typedef {{ id: string | null | undefined, index: number, tag?: string, className?: string, nth?: number }} HistoryFocus */
