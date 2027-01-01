@@ -2657,6 +2657,30 @@ test("engines cleanup snapshots each selected model and cancellation reaches a c
   await rejected;
 });
 
+test("settled cleanup and command turns release their abort listeners", async () => {
+  const { getEventListeners } = require("node:events");
+  const controller = new AbortController();
+  const { signal } = controller;
+  const opts = { cleanupModelId: registry.DEFAULT_CLEANUP_MODEL };
+  for (const fail of [false, true]) {
+    const host = fakeHost(async () => {
+      if (fail) throw new Error("worker failed");
+      return "hello";
+    });
+    const facade = loadFacadeWith({ host, manager: installedManager() });
+    for (const turn of [
+      () => facade.clean("hello", CLEANUP_CFG, signal),
+      () => facade.transform({ instruction: "x" }, {}, signal, opts),
+    ]) {
+      const pending = turn();
+      assert.strictEqual(getEventListeners(signal, "abort").length, 1);
+      if (fail) await assert.rejects(pending, /worker failed/);
+      else assert.strictEqual(await pending, "hello");
+      assert.deepStrictEqual(getEventListeners(signal, "abort"), []);
+    }
+  }
+});
+
 test("failed cleanup keeps its worker eligible for idle eviction", async () => {
   const { facade, hostsBySvc } = loadTwoHostFacade();
   const cleanup = hostsBySvc["earheart-cleanup"];
