@@ -2016,6 +2016,16 @@ function flakyStt() {
   return stt;
 }
 
+function missingPasteRig() {
+  return dictationRig({
+    engine: "remote",
+    transcribe: async () => "words",
+    deliver: async () => {
+      throw new Error("paste tool missing");
+    },
+  });
+}
+
 // Run the held take through the pipeline again and wait for it to settle.
 async function retried(rig) {
   const idle = rig.nextIdle();
@@ -2078,13 +2088,7 @@ test("pipeline: the failure card offers the held take, and the notice says how t
   assert.match(note.title, /recording kept/);
   assert.match(note.body, /earheart --retry/);
   // A failure with nothing held (a paste failure) offers no retry.
-  const pasteFails = dictationRig({
-    engine: "remote",
-    transcribe: async () => "words",
-    deliver: async () => {
-      throw new Error("paste tool missing");
-    },
-  });
+  const pasteFails = missingPasteRig();
   await pasteFails.dictate(speechWav(5));
   assert.deepStrictEqual(pasteFails.log.failedTakeCards, []);
 });
@@ -2491,13 +2495,7 @@ test("pipeline: only a transcription failure holds the take; cleanup and paste f
   assert.deepStrictEqual(cleanupFails.log.delivered, ["raw words"], "raw-text fallback still delivers");
   assert.strictEqual(cleanupFails.pipeline.getFailedTake(), null);
 
-  const pasteFails = dictationRig({
-    engine: "remote",
-    transcribe: async () => "words",
-    deliver: async () => {
-      throw new Error("paste tool missing");
-    },
-  });
+  const pasteFails = missingPasteRig();
   await pasteFails.dictate(speechWav(5));
   assert.strictEqual(pasteFails.log.history.length, 1, "History has the words");
   assert.strictEqual(pasteFails.pipeline.getFailedTake(), null);
@@ -3228,13 +3226,7 @@ test("pipeline: usage counts nothing for an empty transcript or a failed deliver
   await empty.dictate(speechWav(2));
   assert.deepStrictEqual(empty.log.usage, []);
 
-  const broken = dictationRig({
-    engine: "remote",
-    transcribe: async () => "words",
-    deliver: async () => {
-      throw new Error("paste tool missing");
-    },
-  });
+  const broken = missingPasteRig();
   await broken.dictate(speechWav(2));
   assert.deepStrictEqual(broken.log.usage, []);
 });
