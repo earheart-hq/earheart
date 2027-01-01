@@ -1250,6 +1250,18 @@ test("if the rolled-back key is gone too, discard yields and is reported unbound
   assert.strictEqual(bindings.get(D) !== undefined, true, "D belongs to record alone");
 });
 
+test("discard keeps the latest handler after a rejected transfer or a clash", () => {
+  for (const key of [E, A]) {
+    const { hotkeys, bindings } = loadHotkeys({ occupied: [E] });
+    hotkeys.applyAll(all(A, B, D, () => "old"));
+    const result = hotkeys.applyAll(all(A, D, key, () => "new"));
+    assert.strictEqual(result.pause.ok, false);
+    assert.strictEqual(result.discard.ok, false);
+    hotkeys.armDiscard(true);
+    assert.strictEqual(bindings.get(D)(), "new");
+  }
+});
+
 test("a pair slot taking discard's key while discard's move is rejected as a clash rolls back", () => {
   // pause -> D (discard's key) and discard -> A (record's unchanged key, a clash).
   const { hotkeys, bindings } = loadHotkeys();
