@@ -101,10 +101,6 @@ function commandKey(glyph) {
 // The record keys: the whole mark. Recording turns it red with the tray's dot;
 // working keeps it coral, quieter, inside an amber ring.
 const FULL = { x: 10, y: 8, size: 124 };
-function idleKey() {
-  const m = mark(FULL);
-  return key(m);
-}
 function recordingKey() {
   const m = mark({ ...FULL, color: COLORS.red });
   const dot = `<circle cx="112" cy="110" r="20" fill="${KEY_BG_BOTTOM}"/><circle cx="112" cy="110" r="14" fill="#ff2038"/>`;
@@ -120,33 +116,15 @@ function processingKey() {
 }
 
 /** @type {Record<string, string>} */
-const FILES = {
-  // Action list icons.
-  "actions/record.svg": actionIcon(null),
-  "actions/pause.svg": actionIcon(GLYPHS.pause),
-  "actions/discard.svg": actionIcon(GLYPHS.discard),
-  "actions/retry.svg": actionIcon(GLYPHS.retry),
-  "actions/command.svg": actionIcon(GLYPHS.command),
-  "actions/correct.svg": actionIcon(GLYPHS.correct),
-  "actions/palette.svg": actionIcon(GLYPHS.palette),
-  "actions/enter.svg": actionIcon(GLYPHS.enter),
-  "actions/models.svg": actionIcon(GLYPHS.models),
-  "actions/usage.svg": actionIcon(GLYPHS.usage),
-  // Key images. The record keys swap between the three phase images.
-  "keys/idle.svg": idleKey(),
-  "keys/recording.svg": recordingKey(),
-  "keys/processing.svg": processingKey(),
-  "keys/pause.svg": commandKey(GLYPHS.pause),
-  "keys/discard.svg": commandKey(GLYPHS.discard),
-  "keys/retry.svg": commandKey(GLYPHS.retry),
-  "keys/command.svg": commandKey(GLYPHS.command),
-  "keys/correct.svg": commandKey(GLYPHS.correct),
-  "keys/palette.svg": commandKey(GLYPHS.palette),
-  "keys/enter.svg": commandKey(GLYPHS.enter),
-  // Shown until the plugin draws the live picture (and if it never can).
-  "keys/models.svg": commandKey(GLYPHS.models),
-  "keys/usage.svg": commandKey(GLYPHS.usage),
-};
+const FILES = { "actions/record.svg": actionIcon(null) };
+for (const [name, glyph] of Object.entries(GLYPHS)) FILES[`actions/${name}.svg`] = actionIcon(glyph);
+
+// Record keys swap between phase images. Models and Usage show the command
+// key until the plugin draws the live picture (and if it never can).
+FILES["keys/idle.svg"] = key(mark(FULL));
+FILES["keys/recording.svg"] = recordingKey();
+FILES["keys/processing.svg"] = processingKey();
+for (const [name, glyph] of Object.entries(GLYPHS)) FILES[`keys/${name}.svg`] = commandKey(glyph);
 
 function main() {
   for (const [name, svg] of Object.entries(FILES)) {
