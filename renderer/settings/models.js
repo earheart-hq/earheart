@@ -92,6 +92,19 @@ export function modelDownloadKey(kind, modelId) {
   return `${kind}:${modelId}`;
 }
 
+// Record the transfers the models:status reply reports as running. Call it
+// right after setModelStatus.
+export function seedModelDownloads() {
+  for (const kind of /** @type {const} */ (["stt", "cleanup"]))
+    for (const info of /** @type {ModelStatusReply} */ (modelStatus)[kind]) {
+      if (info.download)
+        modelDownloads.set(modelDownloadKey(kind, info.id), {
+          fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
+          message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
+        });
+    }
+}
+
 /**
  * @param {string} modelId
  * @param {string} error
@@ -375,14 +388,7 @@ export async function refreshModels(preferred = {}) {
   }
   // Both lists checked just above: a models:status reply, not a refusal.
   setModelStatus(/** @type {ModelStatusReply} */ (status));
-  for (const kind of /** @type {const} */ (["stt", "cleanup"]))
-    for (const info of /** @type {ModelStatusReply} */ (modelStatus)[kind]) {
-      if (info.download)
-        modelDownloads.set(modelDownloadKey(kind, info.id), {
-          fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
-          message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
-        });
-    }
+  seedModelDownloads();
   renderSetupBanner();
   for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
     const select = $(`${kind}-builtin-model`);

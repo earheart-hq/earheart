@@ -1682,7 +1682,7 @@ function retitle() {
 function refreshInk() {
   const ink = inkColor();
   for (const win of [settingsWindow, wizardWindow, correctionWindow, paletteWindow, commandWindow]) {
-    if (win && !win.isDestroyed()) win.setBackgroundColor(ink);
+    if (alive(win)) win.setBackgroundColor(ink);
   }
 }
 
