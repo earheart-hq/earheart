@@ -6,16 +6,8 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { createCommandSession } = require("../main/commands/session");
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
 async function restartedCard() {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const nodes = new Map();
   const element = (id) => {
     if (!nodes.has(id))

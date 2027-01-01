@@ -329,17 +329,11 @@ test("remove-custom drops a definition the registry doesn't know without deletin
   assert.deepStrictEqual(saved[0].customModels, []);
 });
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => (resolve = r));
-  return { promise, resolve };
-}
-
 // An engines.download fake that streams until aborted, then takes a deferred
 // cleanup step before rejecting — the window in which an rm would race it.
 function abortableDownload(events) {
-  const started = deferred();
-  const cleanup = deferred();
+  const started = Promise.withResolvers();
+  const cleanup = Promise.withResolvers();
   const download = (kind, id, { signal }) => {
     events.push(`download:${kind}:${id}`);
     started.resolve();
@@ -553,7 +547,7 @@ test("a failed wipe on re-add keeps the old definition", async (t) => {
 
 test("a download refused while its model is being removed still reports models:done", async (t) => {
   t.after(() => registry.setCustomModels([]));
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const { handlers, broadcasts } = loadIpcHandlers(configWith("gemma-3-1b"), {
     engines: { remove: () => gate.promise },
   });
@@ -576,7 +570,7 @@ test("a download refused while its model is being removed still reports models:d
 
 test("a second change to a model that is already being changed is refused", async (t) => {
   t.after(() => registry.setCustomModels([]));
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const removed = [];
   const { handlers, saved } = loadIpcHandlers(configWith(customCleanup.id), {
     engines: {

@@ -16,14 +16,6 @@ const SELECTION = "TOP-SECRET-SELECTION the quick brown fox";
 const INSTRUCTION = "make this friendlier SPOKEN-INSTRUCTION";
 const OUTPUT = "RESULT-TEXT a friendly fox";
 
-const deferred = () => {
-  let resolve, reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-};
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function rig({
@@ -115,8 +107,8 @@ async function toReady(r) {
 }
 
 test("recording starts before selection capture or window identification can finish", async () => {
-  const selection = deferred();
-  const fingerprint = deferred();
+  const selection = Promise.withResolvers();
+  const fingerprint = Promise.withResolvers();
   const r = rig({ selection: () => selection.promise, fingerprint: () => fingerprint.promise });
   const started = r.session.begin();
   assert.strictEqual(r.calls.recordings.length, 1, "the hotkey starts capture synchronously");
@@ -442,7 +434,7 @@ for (const error of [
 /* ---- cancellation at every stage ---- */
 
 test("cancel while reading the selection cancels the live take and never transforms or pastes", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({
     selection: async (signal) => {
       signal.addEventListener("abort", () => gate.resolve({ ok: false, reason: "cancelled" }));
@@ -508,7 +500,7 @@ test("hearing nothing is a failure that never reaches the transform", async () =
 });
 
 test("cancel while the transform runs aborts it and drops its late result", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   let seenSignal;
   const r = rig({
     transform: (_request, signal) => {
@@ -529,7 +521,7 @@ test("cancel while the transform runs aborts it and drops its late result", asyn
 });
 
 test("a cancel racing a completion: whichever lands second is dropped", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({ transform: () => gate.promise });
   await r.session.begin();
   r.speak();
@@ -542,7 +534,7 @@ test("a cancel racing a completion: whichever lands second is dropped", async ()
 });
 
 test("cancel while Apply is in flight stops it before the paste", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   // The capture-time probe answers at once; only the Apply-time probe is held.
   let probes = 0;
   const r2 = rig({
@@ -614,7 +606,7 @@ test("Apply only works from the ready state", async () => {
 });
 
 test("a double Apply pastes once", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({ paste: () => gate.promise });
   const id = await toReady(r);
   const first = r.session.apply(id);
@@ -638,7 +630,7 @@ test("the hotkey while recording finishes the take", async () => {
 });
 
 test("the hotkey during other work doesn't start a second command", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({ transform: () => gate.promise });
   await r.session.begin();
   r.speak();
@@ -781,7 +773,7 @@ test("a draft is refused if text got selected, or the cursor became unreadable, 
 
 for (const stage of ["selection", "fingerprint"]) {
   test(`cancellation with ${stage} pending drops early speech and late context`, async () => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const r = rig(stage === "selection" ? { selection: () => gate.promise } : { fingerprint: () => gate.promise });
     const started = r.session.begin();
     await tick();
@@ -799,7 +791,7 @@ for (const stage of ["selection", "fingerprint"]) {
 
 for (const reason of ["empty", "error"]) {
   test(`a ${reason} recording stays failed when selection capture completes later`, async () => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const r = rig({ selection: () => gate.promise });
     const started = r.session.begin();
     r.handlers().onEnd(r.sid(), reason);
@@ -813,7 +805,7 @@ for (const reason of ["empty", "error"]) {
 }
 
 test("closing the card while selection capture is pending cancels its recording", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({ selection: () => gate.promise });
   const started = r.session.begin();
   r.session.dispose();
@@ -832,7 +824,7 @@ test("a blank transcript fails even when the recorder reports it as successful",
 });
 
 test("the command hotkey stops recording while selection capture is pending", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const r = rig({ selection: () => gate.promise });
   const started = r.session.begin();
   assert.strictEqual((await r.session.begin()).stopped, true);

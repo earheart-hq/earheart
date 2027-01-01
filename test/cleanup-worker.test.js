@@ -8,13 +8,6 @@ const { CLEAN_RUNAWAY_MESSAGE, CLEAN_CONTEXT_SLACK_TOKENS, cleanBudgetMessage } 
 const { cleanupTurnPrefix } = require("../main/util/cleanup-turn");
 const { createRequire } = require("node:module");
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 const drain = () => new Promise((resolve) => setImmediate(resolve));
 
 // Options beyond the gates: `env` replaces the worker's process.env (CPU-only
@@ -169,8 +162,8 @@ const model = (modelPath) => ({ modelPath, contextSize: 4096, cpuOnly: true });
 const turn = (modelPath) => ({ model: model(modelPath), transcript: "hello", systemPrompt: "rules" });
 
 test("cleanup worker: model switches wait for active inference and each turn owns its model", async () => {
-  const promptGate = deferred();
-  const promptStarted = deferred();
+  const promptGate = Promise.withResolvers();
+  const promptStarted = Promise.withResolvers();
   const w = worker({ promptGate, promptStarted });
   await w.send("load-cleanup", model("A"));
   const first = w.send("clean", turn("A"));
@@ -203,7 +196,7 @@ test("cleanup worker: cold overlapping prime/clean loads once and recovers after
 });
 
 test("cleanup worker: cancellation during cold load skips previews and permits final cleanup", async () => {
-  const loadGate = deferred();
+  const loadGate = Promise.withResolvers();
   const w = worker({ loadGate });
   const preview = w.send("clean", turn("A"));
   const prime = w.send("prime-cleanup", { model: model("A"), text: "rules" });
@@ -222,7 +215,7 @@ test("cleanup worker: cancellation during cold load skips previews and permits f
 });
 
 test("cleanup worker: a targeted abort during load leaves another caller's turn runnable", async () => {
-  const loadGate = deferred();
+  const loadGate = Promise.withResolvers();
   const w = worker({ loadGate });
   const first = w.send("clean", { ...turn("A"), operationId: 7 });
   const second = w.send("clean", { ...turn("B"), operationId: 8 });
@@ -238,8 +231,8 @@ test("cleanup worker: a targeted abort during load leaves another caller's turn 
 });
 
 test("cleanup worker: targeted cancellation reaches active generation and releases the queue", async () => {
-  const promptGate = deferred();
-  const promptStarted = deferred();
+  const promptGate = Promise.withResolvers();
+  const promptStarted = Promise.withResolvers();
   const w = worker({ promptGate, promptStarted });
   const active = w.send("clean", { ...turn("A"), operationId: 7 });
   await promptStarted.promise;
@@ -257,8 +250,8 @@ test("cleanup worker: targeted cancellation reaches active generation and releas
 });
 
 test("cleanup worker: a cancelled op replies with a code and AbortError name, not just text", async () => {
-  const promptGate = deferred();
-  const promptStarted = deferred();
+  const promptGate = Promise.withResolvers();
+  const promptStarted = Promise.withResolvers();
   const w = worker({ promptGate, promptStarted });
   const active = w.send("clean", { ...turn("A"), operationId: 7 });
   await promptStarted.promise;
@@ -274,8 +267,8 @@ test("cleanup worker: a cancelled op replies with a code and AbortError name, no
 });
 
 test("cleanup worker: model switches wait for active prefill to finish", async () => {
-  const preloadGate = deferred();
-  const preloadStarted = deferred();
+  const preloadGate = Promise.withResolvers();
+  const preloadStarted = Promise.withResolvers();
   const w = worker({ preloadGate, preloadStarted });
   const prime = w.send("prime-cleanup", { model: model("A"), text: "rules" });
   await preloadStarted.promise;
@@ -292,8 +285,8 @@ test("cleanup worker: model switches wait for active prefill to finish", async (
 });
 
 test("cleanup worker: cancellation reaches active prefill and permits final cleanup", async () => {
-  const preloadGate = deferred();
-  const preloadStarted = deferred();
+  const preloadGate = Promise.withResolvers();
+  const preloadStarted = Promise.withResolvers();
   const w = worker({ preloadGate, preloadStarted });
   const prime = w.send("prime-cleanup", { model: model("A"), text: "rules" });
   await preloadStarted.promise;
@@ -318,7 +311,7 @@ test("cleanup worker: overlapping cold load-cleanup requests load the model once
   // Unserialized, both passed and the second overwrote the first model and
   // context without disposing them; the shared queue makes the second wait
   // and find the first one resident.
-  const loadGate = deferred();
+  const loadGate = Promise.withResolvers();
   const w = worker({ loadGate });
   const first = w.send("load-cleanup", model("A"));
   const second = w.send("load-cleanup", model("A"));
@@ -406,7 +399,7 @@ const budgeted = (modelPath) => ({ modelPath, contextSize: 4096, transcriptToken
 test("cleanup worker: a clean cancelled during its cold load stops before sizing the context", async () => {
   // The load itself can't be interrupted, but growing the context for a turn
   // nobody wants any more is wasted seconds (#427 audit 04 L7).
-  const loadGate = deferred();
+  const loadGate = Promise.withResolvers();
   const w = worker({ loadGate });
   const reply = w.send("clean", { model: budgeted("A"), operationId: 3, transcript: "x", systemPrompt: words(6900) });
   await drain();
@@ -638,8 +631,8 @@ test("transform: a turn that can't fit even the largest context is refused befor
 });
 
 test("transform: a cancel reaches it and frees the queue for the next turn", async () => {
-  const promptGate = deferred();
-  const promptStarted = deferred();
+  const promptGate = Promise.withResolvers();
+  const promptStarted = Promise.withResolvers();
   const w = worker({ promptGate, promptStarted });
   const active = w.send("transform", command("A", { operationId: 31 }));
   await promptStarted.promise;
@@ -688,8 +681,8 @@ test("memory shows the CPU fallback when the GPU can't fit the model", async () 
 });
 
 test("memory answers while a cleanup generation is running", async () => {
-  const promptGate = deferred();
-  const promptStarted = deferred();
+  const promptGate = Promise.withResolvers();
+  const promptStarted = Promise.withResolvers();
   const w = worker({ env: {}, promptGate, promptStarted });
   const active = w.send("clean", { ...turn("A"), model: { ...model("A"), cpuOnly: false } });
   await promptStarted.promise;
@@ -725,7 +718,7 @@ test("cleanup worker: a request queued or loading sends heartbeats until it is a
   // A cold load and a long prompt evaluation report no progress, and a clean
   // queued behind another reports nothing at all; the host's silence deadline
   // used to retire the worker mid-load.
-  const loadGate = deferred();
+  const loadGate = Promise.withResolvers();
   const timers = fakeTimers();
   const w = worker({ loadGate, timers });
   const loading = w.send("clean", turn("A"));
