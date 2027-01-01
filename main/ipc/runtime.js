@@ -11,6 +11,9 @@ function registerRuntimeIpc(deps, hooks) {
   const ipcMain = guardIpc(rawIpcMain);
   const { canUnloadModels = () => true } = hooks;
 
+  /** @param {number | null | undefined} size */
+  const positiveKiB = (size) => (typeof size === "number" && Number.isFinite(size) && size > 0 ? size : null);
+
   ipcMain.handle("usage:runtime", async () => {
     // Electron reports working set in KiB for each process, including the
     // utility processes that hold the models. Shared pages can count twice.
@@ -21,14 +24,13 @@ function registerRuntimeIpc(deps, hooks) {
     const workerKiB = { stt: null, cleanup: null };
     try {
       const metrics = app.getAppMetrics();
-      const sizes = metrics.map((metric) => metric.memory?.workingSetSize);
-      if (sizes.length && sizes.every((size) => Number.isFinite(size) && size > 0)) {
+      const sizes = metrics.map((metric) => positiveKiB(metric.memory?.workingSetSize));
+      if (sizes.length && sizes.every((size) => size !== null)) {
         memoryKiB = sizes.reduce((sum, size) => sum + size, 0);
       }
       for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
         const size = pids[kind] && metrics.find((metric) => metric.pid === pids[kind])?.memory?.workingSetSize;
-        // Finite: a number.
-        if (Number.isFinite(size) && /** @type {number} */ (size) > 0) workerKiB[kind] = /** @type {number} */ (size);
+        workerKiB[kind] = positiveKiB(size);
       }
     } catch (err) {
       logger.warn("app memory metrics unavailable:", /** @type {Error} */ (err).message);
