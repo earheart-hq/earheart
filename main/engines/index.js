@@ -135,13 +135,11 @@ function download(kind, modelId, { onProgress, signal } = {}) {
 
 /** @param {string} kind @param {string} modelId */
 async function remove(kind, modelId) {
-  const model = resolve(kind, modelId);
-  await releaseModel(model);
-  return manager.remove(modelsDir(), model);
+  return removeFiles(resolve(kind, modelId));
 }
 
-// Delete the files of a definition the registry may not hold (an orphaned
-// custom download, or the previous revision of a custom model being replaced).
+// This also accepts definitions outside the registry, such as an orphaned
+// custom download or the previous revision of a custom model being replaced.
 /** @param {ModelDef} model */
 async function removeFiles(model) {
   await releaseModel(model);
@@ -544,12 +542,10 @@ function restartStt() {
   sttHost.stop();
 }
 
-// Stop one worker unless it has a request in flight. Reports whether that
-// worker is now gone.
-/** @param {EngineHost} host */
-function stopIfIdle(host) {
+/** @param {EngineHost} host @param {boolean} resident */
+function stopIfIdle(host, resident) {
   if (host.busy()) return false;
-  host.stop();
+  if (resident) host.stop();
   return true;
 }
 
@@ -590,8 +586,8 @@ function stopIfIdle(host) {
 // @returns {boolean} true when nothing resident is left, false when a busy
 // worker was skipped and the caller should come back for it.
 function unloadIdle() {
-  const sttClear = (loadedStt === null && !sttHost.busy()) || stopIfIdle(sttHost);
-  const cleanupClear = (!cleanupResident && !cleanupHost.busy()) || stopIfIdle(cleanupHost);
+  const sttClear = stopIfIdle(sttHost, loadedStt !== null);
+  const cleanupClear = stopIfIdle(cleanupHost, cleanupResident);
   return sttClear && cleanupClear;
 }
 
