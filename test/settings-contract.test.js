@@ -947,6 +947,93 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
+function settingsControls() {
+  const controls = {};
+  return (id) =>
+    (controls[id] ??= {
+      addEventListener(type, fn) {
+        this[type] = fn;
+      },
+    });
+}
+
+test("connection tests and model lists restore controls on success, empty results and failure", async () => {
+  const $ = settingsControls();
+  const context = {
+    $,
+    document: { createElement: () => ({}) },
+    i18n: require("./helpers/i18n-client").i18nClient(),
+    clearedKeys: () => [],
+    collect: () => DEFAULTS,
+  };
+  const wiring = js.slice(js.indexOf("/* ---------- connection tests"), js.indexOf("/* ---------- add a custom model"));
+  require("node:vm").runInNewContext(wiring, context);
+  $("stt-model-list").replaceChildren = (...options) => {
+    $("stt-model-list").values = options.map((o) => o.value);
+  };
+  const run = async (id, result, reply, status, message) => {
+    context.invokeSafe = async () => reply;
+    const done = $(id).click();
+    assert.equal($(id).disabled, true);
+    assert.equal($(result).textContent, id.endsWith("test") ? "Testing…" : "Fetching…");
+    await done;
+    assert.equal($(id).disabled, false);
+    assert.equal($(result).className, status);
+    assert.equal($(result).textContent, message);
+  };
+  await run("cleanup-test", "cleanup-test-result", { ok: true, sample: "Hello" }, "status ok", 'OK — "Hello"');
+  await run("stt-test", "stt-test-result", { ok: true }, "status ok", "OK");
+  const fetch = (...args) => run("stt-fetch-models", "stt-fetch-result", ...args);
+  await fetch({ ok: true, models: ["a", "b"] }, "status ok", "2 models — click the field to choose");
+  await fetch({ ok: false, error: "offline" }, "status err", "offline");
+  assert.deepEqual($("stt-model-list").values, ["a", "b"]);
+  await fetch({ ok: true, models: [] }, "status", "No models reported by this service");
+  assert.deepEqual($("stt-model-list").values, []);
+  context.collect = () => {
+    throw new Error("invalid form");
+  };
+  await $("cleanup-test").click();
+  assert.equal($("cleanup-test").disabled, false);
+  assert.match($("cleanup-test-result").textContent, /^That didn't work:/);
+});
+
+test("Settings captures and restores each shortcut, resetting only Record to the default", () => {
+  const $ = settingsControls();
+  const current = { commands: { engine: "builtin" } };
+  const context = {
+    $,
+    current,
+    defaults: DEFAULTS,
+    document: { addEventListener() {} },
+    displayHotkey: require("../renderer/hotkey-capture").displayHotkey,
+    wireHotkeyCapture: (input, handlers) => Object.assign(input, handlers),
+  };
+  const wiring = js.slice(js.indexOf("/* ---------- hotkey capture"), js.indexOf("// Remote fields show"));
+  require("node:vm").runInNewContext(`${wiring}\n${extractFunction(js, "showHotkeys")}`, context);
+  for (const [id, field] of [
+    ["hotkey", "hotkey"],
+    ["pause-hotkey", "pauseHotkey"],
+    ["discard-hotkey", "discardHotkey"],
+    ["correct-hotkey", "correctHotkey"],
+    ["palette-hotkey", "paletteHotkey"],
+    ["commands-hotkey", "commands.hotkey"],
+  ]) {
+    const stored = () => (field === "commands.hotkey" ? current.commands.hotkey : current[field]);
+    const input = $(id);
+    input.apply("Control+F8");
+    assert.equal(stored(), "Control+F8");
+    assert.equal(input.restore(), stored());
+    assert.equal(input.value, context.displayHotkey(stored()));
+    input.value = "";
+    context.showHotkeys();
+    assert.equal(input.value, context.displayHotkey(stored()));
+    $(`${id}-clear`).click();
+    assert.equal(stored(), id === "hotkey" ? DEFAULTS.hotkey : "");
+    assert.equal(input.value, context.displayHotkey(stored()));
+  }
+  assert.equal(current.commands.engine, "builtin");
+});
+
 // The message moved to renderer/forms/settings-form.js (epic #427 L1), which
 // takes the result object, so these drive it through that table.
 test("a coupled hotkey rollback gets a neutral save banner", async () => {
@@ -1088,16 +1175,18 @@ function inputRange(id, source = html) {
   return { min, max };
 }
 
-function collectLimits({ maxSeconds = "", idle = "", saved = {} }) {
+function collectLimits({ maxSeconds = "", idle = "", saved = {}, typed = {} }) {
   const elements = {
     "max-seconds": { value: maxSeconds, ...inputRange("max-seconds") },
     "idle-unload": { value: idle, ...inputRange("idle-unload") },
     "vocab-packs": { querySelectorAll: () => [] },
   };
+  for (const [id, value] of Object.entries(typed)) elements[id] = { value, ...inputRange(id) };
   const context = {
     current: {
+      doubleTapWindowMs: saved.doubleTapWindowMs,
       stt: { builtin: {}, livePreview: {} },
-      cleanup: { builtin: {}, custom: {} },
+      cleanup: { builtin: {}, custom: saved.custom || {} },
       audio: { deviceId: "", ...saved.audio },
       engines: { ...saved.engines },
     },
@@ -1108,8 +1197,30 @@ function collectLimits({ maxSeconds = "", idle = "", saved = {} }) {
   };
   require("node:vm").runInNewContext(settingsCollectSource(), context);
   const out = context.collect();
-  return { maxSeconds: out.audio.maxRecordingSeconds, idle: out.engines.idleUnloadMinutes };
+  return {
+    maxSeconds: out.audio.maxRecordingSeconds,
+    idle: out.engines.idleUnloadMinutes,
+    doubleTap: out.doubleTapWindowMs,
+    custom: { ...out.cleanup.custom },
+  };
 }
+
+test("tap timing and custom sampling clamp to their own ranges, keeping saved values for blanks", () => {
+  const typed = {
+    "double-tap-window": "448.8",
+    "cleanup-temperature": "2.4",
+    "cleanup-top-p": "0.75",
+    "cleanup-top-k": "17.6",
+    "cleanup-min-p": "-0.2",
+  };
+  const out = collectLimits({ typed });
+  assert.equal(out.doubleTap, 449);
+  assert.deepEqual(out.custom, { temperature: 2, topP: 0.75, topK: 18, minP: 0 });
+  assert.equal(collectLimits({ typed: { "double-tap-window": "150" } }).doubleTap, 250);
+  const saved = { doubleTapWindowMs: 643, custom: { temperature: 0.8, topP: 0.7, topK: 27, minP: 0.2 } };
+  assert.equal(collectLimits({ saved }).doubleTap, saved.doubleTapWindowMs);
+  assert.deepEqual(collectLimits({ saved }).custom, saved.custom);
+});
 
 test("max dictation length is clamped to the field's range on save", () => {
   for (const [typed, stored] of [

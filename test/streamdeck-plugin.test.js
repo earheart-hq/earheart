@@ -148,6 +148,13 @@ test("run spawns detached with no stdio and lets the process go", async () => {
   assert.equal(unrefs, 1);
 });
 
+test("run rejects when spawn throws synchronously", async () => {
+  const spawn = () => {
+    throw new Error("invalid executable");
+  };
+  await assert.rejects(launch.run("/x", "--toggle", { spawn }), /invalid executable/);
+});
+
 test("run rejects when the process cannot start", async () => {
   const spawn = () => {
     const child = new EventEmitter();

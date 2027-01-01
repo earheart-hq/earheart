@@ -7,17 +7,8 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 
 const { transcribeChunked } = require("../main/chunked-decode");
-const { encodeWav, wavDurationSec } = require("../main/util/wav");
-
-const SR = 16000;
-
-function speechWav(seconds, loud) {
-  const samples = new Int16Array(Math.round(seconds * SR));
-  for (const [from, to] of loud) {
-    for (let i = Math.floor(from * SR); i < Math.floor(to * SR); i++) samples[i] = i % 2 ? 8000 : -8000;
-  }
-  return encodeWav(samples, SR);
-}
+const { wavDurationSec } = require("../main/util/wav");
+const { speechWav } = require("./helpers/speech-wav");
 
 // Two utterances, 0-5.3 s and 5.7-10 s: two pieces, or one 10 s decode.
 const twoUtterances = () =>

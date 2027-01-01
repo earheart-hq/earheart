@@ -32,55 +32,45 @@ def _no_model_dir(monkeypatch):
     monkeypatch.setattr(server, "prepare_model_dir", lambda model, quantization: None)
 
 
-def test_cache_dir_sets_hf_hub_cache_and_omits_path(tmp_path, monkeypatch):
-    calls = {}
+@pytest.fixture
+def model_call(monkeypatch):
+    call = {}
 
     def load_model(*args, **kwargs):
-        calls["args"] = args
-        calls["kwargs"] = kwargs
-        calls["env"] = dict(os.environ)
+        call.update(args=args, kwargs=kwargs, env=dict(os.environ))
         return object()
 
-    fake = SimpleNamespace(load_model=load_model)
-    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    monkeypatch.setitem(sys.modules, "onnx_asr", SimpleNamespace(load_model=load_model))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    return call
+
+
+def test_cache_dir_sets_hf_hub_cache_and_omits_path(tmp_path, model_call):
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
-    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
 
     server.load_asr_model(server.ServerConfig(cache_dir=str(cache_dir)))
 
-    assert calls["args"] == ("nemo-parakeet-tdt-0.6b-v3",)
-    assert calls["kwargs"] == {
+    assert model_call["args"] == ("nemo-parakeet-tdt-0.6b-v3",)
+    assert model_call["kwargs"] == {
         "quantization": None,
         "providers": ["CPUExecutionProvider"],
     }
-    assert calls["env"]["HF_HUB_CACHE"] == str(cache_dir)
+    assert model_call["env"]["HF_HUB_CACHE"] == str(cache_dir)
 
 
-def test_no_cache_dir_leaves_hf_hub_cache_alone(monkeypatch):
-    calls = {}
-
-    def load_model(*args, **kwargs):
-        calls["args"] = args
-        calls["env"] = dict(os.environ)
-        return object()
-
-    fake = SimpleNamespace(load_model=load_model)
-    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
-    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
-
+def test_no_cache_dir_leaves_hf_hub_cache_alone(model_call):
     server.load_asr_model(server.ServerConfig())
 
-    assert "HF_HUB_CACHE" not in calls["env"]
-    assert calls["args"] == ("nemo-parakeet-tdt-0.6b-v3",)
+    assert "HF_HUB_CACHE" not in model_call["env"]
+    assert model_call["args"] == ("nemo-parakeet-tdt-0.6b-v3",)
 
 
 def test_unknown_provider_raises(monkeypatch):
     def load_model(*args, **kwargs):
         raise AssertionError("load_model must not be called for an unknown provider")
 
-    fake = SimpleNamespace(load_model=load_model)
-    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    monkeypatch.setitem(sys.modules, "onnx_asr", SimpleNamespace(load_model=load_model))
 
     with pytest.raises(ValueError, match="Unknown provider 'gpu'"):
         server.load_asr_model(server.ServerConfig(provider="gpu"))
@@ -137,39 +127,37 @@ def test_invalid_env_fails_argparse_style(monkeypatch, capsys, env_var, value, e
     assert "Traceback" not in captured.err
 
 
+def capture_startup(monkeypatch, *args):
+    configs = []
+    run_kwargs = {}
+
+    def create_app(config):
+        configs.append(config)
+        return object()
+
+    monkeypatch.setattr(sys, "argv", ["earheart-stt", *args])
+    monkeypatch.setattr(cli, "create_app", create_app)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: run_kwargs.update(kwargs))
+    cli.main()
+    return configs[0], run_kwargs
+
+
 def test_valid_env_values_reach_config(monkeypatch):
     monkeypatch.setenv("EARHEART_STT_PROVIDER", "cuda")
     monkeypatch.setenv("EARHEART_STT_QUANTIZATION", "int8")
     monkeypatch.setenv("EARHEART_STT_PORT", "9000")
-    monkeypatch.setattr(sys, "argv", ["earheart-stt"])
 
-    configs = []
-    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
-    run_kwargs = {}
+    config, run_kwargs = capture_startup(monkeypatch)
 
-    def fake_run(app, **kwargs):
-        run_kwargs.update(kwargs)
-
-    monkeypatch.setattr(uvicorn, "run", fake_run)
-
-    cli.main()
-
-    assert configs[0].provider == "cuda"
-    assert configs[0].quantization == "int8"
+    assert config.provider == "cuda"
+    assert config.quantization == "int8"
     assert run_kwargs["port"] == 9000
 
 
 def test_cli_flags_override_env(monkeypatch):
     monkeypatch.setenv("EARHEART_STT_PROVIDER", "cpu")
-    monkeypatch.setattr(sys, "argv", ["earheart-stt", "--provider", "cuda"])
-
-    configs = []
-    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
-
-    cli.main()
-
-    assert configs[0].provider == "cuda"
+    config, _ = capture_startup(monkeypatch, "--provider", "cuda")
+    assert config.provider == "cuda"
 
 
 def start_cli(monkeypatch, argv, env=None):
@@ -177,12 +165,8 @@ def start_cli(monkeypatch, argv, env=None):
         monkeypatch.delenv(name, raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(sys, "argv", ["earheart-stt", *argv])
-    configs = []
-    monkeypatch.setattr(cli, "create_app", lambda config: (configs.append(config), object())[1])
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
-    cli.main()
-    return configs[0]
+    config, _ = capture_startup(monkeypatch, *argv)
+    return config
 
 
 def test_default_config_is_loopback_without_key(monkeypatch, caplog):

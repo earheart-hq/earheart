@@ -52,7 +52,8 @@ const path = require("node:path");
 
 const e = require("./stt-eval");
 const registry = require("../main/engines/registry");
-const { dictationRecording } = require("./eval-long-decode");
+const { createWorker } = require("./decode-worker");
+const { dictationRecording, score } = require("./eval-long-decode");
 const { encodeWav, wavPcm16, wavSlice, SAMPLE_RATE } = require("../main/util/wav");
 // The decode under test: this checkout's, or --code <dir>'s (another
 // checkout's main/ and renderer/, to measure the code before a change on
@@ -82,53 +83,29 @@ function parseArgs(argv) {
     seed: 1,
   };
   for (let i = 0; i < argv.length; i++) {
-    const [arg, inline] = argv[i].startsWith("--") && argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i]];
+    const [arg, inline] = argv[i].startsWith("--") ? argv[i].split(/=(.*)/s) : [argv[i]];
     const next = () => {
-      const v = inline !== undefined ? inline : argv[++i];
+      const v = inline ?? argv[++i];
       if (v === undefined) throw new Error(`${arg} needs a value`);
       return v;
     };
-    switch (arg) {
-      case "--cache-dir":
-        opts.cacheDir = next();
-        break;
-      case "--model-dir":
-        opts.modelDir = next();
-        break;
-      case "--model":
-        opts.model = next();
-        break;
-      case "--out":
-        opts.out = next();
-        break;
-      case "--modes":
-        opts.modes = next().split(",").filter(Boolean);
-        break;
-      case "--singles":
-        opts.singles = Number(next());
-        break;
-      case "--multis":
-        opts.multis = Number(next());
-        break;
-      case "--chunk-seconds":
-        opts.chunkSeconds = Number(next());
-        break;
-      case "--code":
-        opts.code = next();
-        break;
-      case "--seed":
-        opts.seed = Number(next());
-        break;
-      case "--take": {
-        const v = next();
-        const eq = v.indexOf("=");
-        if (eq < 1) throw new Error("--take needs <wav>=<reference text>");
-        opts.takes.push({ file: v.slice(0, eq), ref: v.slice(eq + 1) });
-        break;
-      }
-      default:
-        if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-"))
-          throw new Error(`unknown argument: ${argv[i]}`);
+    if (arg === "--cache-dir") opts.cacheDir = next();
+    else if (arg === "--model-dir") opts.modelDir = next();
+    else if (arg === "--model") opts.model = next();
+    else if (arg === "--out") opts.out = next();
+    else if (arg === "--modes") opts.modes = next().split(",").filter(Boolean);
+    else if (arg === "--singles") opts.singles = Number(next());
+    else if (arg === "--multis") opts.multis = Number(next());
+    else if (arg === "--chunk-seconds") opts.chunkSeconds = Number(next());
+    else if (arg === "--code") opts.code = next();
+    else if (arg === "--seed") opts.seed = Number(next());
+    else if (arg === "--take") {
+      const v = next();
+      const eq = v.indexOf("=");
+      if (eq < 1) throw new Error("--take needs <wav>=<reference text>");
+      opts.takes.push({ file: v.slice(0, eq), ref: v.slice(eq + 1) });
+    } else if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
+      throw new Error(`unknown argument: ${argv[i]}`);
     }
   }
   for (const m of opts.modes) if (!MODES.includes(m)) throw new Error(`unknown mode ${m}`);
@@ -153,13 +130,6 @@ function strayCapitals(ref, hyp) {
     if (lower.has(w.toLowerCase()) && !capital.has(w)) out.push(`${bare(words[i - 1])} ${w}`);
   }
   return out;
-}
-
-function score(ref, hyp) {
-  const r = e.normalise(ref);
-  const h = e.normalise(hyp || "");
-  const counts = e.editCounts(r, h);
-  return { refWords: r.length, hypWords: h.length, counts };
 }
 
 // Where the overlay commits live-preview chunks over `pcm` (renderer/overlay.js
@@ -209,7 +179,6 @@ function summarise(rows) {
         partial: 0,
         audioSec: 0,
         decodeMs: 0,
-        worse: 0,
       };
       const s = by[k];
       s.takes++;
@@ -271,8 +240,8 @@ function buildTakes(rows, clip, opts) {
     if (pcm.length <= maxFrames) takes.push({ shape: "single", id: r.file, ref: r.raw, pcm });
   }
   // Multis: clips in tsv order, one speaker gender, distinct sentences, each
-  // clip used once, kept when the take fits 20 s: pairs of clips of at most
-  // 8 s, then threes of clips of at most 5.5 s (longer threes never fit).
+  // clip used once, kept when the take fits 20 s: threes of clips of at most
+  // 5.5 s (longer threes never fit), then pairs of clips of at most 8 s.
   const used = new Set();
   const groups = (size, maxSec, count) => {
     const pool = rows.filter((r) => r.numSamples <= maxSec * SAMPLE_RATE);
@@ -313,29 +282,6 @@ function buildTakes(rows, clip, opts) {
 
 const log = (...args) => console.error("[eval-short-takes]", ...args);
 
-function createWorker(model, dir) {
-  const { createHost } = require("../main/engines/host");
-  const host = createHost({ serviceName: "earheart-short-takes" });
-  let loaded = false;
-  host.onExit(() => {
-    loaded = false;
-  });
-  return {
-    async transcribe(wav, { onDecodeMs } = {}) {
-      if (!loaded) {
-        await host.request("load-stt", { dir, sherpa: model.sherpa, modelId: model.id }, { timeoutMs: 600000 });
-        loaded = true;
-      }
-      const ab = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength);
-      const reply = await host.request("transcribe", { wav: ab }, { timeoutMs: 180000 });
-      if (onDecodeMs && Number.isFinite(reply?.decodeMs)) onDecodeMs(reply.decodeMs);
-      return (reply?.text || "").trim();
-    },
-    restart: () => host.stop(),
-    stop: () => host.stop(),
-  };
-}
-
 async function measure(mode, take, worker, opts) {
   const wav = encodeWav(take.pcm);
   let decodeMs = 0;
@@ -346,7 +292,7 @@ async function measure(mode, take, worker, opts) {
         o?.onDecodeMs?.(ms);
       },
     });
-  const base = { runTranscribe, restartStt: worker.restart, log: { warn: () => {} } };
+  const base = { runTranscribe, restartStt: worker.stop, log: { warn: () => {} } };
   const pieces = [];
   let text = "";
   let partial = false;
@@ -394,7 +340,7 @@ async function measure(mode, take, worker, opts) {
       pieces.push(...r.pieces);
     }
   }
-  const s = score(take.ref, text);
+  const { refWords, hypWords, counts, wer } = score(take.ref, text);
   return {
     mode,
     shape: take.shape,
@@ -404,8 +350,10 @@ async function measure(mode, take, worker, opts) {
     text,
     partial,
     chose,
-    ...s,
-    wer: s.refWords ? s.counts.errors / s.refWords : 0,
+    refWords,
+    hypWords,
+    counts,
+    wer,
     strayCapitals: strayCapitals(take.ref, text),
     pieces: pieces.length,
     failedPieces: pieces.filter((p) => !p.ok).length,
@@ -425,7 +373,7 @@ async function run(opts) {
   loadCode(opts.code);
   const takes = buildTakes(rows, clip, opts);
   log(`${takes.length} takes, modes ${opts.modes.join(",")}`);
-  const worker = createWorker(model, path.resolve(opts.modelDir));
+  const worker = createWorker(model, path.resolve(opts.modelDir), "earheart-short-takes", () => 180000);
   const result = {
     model: model.id,
     electron: process.versions.electron,

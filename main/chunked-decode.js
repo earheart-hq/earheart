@@ -133,21 +133,21 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
   if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE, chunks: [] };
   const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
-  shape = { ...shape, quietRms };
-  const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
+  const opts = { maxSec, minPauseSec, ...shape, quietRms };
+  const natural = splitPoints(samples, sampleRate, opts);
   const cuts = new Set(natural);
-  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, ...shape });
+  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, opts);
   for (const c of salvageChunks) {
     for (const edge of [c.from, c.to]) if (edge > 0 && edge < frames) cuts.add(edge);
   }
-  const salvaged = [0, ...[...cuts].sort((a, b) => a - b), frames];
+  const boundaries = () => [0, ...[...cuts].sort((a, b) => a - b), frames];
   if (salvageChunks.length) {
+    const salvaged = boundaries();
     for (let i = 1; i < salvaged.length; i++) {
-      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], { maxSec, minPauseSec, ...shape }))
-        cuts.add(cut);
+      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], opts)) cuts.add(cut);
     }
   }
-  const edges = [0, ...[...cuts].sort((a, b) => a - b), frames];
+  const edges = boundaries();
   /** @type {[number, number, number][]} */
   const ranges = [];
   let group = 0;
@@ -214,7 +214,7 @@ function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, q
     let from = snap(c.from);
     let to = snap(c.to);
     if (to <= from) [from, to] = [c.from, c.to];
-    if (!out.length || from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push({ ...c, from, to });
+    if (!out.length || from >= out[out.length - 1].to) out.push({ ...c, from, to });
   }
   return out;
 }
@@ -297,7 +297,7 @@ function orderedChunks(salvageChunks) {
   /** @type {SalvageChunk[]} */
   const out = [];
   for (const c of [...salvageChunks].sort((a, b) => a.from - b.from)) {
-    if (!out.length || c.from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push(c);
+    if (!out.length || c.from >= out[out.length - 1].to) out.push(c);
   }
   return out;
 }
@@ -358,22 +358,12 @@ const SHORTFALL_MIN_WORDS = 2;
 const SHORTFALL_WORDS_PER_SEC = 0.5;
 const SHORTFALL_MAX_WORDS_PER_SEC = 4.5;
 
-/**
- * @param {string} chunkText
- * @param {Piece[]} under
- * @returns {boolean}
- */
-function shortfall(chunkText, under) {
-  if (under.some(isGap)) return false;
-  const heard = wordCount(chunkText);
-  const decoded = under.reduce((n, p) => n + wordCount(p.text), 0);
-  const sound = under.reduce((n, p) => n + (p.soundSec || 0), 0);
-  const missing = heard - decoded;
-  return (
-    missing >= SHORTFALL_MIN_WORDS &&
-    missing >= sound * SHORTFALL_WORDS_PER_SEC &&
-    heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC
-  );
+/** @param {Piece[]} pieces */
+const soundDuration = (pieces) => pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
+
+/** @param {number} missing @param {number} sound */
+function shortfall(missing, sound) {
+  return missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC;
 }
 
 // The texts to join, in recording order (see joinAll).
@@ -390,12 +380,19 @@ function assemble(pieces, owners) {
   pieces.forEach((p, i) => {
     const c = owners[i];
     if (!c) return;
-    if (isGap(p)) standsIn.add(c);
-    if (!under.has(c)) under.set(c, []);
-    /** @type {Piece[]} */ (under.get(c)).push(p); // set just above
+    const list = under.get(c);
+    if (list) list.push(p);
+    else under.set(c, [p]);
   });
   for (const [c, list] of under) {
-    if (!standsIn.has(c) && shortfall(c.text, list)) {
+    if (list.some(isGap)) {
+      standsIn.add(c);
+      continue;
+    }
+    const heard = wordCount(c.text);
+    const decoded = list.reduce((n, p) => n + wordCount(p.text), 0);
+    const sound = soundDuration(list);
+    if (shortfall(heard - decoded, sound) && heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC) {
       standsIn.add(c);
       for (const p of list) p.salvaged = true;
     }
@@ -531,18 +528,16 @@ async function wholeOrPieces(wav, deps) {
     );
   }
   if (stale()) return { text: "", partial: false, stale: true, pieces: pieces?.pieces || [] };
-  // `usable` is only true when `whole` is set: the casts below rely on it.
-  const usable = !!whole && !whole.partial && !whole.stale && !!whole.text;
-  if (!pieces) {
-    if (usable) return withPrefix(/** @type {ChunkedResult} */ (whole), "whole");
+  if (!whole || whole.partial || whole.stale || !whole.text) {
+    if (pieces) return withPrefix(pieces, "pieces");
     // Nothing from either: the committed prefix, or the pieces' error.
     if (prefixText) return { text: prefixText, partial: true, pieces: [], chose: "pieces" };
     throw piecesError;
   }
-  const sound = pieces.pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
-  const missing = usable ? wordCount(pieces.text) - wordCount(/** @type {ChunkedResult} */ (whole).text) : 0;
-  const useWhole = usable && !(missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC);
-  return useWhole ? withPrefix(/** @type {ChunkedResult} */ (whole), "whole") : withPrefix(pieces, "pieces");
+  if (pieces && shortfall(wordCount(pieces.text) - wordCount(whole.text), soundDuration(pieces.pieces))) {
+    return withPrefix(pieces, "pieces");
+  }
+  return withPrefix(whole, "whole");
 }
 
 /**
@@ -585,9 +580,36 @@ async function transcribePieces(
   const rate = plan.sampleRate;
   /** @type {unknown} */
   let firstError = null;
-  let consecutiveFailures = 0;
-  /** @type {number | null} */
-  let lastFailedGroup = null; // the group the budget last counted
+
+  // Measure and prepare audio once, even when the worker needs a retry.
+  /** @param {Piece} piece */
+  function preparePiece(piece) {
+    const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
+    const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
+    // How much of the piece is sound: what its words are weighed against
+    // when a committed chunk over it heard more (see shortfall).
+    piece.soundSec = soundSecondsFromMerged(merged.runs);
+    // Drop dead air and steady noise even on a one-piece take, where the model
+    // can otherwise invent a word. The relative speech probe can miss quiet
+    // words over a fan, so require a steady level too. A whisper rises and
+    // falls with each syllable (test/speech-gate.test.js).
+    if (
+      minSoundSec > 0 &&
+      piece.soundSec < minSoundSec &&
+      !containsSpeech(pieceSamples, rate) &&
+      steadyBackground(pieceSamples, rate)
+    ) {
+      Object.assign(piece, { ok: true, text: "", noise: true });
+      return null;
+    }
+    // No shortened pauses means the same array, so reuse the original PCM.
+    const decodeSamples = squeezeFromMerged(pieceSamples, rate, merged, { keepPauseSec, minPauseSec });
+    let pieceWav;
+    if (decodeSamples !== pieceSamples) pieceWav = encodeWav(toPcm16(decodeSamples), rate);
+    else if (pieces.length === 1) pieceWav = wav;
+    else pieceWav = wavSlice(wav, piece.fromFrame, piece.toFrame);
+    return { pieceSamples, decodeSamples, pieceWav };
+  }
 
   // Decode `list` in order; false once the session went stale.
   /**
@@ -595,60 +617,18 @@ async function transcribePieces(
    * @returns {Promise<boolean>}
    */
   async function decodePass(list) {
-    consecutiveFailures = 0;
-    lastFailedGroup = null;
+    let consecutiveFailures = 0;
+    /** @type {number | null} */
+    let lastFailedGroup = null; // the group the budget last counted
     for (const piece of list) {
       if (stale()) return false;
       if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
         piece.skipped = true;
         continue;
       }
-      const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
-      const needsSoundCheck = minSoundSec > 0;
-      const needsSqueeze = Number.isFinite(keepPauseSec);
-      const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
-      // How much of the piece is sound: what its words are weighed against
-      // when a committed chunk over it heard more (see shortfall).
-      piece.soundSec = soundSecondsFromMerged(merged.runs);
-      // Nothing a word could be made of — only noise, or silence: the model
-      // would invent a word from it ("A", "You"), so it is not decoded at all.
-      // The speech probe has the last say, so a low-gain voice that never
-      // clears the silence level still reaches the decoder.
-      //
-      // A recording that is one piece — an accidental tap, a take of room
-      // noise — is gated too, or "You." gets cleaned and pasted; the empty
-      // text is the pipeline's "nothing heard".
-      //
-      // Every piece needs one more proof, though: the probe can't tell a voice
-      // that never pauses from steady room tone, and its relative bar (3x its
-      // own floor) misses quiet words over a fan. The last words of a take,
-      // trailing off quieter than its start, never clear the silence level
-      // and became a piece of their own that was dropped ("Cheese, tuna fish,
-      // etc." at -20 dB; test/speech-gate.test.js). So a piece is dropped only
-      // when it is dead air or holds one steady level throughout
-      // (steadyBackground); a voice, even a whisper, rises and falls with
-      // every syllable and is decoded. A model that isn't downloaded still
-      // surfaces: callers load it (ensureStt) first.
-      if (
-        needsSoundCheck &&
-        piece.soundSec < minSoundSec &&
-        !containsSpeech(pieceSamples, rate) &&
-        steadyBackground(pieceSamples, rate)
-      ) {
-        Object.assign(piece, { ok: true, text: "", noise: true });
-        continue;
-      }
-      // A merged piece's long inner pauses are shortened for the decoder; any
-      // other piece goes as recorded.
-      const decodeSamples = needsSqueeze
-        ? squeezeFromMerged(pieceSamples, rate, merged, { keepPauseSec, minPauseSec })
-        : pieceSamples;
-      // squeezeFromMerged hands back the same array when it dropped nothing.
-      const squeezed = decodeSamples !== pieceSamples;
-      let pieceWav;
-      if (squeezed) pieceWav = encodeWav(toPcm16(decodeSamples), rate);
-      else if (pieces.length === 1) pieceWav = wav;
-      else pieceWav = wavSlice(wav, piece.fromFrame, piece.toFrame);
+      const audio = preparePiece(piece);
+      if (!audio) continue;
+      const { pieceSamples, decodeSamples, pieceWav } = audio;
       let tries = 0;
       for (;;) {
         tries++;
@@ -677,27 +657,26 @@ async function transcribePieces(
           piece.ok = true;
           piece.text = text;
           break;
-        } catch (err) {
+        } catch (failure) {
+          const err = /** @type {CaughtError} */ (failure);
           if (stale()) return false;
           const fromSec = (piece.fromFrame / rate).toFixed(1);
           const toSec = (piece.toFrame / rate).toFixed(1);
           log?.warn(
             `STT decode: piece ${fromSec}-${toSec}s attempt ${piece.attempts} failed:`,
-            /** @type {CaughtError} */ (err)?.message,
-            /** @type {CaughtError} */ (err)?.code
-              ? `(${/** @type {NonNullable<CaughtError>} */ (err).code}${/** @type {NonNullable<CaughtError>} */ (err).exitCode !== undefined ? `, exit code ${/** @type {NonNullable<CaughtError>} */ (err).exitCode}` : ""})`
-              : ""
+            err?.message,
+            err?.code ? `(${err.code}${err.exitCode !== undefined ? `, exit code ${err.exitCode}` : ""})` : ""
           );
           // A timed-out worker is still stuck in the native decode: it must be
           // retired every time, or the retry — and on a last attempt, the next
           // piece or dictation — queues behind it. The host already retires it
           // on the timeout (host.js); this keeps the intent explicit here. An
           // exited one is already gone (the host re-forks on the next request).
-          if (/** @type {CaughtError} */ (err)?.code === "ENGINE_TIMEOUT") restartStt();
-          if (tries < 2 && retryable(/** @type {CaughtError} */ (err))) continue;
-          piece.error = /** @type {CaughtError} */ (err)?.message || String(err);
-          piece.code = /** @type {CaughtError} */ (err)?.code;
-          piece.exitCode = /** @type {CaughtError} */ (err)?.exitCode;
+          if (err?.code === "ENGINE_TIMEOUT") restartStt();
+          if (tries < 2 && retryable(err)) continue;
+          piece.error = err?.message || String(err);
+          piece.code = err?.code;
+          piece.exitCode = err?.exitCode;
           firstError = firstError || err;
           break;
         }

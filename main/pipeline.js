@@ -46,7 +46,7 @@ const { createIdleEviction } = require("./dictation/idle-eviction");
 const { registerPipelineIpc } = require("./dictation/ipc");
 const { createNotices } = require("./dictation/notices");
 
-/** @import { Formatting, TakeContext } from "./dictation/take-context" */
+/** @import { Formatting } from "./dictation/take-context" */
 
 const isIdle = () => session.phase() === "idle";
 
@@ -159,7 +159,7 @@ function runTake(sid, wav, opts) {
 const failedTakes = createFailedTakeRetry({
   session,
   blocked: paletteBlocksDictation,
-  beforeRun: () => retranscription.cancel(),
+  beforeRun: retranscription.cancel,
   runTake,
 });
 
@@ -174,9 +174,10 @@ const processor = createTakeProcessor({
 });
 
 function toggle() {
-  if (session.phase() === "idle") {
+  const phase = session.phase();
+  if (phase === "idle") {
     startRecording();
-  } else if (session.phase() === "recording") {
+  } else if (phase === "recording") {
     stopRecording();
   }
   // While processing, the hotkey is ignored; cancel is available on the
@@ -208,9 +209,8 @@ function discard() {
 // session id, or false when nothing started.
 /** @param {import("./commands/session").CommandHandlers | null} [command] */
 function startRecording(command = null) {
-  // Selection capture is asynchronous: a dictation may have started since
-  // the command checked availability. Never replace a live take here (a retry
-  // still waiting on the overlay is superseded, as it always was).
+  // A command shares the dictation recorder. Only a retry still waiting for
+  // the overlay can be superseded here.
   if (!session.can("start")) return false;
   if (paletteBlocksDictation()) return false;
   const cfg = settings.peek();
@@ -237,8 +237,7 @@ function startRecording(command = null) {
   session.purpose = command ? "command" : "dictation";
   session.commandHandlers = command;
   session.dispatch("start");
-  // takes.begin sets `promise` on every path (take-context.js), so it is never null here.
-  const take = /** @type {TakeContext & { promise: Promise<Formatting> }} */ (takes.begin(sid, cfg.formatting));
+  const take = takes.begin(sid, cfg.formatting);
   // Warm the built-in models as recording begins, so their load time is hidden
   // under the time the user spends speaking instead of being paid after stop.
   // STT: with live preview on this also keeps the first partials from all being
@@ -368,9 +367,10 @@ function cancel() {
   session.endCommand(session.sid, "cancelled");
   session.next(); // invalidate in-flight session events
   livePreview.cancel();
-  if (session.phase() === "recording") {
+  const phase = session.phase();
+  if (phase === "recording") {
     windows.sendToOverlay("record:cancel");
-  } else if (session.phase() === "processing" && session.abortController) {
+  } else if (phase === "processing" && session.abortController) {
     session.abortController.abort();
     // The abort only mutes the reply; the cleanup worker would keep generating
     // for nothing (and delay the next dictation's clean). Stop it too.
@@ -412,28 +412,22 @@ module.exports = {
   discard,
   startCommandRecording: startRecording,
   stopRecording,
-  retryFailedTake: () => failedTakes.retry(),
-  /** @param {string} id a History entry's */
-  retranscribe: (id) => retranscription.retranscribe(id),
-  discardFailedTake: () => failedTakes.discard(),
-  getFailedTake: () => failedTakes.info(),
-  /** @param {Parameters<typeof failedTakes.onChange>[0]} listener */
-  onFailedTakeChange: (listener) => failedTakes.onChange(listener),
+  retryFailedTake: failedTakes.retry,
+  retranscribe: retranscription.retranscribe,
+  discardFailedTake: failedTakes.discard,
+  getFailedTake: failedTakes.info,
+  onFailedTakeChange: failedTakes.onChange,
   cancel,
   onOverlayRendererGone,
   // The public phase: "idle", "recording" or "processing".
-  getState: () => session.phase(),
+  getState: session.phase,
   // When idle eviction unloads the built-in models (ms since the epoch), or
   // null when nothing is armed (main/status-file.js).
-  unloadAt: () => idleEviction.unloadAt(),
-  getUndelivered: () => processor.getUndelivered(),
-  /** @param {string | null} [historyId] */
-  clearUndelivered: (historyId) => processor.clearUndelivered(historyId),
-  /** @param {(phase: string) => void} listener */
-  onStateChange: (listener) => session.onStateChange(listener),
-  /** @param {(live: boolean) => void} listener */
-  onCaptureChange: (listener) => session.onCaptureChange(listener),
+  unloadAt: idleEviction.unloadAt,
+  getUndelivered: processor.getUndelivered,
+  clearUndelivered: processor.clearUndelivered,
+  onStateChange: session.onStateChange,
+  onCaptureChange: session.onCaptureChange,
   onSettingsChanged,
-  /** @param {string} id the cleanup model's */
-  onCleanupDownloaded: (id) => cleanup.onDownloaded(id),
+  onCleanupDownloaded: cleanup.onDownloaded,
 };

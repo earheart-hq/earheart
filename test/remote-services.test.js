@@ -1,37 +1,13 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
+const { withService: withServer, withReply: withErrorServer } = require("./helpers/http");
 
 const { serviceUrl, authHeaders, HTTP_TIMEOUT_MS } = require("../main/services/service-url");
 const { transcribe } = require("../main/services/stt");
 const { clean, stripThinking } = require("../main/services/cleanup");
 const { CLEAN_RUNAWAY_MESSAGE } = require("../main/util/clean-budget");
 const { listRemoteModels } = require("../main/services/models-remote");
-
-// A local server whose handler the test writes: a hang, a stalled or dropped
-// body, a canned reply.
-async function withServer(handler, run) {
-  const server = require("node:http").createServer(handler);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    await run(`http://127.0.0.1:${server.address().port}/v1`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
-
-// A canned reply, sent once the request body is drained (STT posts a
-// multipart upload; answering before it is read can reset the connection).
-function withErrorServer(status, body, run) {
-  return withServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(body);
-    });
-  }, run);
-}
 
 test("serviceUrl preserves base paths and removes trailing slashes", () => {
   assert.strictEqual(serviceUrl(" https://api.example.test/v1/// ", "/models"), "https://api.example.test/v1/models");
@@ -462,20 +438,18 @@ test("remote cleanup rejects an answer the server cut off at its token limit", a
   const reply = (finish_reason) =>
     JSON.stringify({ choices: [{ finish_reason, message: { content: "Answer so far." } }] });
   let finish = "length";
-  const server = http.createServer((_req, res) => {
-    res.setHeader("Content-Type", "application/json");
-    res.end(reply(finish));
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const cfg = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "m" };
-  try {
-    await assert.rejects(() => clean("um hello", cfg), { message: CLEAN_RUNAWAY_MESSAGE, code: "CLEANUP_RUNAWAY" });
-    finish = "stop";
-    assert.strictEqual(await clean("um hello", cfg), "Answer so far.");
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withServer(
+    (_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(reply(finish));
+    },
+    async (base) => {
+      const cfg = { baseUrl: base, model: "m" };
+      await assert.rejects(() => clean("um hello", cfg), { message: CLEAN_RUNAWAY_MESSAGE, code: "CLEANUP_RUNAWAY" });
+      finish = "stop";
+      assert.strictEqual(await clean("um hello", cfg), "Answer so far.");
+    }
+  );
 });
 
 /* ---------------- remote model listing ---------------- */
@@ -629,37 +603,31 @@ test("listRemoteModels names the host it couldn't reach, in plain words", async 
 });
 
 test("listRemoteModels reports a stalled response body as a timeout", async () => {
-  const server = http.createServer((_req, res) => {
-    res.setHeader("Content-Type", "application/json");
-    res.write('{"data": [');
-    // Never end the response.
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}/v1`;
-  try {
-    await assert.rejects(
-      () => listRemoteModels({ baseUrl: base }, { timeoutMs: 50 }),
-      /^Error: Model list service didn't answer within 0\.05 s$/
-    );
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withServer(
+    (_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.write('{"data": [');
+      // Never end the response.
+    },
+    async (base) => {
+      await assert.rejects(
+        () => listRemoteModels({ baseUrl: base }, { timeoutMs: 50 }),
+        /^Error: Model list service didn't answer within 0\.05 s$/
+      );
+    }
+  );
 });
 
 test("listRemoteModels times out when a service never responds", async () => {
-  const server = http.createServer(() => {});
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}/v1`;
-  try {
-    await assert.rejects(
-      () => listRemoteModels({ baseUrl: base }, { timeoutMs: 20 }),
-      /^Error: Model list service didn't answer within 0\.02 s$/
-    );
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withServer(
+    () => {},
+    async (base) => {
+      await assert.rejects(
+        () => listRemoteModels({ baseUrl: base }, { timeoutMs: 20 }),
+        /^Error: Model list service didn't answer within 0\.02 s$/
+      );
+    }
+  );
 });
 
 /* ---------- voice command transform (#344) ---------- */

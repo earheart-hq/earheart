@@ -12,15 +12,6 @@ const { createRetranscriber, exportWav, shouldKeep } = require("../main/recordin
 const ID = "2b0e0a46-2c3f-4b5e-9f00-0123456789ab";
 const WAV = Buffer.from("RIFF....WAVE");
 
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function harness(over = {}) {
   const stored = [];
   const calls = { transcribe: 0, clean: 0, settled: 0 };
@@ -82,7 +73,7 @@ test("a retry stores its result beside the entry and delivers nothing", async ()
 });
 
 test("overlapping retries: a second while one runs is refused as busy, then works", async () => {
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const { r, stored } = harness({ transcribe: () => gate.promise });
   const first = r.run(ID);
   assert.equal(r.running(), ID);

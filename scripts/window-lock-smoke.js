@@ -11,7 +11,7 @@
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 
 // How long a navigation to a local file would take to commit if nothing
 // stopped it. Local pages commit in well under 100 ms on CI.

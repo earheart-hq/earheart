@@ -3,6 +3,7 @@
 // must run once per launch, not on every dictation. Electron and the child
 // process are stubbed; nothing here touches the real clipboard or TCC.
 
+const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
@@ -195,18 +196,12 @@ function loadDeliver({
   }
 }
 
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
-}
-
 function onMac(t) {
   onPlatform(t, "darwin");
 }
 
-// An X11 session whose PATH lookup sees only the tools the stub lists.
-function onLinuxX11(t) {
+// A Linux session whose PATH lookup sees only the tools the stub lists.
+function linuxSession(t, type) {
   onPlatform(t, "linux");
   const saved = {
     PATH: process.env.PATH,
@@ -214,8 +209,9 @@ function onLinuxX11(t) {
     XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE,
   };
   process.env.PATH = "/earheart-test-bin";
-  delete process.env.WAYLAND_DISPLAY;
-  process.env.XDG_SESSION_TYPE = "x11";
+  if (type === "wayland") process.env.WAYLAND_DISPLAY = "wayland-0";
+  else delete process.env.WAYLAND_DISPLAY;
+  process.env.XDG_SESSION_TYPE = type;
   t.after(() => {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -223,6 +219,9 @@ function onLinuxX11(t) {
     }
   });
 }
+
+const onLinuxX11 = (t) => linuxSession(t, "x11");
+const onWayland = (t) => linuxSession(t, "wayland");
 
 for (const mode of ["paste", "paste-copy"]) {
   test(`untrusted ${mode}: clipboard fallback, no keystroke, one prompt per launch`, async (t) => {
@@ -359,14 +358,15 @@ test("a cancel during the paste delay wins over the permission check", async (t)
   assert.strictEqual(state.prompts, 0);
 });
 
-test("cancelling before paste restores the previous clipboard", async () => {
+function startRestoringPaste(mode) {
   const { deliver, state } = loadDeliver({ trusted: true });
   const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const pending = deliver("new transcript", { mode, restoreClipboard: true, pasteDelayMs: 10 }, controller.signal);
+  return { state, controller, pending };
+}
+
+test("cancelling before paste restores the previous clipboard", async () => {
+  const { state, controller, pending } = startRestoringPaste("paste");
   await flush();
   assert.strictEqual(state.clip.text, "new transcript");
   controller.abort();
@@ -377,13 +377,7 @@ test("cancelling before paste restores the previous clipboard", async () => {
 });
 
 test("cancelling does not overwrite a newer clipboard change", async () => {
-  const { deliver, state } = loadDeliver({ trusted: true });
-  const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const { state, controller, pending } = startRestoringPaste("paste");
   await flush();
   state.clip = { text: "copied by another app" };
   controller.abort();
@@ -393,13 +387,7 @@ test("cancelling does not overwrite a newer clipboard change", async () => {
 });
 
 test("cancelling paste-copy keeps the transcript on the clipboard", async () => {
-  const { deliver, state } = loadDeliver({ trusted: true });
-  const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste-copy", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const { state, controller, pending } = startRestoringPaste("paste-copy");
   controller.abort();
 
   assert.deepStrictEqual(await pending, { method: "cancelled" });
@@ -873,21 +861,7 @@ test("an empty read with only text formats is an unreadable clipboard, not a tak
 });
 
 test("on Wayland the takeover check stands aside: an unfocused read can be stale", async (t) => {
-  onPlatform(t, "linux");
-  const saved = {
-    WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
-    XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE,
-    PATH: process.env.PATH,
-  };
-  process.env.WAYLAND_DISPLAY = "wayland-0";
-  process.env.XDG_SESSION_TYPE = "wayland";
-  process.env.PATH = "/earheart-test-bin";
-  t.after(() => {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
+  onWayland(t);
   const { deliver, state } = loadDeliver({ trusted: true, tools: ["wtype"] });
   const pending = deliver("Dictated agent prompt", { mode: "paste-copy", pasteDelayMs: 30 });
   setTimeout(() => {
@@ -1304,24 +1278,6 @@ function x11Window(wmClass) {
   };
 }
 const keystrokes = (state) => state.args.filter((args) => args[0] === "key");
-
-function onWayland(t) {
-  onPlatform(t, "linux");
-  const saved = {
-    WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
-    XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE,
-    PATH: process.env.PATH,
-  };
-  process.env.WAYLAND_DISPLAY = "wayland-0";
-  process.env.XDG_SESSION_TYPE = "wayland";
-  process.env.PATH = "/earheart-test-bin";
-  t.after(() => {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
-}
 
 for (const [label, wmClass, chord, restored] of [
   ["a terminal gets Ctrl+Shift+V", "gnome-terminal-server", "ctrl+shift+v", false],

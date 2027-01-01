@@ -564,3 +564,19 @@ test("benchModel: a batched first token callback is recorded and left out of dec
     assert.strictEqual(r.decodeTps, 35);
   }
 });
+
+test("technical report groups interleaved rows in first-seen order and totals symbol counts", () => {
+  const dir = tmpdir();
+  fs.mkdirSync(path.join(dir, "model"));
+  const clean = { style: "clean", corpus: "technical", keep: [{ model: true, delivered: false }], fillers: 2 };
+  const rows = [clean, { ...clean, style: "polished", keep: [] }, { ...clean, rescued: true }];
+  fs.writeFileSync(path.join(dir, "model", "runs.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n"));
+  const command = require.resolve("../scripts/eval-technical.mjs");
+  const report = require("node:child_process").execFileSync(process.execPath, [command, "--report", dir], {
+    encoding: "utf8",
+  });
+  assert.deepStrictEqual(report.trim().split("\n").slice(2), [
+    "| model | clean | technical | 2 | 2/2 | 2 | 1 | 4 |",
+    "| model | polished | technical | 1 | – | 0 | 0 | 2 |",
+  ]);
+});

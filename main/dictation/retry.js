@@ -94,7 +94,7 @@ function createFailedTakeRetry({ session, blocked, beforeRun, runTake }) {
     },
     retry,
     discard,
-    info: () => failedTake.info(),
+    info: failedTake.info,
     /** @param {(info: FailedTakeInfo) => void} listener */
     onChange: (listener) => {
       listeners.add(listener);

@@ -154,17 +154,13 @@ function createNotifier({ Notification, openSettings, logger, settingsWhenUnsupp
       shown = new Notification(note);
       // Only registered as a handler once `shown` holds the notification.
       const release = () => held.delete(/** @type {Electron.Notification} */ (shown));
-      shown.on("click", () => {
+      const open = () => {
         release();
         openSettings();
-      });
+      };
+      shown.on("click", open);
       shown.on("close", release);
-      if (critical) {
-        shown.on("failed", () => {
-          release();
-          openSettings();
-        });
-      }
+      if (critical) shown.on("failed", open);
       held.add(shown);
       if (held.size > HELD_MAX) held.delete(/** @type {Electron.Notification} */ (held.values().next().value));
       current = shown;
@@ -197,13 +193,12 @@ function startupDownloads({ smokeTest, firstRun, sttReadiness, cleanupReadiness 
   if (smokeTest || firstRun) return [];
   /** @type {PlanItem[]} */
   const plan = [];
-  if (sttReadiness?.reason === "missing") {
-    plan.push(/** @type {PlanItem} */ ({ kind: "stt", modelId: sttReadiness.modelId, label: sttReadiness.label }));
-  }
-  if (cleanupReadiness?.reason === "missing") {
-    plan.push(
-      /** @type {PlanItem} */ ({ kind: "cleanup", modelId: cleanupReadiness.modelId, label: cleanupReadiness.label })
-    );
+  for (const [kind, readiness] of /** @type {const} */ ([
+    ["stt", sttReadiness],
+    ["cleanup", cleanupReadiness],
+  ])) {
+    if (readiness?.reason !== "missing") continue;
+    plan.push(/** @type {PlanItem} */ ({ kind, modelId: readiness.modelId, label: readiness.label }));
   }
   return plan;
 }
@@ -309,13 +304,10 @@ function announceStartup({
     else openSettings();
     return;
   }
-  if (!sttReadiness.ok && sttDownloading) {
-    // runStartupDownloads says "ready" (or what failed) once it lands.
-    notify(sttDownloadingNotice(sttReadiness));
-    return;
-  }
   if (!sttReadiness.ok) {
-    notify(sttNotReadyNotice(sttReadiness), { critical: true });
+    // runStartupDownloads says "ready" (or what failed) once it lands.
+    if (sttDownloading) notify(sttDownloadingNotice(sttReadiness));
+    else notify(sttNotReadyNotice(sttReadiness), { critical: true });
     return;
   }
   // Returning user: stay in the tray and announce, instead of popping a

@@ -211,12 +211,14 @@ test("listGgufQuants surfaces a 401 as a gated/private error", async () => {
   await assert.rejects(listGgufQuants({ owner: "u", repo: "r" }, fetchImpl), /gated or private/);
 });
 
-test("listGgufQuants times out when Hugging Face stops responding", async () => {
-  const hangingFetch = (_url, { signal }) =>
-    new Promise((_resolve, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    });
+function waitForAbort(signal) {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
 
+test("listGgufQuants times out when Hugging Face stops responding", async () => {
+  const hangingFetch = (_url, { signal }) => waitForAbort(signal);
   await assert.rejects(
     listGgufQuants({ owner: "u", repo: "r" }, hangingFetch, { timeoutMs: 10 }),
     /Hugging Face request timed out/
@@ -227,10 +229,7 @@ test("listGgufQuants reports a timeout when the response body stalls", async () 
   const stalledBodyFetch = async (_url, { signal }) => ({
     ok: true,
     status: 200,
-    json: () =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      }),
+    json: () => waitForAbort(signal),
   });
 
   await assert.rejects(

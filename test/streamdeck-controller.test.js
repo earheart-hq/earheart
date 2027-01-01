@@ -98,6 +98,16 @@ test("a key press runs the action's flag with the configured path", async () => 
   assert.deepEqual(h.sent, [{ event: "showOk", context: "p" }]);
 });
 
+test("a press uses the event's action even when the visible key has a different one", async () => {
+  const h = harness();
+  h.c.handle({ event: "willAppear", action: USAGE, context: "u" });
+  h.clear();
+  await h.c.handle({ event: "keyDown", action: PAUSE, context: "u" });
+  await h.c.handle({ event: "keyUp", action: PAUSE, context: "u" });
+  assert.deepEqual(h.runs, [["/opt/Earheart/earheart", "--pause"]]);
+  assert.deepEqual(h.sent, [{ event: "showOk", context: "u" }]);
+});
+
 test("no Earheart to run: the key shows an alert and the log says why", async () => {
   const h = harness({ found: { ok: false, reason: "missing", file: "/gone" } });
   await h.c.handle({ event: "keyDown", action: TOGGLE, context: "k1" });

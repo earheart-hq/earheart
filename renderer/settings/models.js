@@ -3,35 +3,18 @@
 import { $ } from "../forms/dom.js";
 import { current, defaults, modelStatus, setModelStatus } from "./state.js";
 import { clearedKeys, collect, formChanged, formSent, keepSent } from "../settings.js";
+import { invokeSafe } from "./request.js";
 import { renderSetupBanner } from "./system.js";
 /** @import { ModelStatusReply } from "./state.js" */
 /** @import { KeySection } from "../settings.js" */
-/** earheart.invoke, for one channel C.
- * @template {SettingsChannel} C
- * @typedef {(channel: C, payload?: IpcPayloadOf<IpcInvokeContract[C]>) => Promise<IpcReplyOf<C>>} SafeInvoke */
-
 /* ---------- built-in engines + model management ---------- */
 
 /** The two engines with built-in models: their element ids start with it.
  * @typedef {"stt" | "cleanup"} ModelKind */
-/** A kind's model row as renderManage built it; only `modelId` when the
- * selected model isn't in the status list (no row drawn). The select's options
- * are rebuilt from that list whenever it changes, so that `modelId` is "" (no
- * option selected) and never matches a real model id: a row found by a real id
- * is a full one.
- * @typedef {{ modelId: string, bar?: HTMLDivElement, fill?: HTMLDivElement, status?: HTMLSpanElement, btn?: HTMLButtonElement }} ManageRow */
+/** A model row exists only for a selection in the current status list.
+ * @typedef {{ modelId: string, bar: HTMLDivElement, fill: HTMLDivElement, status: HTMLSpanElement, btn: HTMLButtonElement }} ManageRow */
 /** A download this window shows: its 0..1 progress and the line beside the bar.
  * @typedef {{ fraction: number, message: string }} ModelDownload */
-/** Every key of any member of the union R.
- * @template R
- * @typedef {R extends unknown ? keyof R : never} ReplyKeys */
-/** What invokeSafe resolves to: the channel's reply, or { ok: false, error }.
- * A reply with no `ok` of its own reads as `ok` absent (a success); the
- * failure has none of the reply's other fields.
- * @template R
- * @typedef {(R extends { ok: unknown } ? R : R & { ok?: true, error?: undefined }) | (IpcFailure & { [K in Exclude<ReplyKeys<R>, "ok" | "error">]?: undefined })} SafeReply */
-/** A channel this window may invoke.
- * @typedef {IpcInvokeChannel & EarheartRoles["settings"]["invoke"]} SettingsChannel */
 
 // The settings UI offers a simple Built-in / External choice; anything that
 // isn't the in-process engine routes through the "remote" OpenAI-compatible
@@ -79,8 +62,8 @@ export function populateModelSelect(kind) {
 
 // Per-kind handles to the live progress bar / status so download progress
 // events can find their row.
-/** @type {Record<ModelKind, ManageRow | Record<never, never>>} */
-const manage = { stt: {}, cleanup: {} };
+/** @type {Partial<Record<ModelKind, ManageRow>>} */
+const manage = {};
 /** @type {Map<string, ModelDownload>} */
 export const modelDownloads = new Map();
 
@@ -97,11 +80,12 @@ export function modelDownloadKey(kind, modelId) {
 export function seedModelDownloads() {
   for (const kind of /** @type {const} */ (["stt", "cleanup"]))
     for (const info of /** @type {ModelStatusReply} */ (modelStatus)[kind]) {
-      if (info.download)
-        modelDownloads.set(modelDownloadKey(kind, info.id), {
-          fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
-          message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
-        });
+      if (!info.download) continue;
+      const progress = { ...info.download, total: info.download.total || info.bytes };
+      modelDownloads.set(modelDownloadKey(kind, info.id), {
+        fraction: ModelProgress.fraction(progress),
+        message: ModelProgress.label(progress),
+      });
     }
 }
 
@@ -111,11 +95,10 @@ export function seedModelDownloads() {
  */
 function showModelError(modelId, error) {
   for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
-    const ui = /** @type {Partial<ManageRow>} */ (manage[kind]);
-    if (ui && ui.modelId === modelId) {
-      // Matched by a real model id, so a full row with its status span (ManageRow).
-      /** @type {HTMLSpanElement} */ (ui.status).textContent = error;
-      /** @type {HTMLSpanElement} */ (ui.status).className = "status err";
+    const ui = manage[kind];
+    if (ui?.modelId === modelId) {
+      ui.status.textContent = error;
+      ui.status.className = "status err";
     }
   }
   const kind = /** @type {const} */ (["stt", "cleanup"]).find((candidate) =>
@@ -129,19 +112,16 @@ export function renderManage(kind) {
   const container = $(`${kind}-model-manage`);
   if (!container || !modelStatus) return;
   const modelId = $(`${kind}-builtin-model`).value;
-  const restoreDownloadFocus =
-    /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId === modelId &&
-    /** @type {Partial<ManageRow>} */ (manage[kind]).btn === document.activeElement;
+  const previous = manage[kind];
+  const restoreDownloadFocus = previous?.modelId === modelId && previous.btn === document.activeElement;
   const info = modelStatus[kind].find((m) => m.id === modelId);
   container.replaceChildren();
-  manage[kind] = { modelId };
+  delete manage[kind];
   if (!info) return;
 
   const note = document.createElement("p");
   note.className = "hint";
-  // A model without a note leaves the paragraph empty (textContent treats
-  // undefined as "").
-  note.textContent = /** @type {string} */ (info.note);
+  note.textContent = info.note ?? "";
 
   const bar = document.createElement("div");
   bar.className = "dl-bar";
@@ -155,7 +135,7 @@ export function renderManage(kind) {
   const status = document.createElement("span");
   status.className = "status";
   const btn = document.createElement("button");
-  const ui = { modelId, bar, fill, status, btn };
+  btn.className = "ghost";
   const download = modelDownloads.get(modelDownloadKey(kind, modelId));
 
   if (info.installed) {
@@ -166,23 +146,19 @@ export function renderManage(kind) {
     // For a custom model "Remove" also forgets its definition, since there's no
     // curated reason to keep an un-downloaded custom entry around.
     btn.onclick = () => (info.custom ? removeCustomModel(modelId) : removeModel(kind, modelId));
+  } else if (download) {
+    bar.hidden = false;
+    fill.style.width = `${Math.round(download.fraction * 100)}%`;
+    status.textContent = download.message || i18n.t("download.downloading");
+    btn.textContent = i18n.t("rt.cancel");
+    btn.onclick = () => earheart.invoke("models:cancel", { kind, modelId });
   } else {
-    if (download) {
-      bar.hidden = false;
-      fill.style.width = `${Math.round(download.fraction * 100)}%`;
-      status.textContent = download.message || i18n.t("download.downloading");
-      btn.textContent = i18n.t("rt.cancel");
-      btn.className = "ghost";
-      btn.onclick = () => earheart.invoke("models:cancel", { kind, modelId });
-    } else {
-      // Main keeps the last failure, so it shows even when this window
-      // opened after the download's models:done (e.g. a wizard handoff).
-      status.textContent = info.error || i18n.t("models.notDownloaded");
-      if (info.error) status.className = "status err";
-      btn.textContent = info.error ? i18n.t("models.retryDownload") : i18n.t("models.download");
-      btn.className = "ghost";
-      btn.onclick = () => downloadModel(kind, modelId);
-    }
+    // Main keeps the last failure, so it shows even when this window
+    // opened after the download's models:done (e.g. a wizard handoff).
+    status.textContent = info.error || i18n.t("models.notDownloaded");
+    if (info.error) status.className = "status err";
+    btn.textContent = info.error ? i18n.t("models.retryDownload") : i18n.t("models.download");
+    btn.onclick = () => downloadModel(kind, modelId);
   }
   row.append(btn, status);
   // A custom model that isn't downloaded still needs a way off the list.
@@ -194,7 +170,7 @@ export function renderManage(kind) {
     row.append(forget);
   }
   container.append(note, bar, row);
-  manage[kind] = ui;
+  manage[kind] = { modelId, bar, fill, status, btn };
   if (restoreDownloadFocus && !btn.disabled) btn.focus({ preventScroll: true });
 }
 
@@ -241,24 +217,22 @@ export async function finishModelDownload(result) {
   const { kind, modelId, ok, cancelled, error } =
     /** @type {IpcDownloadResult & { kind: ModelKind, modelId: string }} */ (result);
   modelDownloads.delete(modelDownloadKey(kind, modelId));
-  const selectedModelId = /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId;
-  await refreshModels({ [kind]: selectedModelId });
-  if (!ok && /** @type {Partial<ManageRow>} */ (manage[kind])?.modelId === modelId) {
-    // Matched by a real model id, so a full row (ManageRow): refreshModels just
-    // selected and drew it, or failed and left the row it had.
-    const ui = /** @type {Required<ManageRow>} */ (manage[kind]);
+  await refreshModels({ [kind]: manage[kind]?.modelId });
+  const ui = manage[kind];
+  const message = ok
+    ? i18n.t("rt.downloaded")
+    : cancelled
+      ? i18n.t("models.cancelled")
+      : error || i18n.t("models.downloadFailed");
+  if (!ok && ui?.modelId === modelId) {
     ui.bar.hidden = true;
     ui.btn.textContent = cancelled ? i18n.t("models.download") : i18n.t("models.retryDownload");
     ui.btn.className = "ghost";
     ui.btn.onclick = () => downloadModel(kind, modelId);
-    ui.status.textContent = cancelled ? i18n.t("models.cancelled") : error || i18n.t("models.downloadFailed");
+    ui.status.textContent = message;
     ui.status.className = cancelled ? "status" : "status err";
   }
-  announceModelStatus(
-    kind,
-    modelId,
-    ok ? i18n.t("rt.downloaded") : cancelled ? i18n.t("models.cancelled") : error || i18n.t("models.downloadFailed")
-  );
+  announceModelStatus(kind, modelId, message);
 }
 
 earheart.on("models:done", (result) => finishModelDownload(result));
@@ -269,29 +243,6 @@ i18n.onChange(() => {
   renderManage("cleanup");
 });
 
-// earheart.invoke that never rejects: a throw in the handler, a channel the
-// bridge refuses, or no reply at all all come back as { ok: false, error },
-// the same shape as a handler's own failure (and the IPC guard's refusal).
-/**
- * @template {SettingsChannel} C
- * @param {C} channel
- * @param {IpcPayloadOf<IpcInvokeContract[C]>} [payload]
- * @returns {Promise<SafeReply<IpcReplyOf<C>>>}
- */
-export async function invokeSafe(channel, payload) {
-  try {
-    // The bridge's argument list, for a channel known here only as C.
-    const res = await (payload === undefined
-      ? /** @type {SafeInvoke<C>} */ (earheart.invoke)(channel)
-      : /** @type {SafeInvoke<C>} */ (earheart.invoke)(channel, payload));
-    return /** @type {SafeReply<IpcReplyOf<C>>} */ (
-      res && typeof res === "object" ? res : { ok: false, error: i18n.t("rt.noReply") }
-    );
-  } catch (err) {
-    return /** @type {SafeReply<IpcReplyOf<C>>} */ ({ ok: false, error: i18n.errorText(err) });
-  }
-}
-
 // While a removal runs (main first stops any download of the model, which can
 // take a moment) the row says so and its buttons are disabled, so a second
 // click can't send the same removal again.
@@ -301,12 +252,12 @@ export async function invokeSafe(channel, payload) {
  */
 function setRowRemoving(modelId, removing) {
   for (const kind of /** @type {const} */ (["stt", "cleanup"])) {
-    const ui = /** @type {Partial<ManageRow>} */ (manage[kind]);
+    const ui = manage[kind];
     if (!ui || ui.modelId !== modelId) continue;
     for (const button of $(`${kind}-model-manage`).querySelectorAll("button")) {
       button.disabled = removing;
     }
-    if (removing && ui.status) {
+    if (removing) {
       ui.status.textContent = i18n.t("rt.removing");
       ui.status.className = "status";
     }
@@ -418,12 +369,11 @@ earheart.on("models:progress", (p) => {
   // working, not stalled.
   download.message = ModelProgress.label(p);
   renderSetupBanner();
-  const m = /** @type {Partial<ManageRow>} */ (manage[/** @type {ModelKind} */ (p.kind)]);
-  if (m && m.modelId === p.modelId && m.fill) {
-    // A row with a bar is a full one (renderManage), so it has its status too.
-    m.fill.style.width = `${Math.round(p.fraction * 100)}%`;
-    /** @type {HTMLSpanElement} */ (m.status).textContent = download.message;
-    /** @type {HTMLSpanElement} */ (m.status).className = "status";
+  const ui = manage[/** @type {ModelKind} */ (p.kind)];
+  if (ui?.modelId === p.modelId) {
+    ui.fill.style.width = `${Math.round(p.fraction * 100)}%`;
+    ui.status.textContent = download.message;
+    ui.status.className = "status";
   }
 });
 
@@ -442,6 +392,37 @@ $("cleanup-prompt-reset").addEventListener("click", () => {
 
 /* ---------- connection tests ---------- */
 
+// Keep each button disabled until its own request settles, including a
+// failure while reading the form before an IPC call.
+/**
+ * @template R
+ * @param {HTMLButtonElement} btn
+ * @param {HTMLElement} el
+ * @param {string} pending
+ * @param {() => Promise<(IpcOk & R) | IpcFailure>} request
+ * @param {(el: HTMLElement, result: R & IpcOk) => void} show
+ */
+function bindRequest(btn, el, pending, request, show) {
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    el.textContent = i18n.t(pending);
+    el.className = "status";
+    try {
+      const result = await request();
+      if (result.ok) show(el, result);
+      else {
+        el.textContent = result.error;
+        el.className = "status err";
+      }
+    } catch (err) {
+      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
+      el.className = "status err";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 /**
  * @param {"stt-test" | "cleanup-test"} buttonId
  * @param {"stt-test-result" | "cleanup-test-result"} resultId
@@ -449,33 +430,11 @@ $("cleanup-prompt-reset").addEventListener("click", () => {
  * @param {() => IpcServiceConfig} getCfg
  */
 function bindTest(buttonId, resultId, channel, getCfg) {
-  const btn = $(buttonId);
-  btn.addEventListener("click", async () => {
-    const el = $(resultId);
-    // Disable while the test is in flight so a second click can't race a stale
-    // response over the result (mirrors bindFetchModels).
-    btn.disabled = true;
-    el.textContent = i18n.t("rt.testing");
-    el.className = "status";
-    try {
-      const result = await invokeSafe(channel, getCfg());
-      if (result.ok) {
-        // Only cleanup:test answers a sample.
-        el.textContent = /** @type {{ sample?: string }} */ (result).sample
-          ? i18n.t("models.testOkSample", { sample: /** @type {{ sample?: string }} */ (result).sample })
-          : i18n.t("models.testOk");
-        el.className = "status ok";
-      } else {
-        el.textContent = result.error;
-        el.className = "status err";
-      }
-    } catch (err) {
-      // getCfg() itself threw: still never leave "Testing…" up.
-      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
-      el.className = "status err";
-    } finally {
-      btn.disabled = false;
-    }
+  const test = () => invokeSafe(channel, getCfg());
+  bindRequest($(buttonId), $(resultId), "rt.testing", test, (el, result) => {
+    const sample = "sample" in result && result.sample;
+    el.textContent = sample ? i18n.t("models.testOkSample", { sample }) : i18n.t("models.testOk");
+    el.className = "status ok";
   });
 }
 
@@ -501,39 +460,17 @@ bindTest("cleanup-test", "cleanup-test-result", "cleanup:test", () => ({
  * @param {() => IpcServiceConfig & { section?: string }} getCfg
  */
 function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
-  const btn = $(buttonId);
-  btn.addEventListener("click", async () => {
-    const el = $(resultId);
-    // Guard against a second click firing a concurrent fetch while one is
-    // in flight.
-    btn.disabled = true;
-    el.textContent = i18n.t("rt.fetching");
-    el.className = "status";
-    try {
-      const result = await invokeSafe("models:list-remote", getCfg());
-      if (!result.ok) {
-        el.textContent = result.error;
-        el.className = "status err";
-        return;
-      }
-      const list = $(datalistId);
-      list.replaceChildren(
-        ...result.models.map((id) => {
-          const opt = document.createElement("option");
-          opt.value = id;
-          return opt;
-        })
-      );
-      el.textContent = result.models.length
-        ? i18n.t("models.fetched", { count: result.models.length })
-        : i18n.t("models.noneReported");
-      el.className = result.models.length ? "status ok" : "status";
-    } catch (err) {
-      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
-      el.className = "status err";
-    } finally {
-      btn.disabled = false;
-    }
+  const fetchModels = () => invokeSafe("models:list-remote", getCfg());
+  bindRequest($(buttonId), $(resultId), "rt.fetching", fetchModels, (el, { models }) => {
+    $(datalistId).replaceChildren(
+      ...models.map((id) => {
+        const option = document.createElement("option");
+        option.value = id;
+        return option;
+      })
+    );
+    el.textContent = models.length ? i18n.t("models.fetched", { count: models.length }) : i18n.t("models.noneReported");
+    el.className = models.length ? "status ok" : "status";
   });
 }
 

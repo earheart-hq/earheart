@@ -265,21 +265,15 @@ async function skipSetup() {
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
 const hotkeyInput = $("hotkey");
-wireHotkeyCapture(hotkeyInput, {
-  apply: (accelerator) => {
-    $("hotkey-status").textContent = "";
-    current.hotkey = accelerator;
-    hotkeyInput.value = displayHotkey(accelerator);
-    inputOptions();
-  },
-  restore: () => current?.hotkey || "",
-});
-$("hotkey-clear").addEventListener("click", () => {
+/** @param {string} accelerator */
+function applyHotkey(accelerator) {
   $("hotkey-status").textContent = "";
-  current.hotkey = defaults.hotkey;
-  hotkeyInput.value = displayHotkey(defaults.hotkey);
+  current.hotkey = accelerator;
+  hotkeyInput.value = displayHotkey(accelerator);
   inputOptions();
-});
+}
+wireHotkeyCapture(hotkeyInput, { apply: applyHotkey, restore: () => current?.hotkey || "" });
+$("hotkey-clear").addEventListener("click", () => applyHotkey(defaults.hotkey));
 
 /* ---------- input ---------- */
 
@@ -559,7 +553,7 @@ export function renderSummary() {
 /* ---------- downloads ---------- */
 /** @type {Map<string, Transfer>} */
 const transfers = new Map();
-/** @type {Map<string, { status: HTMLSpanElement, fill: HTMLDivElement, retry: HTMLButtonElement }>} */
+/** @type {Map<Transfer, { status: HTMLSpanElement, fill: HTMLDivElement, retry: HTMLButtonElement }>} */
 const dlRows = new Map();
 const downloadOwner = crypto.randomUUID();
 /** @type {string | null} */
@@ -567,13 +561,11 @@ let cleanupConsent = null;
 let later = false;
 let leaving = false;
 
-function neededModels(cfg = collect()) {
-  return [
-    ...(cfg.stt.engine === "builtin" ? [{ kind: "stt", modelId: cfg.stt.builtin.model }] : []),
-    ...(cfg.cleanup.enabled && cfg.cleanup.engine === "builtin"
-      ? [{ kind: "cleanup", modelId: cfg.cleanup.builtin.model }]
-      : []),
-  ];
+function selectedTransfers(cfg = collect()) {
+  const speech = cfg.stt.engine === "builtin" ? transfer("stt", cfg.stt.builtin.model) : null;
+  const cleanup =
+    cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
+  return { speech, cleanup, all: [speech, cleanup].filter((t) => t !== null) };
 }
 /**
  * @param {string} kind
@@ -589,21 +581,23 @@ export function infoFor(kind, modelId) {
  */
 export function transfer(kind, modelId) {
   const key = `${kind}:${modelId}`;
-  if (!transfers.has(key)) {
-    const info = infoFor(kind, modelId);
-    transfers.set(key, {
-      kind,
-      modelId,
-      phase: info?.installed ? "ready" : info?.download ? "downloading" : "idle",
-      received: info?.download?.received || 0,
-      total: info?.bytes,
-      generation: 0,
-      owned: false,
-      burden: !info?.installed,
-      promise: null,
-    });
-  }
-  return /** @type {Transfer} */ (transfers.get(key));
+  const existing = transfers.get(key);
+  if (existing) return existing;
+  const info = infoFor(kind, modelId);
+  /** @type {Transfer} */
+  const next = {
+    kind,
+    modelId,
+    phase: info?.installed ? "ready" : info?.download ? "downloading" : "idle",
+    received: info?.download?.received || 0,
+    total: info?.bytes,
+    generation: 0,
+    owned: false,
+    burden: !info?.installed,
+    promise: null,
+  };
+  transfers.set(key, next);
+  return next;
 }
 function speechReady() {
   return current.stt.engine !== "builtin" || transfer("stt", current.stt.builtin.model).phase === "ready";
@@ -635,9 +629,7 @@ function needsConsent(t) {
 function updateDownloadCopy() {
   if (!current || !modelStatus) return;
   const cfg = collect();
-  const speech = cfg.stt.engine === "builtin" ? transfer("stt", cfg.stt.builtin.model) : null;
-  const cleanup =
-    cfg.cleanup.enabled && cfg.cleanup.engine === "builtin" ? transfer("cleanup", cfg.cleanup.builtin.model) : null;
+  const { speech, cleanup, all } = selectedTransfers(cfg);
   const local = localOnly(cfg);
   const title = i18n.t("wizard.speech");
   const optional = i18n.t("wizard.optional");
@@ -645,8 +637,8 @@ function updateDownloadCopy() {
   $("transfer-status").hidden = step !== "step-words" && step !== "step-output";
   if (!$("transfer-status").hidden) {
     const labels = [];
-    for (const t of [speech, cleanup]) {
-      if (!t || t.phase === "idle") continue;
+    for (const t of all) {
+      if (t.phase === "idle") continue;
       const label = t.kind === "stt" ? title : optional;
       const status =
         t.phase === "downloading"
@@ -728,9 +720,8 @@ function updateDownloadCopy() {
       : !ready || !local
         ? i18n.t("wizard.saveLater")
         : i18n.t("wizard.saveTry");
-  $("download-list").hidden = !speech && !cleanup;
-  $("download-later-row").hidden =
-    later || neededModels(cfg).every((n) => transfer(n.kind, n.modelId).phase === "ready");
+  $("download-list").hidden = !all.length;
+  $("download-later-row").hidden = later || all.every((t) => t.phase === "ready");
   const cleanupNote =
     !cleanup || cleanup.phase === "ready"
       ? ""
@@ -749,9 +740,11 @@ function updateDownloadCopy() {
         ? i18n.t("wizard.finishSpeechFailed")
         : i18n.t("wizard.finishSpeechDownloading");
 
-  const burden = neededModels(cfg)
-    .map((n) => transfer(n.kind, n.modelId))
-    .filter((t) => t.burden);
+  renderTransferProgress(all.filter((t) => t.burden));
+}
+
+/** @param {Transfer[]} burden */
+function renderTransferProgress(burden) {
   const known = burden.every((t) => Number.isFinite(t.total));
   const received = burden.reduce(
     (n, t) => n + (t.phase === "ready" && t.total ? t.total : Math.min(t.received, t.total ?? t.received)),
@@ -765,8 +758,7 @@ function updateDownloadCopy() {
           total: ModelProgress.bytes(burden.reduce((n, t) => n + /** @type {number} */ (t.total), 0)),
         })
       : i18n.t("wizard.downloadTotalUnknown", { received: ModelProgress.bytes(received) });
-  for (const [key, row] of dlRows) {
-    const t = /** @type {Transfer} */ (transfers.get(key));
+  for (const [t, row] of dlRows) {
     const skipped = t.kind === "stt" ? i18n.t("wizard.skippedSpeech") : i18n.t("wizard.skippedCleanup");
     row.status.textContent =
       t.phase === "ready"
@@ -828,7 +820,7 @@ function settleDownload(t, result) {
  * @param {boolean} [retry]
  */
 async function startDownload(t, retry = false) {
-  if (leaving || t.starting || (!retry && ["ready", "downloading", "failed", "skipped"].includes(t.phase))) return;
+  if (leaving || t.starting || (!retry && t.phase !== "idle")) return;
   const generation = ++t.generation;
   t.starting = true;
   // Let the cancelled same-id attempt finish broadcasting before a retry.
@@ -904,12 +896,12 @@ function buildRow(t) {
     } else startDownload(t, true);
   });
   wrap.append(head, bar, retry);
-  dlRows.set(`${t.kind}:${t.modelId}`, { status, fill, retry });
+  dlRows.set(t, { status, fill, retry });
   return wrap;
 }
 function enterDownloadStep() {
   dlRows.clear();
-  $("download-list").replaceChildren(...neededModels().map((n) => buildRow(transfer(n.kind, n.modelId))));
+  $("download-list").replaceChildren(...selectedTransfers().all.map(buildRow));
   maybeStartCleanup();
 }
 earheart.on("models:progress", (p) => {
@@ -935,8 +927,7 @@ async function deferDownloads() {
   later = true;
   cleanupConsent = null;
   const pending = [];
-  for (const n of neededModels()) {
-    const t = transfer(n.kind, n.modelId);
+  for (const t of selectedTransfers().all) {
     if (t.phase === "ready") continue;
     if (!t.owned && t.phase === "downloading") continue;
     pending.push(cancelOwned(t));
@@ -960,12 +951,12 @@ function applySettingsChange({ previous, current: saved }) {
   }
   if (Array.isArray(saved.aliases)) {
     current.cleanup.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
-    baseline.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
+    baseline.aliases = structuredClone(current.cleanup.aliases);
   }
   if (Array.isArray(saved.snippets)) {
     // The wizard never edits snippets: it carries the saved list unchanged.
     current.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
-    baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
+    baseline.snippets = structuredClone(current.snippets);
   }
   takeMainOwned(current, saved);
   // Settings alone owns audio retention. Leave the History switch as drafted.
@@ -982,12 +973,13 @@ function applySettingsChange({ previous, current: saved }) {
     const shownBefore = /** @type {HTMLInputElement | null} */ (
       document.querySelector('input[name="output-mode"]:checked')
     )?.value;
-    checkOutputMode(document, displayedOutputMode(saved.output));
-    baseline.outputMode = sharedBaseline(saved).outputMode;
+    const mode = displayedOutputMode(saved.output);
+    checkOutputMode(document, mode);
+    baseline.outputMode = mode;
     renderSummary();
     if (step === "step-output") renderOutput();
     if (step === "step-practice") renderPracticeOutput();
-    if (shownBefore !== displayedOutputMode(saved.output)) {
+    if (shownBefore !== mode) {
       // Say why the choice just changed under the user.
       $("sync-announce").textContent = i18n.t("rt.outputModeChangedFromThe");
     }
@@ -1134,7 +1126,6 @@ async function bootWizard() {
   setLoaded(true);
 
   populateDraft();
-  for (const n of neededModels()) transfer(n.kind, n.modelId);
   showStep("step-preview");
   settingsChangesReady();
 }

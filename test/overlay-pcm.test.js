@@ -11,6 +11,29 @@ const { toPcm16Sample, pcm16ToFloat32 } = require("../main/util/wav");
 // main's conversion as Int16 codes (no -0).
 const mainPcm = (values) => Array.from(Int16Array.from(values, toPcm16Sample));
 
+test("a forced preview cut inside a worklet chunk sends its exact remainder on the next tick", () => {
+  const rig = createOverlayVm();
+  rig.eval(`
+    livePreview = { chunkSeconds: 1, display: true };
+    recording = { sid: 1, chunks: [], chunkOffsets: [], sampleCount: 0, committedSamples: 0, seq: 0 };
+    const audio = new Float32Array(32000).fill(0.5);
+    audio.fill(0, 20000, 24800);
+    audio.fill(-0.25, 24800);
+    pushChunk(recording, audio.subarray(0, 17000));
+    pushChunk(recording, audio.subarray(17000, 23000));
+    pushChunk(recording, audio.subarray(23000, 31000));
+    pushChunk(recording, audio.subarray(31000));
+    sendPartial();
+    sendPartial();
+  `);
+  const [cut, tail] = rig.messages("audio:partial");
+  assert.equal(cut.final, true);
+  assert.equal(wavInts(cut.wav).length, 24800);
+  assert.equal(tail.final, false);
+  assert.equal(tail.fromSample, 24800);
+  assert.deepEqual(wavInts(tail.wav), Array(7200).fill(-8192));
+});
+
 // encodeWav run inside the overlay VM on one chunk of samples.
 function overlayPcm(values) {
   const rig = createOverlayVm();

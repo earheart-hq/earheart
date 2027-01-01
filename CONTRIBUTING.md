@@ -402,11 +402,12 @@ renderer/                overlay (mic capture → 16 kHz WAV, live transcript
   settings.js            Settings window (ES module entry): form populate/collect, live apply;
                          imports its sections and boots the page
   settings/state.js      the state the Settings sections share, one setter per binding
+  settings/request.js    shared Settings IPC request and failure handling
   settings/models.js     built-in engines, model downloads, connection tests, custom HF models
   settings/history.js    History list and kept recordings
   settings/automation.js formatting by destination and spoken snippets
-  settings/system.js     wizard handoff, error log, macOS permissions, navigation, updates
-  settings/init.js       window bootstrap (bootSettings, run by settings.js)
+  settings/system.js     window startup, navigation, wizard handoff, error log,
+                         macOS permissions and updates
   forms/                 ES modules the Settings and wizard pages import (no bundler),
                          and Node tests import too; the other helpers stay classic
                          scripts the pages load first

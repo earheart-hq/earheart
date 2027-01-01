@@ -45,8 +45,6 @@ const ENGINES = new Set(["builtin", "remote", "off"]);
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v */
 const count = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
-/** @param {unknown} v */
-const numOrNull = (v) => (v === null ? null : count(v));
 
 /**
  * @param {unknown} raw
@@ -71,7 +69,7 @@ function readModels(raw) {
   const stt = readModel(r.stt);
   const cleanup = readModel(r.cleanup);
   const minutes = count(r.idleUnloadMinutes);
-  const unloadAt = numOrNull(r.unloadAt);
+  const unloadAt = count(r.unloadAt);
   if (!stt || !cleanup || minutes === null || (r.unloadAt !== null && unloadAt === null)) return null;
   return { stt, cleanup, unloadAt, idleUnloadMinutes: minutes };
 }
@@ -111,8 +109,8 @@ function readUsage(raw) {
   const st = /** @type {Record<string, unknown>} */ (r.streak);
   const current = count(st.current);
   const longest = count(st.longest);
-  const avgWpm = numOrNull(r.avgWpm);
-  const timeSavedMs = numOrNull(r.timeSavedMs);
+  const avgWpm = count(r.avgWpm);
+  const timeSavedMs = count(r.timeSavedMs);
   if (current === null || longest === null) return null;
   if ((r.avgWpm !== null && avgWpm === null) || (r.timeSavedMs !== null && timeSavedMs === null)) return null;
   return { today, week, totals, streak: { current, longest }, avgWpm, timeSavedMs };

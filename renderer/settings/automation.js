@@ -13,19 +13,20 @@ import { formChanged, renderSaveLine, whenSaved } from "../settings.js";
 
 /* ---------- formatting by destination (#336) ---------- */
 
-/** @param {string | undefined} value */
-function formatStyleSelect(value) {
-  const select = document.createElement("select");
-  for (const style of formattingStyles) {
+/**
+ * @param {HTMLSelectElement} select
+ * @param {string | undefined} value
+ */
+function populateFormatStyles(select, value) {
+  const options = formattingStyles.map((style) => {
     const option = document.createElement("option");
     option.value = style.id;
     option.textContent = style.label;
     option.title = style.hint;
-    select.append(option);
-  }
-  // A style id matched it, so `value` is a string there.
-  select.value = formattingStyles.some((s) => s.id === value) ? /** @type {string} */ (value) : "standard";
-  return select;
+    return option;
+  });
+  select.replaceChildren(...options);
+  select.value = formattingStyles.find((s) => s.id === value)?.id ?? "standard";
 }
 
 /** @param {FormatRule} rule */
@@ -51,7 +52,8 @@ function addFormatRow(rule) {
   value.placeholder = "github.com";
   value.value = rule.scope?.value || "";
 
-  const style = formatStyleSelect(rule.style);
+  const style = document.createElement("select");
+  populateFormatStyles(style, rule.style);
 
   const remove = document.createElement("button");
   remove.type = "button";
@@ -88,16 +90,9 @@ i18n.onChange(() => {
 
 /** @param {FormattingSettings | undefined} formatting */
 export function renderFormatting(formatting) {
-  const select = $("format-default");
-  select.replaceChildren(...formatStyleSelect(formatting?.defaultStyle).children);
-  // A style id matched it, so `formatting.defaultStyle` is there.
-  select.value = formattingStyles.some((s) => s.id === formatting?.defaultStyle)
-    ? /** @type {string} */ (/** @type {FormattingSettings} */ (formatting).defaultStyle)
-    : "standard";
+  populateFormatStyles($("format-default"), formatting?.defaultStyle);
   $("format-rules").replaceChildren();
-  (formatting?.rules || []).forEach((rule) => {
-    addFormatRow(rule);
-  });
+  (formatting?.rules || []).forEach(addFormatRow);
 }
 
 // Rows → stored shape. Empty rows are skipped; main validates the rest

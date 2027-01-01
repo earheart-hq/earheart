@@ -190,19 +190,20 @@ function renderModels(status, now) {
   /** @param {string} color */
   const inRing = (color) => mark({ x: cx - 30, y: cy - 31, size: 60, color });
   const badge = mark({ x: cx - 12, y: cy - 34, size: 24 });
-  /**
-   * @param {string} body
-   * @param {string} m the mark
-   */
-  const withMark = (body, m) => frame(body + m);
 
   // Running, but too old to say what's loaded.
-  if (status.silent) return withMark(track + UPDATE, inRing(COLORS.dim));
-  if (!status.running)
-    return withMark(track + text(cx, cy + 16, "Off", { size: 24, color: C.faint }) + modelBars(null), badge);
-  const m = status.models;
+  if (status.silent) return frame(track + UPDATE + inRing(COLORS.dim));
+  const m = status.running ? status.models : null;
+  const levels = modelBars(m);
+  /**
+   * @param {string} body
+   * @param {string} [icon]
+   */
+  const picture = (body, icon = badge) => frame(track + body + levels + icon);
+
+  if (!status.running) return picture(text(cx, cy + 16, "Off", { size: 24, color: C.faint }));
   // An Earheart that doesn't publish models yet.
-  if (!m) return withMark(track + text(cx, cy + 16, "—", { size: 26, color: C.dim }) + modelBars(null), badge);
+  if (!m) return picture(text(cx, cy + 16, "—", { size: 26, color: C.dim }));
   const anyLoaded = m.stt.loaded || m.cleanup.loaded;
   const anyLocal = m.stt.engine === "builtin" || m.cleanup.engine === "builtin";
   if (anyLoaded && m.unloadAt !== null && m.idleUnloadMinutes > 0) {
@@ -210,27 +211,21 @@ function renderModels(status, now) {
     const left = Math.max(0, m.unloadAt - now);
     const value = countdown(left);
     const ring = arc(cx, cy, r, left / (m.idleUnloadMinutes * 60000), "url(#warm)", w);
-    return withMark(
-      track + ring + text(cx, cy + 16, value, { size: fit(value, 28, 62), weight: 700 }) + modelBars(m),
-      badge
-    );
+    return picture(ring + text(cx, cy + 16, value, { size: fit(value, 28, 62), weight: 700 }));
   }
   if (anyLoaded) {
     // Loaded and staying. Dictating: the heart in the recording red. Never
     // unloading: ∞. Otherwise loaded and waiting: the heart lit teal.
     const ring = arc(cx, cy, r, 1, "url(#cool)", w);
-    if (status.phase !== "idle") return withMark(track + ring + modelBars(m), inRing(COLORS.red));
+    if (status.phase !== "idle") return picture(ring, inRing(COLORS.red));
     if (m.idleUnloadMinutes === 0) {
-      return withMark(
-        track + ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }) + modelBars(m),
-        badge
-      );
+      return picture(ring + text(cx, cy + 22, "∞", { size: 36, weight: 600, color: C.tealSoft }));
     }
-    return withMark(track + ring + modelBars(m), inRing(COLORS.teal));
+    return picture(ring, inRing(COLORS.teal));
   }
   // Unloaded: the heart, asleep; the models load again on the next dictation.
-  if (anyLocal) return withMark(track + modelBars(m), inRing(COLORS.dim));
-  return withMark(track + text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }) + modelBars(m), badge);
+  if (anyLocal) return picture("", inRing(COLORS.dim));
+  return picture(text(cx, cy + 14, "Cloud", { size: 18, weight: 700, color: C.dim }));
 }
 
 /* ---------- Usage ---------- */
@@ -319,11 +314,12 @@ function renderUsage(status, view) {
   const foot = (value, color = C.dim) => (value ? text(72, 133, value, { size: 15, color }) : "");
 
   if (which === "today") {
+    const words = compact(u.today.words);
     const caption = u.today.speechMs > 0 ? `words · ${duration(u.today.speechMs)}` : "words";
     // The week's bars sit where the foot line goes on the other views.
     return frame(
       head +
-        text(72, 78, compact(u.today.words), { size: fit(compact(u.today.words), 44, 132), weight: 700 }) +
+        text(72, 78, words, { size: fit(words, 44, 132), weight: 700 }) +
         text(72, 99, caption, { size: 15, color: C.dim }) +
         bars(u.week)
     );

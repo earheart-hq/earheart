@@ -362,7 +362,6 @@ body {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 50%;
-  margin-left: 4px;
 }
 
 #status-dot {

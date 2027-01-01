@@ -258,19 +258,11 @@ test("a failing restore doesn't lose the selection", async () => {
   assert.deepStrictEqual(await capture.capture(), { ok: true, text: "words" });
 });
 
-const deferred = () => {
-  let resolve, reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-};
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a replacement capture waits for the aborted capture to restore the clipboard", async () => {
-  const oldCopy = deferred();
-  const newCopy = deferred();
+  const oldCopy = Promise.withResolvers();
+  const newCopy = Promise.withResolvers();
   const firstControl = new AbortController();
   let copies = 0;
   const r = rig({
@@ -298,7 +290,7 @@ test("a replacement capture waits for the aborted capture to restore the clipboa
 });
 
 test("a cancelled queued capture never borrows the clipboard or sends Copy", async () => {
-  const copying = deferred();
+  const copying = Promise.withResolvers();
   const r = rig({
     copies: async (clipboard) => {
       await copying.promise;

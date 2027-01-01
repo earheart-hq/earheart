@@ -135,13 +135,11 @@ function download(kind, modelId, { onProgress, signal } = {}) {
 
 /** @param {string} kind @param {string} modelId */
 async function remove(kind, modelId) {
-  const model = resolve(kind, modelId);
-  await releaseModel(model);
-  return manager.remove(modelsDir(), model);
+  return removeFiles(resolve(kind, modelId));
 }
 
-// Delete the files of a definition the registry may not hold (an orphaned
-// custom download, or the previous revision of a custom model being replaced).
+// This also accepts definitions outside the registry, such as an orphaned
+// custom download or the previous revision of a custom model being replaced.
 /** @param {ModelDef} model */
 async function removeFiles(model) {
   await releaseModel(model);
@@ -243,6 +241,18 @@ async function ensureStt(modelId) {
       loadedStt = modelId;
     });
   }
+}
+
+// A caller's signal cancels just its own turn. Watch after submitting the
+// request, including an abort that happened during submission.
+/** @param {AbortSignal | undefined} signal @param {number} operationId */
+function watchCancellation(signal, operationId) {
+  const abort = () => {
+    if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
+  return () => signal?.removeEventListener("abort", abort);
 }
 
 // Accepts a `signal` for parity with the HTTP transcribe client, so the
@@ -428,11 +438,6 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
   const model = cleanupModel(builtinModel(cfg), { maxRecordingSeconds });
   const { systemPrompt, sampling, outputRatio } = resolveCleanup(cfg);
   const operationId = ++cleanupOperationId;
-  // A caller's signal cancels its own turn. Pipeline cancelClean() still
-  // cancels all outstanding previews/primes before authoritative final cleanup.
-  const abort = () => {
-    if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});
-  };
   const pending = cleanupRequest(
     "clean",
     {
@@ -455,8 +460,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
       }),
     }
   );
-  signal?.addEventListener("abort", abort, { once: true });
-  if (signal?.aborted) abort();
+  const detach = watchCancellation(signal, operationId);
   try {
     const cleaned = await pending;
     if (signal?.aborted) throw cancelledError("aborted");
@@ -471,7 +475,7 @@ async function clean(transcript, cfg, signal, { onProgress, maxRecordingSeconds 
       formattingStyle: cfg.formattingStyle,
     });
   } finally {
-    signal?.removeEventListener("abort", abort);
+    detach();
   }
 }
 
@@ -489,9 +493,6 @@ async function transform({ instruction, selection = "" }, cfg, signal, { cleanup
   if (signal?.aborted) throw cancelledError("aborted");
   const model = cleanupModel(cleanupModelId, { maxRecordingSeconds });
   const operationId = ++cleanupOperationId;
-  const abort = () => {
-    if (cleanupResident) cleanupHost.request("cancel-clean", { operationId }).catch(() => {});
-  };
   const pending = cleanupRequest("transform", {
     model,
     operationId,
@@ -499,15 +500,14 @@ async function transform({ instruction, selection = "" }, cfg, signal, { cleanup
     maxTokens: transformMaxTokens(cfg?.maxOutputTokens),
     sampling: { temperature: TRANSFORM_TEMPERATURE },
   });
-  signal?.addEventListener("abort", abort, { once: true });
-  if (signal?.aborted) abort();
+  const detach = watchCancellation(signal, operationId);
   try {
     const text = await pending;
     if (signal?.aborted) throw cancelledError("aborted");
     if (typeof text !== "string" || text.trim().length === 0) throw transformError("TRANSFORM_EMPTY");
     return text;
   } finally {
-    signal?.removeEventListener("abort", abort);
+    detach();
   }
 }
 
@@ -542,12 +542,10 @@ function restartStt() {
   sttHost.stop();
 }
 
-// Stop one worker unless it has a request in flight. Reports whether that
-// worker is now gone.
-/** @param {EngineHost} host */
-function stopIfIdle(host) {
+/** @param {EngineHost} host @param {boolean} resident */
+function stopIfIdle(host, resident) {
   if (host.busy()) return false;
-  host.stop();
+  if (resident) host.stop();
   return true;
 }
 
@@ -588,8 +586,8 @@ function stopIfIdle(host) {
 // @returns {boolean} true when nothing resident is left, false when a busy
 // worker was skipped and the caller should come back for it.
 function unloadIdle() {
-  const sttClear = (loadedStt === null && !sttHost.busy()) || stopIfIdle(sttHost);
-  const cleanupClear = (!cleanupResident && !cleanupHost.busy()) || stopIfIdle(cleanupHost);
+  const sttClear = stopIfIdle(sttHost, loadedStt !== null);
+  const cleanupClear = stopIfIdle(cleanupHost, cleanupResident);
   return sttClear && cleanupClear;
 }
 

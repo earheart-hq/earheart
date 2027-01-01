@@ -189,6 +189,14 @@ function register(accelerator) {
   }
 }
 
+// Keep the held accelerator. Settings needs the key that was refused.
+/** @param {string} accelerator @param {string | undefined} error */
+function refused(accelerator, error) {
+  logger.warn(`command hotkey: ${error}`);
+  hotkey.status = { ok: false, error, accelerator };
+  return hotkey.status;
+}
+
 // Bind the command hotkey ("" = none). The old binding is released only after
 // the new one registers; a failure keeps the old one and reports why. A key a
 // dictation hotkey is saved with is refused by name (main/hotkeys refuses the
@@ -201,7 +209,7 @@ function applyHotkey(accelerator) {
   const next = typeof accelerator === "string" ? accelerator.trim() : "";
   if (next === hotkey.accelerator) {
     // Every save re-applies: a held key's warning follows the settings.
-    if (next && hotkey.status.ok) hotkey = { ...hotkey, status: boundStatus(next) };
+    if (next && hotkey.status.ok) hotkey.status = boundStatus(next);
     return hotkey.status;
   }
   if (!next) {
@@ -210,23 +218,15 @@ function applyHotkey(accelerator) {
     return hotkey.status;
   }
   const clash = hotkeys.commandHotkeyClash(settings.get(), next);
-  if (clash) {
-    logger.warn(`command hotkey: ${clash}`);
-    hotkey = { ...hotkey, status: { ok: false, error: clash, accelerator: next } };
-    return hotkey.status;
-  }
+  if (clash) return refused(next, clash);
   if (hotkeys.sameAccelerator(next, hotkey.accelerator)) {
     // Still held under the spelling it was registered with; the status names
     // the new one, which is what Settings shows.
-    hotkey = { ...hotkey, status: boundStatus(next) };
+    hotkey.status = boundStatus(next);
     return hotkey.status;
   }
   const result = suspended ? { ok: true } : register(next);
-  if (!result.ok) {
-    logger.warn(`command hotkey: ${result.error}`);
-    hotkey = { ...hotkey, status: { ...result, accelerator: next } };
-    return hotkey.status;
-  }
+  if (!result.ok) return refused(next, result.error);
   if (hotkey.accelerator && !suspended) globalShortcut.unregister(hotkey.accelerator);
   hotkey = { accelerator: next, status: boundStatus(next) };
   return hotkey.status;
@@ -249,10 +249,7 @@ function suspend(on) {
   if (on) globalShortcut.unregister(hotkey.accelerator);
   else {
     const result = register(hotkey.accelerator);
-    if (!result.ok) {
-      logger.warn(`command hotkey: ${result.error}`);
-      hotkey = { ...hotkey, status: { ...result, accelerator: hotkey.accelerator } };
-    }
+    if (!result.ok) refused(hotkey.accelerator, result.error);
   }
 }
 

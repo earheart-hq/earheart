@@ -7,8 +7,7 @@
 
 const core = require("../renderer/i18n");
 
-let locale = core.DEFAULT_LOCALE;
-let translator = core.createTranslator({ locale, onMissing: diagnostic });
+let translator = core.createTranslator({ locale: core.DEFAULT_LOCALE, onMissing: diagnostic });
 // Bumped on every locale change; windows ignore a reply older than one they
 // have already seen, so a slow initial lookup cannot undo a later change.
 let rev = 0;
@@ -26,17 +25,12 @@ function diagnostic(key, loc) {
   if (!process.env.NODE_TEST_CONTEXT) console.warn(`[i18n] missing "${key}" for ${loc}`);
 }
 
-function rebuild() {
-  translator = core.createTranslator({ locale, onMissing: diagnostic });
-}
-
 /** @param {string} next */
 function setLocale(next) {
-  const resolved = core.createTranslator({ locale: next }).locale;
-  if (resolved === locale) return false;
-  locale = resolved;
+  const resolved = core.createTranslator({ locale: next, onMissing: diagnostic });
+  if (resolved.locale === translator.locale) return false;
+  translator = resolved;
   rev += 1;
-  rebuild();
   for (const fn of [...listeners]) {
     try {
       fn(snapshot());
@@ -88,8 +82,8 @@ function systemLanguagesOf(app) {
 
 /** @type {(key: string, params?: Record<string, unknown>) => string} */
 const t = (key, params) => translator.t(key, params);
-const getLocale = () => locale;
-const snapshot = () => ({ locale, rev });
+const getLocale = () => translator.locale;
+const snapshot = () => ({ locale: translator.locale, rev });
 /** @param {(snap: LocaleSnapshot) => void} fn */
 function onChange(fn) {
   listeners.add(fn);

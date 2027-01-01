@@ -24,17 +24,9 @@
  */
 /** @typedef {{ includeBluetooth: boolean, includeVirtual: boolean }} MicPrefs */
 
-// Chromium's aliases for "whatever the OS routes to". They are not devices.
-const PSEUDO_DEVICE_IDS = ["default", "communications"];
-
 // The window's i18n client, or main's controller under Node (tests).
 function micPolicyI18n() {
   return typeof i18n !== "undefined" ? i18n : require("../main/i18n");
-}
-
-/** @param {MicDevice | null | undefined} device */
-function isPseudoDevice(device) {
-  return /** @type {(string | undefined)[]} */ (PSEUDO_DEVICE_IDS).includes(device?.deviceId);
 }
 
 // The transport Chromium appends to every macOS label whose transport Core
@@ -92,16 +84,21 @@ function classFromLabel(label, platform = hostPlatform()) {
   };
 }
 
+// A duplicate on either side makes the name ambiguous for every match.
 /**
- * @template T, K
+ * @template T
  * @param {T[]} items
- * @param {(item: T) => K} key
+ * @param {(item: T) => string} key
  */
-function countBy(items, key) {
-  /** @type {Map<K, number>} */
-  const counts = new Map();
-  for (const item of items) counts.set(key(item), (counts.get(key(item)) || 0) + 1);
-  return counts;
+function uniqueByName(items, key) {
+  /** @type {Map<string, T | null>} */
+  const index = new Map();
+  for (const item of items) {
+    if (!item) continue;
+    const name = key(item);
+    if (name) index.set(name, index.has(name) ? null : item);
+  }
+  return index;
 }
 
 // Attach { bluetooth, virtual } (true | false | null) to each real device.
@@ -113,19 +110,16 @@ function countBy(items, key) {
  * @returns {ClassifiedMic[]}
  */
 function classifyDevices(devices, records, platform = hostPlatform()) {
-  const norm = (/** @type {string | null | undefined} */ label) => normalizeLabel(label, platform);
-  const real = (devices || []).filter((d) => d && (!d.kind || d.kind === "audioinput") && !isPseudoDevice(d));
-  const labelCounts = countBy(real, (d) => norm(d.label));
-  const recordList = (records || []).filter((r) => r && norm(r.name));
-  const recordCounts = countBy(recordList, (r) => norm(r.name));
+  // Chromium's "default" and "communications" route to devices already on the list.
+  const real = (devices || []).filter(
+    (d) => d && (!d.kind || d.kind === "audioinput") && d.deviceId !== "default" && d.deviceId !== "communications"
+  );
+  const labels = uniqueByName(real, (d) => normalizeLabel(d.label, platform));
+  const probes = uniqueByName(records || [], (r) => normalizeLabel(r.name, platform));
+  const flag = (/** @type {boolean | null | undefined} */ value) => (typeof value === "boolean" ? value : null);
   return real.map((device) => {
-    const name = norm(device.label);
-    /** @type {IpcMicRecord | null | undefined} */
-    let record = null;
-    if (name && labelCounts.get(name) === 1 && recordCounts.get(name) === 1) {
-      record = recordList.find((r) => norm(r.name) === name);
-    }
-    const flag = (/** @type {boolean | null} */ value) => (value === true || value === false ? value : null);
+    const name = normalizeLabel(device.label, platform);
+    const record = labels.get(name) ? probes.get(name) : null;
     // Without a record (or where it is silent), a macOS label still states
     // its transport.
     const stated = classFromLabel(device.label, platform);
@@ -133,8 +127,8 @@ function classifyDevices(devices, records, platform = hostPlatform()) {
       deviceId: device.deviceId,
       label: device.label,
       groupId: device.groupId,
-      bluetooth: (record ? flag(record.bluetooth) : null) ?? stated?.bluetooth ?? null,
-      virtual: (record ? flag(record.virtual) : null) ?? stated?.virtual ?? null,
+      bluetooth: flag(record?.bluetooth) ?? stated?.bluetooth ?? null,
+      virtual: flag(record?.virtual) ?? stated?.virtual ?? null,
     };
   });
 }
@@ -205,8 +199,7 @@ function resolveMicrophone(input = {}) {
   const classified = classifyDevices(devices, input.records, platform);
   // No usable list (permission not granted, labels hidden, nothing plugged in):
   // do what manual mode would.
-  const labelled = classified.filter((d) => normalizeLabel(d.label, platform));
-  if (labelled.length === 0) {
+  if (!classified.some((d) => normalizeLabel(d.label, platform))) {
     return { deviceId: savedId, source: "saved", notice: "" };
   }
   const eligible = classified.filter((d) => !excludedByPreference(d, prefs));

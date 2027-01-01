@@ -113,29 +113,18 @@ function main() {
   fs.writeFileSync(
     path.join(userData, "settings.json"),
     JSON.stringify(
-      deepMerge(
-        {
-          output: { mode: "clipboard" },
-          engines: { idleUnloadMinutes: 0 },
-          // Explicit engine fields: migrateLegacy treats a stored slice with no
-          // `engine` as a pre-engine config and maps it to "remote".
-          stt: { engine: "builtin" },
-          cleanup: { engine: "builtin" },
-        },
-        overrides
-      ),
+      {
+        output: { mode: "clipboard" },
+        engines: { idleUnloadMinutes: 0 },
+        // Explicit engine fields: migrateLegacy treats a stored slice with no
+        // `engine` as a pre-engine config and maps it to "remote".
+        stt: { engine: "builtin", ...overrides.stt },
+        cleanup: { engine: "builtin", ...overrides.cleanup },
+      },
       null,
       2
     )
   );
-
-  function deepMerge(base, override) {
-    const out = { ...base };
-    for (const [k, v] of Object.entries(override || {})) {
-      out[k] = v && typeof v === "object" && !Array.isArray(v) ? deepMerge(base[k] || {}, v) : v;
-    }
-    return out;
-  }
 
   app.commandLine.appendSwitch("use-fake-device-for-media-stream");
   app.commandLine.appendSwitch("use-fake-ui-for-media-stream");

@@ -155,8 +155,7 @@ function createStatusFile({
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (unloadTimer !== null) clearTimer(unloadTimer);
-      unloadTimer = null;
+      watchUnload(null);
       try {
         remove(file);
       } catch (err) {
@@ -181,15 +180,17 @@ function modelsInfo({ cfg, loaded, unloadAt }) {
   const sttEngine = cfg.stt?.engine === "remote" ? "remote" : "builtin";
   const cleanupEngine =
     cfg.cleanup?.enabled === false ? "off" : cfg.cleanup?.engine === "remote" ? "remote" : "builtin";
+  /** @type {ModelsInfo["stt"]} */
   const stt = { engine: sttEngine, loaded: Boolean(loaded.stt) };
+  /** @type {ModelsInfo["cleanup"]} */
   const cleanup = { engine: cleanupEngine, loaded: Boolean(loaded.cleanup) };
   const minutes = cfg.engines?.idleUnloadMinutes;
   return {
-    stt: /** @type {ModelsInfo["stt"]} */ (stt),
-    cleanup: /** @type {ModelsInfo["cleanup"]} */ (cleanup),
+    stt,
+    cleanup,
     // A deadline with nothing loaded frees nothing: leave it out.
     unloadAt: stt.loaded || cleanup.loaded ? unloadAt : null,
-    idleUnloadMinutes: Number.isFinite(minutes) ? /** @type {number} */ (minutes) : 0,
+    idleUnloadMinutes: typeof minutes === "number" && Number.isFinite(minutes) ? minutes : 0,
   };
 }
 
@@ -199,7 +200,7 @@ function modelsInfo({ cfg, loaded, unloadAt }) {
  * @returns {UsageInfo}
  */
 function usageInfo(summary) {
-  /** @param {{ takes: number, words: number, speechMs: number }} b */
+  /** @param {Counts} b */
   const counts = (b) => ({ takes: b.takes, words: b.words, speechMs: b.speechMs });
   const week = summary.days.slice(0, WEEK_DAYS).map((d) => ({ date: d.date, ...counts(d) }));
   return {

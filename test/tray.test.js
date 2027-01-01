@@ -10,7 +10,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { withStubs } = require("./helpers/stub-modules");
+const { withStubs, onPlatform } = require("./helpers/stub-modules");
 
 const trayPath = require.resolve("../main/tray");
 const settingsPath = require.resolve("../main/settings");
@@ -380,9 +380,7 @@ test("Copy last transcription flattens a newer History entry instead of older he
 });
 
 test("the macOS Dock and tray statistics actions both navigate to Usage", (t) => {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: "darwin" });
-  t.after(() => Object.defineProperty(process, "platform", original));
+  onPlatform(t, "darwin");
   let dockMenu;
   const { menus, destinations } = loadTray(t, {
     dock: {

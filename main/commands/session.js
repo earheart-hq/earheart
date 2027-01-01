@@ -52,15 +52,12 @@ function classify(err, { timedOut, timeoutMs }) {
   }
   // Every source of these (the engine worker, the facade, the remote client,
   // runTransform below) throws transformError: by code, never by message.
-  if (/** @type {TransformFailure} */ (err)?.code === "TRANSFORM_TRUNCATED")
-    return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
-  if (/** @type {TransformFailure} */ (err)?.code === "TRANSFORM_EMPTY")
-    return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
+  const code = /** @type {TransformFailure} */ (err)?.code;
+  if (code === "TRANSFORM_TRUNCATED") return { kind: "truncated", message: TRANSFORM_TRUNCATED_MESSAGE };
+  if (code === "TRANSFORM_EMPTY") return { kind: "empty", message: TRANSFORM_EMPTY_MESSAGE };
   // Anything else is shown as keyed text (error-text.js); the raw message
   // is for the log.
-  if (/** @type {TransformFailure} */ (err)?.code === "SERVICE_TIMEOUT")
-    return { kind: "timeout", message: describeError(err) };
-  return { kind: "failed", message: describeError(err) };
+  return { kind: code === "SERVICE_TIMEOUT" ? "timeout" : "failed", message: describeError(err) };
 }
 
 /**
@@ -170,20 +167,14 @@ function createCommandSession(deps) {
   /** @type {(commandId: number) => Command | null} */
   const current = (commandId) => (cmd && cmd.id === commandId ? cmd : null);
 
-  /** @param {Command} c */
-  function teardown(c) {
-    c.abort?.abort();
-  }
-
-  /** Start a command. A command still running is cancelled first. */
+  /** The command shortcut stops a recording and ignores other busy phases. */
   async function begin() {
-    if (cmd && cmd.phase === "recording") {
-      deps.stopRecording();
-      set({ phase: "transcribing" });
+    if (cmd?.phase === "recording") {
+      stop(cmd.id);
       return { ok: true, stopped: true };
     }
     if (cmd && BUSY.has(cmd.phase)) return { ok: false, busy: true };
-    if (cmd) teardown(cmd);
+    cmd?.abort.abort();
     const config = deps.getConfig();
     /** @type {Command} */
     const c = {
@@ -377,6 +368,16 @@ function createCommandSession(deps) {
     }
   }
 
+  /** @param {Command} c */
+  function teardown(c) {
+    const wasRecording = c.recordingSid !== null && (c.phase === "recording" || c.phase === "transcribing");
+    c.abort.abort();
+    c.run++;
+    c.runAbort?.abort();
+    cmd = null;
+    return wasRecording;
+  }
+
   /**
    * Cancel at whatever stage the command is in. The selection is never touched.
    *
@@ -386,11 +387,7 @@ function createCommandSession(deps) {
   function cancel(commandId, { fromRecording = false } = {}) {
     const c = current(commandId);
     if (!c) return { ok: false, stale: true };
-    const wasRecording = c.recordingSid !== null && (c.phase === "recording" || c.phase === "transcribing");
-    teardown(c);
-    c.run++;
-    c.runAbort?.abort();
-    cmd = null;
+    const wasRecording = teardown(c);
     deps.onView(null);
     if (wasRecording && !fromRecording) deps.cancelRecording();
     log.info(`command ${c.id}: cancelled`);
@@ -518,11 +515,7 @@ function createCommandSession(deps) {
   /** Window closed or app quitting: end whatever is running. */
   function dispose() {
     if (!cmd) return;
-    const wasRecording = cmd.recordingSid !== null && (cmd.phase === "recording" || cmd.phase === "transcribing");
-    teardown(cmd);
-    cmd.run++;
-    cmd.runAbort?.abort();
-    cmd = null;
+    const wasRecording = teardown(cmd);
     if (wasRecording) deps.cancelRecording();
   }
 

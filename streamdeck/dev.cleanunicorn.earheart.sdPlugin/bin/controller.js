@@ -19,7 +19,8 @@ const UNSET = Symbol("unset");
 /**
  * @typedef {{ event: string, action?: string, context?: string, payload?: any }} Message
  * @typedef {{ executable?: string }} GlobalSettings
- * @typedef {{ uuid: string, view: string, downAt: number | null, painted: string, titled: string | undefined | typeof UNSET }} Key
+ * @typedef {import("./actions").Action} Action
+ * @typedef {{ action: Action, view: string, downAt: number | null, painted: string, titled: string | undefined | typeof UNSET }} Key
  */
 
 /** @param {string} svg */
@@ -75,7 +76,7 @@ function createController({
   /** @param {string} context */
   function paint(context) {
     const key = keys.get(context);
-    const display = key && actionFor(key.uuid)?.display;
+    const display = key?.action.display;
     if (!key || !display) return;
     if (display === "phase") {
       const look = phaseLook(status);
@@ -92,8 +93,17 @@ function createController({
     }
   }
 
-  function paintAll() {
-    for (const context of keys.keys()) paint(context);
+  /**
+   * @param {string} context
+   * @param {unknown} view
+   */
+  function updateUsageView(context, view) {
+    const key = keys.get(context);
+    if (key?.action.display !== "usage") return;
+    const next = usageView(view);
+    if (next === key.view) return;
+    key.view = next;
+    paint(context);
   }
 
   // Tick the Models countdown only while one is on screen and counting.
@@ -105,10 +115,10 @@ function createController({
       m.unloadAt != null &&
       m.idleUnloadMinutes > 0 &&
       (m.stt.loaded || m.cleanup.loaded) &&
-      [...keys.values()].some((k) => actionFor(k.uuid)?.display === "models");
+      [...keys.values()].some((k) => k.action.display === "models");
     if (counting && ticker === null) {
       ticker = every(() => {
-        for (const [context, key] of keys) if (actionFor(key.uuid)?.display === "models") paint(context);
+        for (const [context, key] of keys) if (key.action.display === "models") paint(context);
       }, TICK_MS);
     } else if (!counting && ticker !== null) {
       stopEvery(ticker);
@@ -136,10 +146,9 @@ function createController({
   /**
    * Run the action's flag.
    * @param {string} context
-   * @param {string} uuid
+   * @param {Action | undefined} action
    */
-  async function press(context, uuid) {
-    const action = actionFor(uuid);
+  async function press(context, action) {
     if (!action) return;
     const found = resolve(settings.executable);
     if (!found.ok) {
@@ -173,7 +182,7 @@ function createController({
     if (key.downAt === null) return;
     const held = now() - key.downAt >= HOLD_MS;
     key.downAt = null;
-    if (held) return press(context, key.uuid);
+    if (held) return press(context, key.action);
     key.view = USAGE_VIEWS[(USAGE_VIEWS.indexOf(key.view) + 1) % USAGE_VIEWS.length];
     send({ event: "setSettings", context, payload: { view: key.view } });
     paint(context);
@@ -182,12 +191,13 @@ function createController({
   return {
     /** @param {Message} msg */
     handle(msg) {
-      const { event, context, action } = msg;
+      const { event, context, action: uuid } = msg;
       switch (event) {
-        case "willAppear":
-          if (!context || !action || !actionFor(action)) return;
+        case "willAppear": {
+          const action = uuid && actionFor(uuid);
+          if (!context || !action) return;
           keys.set(context, {
-            uuid: action,
+            action,
             view: usageView(msg.payload?.settings?.view),
             downAt: null,
             painted: "",
@@ -196,6 +206,7 @@ function createController({
           paint(context);
           syncTicker();
           return;
+        }
         case "willDisappear":
           if (context) {
             keys.delete(context);
@@ -203,28 +214,23 @@ function createController({
           }
           syncTicker();
           return;
-        case "didReceiveSettings": {
-          const key = context ? keys.get(context) : undefined;
-          if (!context || !key || actionFor(key.uuid)?.display !== "usage") return;
-          const nextView = usageView(msg.payload?.settings?.view);
-          if (nextView !== key.view) {
-            key.view = nextView;
-            paint(context);
-          }
+        case "didReceiveSettings":
+          if (context) updateUsageView(context, msg.payload?.settings?.view);
           return;
-        }
         case "keyDown": {
-          if (!context || !action) return;
+          if (!context || !uuid) return;
+          const action = actionFor(uuid);
           const key = keys.get(context);
-          if (actionFor(action)?.display === "usage" && key) {
+          if (action?.display === "usage" && key) {
             key.downAt = now();
             return;
           }
           return press(context, action);
         }
         case "keyUp": {
-          const key = context ? keys.get(context) : undefined;
-          if (context && key && actionFor(key.uuid)?.display === "usage") return releaseUsage(context, key);
+          if (!context) return;
+          const key = keys.get(context);
+          if (key?.action.display === "usage") return releaseUsage(context, key);
           return;
         }
         case "didReceiveGlobalSettings":
@@ -245,14 +251,7 @@ function createController({
           if (msg.payload?.type === "settings" && msg.payload.settings && typeof msg.payload.settings === "object") {
             settings = msg.payload.settings;
           } else if (msg.payload?.type === "view" && context) {
-            const key = keys.get(context);
-            if (key && actionFor(key.uuid)?.display === "usage") {
-              const nextView = usageView(msg.payload.view);
-              if (nextView !== key.view) {
-                key.view = nextView;
-                paint(context);
-              }
-            }
+            updateUsageView(context, msg.payload.view);
             return;
           }
           if (context) reportToInspector(context);
@@ -267,7 +266,7 @@ function createController({
         Boolean(next.silent) !== Boolean(status.silent) ||
         next.version !== status.version;
       status = next;
-      paintAll();
+      for (const context of keys.keys()) paint(context);
       syncTicker();
       if (inspectorChanged) {
         for (const context of inspectors) reportToInspector(context);

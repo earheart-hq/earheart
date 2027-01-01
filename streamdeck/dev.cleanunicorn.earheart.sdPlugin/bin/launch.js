@@ -79,14 +79,7 @@ function isFile(file) {
  */
 function run(file, flag, { spawn = nodeSpawn } = {}) {
   return new Promise((resolve, reject) => {
-    /** @type {import("node:child_process").ChildProcess} */
-    let child;
-    try {
-      child = spawn(file, [flag], { detached: true, stdio: "ignore", windowsHide: true });
-    } catch (err) {
-      reject(err);
-      return;
-    }
+    const child = spawn(file, [flag], { detached: true, stdio: "ignore", windowsHide: true });
     child.once("error", reject);
     child.once("spawn", () => {
       child.unref();

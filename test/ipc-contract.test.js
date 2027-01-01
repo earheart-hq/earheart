@@ -21,52 +21,11 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pageScriptFiles, pageScriptSource } = require("./helpers/page-scripts");
-const Module = require("node:module");
+const { bridgeFor, readScripts, pageScriptFiles, pageScriptSource } = require("./helpers/page-scripts");
 
 const ROOT = path.join(__dirname, "..");
 const PRELOAD = path.join(ROOT, "preload.js");
 const preload = fs.readFileSync(PRELOAD, "utf8");
-
-function readAll(dir, ext) {
-  let out = "";
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) out += readAll(p, ext);
-    else if (entry.name.endsWith(ext)) out += `${fs.readFileSync(p, "utf8")}\n`;
-  }
-  return out;
-}
-
-// Run preload.js with `argv` as the renderer's command line and return the
-// window.earheart bridge it exposes.
-function bridgeFor(argv) {
-  let bridge = null;
-  const electron = {
-    contextBridge: {
-      exposeInMainWorld: (key, api) => {
-        if (key === "earheart") bridge = api;
-      },
-    },
-    ipcRenderer: { on() {}, removeListener() {}, send() {}, invoke: async () => {} },
-  };
-  const realLoad = Module._load;
-  const realArgv = process.argv;
-  Module._load = function (request, ...rest) {
-    return request === "electron" ? electron : realLoad.call(this, request, ...rest);
-  };
-  process.argv = argv;
-  delete require.cache[PRELOAD];
-  try {
-    require(PRELOAD);
-  } finally {
-    Module._load = realLoad;
-    process.argv = realArgv;
-    delete require.cache[PRELOAD];
-  }
-  assert.ok(bridge, "preload.js should expose window.earheart");
-  return bridge;
-}
 
 // Every channel-shaped literal in the preload or main: the universe the
 // probe below tries, so any entry a role allows is found.
@@ -90,8 +49,8 @@ function probe(bridge, universe) {
 
 const ROLE_NAMES = ["overlay", "settings", "wizard", "correction", "palette", "command"];
 
-const renderer = readAll(path.join(ROOT, "renderer"), ".js");
-const main = readAll(path.join(ROOT, "main"), ".js");
+const renderer = readScripts(path.join(ROOT, "renderer"));
+const main = readScripts();
 
 function channels(source, regex) {
   return new Set([...source.matchAll(regex)].map((m) => m[1]));
@@ -122,7 +81,7 @@ const INVOKE = union("INVOKE");
 const invokedBy = (source) =>
   new Set([
     ...channels(source, /earheart\s*\.invoke\(\s*"([a-z0-9:-]+)"/g),
-    // Settings' invokeSafe (renderer/settings/models.js) wraps earheart.invoke.
+    // Settings' invokeSafe (renderer/settings/request.js) wraps earheart.invoke.
     ...channels(source, /invokeSafe\(\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /bindTest\(\s*"[^"]+"\s*,\s*"[^"]+"\s*,\s*"([a-z0-9:-]+)"/g),
     ...channels(source, /channel:\s*"([a-z0-9:-]+)"/g),

@@ -1749,9 +1749,21 @@ test("ducking init(): starts the volume tool at launch and hands the call timeou
     [indexPath],
     () => require(indexPath)
   );
+  assert.strictEqual(ducking.holding(), false);
+  assert.strictEqual(ducking.refresh(), undefined);
+  assert.strictEqual(ducking.setCapturing("dictation", true), undefined);
+  assert.strictEqual(ducking.close(), undefined);
+  await ducking.shutdown();
+
   ducking.init();
   for (let i = 0; i < 50 && !calls.includes("warm"); i++) await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(calls, ["probe", "warm"], "probed and warmed before any take");
   assert.ok(Number.isFinite(options?.timeoutMs) && options.timeoutMs > 0, "the helper gets the per-call timeout");
+  await ducking.setCapturing("dictation", true);
+  await ducking.refresh();
+  assert.strictEqual(ducking.holding(), true);
+  assert.strictEqual((await handlers["ducking:status"]({})).enabled, true);
+  await ducking.setCapturing("dictation", false);
+  assert.strictEqual(ducking.holding(), false);
   await ducking.shutdown(100);
 });

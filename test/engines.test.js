@@ -9,11 +9,11 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { Writable } = require("node:stream");
 
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 
+const { simulateFullDisk } = require("./helpers/full-disk");
 const { stubModules, withStubs } = require("./helpers/stub-modules");
 
 // Load main/engines/index.js with `electron`, `./host`, and `./model-manager`
@@ -508,6 +508,19 @@ function rangeOffset(req) {
   return match ? Number(match[1]) : 0;
 }
 
+function sendRange(req, res, body) {
+  const offset = rangeOffset(req);
+  res.statusCode = 206;
+  res.setHeader("content-range", `bytes ${offset}-${body.length - 1}/${body.length}`);
+  res.setHeader("content-length", body.length - offset);
+  res.end(body.subarray(offset));
+}
+
+function sendPrefixThenDrop(res, body, bytes, partPath) {
+  res.flushHeaders();
+  res.write(body.subarray(0, bytes), () => dropOnceOnDisk(res, partPath, bytes));
+}
+
 // Simulate a dropped connection only once the client has `bytes` of the body
 // on disk in its `.part` file. A fixed delay between the write and the drop
 // races the client: downloadFile writes its resume metadata before it starts
@@ -830,19 +843,7 @@ test("the free-space check counts only the bytes still to fetch", async () => {
 test("a disk that fills mid-download reports it in plain words, not ENOSPC", async (t) => {
   const body = Buffer.from("bytes for a full disk ".repeat(20));
   const { server, base } = await serveFiles({ "/m.gguf": body });
-  // Every write to a .part fails the way a full disk does.
-  const { createWriteStream } = fs;
-  fs.createWriteStream = (file, ...rest) =>
-    String(file).endsWith(".part")
-      ? new Writable({
-          write(_chunk, _enc, cb) {
-            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
-          },
-        })
-      : createWriteStream(file, ...rest);
-  t.after(() => {
-    fs.createWriteStream = createWriteStream;
-  });
+  simulateFullDisk(t);
   try {
     await withTmp(async (dir) => {
       const model = {
@@ -1218,7 +1219,6 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
   const full = Buffer.from("the-full-payload-".repeat(64));
   const sha = crypto.createHash("sha256").update(full).digest("hex");
   const cut = 128;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const requests = [];
@@ -1228,16 +1228,10 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
     res.setHeader("etag", '"version-1"');
     if (attempt === 1) {
       res.setHeader("content-length", full.length);
-      res.flushHeaders();
-      // Abrupt failure, like a dropped connection, once the prefix is saved.
-      res.write(full.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, full, cut, () => part);
       return;
     }
-    const offset = rangeOffset(req);
-    res.statusCode = 206;
-    res.setHeader("content-range", `bytes ${offset}-${full.length - 1}/${full.length}`);
-    res.setHeader("content-length", full.length - offset);
-    res.end(full.subarray(offset));
+    sendRange(req, res, full);
   });
   try {
     await withTmp(async (dir) => {
@@ -1250,7 +1244,7 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
       part = `${dest}.part`;
 
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       assert.ok(fs.existsSync(`${dest}.part.json`));
       assert.strictEqual(manager.isInstalled(dir, model), false);
@@ -1331,7 +1325,6 @@ test("a server that ignores Range safely overwrites rather than appends", async 
   const full = Buffer.from("ignore-range-".repeat(80));
   const sha = crypto.createHash("sha256").update(full).digest("hex");
   const cut = 96;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const ranges = [];
@@ -1341,8 +1334,7 @@ test("a server that ignores Range safely overwrites rather than appends", async 
     res.setHeader("etag", '"same"');
     res.setHeader("content-length", full.length);
     if (attempt === 1) {
-      res.flushHeaders();
-      res.write(full.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, full, cut, () => part);
       return;
     }
     res.end(full); // deliberately return 200 to the Range request
@@ -1357,7 +1349,7 @@ test("a server that ignores Range safely overwrites rather than appends", async 
       const dest = manager.filePath(dir, model, model.files[0]);
       part = `${dest}.part`;
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       const seen = [];
       await manager.download(dir, model, { onProgress: (p) => seen.push(p.received) });
@@ -1376,7 +1368,6 @@ test("a changed validator invalidates the partial and fetches a full representat
   assert.strictEqual(oldBody.length, newBody.length);
   const sha = crypto.createHash("sha256").update(newBody).digest("hex");
   const cut = 100;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const requests = [];
@@ -1386,19 +1377,14 @@ test("a changed validator invalidates the partial and fetches a full representat
     if (attempt === 1) {
       res.setHeader("etag", '"old"');
       res.setHeader("content-length", oldBody.length);
-      res.flushHeaders();
-      res.write(oldBody.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, oldBody, cut, () => part);
       return;
     }
     res.setHeader("etag", '"new"');
     if (attempt === 2) {
       // A non-compliant server sends a range despite the failed If-Range. The
       // changed ETag must still be noticed before any bytes are appended.
-      const offset = rangeOffset(req);
-      res.statusCode = 206;
-      res.setHeader("content-range", `bytes ${offset}-${newBody.length - 1}/${newBody.length}`);
-      res.setHeader("content-length", newBody.length - offset);
-      res.end(newBody.subarray(offset));
+      sendRange(req, res, newBody);
       return;
     }
     res.setHeader("content-length", newBody.length);
@@ -1414,7 +1400,7 @@ test("a changed validator invalidates the partial and fetches a full representat
       const dest = manager.filePath(dir, model, model.files[0]);
       part = `${dest}.part`;
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       await manager.download(dir, model);
       assert.strictEqual(attempt, 3);
@@ -1622,11 +1608,7 @@ test("cancellation preserves a resumable partial", async () => {
       res.write(full.subarray(0, 256));
       return;
     }
-    const offset = rangeOffset(req);
-    res.statusCode = 206;
-    res.setHeader("content-range", `bytes ${offset}-${full.length - 1}/${full.length}`);
-    res.setHeader("content-length", full.length - offset);
-    res.end(full.subarray(offset));
+    sendRange(req, res, full);
   });
   try {
     await withTmp(async (dir) => {
@@ -2632,14 +2614,11 @@ test("engines.transcribe names its model and reloads it once when another load g
 
 test("engines cleanup snapshots each selected model and cancellation reaches a cold worker", async () => {
   const requests = [];
-  let finish;
+  const reply = Promise.withResolvers();
   const facade = loadFacadeWith({
     host: fakeHost((type, args) => {
       requests.push({ type, args });
-      if (type === "clean")
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+      if (type === "clean") return reply.promise;
       return Promise.resolve({ cancelled: 1 });
     }),
     manager: installedManager(),
@@ -2656,8 +2635,32 @@ test("engines cleanup snapshots each selected model and cancellation reaches a c
   assert.strictEqual(cancel.args.operationId, clean.args.operationId);
   facade.cancelClean();
   assert.strictEqual(requests.at(-1).args, undefined, "pipeline cancellation still aborts all preview work");
-  finish("answer");
+  reply.resolve("answer");
   await rejected;
+});
+
+test("settled cleanup and command turns release their abort listeners", async () => {
+  const { getEventListeners } = require("node:events");
+  const controller = new AbortController();
+  const { signal } = controller;
+  const opts = { cleanupModelId: registry.DEFAULT_CLEANUP_MODEL };
+  for (const fail of [false, true]) {
+    const host = fakeHost(async () => {
+      if (fail) throw new Error("worker failed");
+      return "hello";
+    });
+    const facade = loadFacadeWith({ host, manager: installedManager() });
+    for (const turn of [
+      () => facade.clean("hello", CLEANUP_CFG, signal),
+      () => facade.transform({ instruction: "x" }, {}, signal, opts),
+    ]) {
+      const pending = turn();
+      assert.strictEqual(getEventListeners(signal, "abort").length, 1);
+      if (fail) await assert.rejects(pending, /worker failed/);
+      else assert.strictEqual(await pending, "hello");
+      assert.deepStrictEqual(getEventListeners(signal, "abort"), []);
+    }
+  }
 });
 
 test("failed cleanup keeps its worker eligible for idle eviction", async () => {
@@ -2676,21 +2679,19 @@ test("failed cleanup keeps its worker eligible for idle eviction", async () => {
 test("cleanup worker exit rejects pending cleanup and subsequent cancellation is a no-op", async () => {
   const { facade, hostsBySvc } = loadTwoHostFacade();
   const cleanup = hostsBySvc["earheart-cleanup"];
-  let rejectPending;
+  const reply = Promise.withResolvers();
   cleanup.request = (type) => {
     cleanup.calls.push(type);
     if (type !== "clean") return Promise.resolve({ cancelled: 0 });
     cleanup.inFlight++;
-    return new Promise((_resolve, reject) => {
-      rejectPending = reject;
-    });
+    return reply.promise;
   };
   const pending = facade.clean("hello", CLEANUP_CFG);
   const rejected = assert.rejects(pending, /engine process exited/);
   // Mirror the real host's exit: notify residency listeners, reject in-flight
   // work, and clear pending requests. Cancel must not fork a replacement.
   cleanup.die();
-  rejectPending(new Error("engine process exited"));
+  reply.reject(new Error("engine process exited"));
   cleanup.inFlight = 0;
   await rejected;
   const requestsBeforeCancel = cleanup.calls.length;
@@ -3156,13 +3157,10 @@ test("engines.transform refuses an empty reply and a missing model", async () =>
 
 test("engines.transform cancels only its own worker operation", async () => {
   const requests = [];
-  let release;
+  const reply = Promise.withResolvers();
   const hostModule = fakeHost((type, args) => {
     requests.push({ type, args });
-    if (type === "transform")
-      return new Promise((resolve) => {
-        release = resolve;
-      });
+    if (type === "transform") return reply.promise;
     return Promise.resolve({ cancelled: 1 });
   });
   const facade = loadFacadeWith({ host: hostModule, manager: installedManager() });
@@ -3174,7 +3172,7 @@ test("engines.transform cancels only its own worker operation", async () => {
   controller.abort();
   const operationId = requests.find((r) => r.type === "transform").args.operationId;
   assert.deepStrictEqual(requests.find((r) => r.type === "cancel-clean").args, { operationId });
-  release("late");
+  reply.resolve("late");
   await assert.rejects(pending, { code: "CANCELLED", message: "aborted" });
 });
 

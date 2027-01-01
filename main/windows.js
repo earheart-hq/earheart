@@ -178,11 +178,10 @@ const alive = (win) => Boolean(win && !win.isDestroyed());
 /**
  * @param {Electron.BrowserWindow} win
  * @param {string} role
- * @param {string} file
  * @param {Electron.LoadFileOptions} [options]
  */
-function loadPage(win, role, file, options) {
-  Promise.resolve(win.loadFile(path.join(RENDERER, file), options)).catch((err) =>
+function loadPage(win, role, options) {
+  Promise.resolve(win.loadFile(path.join(RENDERER, `${role}.html`), options)).catch((err) =>
     logger.warn(`${role} window: page load failed: ${err?.message || err}`)
   );
 }
@@ -701,6 +700,19 @@ function init() {
   );
 }
 
+// A fade-out belongs to the old card. It must never hide its replacement.
+function cancelOverlayHide() {
+  if (overlayHideTimer) clearTimeout(overlayHideTimer);
+  overlayHideTimer = null;
+}
+
+function finishOverlayReload() {
+  overlayRendererReloading = false;
+  const status = pendingOverlayStatus;
+  pendingOverlayStatus = null;
+  return status;
+}
+
 function clearOverlayReload() {
   if (overlayReloadTimer) clearTimeout(overlayReloadTimer);
   overlayReloadTimer = null;
@@ -732,14 +744,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     if (overlayGaveUp) logger.warn("overlay: replacing the window whose renderer kept crashing");
     else logger.info(`overlay: replacing the window after ${overlayStaleAfter}`);
     overlayWakeCheck = overlayGaveUp ? null : overlayStaleAfter;
-    if (overlayHideTimer) {
-      // The old card's fade-out must not hide the new window.
-      clearTimeout(overlayHideTimer);
-      overlayHideTimer = null;
-    }
+    cancelOverlayHide();
     clearOverlayReload();
-    overlayRendererReloading = false;
-    pendingOverlayStatus = null;
+    finishOverlayReload();
     const dead = overlayWindow;
     if (overlayWakeCheck) logWindowState(dead, `overlay before the ${overlayWakeCheck} replacement`);
     overlayWindow = null;
@@ -803,7 +810,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   // re-asserts the bit on every show and depends on this call having stayed on that
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  loadPage(overlayWindow, "overlay", "overlay.html");
+  loadPage(overlayWindow, "overlay");
   const win = overlayWindow;
   const stopWatching = watchNotch(screen, (notch) => {
     const hadNotch = !!overlayNotch;
@@ -832,6 +839,25 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   // On Windows watchTaskbar() reports these, once Explorer has settled.
   const followsTheme = canDockToEdges() && process.platform !== "win32";
   if (followsTheme) nativeTheme.on("updated", onDisplays);
+  watchOverlayCrashes(win);
+  overlayWindow.on("closed", () => {
+    stopWatching?.();
+    stopTaskbar?.();
+    for (const event of DISPLAY_EVENTS) displays.removeListener(event, onDisplays);
+    nativeTheme.removeListener("updated", onDisplays);
+    if (win !== overlayWindow) return; // replaced: the state is the new window's
+    clearOverlayReload();
+    finishOverlayReload();
+    overlayStaleAfter = null;
+    overlayWakeCheck = null;
+    clearWakeTimer();
+    overlayWindow = null;
+  });
+  return overlayWindow;
+}
+
+/** @param {Electron.BrowserWindow} win */
+function watchOverlayCrashes(win) {
   // The listeners of this window's reload in progress. A renderer that dies
   // mid-reload reports neither the reload's finish nor its failure, so the
   // next death lets go of them before they fire on some later load.
@@ -856,8 +882,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     if (crashes > OVERLAY_MAX_RELOADS) {
       // Give up. Nothing will load, so no error card is held for it.
       overlayGaveUp = true;
-      overlayRendererReloading = false;
-      pendingOverlayStatus = null;
+      finishOverlayReload();
       logger.error(
         `overlay renderer died ${crashes} times within ${OVERLAY_CRASH_WINDOW_MS / 1000} s; not reloading it again`
       );
@@ -873,10 +898,9 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     // would be held for a load that never comes.
     const loaded = () => {
       win.webContents.removeListener("did-fail-load", failed);
-      overlayRendererReloading = false;
-      if (!pendingOverlayStatus) return;
-      const { channel, payload } = pendingOverlayStatus;
-      pendingOverlayStatus = null;
+      const status = finishOverlayReload();
+      if (!status) return;
+      const { channel, payload } = status;
       // The new page starts hidden and floating, even if the native panel
       // is still up at the notch. Restore its layout before the error.
       if (isOverlayVisible()) showOverlayCard();
@@ -884,8 +908,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     };
     const failed = () => {
       win.webContents.removeListener("did-finish-load", loaded);
-      overlayRendererReloading = false;
-      pendingOverlayStatus = null;
+      finishOverlayReload();
     };
     const reload = () => {
       clearOverlayReload();
@@ -910,21 +933,6 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
     overlayReloadTimer = setTimeout(reload, delay);
     overlayReloadTimer.unref?.();
   });
-  overlayWindow.on("closed", () => {
-    if (stopWatching) stopWatching();
-    stopTaskbar?.();
-    for (const event of DISPLAY_EVENTS) displays.removeListener(event, onDisplays);
-    nativeTheme.removeListener("updated", onDisplays);
-    if (win !== overlayWindow) return; // replaced: the state is the new window's
-    clearOverlayReload();
-    overlayRendererReloading = false;
-    pendingOverlayStatus = null;
-    overlayStaleAfter = null;
-    overlayWakeCheck = null;
-    clearWakeTimer();
-    overlayWindow = null;
-  });
-  return overlayWindow;
 }
 
 function getOverlay() {
@@ -937,10 +945,7 @@ function getOverlay() {
 function destroyOverlay() {
   clearOverlayReload();
   clearWakeTimer();
-  if (overlayHideTimer) {
-    clearTimeout(overlayHideTimer);
-    overlayHideTimer = null;
-  }
+  cancelOverlayHide();
   if (alive(overlayWindow)) overlayWindow.destroy();
   overlayWindow = null;
 }
@@ -1098,11 +1103,7 @@ function logWakeShow(win) {
 function showOverlay() {
   const win = getOverlay();
   if (!win) return;
-  if (overlayHideTimer) {
-    // A fade-out is in flight; this show supersedes it.
-    clearTimeout(overlayHideTimer);
-    overlayHideTimer = null;
-  }
+  cancelOverlayHide();
   // Reset to the base size before showing. The renderer re-reports its
   // height as the new transcript fills in.
   placeOverlay(win);
@@ -1255,16 +1256,9 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     destination === "history" && typeof historyQuery === "string"
       ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) }
       : {};
-  const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
-  const query = {
-    ...historyDestination,
-    ...(fromWizard ? { wizard: "1" } : {}),
-    ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
-  };
-  /** @param {Electron.BrowserWindow} win */
-  const load = (win) => loadPage(win, "settings", "settings.html", Object.keys(query).length ? { query } : undefined);
   if (alive(settingsWindow)) {
     if (fromWizard || destination) {
+      const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
       const target = settingsWindow;
       const send = () => {
         if (alive(target) && settingsWindow === target) target.webContents.send("settings:navigate", navigation);
@@ -1282,14 +1276,17 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     // stay comfortable. Widened with the rail when the index gained its
     // section glyphs, so the content column stayed where it was.
     width: 772,
-    // The panel is one continuous scroll; this shows the whole General
-    // section (the most-visited controls) without scrolling.
     height: 780,
     minWidth: 560,
     minHeight: 480,
     title: t("window.settings.title"),
   });
-  load(settingsWindow);
+  const query = {
+    ...historyDestination,
+    ...(fromWizard ? { wizard: "1" } : {}),
+    ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
+  };
+  loadPage(settingsWindow, "settings", Object.keys(query).length ? { query } : undefined);
   settingsDirty = false;
   afterSettingsClose = null;
   const win = settingsWindow;
@@ -1408,7 +1405,7 @@ function openCorrection(entry = null) {
     minHeight: 600,
     title: t("window.correction.title"),
   });
-  loadPage(correctionWindow, "correction", "correction.html");
+  loadPage(correctionWindow, "correction");
   correctionWindow.on("close", (event) => {
     if (!confirmCorrectionClose()) event.preventDefault();
   });
@@ -1503,7 +1500,7 @@ function openCommand({ onClosed } = {}) {
     webPreferences: { backgroundThrottling: false },
   });
   commandWindow.setAlwaysOnTop(true, "screen-saver");
-  loadPage(commandWindow, "command", "command.html");
+  loadPage(commandWindow, "command");
   commandWindow.once("ready-to-show", () => {
     if (alive(commandWindow)) commandWindow.showInactive();
   });
@@ -1619,7 +1616,7 @@ function openWizard() {
     title: t("window.wizard.title"),
   });
   fitWizard = watchWizardSize(wizardWindow);
-  loadPage(wizardWindow, "wizard", "wizard.html");
+  loadPage(wizardWindow, "wizard");
   return wizardWindow;
 }
 
@@ -1643,8 +1640,7 @@ function sendToSettings(channel, payload) {
   if (alive(settingsWindow)) settingsWindow.webContents.send(channel, payload);
 }
 
-// Send to the Settings and wizard windows only — for payloads that carry the
-// full settings (API keys included), which the overlay has no use for.
+// Only Settings and the wizard follow the shared form fields.
 /** @type {EventSender} */
 function sendToForms(channel, payload) {
   for (const win of [settingsWindow, wizardWindow]) {

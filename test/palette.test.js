@@ -1,4 +1,5 @@
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { createPalette } = require("../main/palette");
@@ -97,6 +98,18 @@ test("sender, malformed query and unknown command are rejected", async () => {
   assert.throws(() => f.palette.query(f.win.webContents, "x".repeat(201)), /200/);
   await assert.rejects(f.palette.execute(f.win.webContents, { id: "settings:save" }), /command/);
 });
+test("every search term must match the same command across label and keywords", async () => {
+  const f = fixture();
+  f.palette.open();
+  await f.loaded();
+  const matches = (query) =>
+    f.palette
+      .query(f.win.webContents, query)
+      .items.filter((item) => item.id.startsWith("nav-"))
+      .map((item) => item.id);
+  assert.deepEqual(matches("  PREFERENCES   sOuNd  "), ["nav-sound"]);
+  assert.deepEqual(matches("sound snippets"), []);
+});
 test("history is bounded, previews remain text and deletion is authoritative", async () => {
   const f = fixture();
   f.palette.open();
@@ -160,7 +173,7 @@ test("failed load releases the reservation and allows a new open", async () => {
   });
   palette.open();
   rejectLoad(new Error("load failed"));
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(palette.isOpen(), false);
   assert.equal(palette.open(), true);
   palette.close();
@@ -296,12 +309,12 @@ test("a refused palette close shows its error instead of doing nothing", async (
       ? { ok: true, items: [], notice: "" }
       : { ok: false, error: "Not available from this window" }
   );
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   await p.nodes.close.listeners.click();
   assert.equal(p.nodes.status.textContent, "Not available from this window");
   p.nodes.status.textContent = "";
   p.document.listeners.keydown({ key: "Escape", target: p.nodes.search, preventDefault() {} });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(p.nodes.status.textContent, "Not available from this window");
 });
 
@@ -319,13 +332,13 @@ test("a rejected palette call shows translated text, never the raw rejection", a
     }
     throw rejection(channel);
   }, i18n);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.equal(p.nodes.status.textContent, generic);
   failQuery = false;
   p.nodes.search.listeners.input();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   p.document.listeners.keydown({ key: "Enter", target: p.nodes.search, preventDefault() {} });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(!leaksRaw(p.nodes.status.textContent), p.nodes.status.textContent);
   assert.equal(p.nodes.status.textContent, i18n.t("palette.executeFailed", { message: generic }));
   p.nodes.status.textContent = "";

@@ -19,6 +19,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { EventEmitter } = require("node:events");
+const { simulateFullDisk } = require("./helpers/full-disk");
 const { withStubs } = require("./helpers/stub-modules");
 const childProcess = require("node:child_process");
 
@@ -362,19 +363,7 @@ test("an update that cannot fit on the disk is refused before downloading", asyn
 test("a disk that fills during an update download is reported in plain words", async (t) => {
   const ctx = loadUpdates(t);
   ctx.updates.init({});
-  const { Writable } = require("node:stream");
-  const { createWriteStream } = fs;
-  fs.createWriteStream = (file, ...rest) =>
-    String(file).endsWith(".part")
-      ? new Writable({
-          write(_chunk, _enc, cb) {
-            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
-          },
-        })
-      : createWriteStream(file, ...rest);
-  t.after(() => {
-    fs.createWriteStream = createWriteStream;
-  });
+  simulateFullDisk(t);
 
   await download(ctx.updates);
 

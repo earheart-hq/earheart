@@ -9,14 +9,6 @@ const assert = require("node:assert");
 const { createLivePreview } = require("../main/live-preview");
 const { deepMerge, DEFAULTS } = require("../main/settings");
 
-// A deferred promise so a test can hold a transcribe/cleanup "in flight" and
-// resolve it on demand, to drive the busy/stale races deterministically.
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => (resolve = r));
-  return { promise, resolve };
-}
-
 const builtinCfg = (over = {}) => ({
   // `enabled` is the preview DISPLAY toggle: on (the app default) paints the
   // partials and runs live cleanup passes; chunk decoding for final assembly
@@ -211,7 +203,7 @@ test("handleAudio skips when the STT engine isn't builtin (no remote hammering)"
 
 test("handleAudio is drop-if-busy: a second call while one is in flight is ignored", async () => {
   const h = harness();
-  const d = deferred();
+  const d = Promise.withResolvers();
   h.setTranscribe(() => d.promise);
   const first = h.lp.handleAudio(1, chunk(0, false));
   await h.lp.handleAudio(1, chunk(0, false)); // dropped (busy)
@@ -230,7 +222,7 @@ test("identical in-progress text is not re-sent", async () => {
 
 test("a chunk that finishes decoding after the session ends is dropped", async () => {
   const h = harness();
-  const d = deferred();
+  const d = Promise.withResolvers();
   h.setTranscribe(() => d.promise);
   const p = h.lp.handleAudio(1, chunk(0, false));
   h.setCurrent(false); // session ends mid-decode
@@ -352,7 +344,7 @@ test("a cleaned send that throws leaves the marker so the next pause retries", a
 test("cancel keeps cleanup drop-if-busy: no second concurrent cleanup mid-flight", async () => {
   const h = harness();
   h.setTranscribe(async () => "old words");
-  const d = deferred();
+  const d = Promise.withResolvers();
   let inFlight = 0;
   h.setCleanup(() => {
     inFlight++;
@@ -390,7 +382,7 @@ test("a failed cleanup pass retries on the next pause and recovers", async () =>
 test("a result resolving after the session goes stale is dropped without poisoning later passes", async () => {
   const h = harness();
   h.setTranscribe(async () => "early words");
-  const d = deferred();
+  const d = Promise.withResolvers();
   h.setCleanup(() => d.promise);
   await h.lp.handleAudio(1, chunk(0, true)); // commit -> pass starts, awaits d
   await tick();
@@ -456,7 +448,7 @@ test("an in-progress (non-final) chunk does not trigger cleanup", async () => {
 
 test("cancel aborts in-flight work and resets accumulators", async () => {
   const h = harness();
-  const d = deferred();
+  const d = Promise.withResolvers();
   // Recorded at settle time (after cancel()), asserted in the test body: an
   // assert inside the fake would be swallowed by handleAudio's own catch.
   let abortedAtSettle;
@@ -482,7 +474,7 @@ test("cancel aborts in-flight work and resets accumulators", async () => {
 test("cleanup re-arms when more committed while a cleanup pass ran", async () => {
   const h = harness();
   h.setTranscribe(async () => "chunk zero");
-  const d1 = deferred();
+  const d1 = Promise.withResolvers();
   let cleanupN = 0;
   h.setCleanup(async (raw) => {
     cleanupN++;
@@ -515,7 +507,7 @@ test("cleanup re-arms when more committed while a cleanup pass ran", async () =>
 test("cancel during a cleanup await prevents a re-armed pause timer", async () => {
   const h = harness();
   h.setTranscribe(async () => "c-zero");
-  const d = deferred();
+  const d = Promise.withResolvers();
   let cleanupN = 0;
   h.setCleanup(async () => {
     cleanupN++;
@@ -564,6 +556,38 @@ test("snapshotFinal covers contiguous committed chunks", async () => {
   assert.strictEqual(snap.committedRaw, "chunk zero chunk one");
   assert.strictEqual(snap.decodedSamples, 24000);
   assert.strictEqual(snap.broken, false);
+});
+
+test("a repeated final range leaves a contiguous snapshot unchanged", async () => {
+  const h = harness();
+  const chunk = finalChunk(0, 0, 16000);
+  h.setTranscribe(async () => "first");
+  await h.lp.handleAudio(1, chunk);
+  h.setTranscribe(async () => "duplicate");
+  await h.lp.handleAudio(1, chunk);
+  const snap = h.lp.snapshotFinal();
+  assert.strictEqual(snap.broken, false);
+  assert.strictEqual(snap.decodedSamples, 16000);
+  assert.strictEqual(snap.committedRaw, "first");
+  assert.deepStrictEqual(snap.chunks, [{ from: 0, to: 16000, text: "first" }]);
+});
+
+test("a final without a valid range keeps only fully decoded preview text", async () => {
+  for (const from of [undefined, -1, 0.5]) {
+    const h = harness();
+    h.setTranscribe(async () => "complete");
+    await h.lp.handleAudio(1, finalChunk(0, from, 16000));
+    h.setTranscribe(async () => {
+      throw Object.assign(new Error("incomplete"), { partialText: "partial" });
+    });
+    await h.lp.handleAudio(1, finalChunk(1, from, 16000));
+    const snap = h.lp.snapshotFinal();
+    assert.strictEqual(snap.broken, true);
+    assert.strictEqual(snap.decodedSamples, 0);
+    assert.strictEqual(snap.committedRaw, "complete");
+    assert.deepStrictEqual(snap.chunks, []);
+    h.lp.cancel();
+  }
 });
 
 test("a gap between committed chunks breaks the snapshot (fallback to full decode)", async () => {
@@ -703,7 +727,7 @@ test("a failed in-progress decode does NOT break the snapshot", async () => {
 
 test("a final chunk decodes even while an in-progress decode is in flight", async () => {
   const h = harness();
-  const d = deferred();
+  const d = Promise.withResolvers();
   h.setTranscribe(() => d.promise);
   const inProgress = h.lp.handleAudio(1, { seq: 1, final: false, fromSample: 16000, wav: wavOf(4000) });
   // The committed chunk must not be dropped by drop-if-busy.
@@ -719,7 +743,7 @@ test("a final chunk decodes even while an in-progress decode is in flight", asyn
 
 test("a stale in-progress result for an already-committed seq does not resurrect its text", async () => {
   const h = harness();
-  const d = deferred();
+  const d = Promise.withResolvers();
   h.setTranscribe(() => d.promise);
   // In-progress decode of chunk 0 hangs...
   const inProgress = h.lp.handleAudio(1, { seq: 0, final: false, fromSample: 0, wav: wavOf(4000) });
@@ -768,8 +792,8 @@ test("a decode that fails after its session ended does not break the NEXT one", 
   // otherwise the next dictation is marked broken through no fault of its own
   // and silently pays for a full re-decode.
   const h = harness();
-  let failStale;
-  h.setTranscribe(() => new Promise((_, reject) => (failStale = reject)));
+  const stale = Promise.withResolvers();
+  h.setTranscribe(() => stale.promise);
   const staleDecode = h.lp.handleAudio(1, finalChunk(0, 0, 16000));
 
   // Session 1 ends with that decode still in flight; session 2 takes over and
@@ -778,7 +802,7 @@ test("a decode that fails after its session ended does not break the NEXT one", 
   h.setTranscribe(async () => "fresh session text");
   await h.lp.handleAudio(2, finalChunk(0, 0, 16000));
 
-  failStale(Object.assign(new Error("live chunk decode incomplete"), { partialText: "stale words" }));
+  stale.reject(Object.assign(new Error("live chunk decode incomplete"), { partialText: "stale words" }));
   await staleDecode;
 
   const snap = h.lp.snapshotFinal();
@@ -793,17 +817,17 @@ test("a stale decode's completion does not free the new session's busy state", a
   // session would let drop-if-busy admit a redundant decode onto the single
   // STT worker while the new session's own decode is still running.
   const h = harness();
-  let finishStale;
-  h.setTranscribe(() => new Promise((resolve) => (finishStale = resolve)));
+  const stale = Promise.withResolvers();
+  h.setTranscribe(() => stale.promise);
   const staleDecode = h.lp.handleAudio(1, { seq: 0, final: false, fromSample: 0, wav: wavOf(4000) });
 
   h.lp.cancel();
   // Session 2's own in-progress decode, held in flight.
-  const live = deferred();
+  const live = Promise.withResolvers();
   h.setTranscribe(() => live.promise);
   const current = h.lp.handleAudio(2, { seq: 0, final: false, fromSample: 0, wav: wavOf(4000) });
 
-  finishStale("stale text");
+  stale.resolve("stale text");
   await staleDecode;
 
   // With session 2 still busy, a further tick must be dropped, not decoded.
@@ -819,6 +843,11 @@ test("a stale decode's completion does not free the new session's busy state", a
   await extra;
 });
 
+// Drain cleanup continuations without advancing the mocked retry timer.
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 test("cleanup failures back off, dedupe logs, and reset after recovery", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
@@ -826,9 +855,6 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   h.setCleanup(async () => {
     throw new Error("model load failed");
   });
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();
@@ -883,9 +909,6 @@ test("persistent cleanup failures cap retries at 30 seconds and cancel clears th
   h.setCleanup(async () => {
     throw new Error("model failed");
   });
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();

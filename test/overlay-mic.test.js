@@ -99,15 +99,22 @@ test("auto with no enumerateDevices at all still records", async () => {
   assert.strictEqual(requestedId(rig), "saved");
 });
 
-test("the auto-chosen device vanishing at open falls back to the system default with a notice", async () => {
+function missingDeviceRig(extra = {}) {
   const rig = createOverlayVm({
-    enumerateDevices: () => USB_AND_AIRPODS,
-    invoke: async () => ({ records: RECORDS, available: true }),
+    ...extra,
     getUserMedia: async (_c, calls) => {
       if (calls.length === 1)
         throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
       return rig.streams[0].stream;
     },
+  });
+  return rig;
+}
+
+test("the auto-chosen device vanishing at open falls back to the system default with a notice", async () => {
+  const rig = missingDeviceRig({
+    enumerateDevices: () => USB_AND_AIRPODS,
+    invoke: async () => ({ records: RECORDS, available: true }),
   });
   await liveTake(rig, 6, { mic: AUTO_NO_BT });
   assert.deepStrictEqual([requestedId(rig, 0), requestedId(rig, 1)], ["usb", ""]);
@@ -132,13 +139,7 @@ for (const mode of ["manual", "auto"]) {
 }
 
 test("manual mode with a missing saved mic keeps today's notice and default retry", async () => {
-  const rig = createOverlayVm({
-    getUserMedia: async (_c, calls) => {
-      if (calls.length === 1)
-        throw Object.assign(new Error("gone"), { name: "OverconstrainedError", constraint: "deviceId" });
-      return rig.streams[0].stream;
-    },
-  });
+  const rig = missingDeviceRig();
   await liveTake(rig, 8, { deviceId: "saved" });
   assert.strictEqual(rig.eval("recording.microphoneNotice"), "Saved mic missing — using system default");
 });

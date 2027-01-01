@@ -2,6 +2,7 @@
 // throwaway profile: the seeded counts render, the time saved is labelled an
 // estimate against the stated baseline, a counted take shows up live, Reset
 // empties the file on disk, and the switch and baseline save.
+const { setTimeout: sleep } = require("node:timers/promises");
 const fs = require("node:fs");
 const path = require("node:path");
 const windows = require("../main/windows");
@@ -10,25 +11,8 @@ const settings = require("../main/settings");
 const usage = require("../main/usage");
 const { ipcMain } = require("electron");
 const { waitForLoad } = require("./wait-for-load");
-
-// Written before anything reads usage.json (main/usage.js caches the first
-// load): two days of counts, today and yesterday.
-function seedUsage(userData) {
-  const today = usage.localDayKey(new Date());
-  const yesterday = usage.addDays(today, -1);
-  fs.writeFileSync(
-    path.join(userData, "usage.json"),
-    JSON.stringify({
-      version: 1,
-      since: yesterday,
-      totals: { takes: 12, words: 1840, speechMs: 731000 },
-      days: {
-        [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
-        [today]: { takes: 7, words: 1230, speechMs: 491000 },
-      },
-    })
-  );
-}
+const { CLEAR_AND_APPLY } = require("./smoke-checks");
+const { seedUsage } = require("./demo-profile");
 
 const digits = (s) => String(s).replace(/\D/g, "");
 
@@ -133,7 +117,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
 
     // A declined Reset changes nothing, on screen or on disk.
     await run(`window.confirmDialog = async () => false; document.getElementById("usage-reset").click(); true`);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await sleep(200);
     const declined = await run(`JSON.stringify({
       takes: document.getElementById("usage-takes").textContent,
       status: document.getElementById("usage-reset-status").hidden,
@@ -257,9 +241,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       return true;
     })()`);
     const hint = await run(`!document.getElementById("usage-off-hint").hidden`);
-    await run(
-      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-    );
+    await run(`${CLEAR_AND_APPLY}; true`);
     await waitFor(
       () => run(`document.getElementById("usage-baseline").textContent === "60"`),
       "the new baseline did not reach the estimate"

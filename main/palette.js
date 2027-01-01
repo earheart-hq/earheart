@@ -132,9 +132,10 @@ function createPalette({ windows, pipeline, history, settings, actions }) {
       { id: "updates", label: t("rt.checkForUpdates"), group: actionsGroup },
       { id: "logs", label: t("settings.openLogs"), group: actionsGroup }
     );
-    const items = commands.filter((c) =>
-      terms.every((t) => `${c.label} ${c.keywords || ""}`.toLocaleLowerCase().includes(t))
-    );
+    const items = commands.filter((command) => {
+      const text = `${command.label} ${command.keywords || ""}`.toLocaleLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
     const enabled = settings.get().history.enabled;
     const page = enabled ? history.search({ query, limit: 8 }) : { entries: [], total: 0 };
     const historyGroup = t("palette.group.history");

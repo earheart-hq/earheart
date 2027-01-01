@@ -8,7 +8,7 @@ const { createDoubleTap } = require("../main/double-tap");
 
 const KEY = "CommandOrControl+Alt+P";
 const XKEY = "ctrl+alt+p";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 const xdo = (...args) => {
   const r = spawnSync("xdotool", args, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`xdotool ${args.join(" ")}: ${r.stderr}`);
@@ -29,11 +29,7 @@ const recognizer = createDoubleTap({
   },
 });
 
-const results = [];
-function check(name, ok, detail) {
-  results.push(ok);
-  console.log(`[double-tap-check] ${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` (${detail})`}`);
-}
+let failed = false;
 async function scenario(name, run, expected, minPresses = 1) {
   state = "idle";
   events.length = 0;
@@ -42,11 +38,11 @@ async function scenario(name, run, expected, minPresses = 1) {
   await sleep(900); // let any previous quiet period lapse
   await run();
   await sleep(1000);
-  check(
-    name,
-    presses >= minPresses && JSON.stringify(events) === JSON.stringify(expected),
-    `${presses} presses reached the app, got ${JSON.stringify(events)}`
-  );
+  const actual = JSON.stringify(events);
+  const ok = presses >= minPresses && actual === JSON.stringify(expected);
+  if (!ok) failed = true;
+  const detail = ok ? "" : ` (${presses} presses reached the app, got ${actual})`;
+  console.log(`[double-tap-check] ${ok ? "ok  " : "FAIL"} ${name}${detail}`);
 }
 
 app.whenReady().then(async () => {
@@ -108,9 +104,9 @@ app.whenReady().then(async () => {
     );
   } catch (err) {
     console.error(`[double-tap-check] FAIL ${err.message}`);
-    results.push(false);
+    failed = true;
   }
   globalShortcut.unregisterAll();
   recognizer.dispose();
-  app.exit(results.every(Boolean) ? 0 : 1);
+  app.exit(failed ? 1 : 0);
 });

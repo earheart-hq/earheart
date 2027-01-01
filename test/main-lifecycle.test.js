@@ -11,9 +11,10 @@
 
 const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert");
 const path = require("node:path");
-const { withStubs } = require("./helpers/stub-modules");
+const { withStubs, onPlatform } = require("./helpers/stub-modules");
 const { pathToFileURL } = require("node:url");
 
 const MAIN = require.resolve("../main/main");
@@ -259,6 +260,8 @@ async function loadMain({
     "./pipeline": {
       getState: () => state,
       isPaletteIdle: () => state === "idle",
+      clearUndelivered: (...ids) => events.push(["clearUndelivered", ...ids]),
+      retranscribe: async (id) => ({ ok: true, id }),
       setPaletteGuard() {},
       init: () => events.push("pipeline.init"),
       toggle: () => events.push("pipeline.toggle"),
@@ -373,7 +376,7 @@ async function loadMain({
     process.argv = originalArgv;
   }
   // Let the whenReady().then(...) startup body run.
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   return {
     events,
     overlayOptions,
@@ -475,7 +478,7 @@ test("a second instance launched while settings still load is answered once star
   assert.ok(!events.includes("pipeline.toggle"), "nothing runs before the app is wired");
 
   release();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.strictEqual(events.filter((e) => e === "pipeline.toggle").length, 1);
   before(events, "windows.init", "pipeline.toggle");
   before(events, `register:${RECORD}`, "pipeline.toggle");
@@ -603,6 +606,17 @@ test("each overlay key's hotkey and CLI flag, and the failed take's flags, reach
   }
 });
 
+test("launch logs each rejected shortcut in presentation order", async () => {
+  const cfg = makeCfg({ discardHotkey: "F8", correctHotkey: "F9" });
+  const keys = ["hotkey", "pauseHotkey", "discardHotkey", "paletteHotkey", "correctHotkey"];
+  const { events, ipcInit } = await loadMain({ cfg, occupied: keys.map((key) => cfg[key]) });
+  const status = ipcInit.getHotkeyStatus();
+  assert.deepStrictEqual(
+    events.filter((event) => event.startsWith("warn:")),
+    keys.map((key) => `warn:${status[key].error}`)
+  );
+});
+
 test("a record hotkey that fails to register opens Settings instead of a ready notice", async () => {
   const { events, notices } = await loadMain({ occupied: [RECORD] });
   assert.ok(events.includes("openSettings"), events.join(", "));
@@ -707,7 +721,7 @@ test("after a late startup failure, second-instance launches are still answered"
   // One arrives while startup is still under way...
   appHandlers["second-instance"]({}, ["/opt/Earheart/earheart", "--pause"]);
   release();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(events.some((e) => e.startsWith("error:") && e.includes("models dir unreadable")));
   assert.deepStrictEqual(
     events.filter((e) => e === "pipeline.pauseToggle"),
@@ -762,7 +776,7 @@ test("a smoke-test launch skips updates and notices, then quits", async (t) => {
   assert.ok(!events.includes("app.quit"));
 
   t.mock.timers.tick(1500);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.ok(events.includes("app.quit"));
   // CI greps for this exact line.
   assert.ok(logged.includes("[earheart] smoke test OK"), logged.join("\n"));
@@ -818,79 +832,61 @@ test("the pipeline's capture signal drives ducking, and saving settings refreshe
   ]);
 });
 
-test("quitting while other audio is lowered waits for the restore, then quits again", async () => {
-  let holding = true;
-  let finish;
-  const { events, appHandlers } = await loadMain({
-    ducking: {
-      holding: () => holding,
-      shutdown: (ms) => {
-        events.push(`ducking.shutdown:${ms}`);
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
-      },
-    },
-  });
-  events.length = 0;
+function quitPrevented(appHandlers) {
   let prevented = false;
   appHandlers["before-quit"]({
     preventDefault: () => {
       prevented = true;
     },
   });
-  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  return prevented;
+}
+
+test("quitting while other audio is lowered waits for the restore, then quits again", async () => {
+  let holding = true;
+  const { promise, resolve: finish } = Promise.withResolvers();
+  const { events, appHandlers } = await loadMain({
+    ducking: {
+      holding: () => holding,
+      shutdown: (ms) => {
+        events.push(`ducking.shutdown:${ms}`);
+        return promise;
+      },
+    },
+  });
+  events.length = 0;
+  assert.strictEqual(quitPrevented(appHandlers), true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "ducking.shutdown:2000"]);
   holding = false;
   finish();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   // The second pass finds nothing held and lets the quit through.
-  prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false);
+  assert.strictEqual(quitPrevented(appHandlers), false);
 });
 
 // Quitting inside a paste's 1 s restore window left the transcript on the
 // clipboard (and on X11 without a clipboard manager, no clipboard at all).
 test("quitting inside a paste's restore window puts the clipboard back first, then quits", async () => {
   let pending = true;
-  let finish;
+  const { promise, resolve: finish } = Promise.withResolvers();
   const { events, appHandlers } = await loadMain({
     deliver: {
       restorePending: () => pending,
       settlePendingRestore: () => {
         events.push("deliver.settle");
         pending = false;
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+        return promise;
       },
     },
   });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  assert.strictEqual(quitPrevented(appHandlers), true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
   finish();
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
-  prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false, "the second pass lets the quit through");
+  assert.strictEqual(quitPrevented(appHandlers), false, "the second pass lets the quit through");
 });
 
 test("a clipboard restore that never settles holds the quit only briefly", async (t) => {
@@ -909,8 +905,22 @@ test("a clipboard restore that never settles holds the quit only briefly", async
   appHandlers["before-quit"]({ preventDefault() {} });
   assert.ok(!events.includes("app.quit"));
   t.mock.timers.tick(1000);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
+});
+
+test("History hooks distinguish a clear from a single deletion and model unloading follows live state", async () => {
+  const { ipcInit, setPipelineState, events } = await loadMain();
+  events.length = 0;
+  ipcInit.onHistoryCleared();
+  ipcInit.onHistoryEntryDeleted("entry");
+  assert.deepStrictEqual(events, [["clearUndelivered"], ["clearUndelivered", "entry"]]);
+  assert.deepStrictEqual(await ipcInit.retranscribe("entry"), { ok: true, id: "entry" });
+  for (const phase of ["recording", "processing", "idle"]) {
+    setPipelineState(phase);
+    assert.strictEqual(ipcInit.canUnloadModels(), phase === "idle");
+    assert.strictEqual(ipcInit.canCorrect(), phase === "idle");
+  }
 });
 
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {
@@ -935,40 +945,33 @@ test("correction hotkey and desktop command open the latest saved transcript onl
 test("cancelling quit with an uncopied correction keeps the recording overlay alive", async () => {
   const { events, appHandlers } = await loadMain({ canCloseCorrection: false });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true);
+  assert.strictEqual(quitPrevented(appHandlers), true);
   assert.deepStrictEqual(events, []);
 });
 
 test("quitting with unsaved Settings edits holds the quit, keeps the overlay, and quits once the page closes Settings", async () => {
   const { events, appHandlers, settingsCloseThen } = await loadMain({ canCloseSettings: false });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true);
+  assert.strictEqual(quitPrevented(appHandlers), true);
   assert.deepStrictEqual(events, [], "the overlay stays while Settings asks");
   settingsCloseThen.at(-1)();
   assert.deepStrictEqual(events, ["app.quit"]);
 });
 
-test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
+async function loadUpdateCallbacks(options) {
   let callbacks = null;
   const { events, settingsCloseThen } = await loadMain({
-    canCloseSettings: false,
+    ...options,
     updatesInit: (cb) => {
       callbacks = cb;
     },
   });
   events.length = 0;
+  return { events, settingsCloseThen, callbacks };
+}
+
+test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
+  const { events, settingsCloseThen, callbacks } = await loadUpdateCallbacks({ canCloseSettings: false });
   assert.strictEqual(callbacks.confirmInstall(), false);
   assert.deepStrictEqual(events, ["closeCorrection"], "only the (clean) correction editor closed");
   settingsCloseThen.at(-1)(); // the page saved or discarded, and closed Settings
@@ -977,14 +980,7 @@ test("an update install with unsaved Settings edits waits for the page's answer,
 
 test("an update install asks about an uncopied correction first, then closes the editor so quit does not ask again", async () => {
   for (const canCloseCorrection of [false, true]) {
-    let callbacks = null;
-    const { events } = await loadMain({
-      canCloseCorrection,
-      updatesInit: (cb) => {
-        callbacks = cb;
-      },
-    });
-    events.length = 0;
+    const { events, callbacks } = await loadUpdateCallbacks({ canCloseCorrection });
     assert.strictEqual(callbacks.confirmInstall(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
   }
@@ -994,14 +990,7 @@ test("an update install asks about an uncopied correction first, then closes the
 // edited since confirmInstall is asked about again; kept, the hand-off waits.
 test("an update hand-off asks about a correction edited since, and closes the editor once agreed", async () => {
   for (const canCloseCorrection of [false, true]) {
-    let callbacks = null;
-    const { events } = await loadMain({
-      canCloseCorrection,
-      updatesInit: (cb) => {
-        callbacks = cb;
-      },
-    });
-    events.length = 0;
+    const { events, callbacks } = await loadUpdateCallbacks({ canCloseCorrection });
     assert.strictEqual(callbacks.confirmHandoff(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
   }
@@ -1012,13 +1001,7 @@ test("an update hand-off asks about a correction edited since, and closes the ed
 test("once the installer is handed off, a correction draft can't cancel the quit", async () => {
   const { events, appHandlers } = await loadMain({ canCloseCorrection: false, updatesHandedOff: true });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false);
+  assert.strictEqual(quitPrevented(appHandlers), false);
   assert.deepStrictEqual(events.slice(0, 2), ["discardCorrection", "destroyOverlay"]);
 });
 
@@ -1056,12 +1039,6 @@ test("a settings save that prunes kept recordings tells History, as an update", 
 
 // #353: wake.init() is wired with the real powerMonitor and reads the pipeline at
 // wake time. main.js passes no platform, so wake.js reads process.platform.
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
-}
-
 test("darwin: waking re-joins the overlay after it is created, deferred while a dictation runs", async (t) => {
   onPlatform(t, "darwin");
   const { events, powerHandlers, setPipelineState } = await loadMain();
@@ -1101,7 +1078,7 @@ test("palette hotkey, tray and second instance share the singleton and busy gate
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     assert.equal(rig.events.filter((e) => e === "palette.create").length, pipelineState === "idle" ? 1 : 0);
     assert.equal(rig.events.filter((e) => e === "palette.show").length, pipelineState === "idle" ? 1 : 0);
     assert.ok(!rig.events.includes("pipeline.toggle"));
@@ -1127,7 +1104,7 @@ test("Commands refusal never opens Settings without notification support", async
     rig.shortcuts.get("CommandOrControl+Shift+K")();
     rig.openCommands();
     rig.appHandlers["second-instance"]({}, ["earheart", "--palette"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     assert.deepStrictEqual(rig.events, [], JSON.stringify(options));
   }
 });
@@ -1243,7 +1220,7 @@ test("a launch with selected models missing downloads them, speech first, and sa
       cleanup: { enabled: true, engine: "builtin", builtin: { model: "granite" } },
     }),
   });
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
 
   assert.ok(events.includes("notify:Earheart: downloading the speech model"), events.join(", "));
   before(events, "download:stt:parakeet", "download:cleanup:granite");
@@ -1273,7 +1250,7 @@ test("earheart --enter presses Enter unless a take is processing, and a failure 
     const { events, appHandlers } = await loadMain({ pipelineState });
     events.length = 0;
     appHandlers["second-instance"]({}, ["earheart", "--enter"]);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     // Processing: the paste hasn't landed, so Enter would send without it.
     // Never Settings: that is the fallback for a flag main doesn't know.
     assert.deepEqual(events, pipelineState === "processing" ? [] : ["pressEnter"], pipelineState);
@@ -1285,7 +1262,7 @@ test("earheart --enter presses Enter unless a take is processing, and a failure 
   });
   events.length = 0;
   appHandlers["second-instance"]({}, ["earheart", "--enter"]);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   assert.deepEqual(events, ["pressEnter", "warn:--enter failed: No keystroke tool found"]);
 });
 

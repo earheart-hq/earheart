@@ -48,18 +48,16 @@ function init() {
   return ducker;
 }
 
-const live = () => ducker;
-
 module.exports = {
   init,
   /**
    * @param {string} owner
    * @param {boolean} on
    */
-  setCapturing: (owner, on) => live()?.setCapturing(owner, on),
-  refresh: () => live()?.refresh(),
-  holding: () => !!live()?.holding(),
+  setCapturing: (owner, on) => ducker?.setCapturing(owner, on),
+  refresh: () => ducker?.refresh(),
+  holding: () => !!ducker?.holding(),
   /** @param {number} [ms] */
-  shutdown: (ms) => live()?.shutdown(ms) ?? Promise.resolve(),
-  close: () => live()?.close(),
+  shutdown: (ms) => ducker?.shutdown(ms) ?? Promise.resolve(),
+  close: () => ducker?.close(),
 };

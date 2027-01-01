@@ -67,6 +67,13 @@ const SUMMARY = {
   readOnly: false,
 };
 
+const DISPLAYED_TOTALS = {
+  takes: "12",
+  words: (1840).toLocaleString(),
+  speech: "12 min",
+  streak: "2 days",
+};
+
 // Load the script with `replies` answering each invoke in turn (a value, or
 // an Error to reject with); `confirmAnswer` is what confirmDialog() resolves to.
 function loadSection({ replies, confirmAnswer = true }) {
@@ -135,10 +142,7 @@ for (const [name, failure] of [
     s.listeners["usage:changed"]();
     await s.settle();
     assert.deepEqual(s.shown(), {
-      takes: "12",
-      words: (1840).toLocaleString(),
-      speech: "12 min",
-      streak: "2 days",
+      ...DISPLAYED_TOTALS,
       status: null,
     });
   });
@@ -154,10 +158,7 @@ test("usage renderer: load failure → recovery → failure keeps the numbers bu
   s.listeners["usage:changed"]();
   await s.settle();
   assert.deepEqual(s.shown(), {
-    takes: "12",
-    words: (1840).toLocaleString(),
-    speech: "12 min",
-    streak: "2 days",
+    ...DISPLAYED_TOTALS,
     status: null,
   });
   assert.equal(s.el("usage-days").children.length, 2);
@@ -166,10 +167,7 @@ test("usage renderer: load failure → recovery → failure keeps the numbers bu
   s.listeners["settings:changed"]();
   await s.settle();
   assert.deepEqual(s.shown(), {
-    takes: "12",
-    words: (1840).toLocaleString(),
-    speech: "12 min",
-    streak: "2 days",
+    ...DISPLAYED_TOTALS,
     status: "Usage statistics could not be refreshed; these numbers may be out of date.",
   });
 

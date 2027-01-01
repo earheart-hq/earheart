@@ -126,6 +126,13 @@ ipcMain.handle = (channel, handler) => {
   invokeHandlers.set(channel, handler);
   return registerHandler(channel, handler);
 };
+
+// Temporary handlers must leave the original in invokeHandlers for restoration.
+function replaceHandler(channel, handler) {
+  ipcMain.removeHandler(channel);
+  registerHandler(channel, handler);
+}
+
 const engines = require("../main/engines");
 // Download failures as model-manager.js throws them: coded, so windows show
 // their translated text (error-text.js).
@@ -143,7 +150,7 @@ app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 // would end the smoke with exit 0 before the summary is printed.
 app.on("window-all-closed", () => {});
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 // Each read is bounded too: an executeJavaScript whose window is destroyed
 // mid-call never settles, and would otherwise hang the run past every check.
 async function waitFor(read, message, attempts = 100) {
@@ -198,6 +205,10 @@ async function savedThenClose(win, message) {
 }
 
 const { discardAndCloseSettings } = require("./discard-settings");
+const { NO_VOLUME_TOOL } = require("./demo-profile");
+const { createChecks, CLEAR_AND_APPLY } = require("./smoke-checks");
+const APPLY_AGAIN = `import("./settings.js").then((m) => (m.applyAgain(), true))`;
+const SAVE_SETTLED = `import("./settings.js").then((m) => !m.saveInFlight())`;
 
 // There is no Close button any more (changes apply live): close the window
 // as the OS frame would. A change still pending is sent as the page unloads.
@@ -206,17 +217,65 @@ async function clickClose(win) {
   await waitFor(() => win.isDestroyed(), "closing did not close Settings");
 }
 
-const checks = [];
-function check(name, ok, detail) {
-  checks.push({ name, ok });
-  const suffix = detail ? ` (${detail})` : "";
-  console.log(`[settings-smoke] ${ok ? "ok  " : "FAIL"} ${name}${suffix}`);
+const snippetDraft = (triggers, content) => `
+  const set = (id, value) => {
+    const el = document.getElementById(id);
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  document.getElementById("snippet-new").click();
+  set("snippet-triggers", ${JSON.stringify(triggers)});
+  set("snippet-content", ${JSON.stringify(content)});
+`;
+
+function selectModel(run, kind, modelId) {
+  return run(`(() => {
+    const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
+    select.value = ${JSON.stringify(modelId)};
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
 }
 
-// Like main.js: a closed window must not quit the app. Without this, a check
-// that closes the Settings window by mistake ends the run before the summary,
-// and Electron's default quit exits 0 — a silent pass.
-app.on("window-all-closed", () => {});
+function typeField(run, id, value, inputType) {
+  return run(`(() => {
+    const field = document.getElementById(${JSON.stringify(id)});
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new InputEvent("input", ${JSON.stringify({ bubbles: true, inputType })}));
+    return true;
+  })()`);
+}
+
+function fieldEdits(run, kind) {
+  const settled = () => waitFor(() => run(SAVE_SETTLED), `a ${kind} field save never settled`, 1000).catch(() => false);
+  // A typing pause, and every other save mid-edit: forced here.
+  const pauseThenSave = async () => {
+    await sleep(900);
+    await run(APPLY_AGAIN);
+    await settled();
+  };
+  const focus = (id) =>
+    run(`(async () => {
+      const { activateTab } = await import("./settings.js");
+      const field = document.getElementById(${JSON.stringify(id)});
+      activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+      for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+        fold.open = true;
+      }
+      field.focus();
+      return document.activeElement === field;
+    })()`);
+  const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+  const switchApp = (id) =>
+    run(`(() => {
+      const field = document.getElementById(${JSON.stringify(id)});
+      field.dispatchEvent(new FocusEvent("blur"));
+      field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      return true;
+    })()`);
+  return { settled, pauseThenSave, focus, shown, switchApp };
+}
+
+const { check, summarize } = createChecks("settings-smoke");
 
 app.whenReady().then(async () => {
   try {
@@ -257,15 +316,7 @@ app.whenReady().then(async () => {
     // main/ducking/index.js answers this in the app; here a fixed "no tool"
     // status checks that Settings says so plainly (the controller's own
     // honesty is unit-tested in test/ducking.test.js).
-    let duckingStatus = {
-      available: false,
-      mechanism: null,
-      reason: "smoke: no volume tool",
-      state: "idle",
-      detail: "",
-      lastError: "",
-      enabled: false,
-    };
+    let duckingStatus = { ...NO_VOLUME_TOOL };
     ipcMain.handle("ducking:status", async () => duckingStatus);
     // Handlers main.js registers beside ipc.init (mic-probe #339); the smoke
     // boots only ipc, so stand in with its empty answer.
@@ -341,12 +392,6 @@ app.whenReady().then(async () => {
       button.click();
       return true;
     })()`);
-    const selectModel = (kind, modelId) =>
-      js(`(() => {
-      const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
-      select.value = ${JSON.stringify(modelId)};
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
     const definitionIds = () => (settings.get().customModels || []).map((m) => m.id);
 
     for (const kind of ["stt", "cleanup"]) {
@@ -358,13 +403,13 @@ app.whenReady().then(async () => {
         registry.listModels(kind).every((m) => options.some((o) => o.id === m.id && o.label === m.label))
       );
     }
-    await selectModel("stt", "fluid-speech-pro-int8");
+    await selectModel(js, "stt", "fluid-speech-pro-int8");
     check(
       "Fluid Speech Pro is selectable by its full label",
       (await js(`document.getElementById("stt-builtin-model").selectedOptions[0].textContent`)) ===
         registry.getModel("stt", "fluid-speech-pro-int8").label
     );
-    await selectModel("stt", registry.DEFAULT_STT_MODEL);
+    await selectModel(js, "stt", registry.DEFAULT_STT_MODEL);
 
     // 15. API key storage note and the on-disk form of a saved key.
     const keyStorage = settings.keyStorage();
@@ -852,10 +897,8 @@ app.whenReady().then(async () => {
 
     // An older query's answer that arrives last must not replace a newer one's.
     const realSearch = invokeHandlers.get("history:search");
-    let releaseSlow;
-    const slowHeld = new Promise((resolve) => (releaseSlow = resolve));
-    ipcMain.removeHandler("history:search");
-    registerHandler("history:search", async (event, request) => {
+    const { promise: slowHeld, resolve: releaseSlow } = Promise.withResolvers();
+    replaceHandler("history:search", async (event, request) => {
       const answer = await realSearch(event, request);
       if (request?.query === "whole") await slowHeld;
       return answer;
@@ -871,8 +914,7 @@ app.whenReady().then(async () => {
       stale = await historyView();
     } finally {
       releaseSlow();
-      ipcMain.removeHandler("history:search");
-      registerHandler("history:search", realSearch);
+      replaceHandler("history:search", realSearch);
     }
     check(
       "a slow answer for an older search never replaces the newer one",
@@ -1258,11 +1300,9 @@ app.whenReady().then(async () => {
         "the older page never offered Retranscribe"
       );
       const realRetranscribe = invokeHandlers.get("history:retranscribe");
-      let finishRetry;
-      const retryHeld = new Promise((resolve) => (finishRetry = resolve));
+      const { promise: retryHeld, resolve: finishRetry } = Promise.withResolvers();
       let answer = "store";
-      ipcMain.removeHandler("history:retranscribe");
-      registerHandler("history:retranscribe", async (_event, id) => {
+      replaceHandler("history:retranscribe", async (_event, id) => {
         if (answer === "busy") return { ok: false, error: "busy" };
         await retryHeld;
         const retry = {
@@ -1335,15 +1375,13 @@ app.whenReady().then(async () => {
         );
       } finally {
         finishRetry();
-        ipcMain.removeHandler("history:retranscribe");
-        registerHandler("history:retranscribe", realRetranscribe);
+        replaceHandler("history:retranscribe", realRetranscribe);
       }
 
       // Copy retranscription copies the retranscription, not the original.
       const realCopy = invokeHandlers.get("transcript:copy");
       const copied = [];
-      ipcMain.removeHandler("transcript:copy");
-      registerHandler("transcript:copy", async (_event, text) => {
+      replaceHandler("transcript:copy", async (_event, text) => {
         copied.push(text);
         return { ok: true };
       });
@@ -1351,8 +1389,7 @@ app.whenReady().then(async () => {
         await js(`${rowWith("recovered words")}.querySelector("button.retry-copy").click(); true`);
         await waitFor(() => copied.length > 0, "Copy retranscription never copied");
       } finally {
-        ipcMain.removeHandler("transcript:copy");
-        registerHandler("transcript:copy", realCopy);
+        replaceHandler("transcript:copy", realCopy);
       }
       check(
         "Copy retranscription copies the retranscribed text, not the original",
@@ -1406,10 +1443,8 @@ app.whenReady().then(async () => {
         "the second kept recording never offered Play"
       );
       const realAudioGet = invokeHandlers.get("history:audio-get");
-      let releaseFirst;
-      const firstHeld = new Promise((resolve) => (releaseFirst = resolve));
-      ipcMain.removeHandler("history:audio-get");
-      registerHandler("history:audio-get", async (event, id) => {
+      const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers();
+      replaceHandler("history:audio-get", async (event, id) => {
         const answer = await realAudioGet(event, id);
         if (id === olderEntry.id) await firstHeld;
         return answer;
@@ -1432,8 +1467,7 @@ app.whenReady().then(async () => {
         })`).then(JSON.parse);
       } finally {
         releaseFirst();
-        ipcMain.removeHandler("history:audio-get");
-        registerHandler("history:audio-get", realAudioGet);
+        replaceHandler("history:audio-get", realAudioGet);
       }
       check(
         "a Play answered after a newer Play is dropped: one player, in the newer entry",
@@ -2011,7 +2045,7 @@ app.whenReady().then(async () => {
       })()`);
       await setCleanupForm({ enabled: true, engine: "builtin" });
       await js(`window.confirmDialog = window.realConfirmDialog; true`);
-      await selectModel("cleanup", cleanupModel);
+      await selectModel(js, "cleanup", cleanupModel);
       // As after a finished download: the window re-reads models:status.
       win.webContents.send("models:done", { kind: "cleanup", modelId: cleanupModel, ok: true });
       await js(`document.getElementById("cleanup-builtin-model").scrollIntoView({ block: "center" }); true`);
@@ -2242,7 +2276,7 @@ app.whenReady().then(async () => {
     await js(`(() => {
       document.getElementById("max-seconds").value = "-5";
       document.getElementById("idle-unload").value = "9999";
-      import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+      ${CLEAR_AND_APPLY};
     })()`);
     const savedLimits = await waitFor(() => {
       const saved = settings.get();
@@ -2347,8 +2381,7 @@ app.whenReady().then(async () => {
 
     // A failed delete of the installed, selected custom STT model. The delete
     // is held open first, to see the row while the removal is in flight.
-    let releaseRemoval;
-    const removalHeld = new Promise((resolve) => (releaseRemoval = resolve));
+    const { promise: removalHeld, resolve: releaseRemoval } = Promise.withResolvers();
     engines.remove = async () => {
       await removalHeld;
       throw inUseError();
@@ -2378,7 +2411,7 @@ app.whenReady().then(async () => {
       `[...document.querySelectorAll("#stt-model-manage button")].every((b) => !b.disabled)`
     );
     // A failed delete through "Remove from list" on an uninstalled custom model.
-    await selectModel("cleanup", customListed.id);
+    await selectModel(js, "cleanup", customListed.id);
     if (!(await clickRowButton("cleanup", "Remove from list"))) {
       throw new Error("uninstalled custom row has no Remove from list");
     }
@@ -2417,8 +2450,7 @@ app.whenReady().then(async () => {
       const GENERIC = "Something went wrong. Open the error log from Settings for details.";
       const RAW = /Error invoking remote method|fell over/;
       const realRemove = invokeHandlers.get("models:remove-custom");
-      ipcMain.removeHandler("models:remove-custom");
-      registerHandler("models:remove-custom", () => {
+      replaceHandler("models:remove-custom", () => {
         throw new Error("bridge fell over");
       });
       try {
@@ -2443,13 +2475,11 @@ app.whenReady().then(async () => {
           JSON.stringify(rejected)
         );
       } finally {
-        ipcMain.removeHandler("models:remove-custom");
-        registerHandler("models:remove-custom", realRemove);
+        replaceHandler("models:remove-custom", realRemove);
       }
       // The same for a connection test: never "Testing…" for good.
       const realTest = invokeHandlers.get("stt:test");
-      ipcMain.removeHandler("stt:test");
-      registerHandler("stt:test", () => {
+      replaceHandler("stt:test", () => {
         throw new Error("test bridge fell over");
       });
       try {
@@ -2475,15 +2505,13 @@ app.whenReady().then(async () => {
           JSON.stringify(tested)
         );
       } finally {
-        ipcMain.removeHandler("stt:test");
-        registerHandler("stt:test", realTest);
+        replaceHandler("stt:test", realTest);
       }
       // M5 (cont.): Clear history, Commands… and the auto-paste Fix each say
       // when their call itself fails, and leave their button usable.
       const failing = async (channel, run) => {
         const real = invokeHandlers.get(channel);
-        ipcMain.removeHandler(channel);
-        registerHandler(channel, () => {
+        replaceHandler(channel, () => {
           throw new Error(`${channel} fell over`);
         });
         try {
@@ -2606,7 +2634,7 @@ app.whenReady().then(async () => {
     );
     // Removing the selected custom models: each select must land on the
     // default, not on "" (a select set to a missing option reads back empty).
-    await selectModel("cleanup", customCleanup.id);
+    await selectModel(js, "cleanup", customCleanup.id);
     await clickRowButton("cleanup", "Remove");
     await clickRowButton("stt", "Remove");
     await waitFor(
@@ -2634,9 +2662,7 @@ app.whenReady().then(async () => {
       rendererSaves++;
       return saveSettings(next);
     };
-    await js(
-      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-    );
+    await js(`${CLEAR_AND_APPLY}; true`);
     await waitFor(() => rendererSaves > 0, "Save after removing custom models did not reach main");
     settings.save = saveSettings;
     const persisted = {
@@ -2663,7 +2689,7 @@ app.whenReady().then(async () => {
       try {
         await js(action);
         await waitFor(() => rendererSaves > before, `${label} did not reach main`);
-        await waitFor(() => js(`import("./settings.js").then((m) => !m.saveInFlight())`), `${label} did not finish`);
+        await waitFor(() => js(SAVE_SETTLED), `${label} did not finish`);
       } finally {
         settings.save = saveSettings;
       }
@@ -2831,9 +2857,7 @@ app.whenReady().then(async () => {
         })()`)
         );
         if (save) {
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-          );
+          await run(CLEAR_AND_APPLY);
           await savedThenClose(raceWin, "Save never reported Saved");
           const savedAudio = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8")).audio;
           state.persisted = savedAudio.deviceId;
@@ -3002,12 +3026,6 @@ app.whenReady().then(async () => {
       await waitForLoad(saveWin.webContents);
       await sleep(1200);
       const run = (code) => saveWin.webContents.executeJavaScript(code, true);
-      const select = (kind, modelId) =>
-        run(`(() => {
-        const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
-        select.value = ${JSON.stringify(modelId)};
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
       const state = (kind) =>
         run(`import("./settings.js").then((m) => JSON.stringify({
         save: document.getElementById("save-status").textContent,
@@ -3017,7 +3035,7 @@ app.whenReady().then(async () => {
         width: document.querySelector(${JSON.stringify(`#${kind}-model-manage .dl-fill`)})?.style.width,
         buttons: [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})].map((b) => b.textContent),
       }))`).then(JSON.parse);
-      return { saveWin, run, select, state };
+      return { saveWin, run, state };
     }
     try {
       // Choosing a model that isn't downloaded applies everything else at
@@ -3025,15 +3043,15 @@ app.whenReady().then(async () => {
       // row's progress, and switches when it lands. Repeated saves start no
       // second transfer.
       {
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         const callsBefore = downloadCalls.length;
         const savesBefore = saveCount;
         const previous = savedJson().stt.builtin.model;
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
-        await select("stt", saveSttModel);
+        await selectModel(run, "stt", saveSttModel);
         await waitFor(() => downloadCalls.length > callsBefore, "choosing a missing model did not start its download");
         downloads.get(`stt:${saveSttModel}`).onProgress({ fraction: 0.42, received: 42, total: 100 });
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         const during = await waitFor(
           () => state("stt").then((s) => s.width === "42%" && !s.saveDisabled && s),
           "the switch download never showed progress"
@@ -3067,10 +3085,10 @@ app.whenReady().then(async () => {
 
       // Failure, cancel, then a Download already running when the model is chosen.
       {
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const savedCleanup = savedJson().cleanup.builtin.model;
-        await select("cleanup", saveCleanupModel);
+        await selectModel(run, "cleanup", saveCleanupModel);
         // The raw transfer error is for the log; the form shows its code's
         // translated text (error-text.js).
         const checksumError = require("../main/i18n").t("error.downloadChecksum");
@@ -3102,7 +3120,7 @@ app.whenReady().then(async () => {
         // An unrelated save keeps holding the failed model back without
         // starting its download again; the row's Retry does.
         callsBefore = downloadCalls.length;
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         await sleep(300);
         check(
           "an unrelated save does not restart a failed switch download",
@@ -3135,7 +3153,7 @@ app.whenReady().then(async () => {
           `[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Download").click(); true`
         );
         await waitFor(() => downloadCalls.length > callsBefore, "Download did not start");
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         await sleep(150);
         const joined = {
           calls: downloadCalls.slice(callsBefore),
@@ -3165,12 +3183,12 @@ app.whenReady().then(async () => {
             .filter((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
         const [sttTwo] = missingModels("stt");
         const [cleanupFirst] = missingModels("cleanup");
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const before = savedJson();
         const callsBefore = downloadCalls.length;
-        await select("stt", sttTwo);
-        await select("cleanup", cleanupFirst);
+        await selectModel(run, "stt", sttTwo);
+        await selectModel(run, "cleanup", cleanupFirst);
         await waitFor(
           () =>
             downloadCalls.slice(callsBefore).includes(`stt:${sttTwo}`) &&
@@ -3288,12 +3306,10 @@ app.whenReady().then(async () => {
       // Returns release() and a restore().
       const holdFirstSave = () => {
         const realSave = invokeHandlers.get("settings:save");
-        let release;
-        const held = new Promise((resolve) => (release = resolve));
+        const { promise: held, resolve: release } = Promise.withResolvers();
         let calls = 0;
         let chain = Promise.resolve();
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", (event, request) => {
+        replaceHandler("settings:save", (event, request) => {
           const first = ++calls === 1;
           const reply = realSave(event, request);
           const answer = chain.then(async () => {
@@ -3306,10 +3322,7 @@ app.whenReady().then(async () => {
         return {
           release,
           calls: () => calls,
-          restore: () => {
-            ipcMain.removeHandler("settings:save");
-            registerHandler("settings:save", realSave);
-          },
+          restore: () => replaceHandler("settings:save", realSave),
         };
       };
 
@@ -3378,8 +3391,7 @@ app.whenReady().then(async () => {
         const requests = [];
         let refuse = 1;
         let reject = 0;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", (event, request) => {
+        replaceHandler("settings:save", (event, request) => {
           requests.push(request);
           if (reject > 0) {
             reject--;
@@ -3536,8 +3548,7 @@ app.whenReady().then(async () => {
             JSON.stringify(rejected)
           );
         } finally {
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
           await clickClose(saveWin);
         }
       }
@@ -3571,13 +3582,8 @@ app.whenReady().then(async () => {
         await settings.sealKeys(withKeys);
         settings.save(withKeys);
         const { saveWin, run } = await openSaveWindow();
-        const settle = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a base URL save never settled",
-            1000
-          );
-        const pause = () => run(`import("./settings.js").then((m) => (m.applyAgain(), true))`).then(settle);
+        const settle = () => waitFor(() => run(SAVE_SETTLED), "a base URL save never settled", 1000);
+        const pause = () => run(APPLY_AGAIN).then(settle);
         try {
           for (const section of ["stt", "cleanup", "commands"]) {
             const id = `${section}-url`;
@@ -3590,13 +3596,7 @@ app.whenReady().then(async () => {
               field.select();
               return document.activeElement === field;
             })()`);
-            const typeValue = (value) =>
-              run(`(() => {
-                const field = document.getElementById(${JSON.stringify(id)});
-                field.value = ${JSON.stringify(value)};
-                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-                return true;
-              })()`);
+            const typeValue = (value) => typeField(run, id, value);
             const seen = [];
             for (let n = 1; n <= url.length; n++) {
               await typeValue(url.slice(0, n));
@@ -3726,52 +3726,17 @@ app.whenReady().then(async () => {
           return recordedSave(next);
         };
         const { saveWin, run } = await openSaveWindow();
-        const settled = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a number field save never settled",
-            1000
-          ).catch(() => false);
-        // A typing pause, and every other save mid-edit: forced here.
-        const pauseThenSave = async () => {
-          await sleep(900);
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
-          await settled();
-        };
-        const focus = (id) =>
-          run(`(async () => {
-            const { activateTab } = await import("./settings.js");
-            const field = document.getElementById(${JSON.stringify(id)});
-            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
-            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
-              fold.open = true;
-            }
-            field.focus();
-            return document.activeElement === field;
-          })()`);
-        const typeValue = (id, value) =>
-          run(`(() => {
-            const field = document.getElementById(${JSON.stringify(id)});
-            field.value = ${JSON.stringify(value)};
-            field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-            return true;
-          })()`);
-        const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+        const { settled, pauseThenSave, focus, shown, switchApp } = fieldEdits(run, "number");
         try {
           // Days: 30, backspaced to 3, a pause, an app switch, then 14 by change.
           const daysFocused = await focus("recordings-days");
-          await typeValue("recordings-days", "3");
+          await typeField(run, "recordings-days", "3");
           await pauseThenSave();
           const daysAfterPause = { disk: settings.get().recordings.maxAgeDays, shown: await shown("recordings-days") };
-          await run(`(() => {
-            const field = document.getElementById("recordings-days");
-            field.dispatchEvent(new FocusEvent("blur"));
-            field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-            return true;
-          })()`);
+          await switchApp("recordings-days");
           await pauseThenSave();
           const daysAfterSwitch = settings.get().recordings.maxAgeDays;
-          await typeValue("recordings-days", "14");
+          await typeField(run, "recordings-days", "14");
           await run(
             `document.getElementById("recordings-days").dispatchEvent(new Event("change", { bubbles: true })); true`
           );
@@ -3793,12 +3758,12 @@ app.whenReady().then(async () => {
           );
           // Megabytes: 1024 backspaced through 102 and 10, then 2048 by Enter.
           await focus("recordings-mb");
-          await typeValue("recordings-mb", "102");
+          await typeField(run, "recordings-mb", "102");
           await pauseThenSave();
-          await typeValue("recordings-mb", "10");
+          await typeField(run, "recordings-mb", "10");
           await pauseThenSave();
           const mbHeld = settings.get().recordings.maxMegabytes;
-          await typeValue("recordings-mb", "2048");
+          await typeField(run, "recordings-mb", "2048");
           await run(`(() => {
             const field = document.getElementById("recordings-mb");
             field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -3817,11 +3782,11 @@ app.whenReady().then(async () => {
           );
           // Max dictation length: "3" on the way to "300" isn't rewritten to 10.
           await focus("max-seconds");
-          await typeValue("max-seconds", "3");
+          await typeField(run, "max-seconds", "3");
           await pauseThenSave();
           const secondsShown = await shown("max-seconds");
           const secondsHeld = settings.get().audio.maxRecordingSeconds;
-          await typeValue("max-seconds", "240");
+          await typeField(run, "max-seconds", "240");
           await run(`document.getElementById("max-seconds").blur(); true`);
           const secondsApplied = await waitFor(
             () => Promise.resolve(settings.get().audio.maxRecordingSeconds === 240),
@@ -3836,7 +3801,7 @@ app.whenReady().then(async () => {
           );
           // Closing the window mid-edit still sends what the field holds.
           await focus("recordings-days");
-          await typeValue("recordings-days", "21");
+          await typeField(run, "recordings-days", "21");
           await clickClose(saveWin);
           const closedApplied = await waitFor(
             () => Promise.resolve(settings.get().recordings.maxAgeDays === 21),
@@ -3871,36 +3836,8 @@ app.whenReady().then(async () => {
           return recordedSave(next);
         };
         const { saveWin, run } = await openSaveWindow();
-        const settled = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a key field save never settled",
-            1000
-          ).catch(() => false);
-        const pauseThenSave = async () => {
-          await sleep(900);
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
-          await settled();
-        };
-        const focusKey = () =>
-          run(`(async () => {
-            const { activateTab } = await import("./settings.js");
-            const field = document.getElementById("stt-key");
-            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
-            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
-              fold.open = true;
-            }
-            field.focus();
-            return document.activeElement === field;
-          })()`);
-        const typeKey = (value, inputType = "insertText") =>
-          run(`(() => {
-            const field = document.getElementById("stt-key");
-            field.value = ${JSON.stringify(value)};
-            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
-            return true;
-          })()`);
-        const shownKey = () => run(`document.getElementById("stt-key").value`);
+        const edits = fieldEdits(run, "key");
+        const typeKey = (value, inputType = "insertText") => typeField(run, "stt-key", value, inputType);
         // Stored once the field is left, and the field emptied after.
         const storedThenEmptied = async (key) => {
           const stored = await waitFor(
@@ -3908,9 +3845,9 @@ app.whenReady().then(async () => {
             `the key ${key} was never stored`,
             1500
           ).catch(() => false);
-          await settled();
+          await edits.settled();
           const emptied = await waitFor(
-            () => shownKey().then((v) => v === ""),
+            () => edits.shown("stt-key").then((v) => v === ""),
             "the key field never emptied",
             1000
           ).catch(() => false);
@@ -3918,22 +3855,17 @@ app.whenReady().then(async () => {
         };
         try {
           const full = "sk-typed-by-hand-123";
-          const focused = await focusKey();
+          const focused = await edits.focus("stt-key");
           const leaks = [];
           for (let n = 1; n <= full.length; n++) {
             await typeKey(full.slice(0, n));
             // Halfway, the user switches apps to look at the rest of the key.
             if (n === Math.floor(full.length / 2)) {
-              await run(`(() => {
-                const field = document.getElementById("stt-key");
-                field.dispatchEvent(new FocusEvent("blur"));
-                field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-                return true;
-              })()`);
+              await edits.switchApp("stt-key");
             }
             if (n % 4 === 0 || n === Math.floor(full.length / 2)) {
-              await pauseThenSave();
-              const shown = await shownKey();
+              await edits.pauseThenSave();
+              const shown = await edits.shown("stt-key");
               if (settings.get().stt.apiKey !== "sk-smoke-saved" || shown !== full.slice(0, n)) {
                 leaks.push({ n, stored: settings.get().stt.apiKey, shown });
               }
@@ -3951,9 +3883,9 @@ app.whenReady().then(async () => {
             JSON.stringify({ focused, leaks, typed, sentKeys })
           );
           // Pasted, then the field left.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-pasted-key-456", "insertFromPaste");
-          await pauseThenSave();
+          await edits.pauseThenSave();
           const pastedHeld = settings.get().stt.apiKey === full;
           await run(`document.getElementById("stt-key").blur(); true`);
           const pasted = await storedThenEmptied("sk-pasted-key-456");
@@ -3963,7 +3895,7 @@ app.whenReady().then(async () => {
             JSON.stringify({ pastedHeld, pasted })
           );
           // Enter applies it in place.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-entered-789");
           await run(`(() => {
             const field = document.getElementById("stt-key");
@@ -3973,7 +3905,7 @@ app.whenReady().then(async () => {
           const entered = await storedThenEmptied("sk-entered-789");
           check("Enter in a key field stores the key", entered.stored && entered.emptied, JSON.stringify(entered));
           // Closing the window mid-edit stores it.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-closed-000");
           await clickClose(saveWin);
           const closed = await waitFor(
@@ -4035,11 +3967,7 @@ app.whenReady().then(async () => {
                 `the ${id} edit ended during a save was never sent`,
                 2000
               ).catch(() => false);
-              await waitFor(
-                () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-                "the save never settled",
-                1000
-              ).catch(() => false);
+              await waitFor(() => run(SAVE_SETTLED), "the save never settled", 1000).catch(() => false);
             } finally {
               hold.release();
               hold.restore();
@@ -4066,7 +3994,7 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+          await run(`${APPLY_AGAIN}; true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
           await run(`(() => {
             const field = document.getElementById("max-seconds");
@@ -4101,7 +4029,7 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+          await run(`${APPLY_AGAIN}; true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
           await run(`(async () => {
             const { current } = await import("./settings/state.js");
@@ -4135,8 +4063,7 @@ app.whenReady().then(async () => {
       {
         const { saveWin, run } = await openSaveWindow();
         const realSave = invokeHandlers.get("settings:save");
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => ({
+        replaceHandler("settings:save", async (...args) => ({
           ...(await realSave(...args)),
           commandsHotkey: { ok: false, error: "That combination is taken" },
         }));
@@ -4163,8 +4090,7 @@ app.whenReady().then(async () => {
             JSON.stringify(status)
           );
         } finally {
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
         await clickClose(saveWin);
       }
@@ -4175,8 +4101,7 @@ app.whenReady().then(async () => {
       {
         const realGet = invokeHandlers.get("settings:get");
         const failing = async () => {
-          ipcMain.removeHandler("settings:get");
-          registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
+          replaceHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
           try {
             const failWin = windows.openSettings();
             await waitForLoad(failWin.webContents);
@@ -4198,8 +4123,7 @@ app.whenReady().then(async () => {
             );
             return { failWin, failed };
           } finally {
-            ipcMain.removeHandler("settings:get");
-            registerHandler("settings:get", realGet);
+            replaceHandler("settings:get", realGet);
           }
         };
         const first = await failing();
@@ -4242,7 +4166,7 @@ app.whenReady().then(async () => {
           field.value = ["", "  Padded  ", "dupe", "dupe", ...kept, ""].join("\\n");
           field.dispatchEvent(new Event("input", { bubbles: true }));
           document.querySelector('input[name="output-mode"]:not(:checked)').click();
-          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+          ${CLEAR_AND_APPLY};
         })()`);
         await savedThenClose(saveWin, "a dictionary and output edit never reported Saved");
         check(
@@ -4330,9 +4254,7 @@ app.whenReady().then(async () => {
           shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl",
           JSON.stringify(shown)
         );
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(CLEAR_AND_APPLY);
         await waitForSaved(saveWin, "the alias Save never reported Saved");
         check(
           "Save stores the typed and the concurrently saved aliases",
@@ -4406,9 +4328,7 @@ app.whenReady().then(async () => {
           return document.querySelectorAll("#format-rules .format-rule").length === 2;
         })()`);
         check("rule rows can be added and removed", ok === true);
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(CLEAR_AND_APPLY);
         await waitForSaved(saveWin, "the formatting Save never reported Saved");
         const saved = savedJson().formatting;
         check(
@@ -4434,14 +4354,7 @@ app.whenReady().then(async () => {
         const { saveWin, run } = await openSaveWindow();
         const body = "Ada Lovelace\n  12 Analytical Way\n\nOn {{date}}";
         const created = await run(`(() => {
-          const set = (id, value) => {
-            const el = document.getElementById(id);
-            el.value = value;
-            el.dispatchEvent(new Event("input", { bubbles: true }));
-          };
-          document.getElementById("snippet-new").click();
-          set("snippet-triggers", "my address\\nhome address");
-          set("snippet-content", ${JSON.stringify(body)});
+          ${snippetDraft("my address\nhome address", body)}
           const preview = document.getElementById("snippet-preview").textContent;
           document.getElementById("snippet-apply").click();
           return {
@@ -4488,9 +4401,7 @@ app.whenReady().then(async () => {
           "the unknown-tag error never appeared"
         ).catch(() => run(`document.getElementById("snippet-error").textContent`));
         check("an unknown tag is refused where it is typed", /Unknown tag {{nope}}/.test(blocked), blocked);
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         const halfEdited = await waitFor(
           () =>
             run(
@@ -4504,9 +4415,7 @@ app.whenReady().then(async () => {
             savedJson().snippets.every((r) => !r.triggers.includes("bad tag")),
           JSON.stringify({ halfEdited, snippets: savedJson().snippets })
         );
-        await run(
-          `document.getElementById("snippet-cancel").click(); import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(`document.getElementById("snippet-cancel").click(); ${CLEAR_AND_APPLY}`);
         await waitForSaved(saveWin, "the snippet Save never reported Saved");
         const stored = savedJson().snippets;
         check(
@@ -4523,7 +4432,7 @@ app.whenReady().then(async () => {
         await reopened.run(`(() => {
           document.querySelector("#snippet-list li button").click();
           document.getElementById("snippet-delete").click();
-          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+          ${CLEAR_AND_APPLY};
         })()`);
         await waitForSaved(reopened.saveWin, "the snippet delete never reported Saved");
         check(
@@ -4549,18 +4458,7 @@ app.whenReady().then(async () => {
           warnings.push(args.join(" "));
           return realWarn(...args);
         };
-        const draft = (run, triggers, content) =>
-          run(`(() => {
-            const set = (id, value) => {
-              const el = document.getElementById(id);
-              el.value = value;
-              el.dispatchEvent(new Event("input", { bubbles: true }));
-            };
-            document.getElementById("snippet-new").click();
-            set("snippet-triggers", ${JSON.stringify(triggers)});
-            set("snippet-content", ${JSON.stringify(content)});
-            return true;
-          })()`);
+        const draft = (run, triggers, content) => run(`(() => { ${snippetDraft(triggers, content)} return true; })()`);
         const headerText = (run) => run(`document.getElementById("save-status").textContent`);
         const DRAFT_NOTE = "Snippet draft not saved yet — add it to keep it";
         const hasTrigger = (trigger) => (savedJson().snippets || []).some((r) => r.triggers.includes(trigger));
@@ -4583,10 +4481,7 @@ app.whenReady().then(async () => {
               "the unrelated change beside a snippet draft was never saved",
               1000
             );
-            await waitFor(
-              () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-              "the save beside a snippet draft never settled"
-            );
+            await waitFor(() => run(SAVE_SETTLED), "the save beside a snippet draft never settled");
             const afterSave = await headerText(run);
             check(
               "while a snippet draft is open the header says it isn't saved yet, through an unrelated save",
@@ -4677,22 +4572,16 @@ app.whenReady().then(async () => {
         const before = readSaved();
         const typed = nextValue(before);
         const realSave = invokeHandlers.get("settings:save");
-        let release;
-        const held = new Promise((resolve) => {
-          release = resolve;
-        });
+        const { promise: held, resolve: release } = Promise.withResolvers();
         let reached = false;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => {
+        replaceHandler("settings:save", async (...args) => {
           const reply = await realSave(...args);
           reached = true;
           await held;
           return reply;
         });
         try {
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-          );
+          await run(`${CLEAR_AND_APPLY}; true`);
           await waitFor(() => reached, "the held Save never reached main");
           await run(`(() => {
             const field = document.getElementById(${JSON.stringify(id)});
@@ -4720,12 +4609,9 @@ app.whenReady().then(async () => {
           );
         } finally {
           release();
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         await savedThenClose(saveWin, `${id}: the second Save never reported Saved`);
         check(
           `${id}: a second Save persists the edit made during the first`,
@@ -4759,17 +4645,10 @@ app.whenReady().then(async () => {
               : `document.getElementById("updates-remind").checked`
           );
         const realSave = invokeHandlers.get("settings:save");
-        let releaseSave;
-        let releaseReply;
-        const heldSave = new Promise((resolve) => {
-          releaseSave = resolve;
-        });
-        const heldReply = new Promise((resolve) => {
-          releaseReply = resolve;
-        });
+        const { promise: heldSave, resolve: releaseSave } = Promise.withResolvers();
+        const { promise: heldReply, resolve: releaseReply } = Promise.withResolvers();
         let reached = false;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => {
+        replaceHandler("settings:save", async (...args) => {
           reached = true;
           await heldSave;
           const reply = await realSave(...args);
@@ -4778,9 +4657,7 @@ app.whenReady().then(async () => {
         });
         try {
           await setField(sent);
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-          );
+          await run(`${CLEAR_AND_APPLY}; true`);
           await waitFor(() => reached, "Save did not reach the held handler");
           await setField(edited);
           releaseSave();
@@ -4800,10 +4677,7 @@ app.whenReady().then(async () => {
             JSON.stringify({ shown: broadcastValue, saved: readSaved(), edited, sent })
           );
           releaseReply();
-          await waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "held response did not finish"
-          );
+          await waitFor(() => run(SAVE_SETTLED), "held response did not finish");
           const responseValue = await readField();
           await waitFor(() => readSaved() === edited, `${field}: the later edit was never applied`, 500);
           check(
@@ -4814,12 +4688,9 @@ app.whenReady().then(async () => {
         } finally {
           releaseSave();
           releaseReply();
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         await savedThenClose(saveWin, `${field}: second Save did not report Saved`);
         check(
           `${field}: second Save persists the edit protected from the broadcast`,
@@ -4872,9 +4743,7 @@ app.whenReady().then(async () => {
     );
     await require("./palette-smoke").checkPalette({ waitFor, check, invokeHandlers });
 
-    const failed = checks.filter((c) => !c.ok);
-    console.log(`[settings-smoke] ${checks.length - failed.length}/${checks.length} checks passed`);
-    app.exit(failed.length ? 1 : 0);
+    app.exit(summarize());
   } catch (err) {
     console.error("[settings-smoke] error:", err);
     app.exit(1);

@@ -64,7 +64,7 @@ function describeFailure(err, what = "request failed") {
 // Wrap a handler whose failures are answers, not exceptions: whatever it
 // throws reaches the renderer as { ok: false, error }, worded by `describe`.
 /** @type {import("./ipc-guard").IpcWrap} */
-function wrap(fn, describe = (/** @type {unknown} */ err) => describeFailure(err)) {
+function wrap(fn, describe = describeFailure) {
   return async (...args) => {
     try {
       return await fn(...args);

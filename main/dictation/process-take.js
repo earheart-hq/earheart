@@ -35,6 +35,27 @@ const FAILED_TAKE_CARD_MS = 20000;
 
 /** @typedef {import("./take-context").Formatting} Formatting */
 
+// Save before delivery. A failed notification or audio save must leave
+// both delivery and the saved entry's clipboard recovery id intact.
+/**
+ * @param {Parameters<typeof history.add>[0]} entry
+ * @param {Buffer} wav
+ * @param {IpcSettings} cfg
+ */
+function saveHistory(entry, wav, cfg) {
+  if (!cfg.history.enabled) return null;
+  let id = null;
+  try {
+    id = history.add(entry, cfg.history) ?? null;
+    windows.sendToSettings("history:changed");
+    // Defer the opted-in audio write so it never delays the paste.
+    recordings.keepLater(id, wav, cfg, () => windows.sendToSettings("history:changed", { updated: true }));
+  } catch (err) {
+    logger.error("history add failed:", err);
+  }
+  return id;
+}
+
 // Apply the user's aliases to `text`. Never throws: a failure is logged and
 // the text goes out as it was (golden rule 8).
 /**
@@ -172,6 +193,46 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   }
 
   /**
+   * @param {number} sid
+   * @param {unknown} err
+   * @param {Buffer | null} wav
+   * @param {Formatting} formatting
+   */
+  function reportFailure(sid, err, wav, formatting) {
+    // There is one retry slot. A quick "testing?" must not replace the five
+    // minutes it was testing for.
+    let kept = null;
+    let earlier = false;
+    if (wav) {
+      const held = hold.failedTake.info();
+      earlier = !!held && held.bytes > wav.length;
+      kept = earlier ? held : hold.failedTake.keep(wav);
+      if (kept && !earlier) hold.setFormatting(formatting);
+    }
+
+    const message = describeError(err);
+    if (!kept) {
+      overlayStatus("error", { message });
+      notify({ title: t("pipeline.failedNothing.title"), body: message });
+      hideOverlaySoon(session, sid, 5000);
+      return;
+    }
+    const { expiresInSec } = kept;
+    overlayStatus("error", { message, failedTake: { expiresInSec, ...(earlier ? { earlier: true } : {}) } });
+    // Never "0 minutes", never more time than is left.
+    const minutes = Math.floor(expiresInSec / 60);
+    const remaining = minutes < 1 ? t("pipeline.lessThanMinute") : t("pipeline.minutes", { count: minutes });
+    notify({
+      title: earlier ? t("pipeline.failedEarlierKept.title") : t("pipeline.failedKept.title"),
+      body: t(trayOrMenuBar({ tray: "pipeline.failedKept.body", menuBar: "pipeline.failedKept.bodyMac" }), {
+        remaining,
+        reason: message,
+      }),
+    });
+    hideOverlaySoon(session, sid, FAILED_TAKE_CARD_MS);
+  }
+
+  /**
    * @param {number} sid the session the take belongs to
    * @param {IpcAudio} wavArrayBuffer the take's WAV as the overlay sent it (a retry's is the held Buffer)
    * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
@@ -248,18 +309,19 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       transcribed = true;
       if (stale()) return;
 
+      if (!raw) {
+        overlayStatus("empty");
+        hideOverlaySoon(session, sid, 1800);
+        if (purpose === "command") session.endCommand(sid, "empty");
+        return;
+      }
+
       // A voice command (#344) ends here: the transcript is the spoken
       // instruction, handed to the command session. It is not cleaned up (the
       // cleanup prompt would treat it as dictation), not aliased, not saved to
       // History, not counted in usage and above all never delivered — the
       // instruction must not reach the app the user is working in.
       if (purpose === "command") {
-        if (!raw) {
-          overlayStatus("empty");
-          hideOverlaySoon(session, sid, 1800);
-          session.endCommand(sid, "empty");
-          return;
-        }
         const handlers = session.commandHandlers;
         session.commandHandlers = null;
         windows.hideOverlay();
@@ -267,11 +329,6 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         return;
       }
 
-      if (!raw) {
-        overlayStatus("empty");
-        hideOverlaySoon(session, sid, 1800);
-        return;
-      }
       if (partial) {
         // Some of the audio could not be decoded (the STT engine died or failed
         // part-way). What was recovered still goes through cleanup and delivery
@@ -291,53 +348,35 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
           ? "cleanup-downloading"
           : null;
       const cleanupOn = cfg.cleanup.enabled && cleanupReady.ok;
+      const clean = (/** @type {string} */ words) => {
+        overlayStatus("cleaning");
+        return cleanWithFallback(words, cleanupCfg, signal, stale);
+      };
+      const finish = (/** @type {string} */ words) => withAliases(words, cfg.cleanup.aliases);
       // Saved snippets (#334): a spoken trigger becomes its saved text, exactly,
       // with or without cleanup. Cleanup and aliases then only see the words
       // around the snippets. Nothing spoken as a trigger = the usual path below.
       const expansion = await expandTranscript(raw, cfg.snippets, {
         context: snippetValues,
-        clean: cleanupOn
-          ? (words) => {
-              overlayStatus("cleaning");
-              return cleanWithFallback(words, cleanupCfg, signal, stale);
-            }
-          : null,
-        finish: (words) => withAliases(words, cfg.cleanup.aliases),
+        clean: cleanupOn ? clean : null,
+        finish,
         stale,
       });
       if (expansion?.stale || stale()) return;
       if (expansion) {
-        ({ text, cleaned } = /** @type {import("../text-expansions").Expanded} */ (expansion));
+        ({ text, cleaned } = expansion);
       } else {
         if (cleanupOn) {
-          overlayStatus("cleaning");
-          ({ text, cleaned } = await cleanWithFallback(raw, cleanupCfg, signal, stale));
+          ({ text, cleaned } = await clean(raw));
           if (stale()) return;
         }
         // Explicit aliases (#335) run on what is delivered — the cleaned text or
         // the raw fallback — so they hold with cleanup off or failing. `raw`
         // stays as transcribed for History.
-        text = withAliases(text, cfg.cleanup.aliases);
+        text = finish(text);
       }
 
-      // History first: the final text is the user's as soon as it exists,
-      // whatever delivery does next (a cancel mid-keystroke, a paste tool that
-      // throws). And history never blocks delivery — a failure here is logged
-      // and the words still go out.
-      let historyId = null;
-      if (cfg.history.enabled) {
-        try {
-          historyId =
-            history.add({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, cfg.history) ?? null;
-          windows.sendToSettings("history:changed");
-          // Opted in (#343): keep the recording as this entry's audio — a turn
-          // later, so the encrypted write never delays the paste below.
-          recordings.keepLater(historyId, wav, cfg, () => windows.sendToSettings("history:changed", { updated: true }));
-        } catch (err) {
-          logger.error("history add failed:", err);
-        }
-      }
-
+      const historyId = saveHistory({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, wav, cfg);
       session.dispatch("deliver");
       overlayStatus("delivering");
       // One line for a terminal agent, if the user asked (#68). History above
@@ -353,16 +392,13 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       // A cancelled delivery landed nothing, so it supersedes nothing either.
       // Saved to History but deleted (or cleared) while the paste ran: the user
       // removed these words on purpose, so nothing holds them back either.
-      const deletedMeanwhile =
-        historyId !== null && !history.list().some((/** @type {IpcHistoryEntry} */ entry) => entry.id === historyId);
+      const deletedMeanwhile = historyId !== null && !history.list().some((entry) => entry.id === historyId);
       if (result.method === "clipboard-changed") {
         undelivered = deletedMeanwhile ? null : { text, at: new Date().toISOString(), historyId };
-      } else if (result.method !== "cancelled") undelivered = null;
-      // Usage stats (#347): one count per take whose words landed, made after
-      // delivery so it costs the paste nothing, and before the stale check
-      // because a dismissed overlay doesn't undo a paste. Counts only, never
-      // text; a failure here is logged and nothing else changes.
-      if (result.method !== "cancelled" && result.method !== "clipboard-changed") {
+      } else if (result.method !== "cancelled") {
+        undelivered = null;
+        // Count only words that landed, before checking stale: dismissing the
+        // overlay does not undo a paste. A stats failure cannot affect delivery.
         try {
           usage.record({ takeId: sid, words: usage.countWords(text), speechMs: wavDurationSec(wav) * 1000 }, cfg.usage);
         } catch (err) {
@@ -411,39 +447,9 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         hideOverlaySoon(session, sid, 1600);
         return;
       }
-      // Nothing reached the target app. A deliver() failure leaves the words in
-      // History (written above, before delivery). A transcription failure has
-      // only the audio, so the take is held for a retry instead of lost (#293).
-      // Either way the overlay line goes, so the notice has to say it.
-      // Only one take is held. When one already is (the service is still down
-      // and the user tried again), keep the longer: a quick "testing?" must not
-      // replace the five minutes it was testing for.
-      // No audio (it failed before the take's buffer existed): nothing to hold.
-      const holdable = !transcribed && !!wav;
-      const held = holdable ? hold.failedTake.info() : null;
-      // `held` and `keep` are only reached when holdable, so `wav` is set.
-      const earlier = !!held && held.bytes > /** @type {Buffer} */ (wav).length;
-      const kept = !holdable ? null : earlier ? held : hold.failedTake.keep(/** @type {Buffer} */ (wav));
-      if (kept && !earlier) hold.setFormatting(formatting);
-      overlayStatus("error", {
-        message: describeError(err),
-        ...(kept ? { failedTake: { expiresInSec: kept.expiresInSec, ...(earlier ? { earlier: true } : {}) } } : {}),
-      });
-      if (kept) {
-        // Never "0 minutes", never more time than is left.
-        const minutes = Math.floor(kept.expiresInSec / 60);
-        const remaining = minutes < 1 ? t("pipeline.lessThanMinute") : t("pipeline.minutes", { count: minutes });
-        notify({
-          title: earlier ? t("pipeline.failedEarlierKept.title") : t("pipeline.failedKept.title"),
-          body: t(trayOrMenuBar({ tray: "pipeline.failedKept.body", menuBar: "pipeline.failedKept.bodyMac" }), {
-            remaining,
-            reason: describeError(err),
-          }),
-        });
-      } else {
-        notify({ title: t("pipeline.failedNothing.title"), body: describeError(err) });
-      }
-      hideOverlaySoon(session, sid, kept ? FAILED_TAKE_CARD_MS : 5000);
+      // A delivery failure already has words in History. Only offer the
+      // recording for retry when transcription itself failed.
+      reportFailure(sid, err, transcribed ? null : wav, formatting);
     } finally {
       if (session.abortController === controller) {
         session.abortController = null;

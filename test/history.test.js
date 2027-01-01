@@ -5,6 +5,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { withStubs } = require("./helpers/stub-modules");
 
+function historyDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const CFG = { enabled: true, limit: 100 };
+
 function loadHistory(userData = "/unused") {
   const historyPath = require.resolve("../main/history");
   const electronPath = require.resolve("electron");
@@ -23,14 +31,13 @@ test("history treats a non-array JSON value as empty", () => {
 });
 
 test("history preserves a corrupt file before accepting new entries", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const file = path.join(dir, "history.json");
   fs.writeFileSync(file, '[{"text":"old words"');
   const history = loadHistory(dir);
 
-  history.add({ text: "new words" }, { enabled: true, limit: 100 });
-  await new Promise((resolve) => setImmediate(resolve));
+  history.add({ text: "new words" }, CFG);
+  await flush();
 
   const backup = fs.readdirSync(dir).find((name) => name.startsWith("history.json.corrupt-"));
   assert.ok(backup, "the unreadable history should be preserved");
@@ -46,12 +53,24 @@ test("history preserves a corrupt file before accepting new entries", async (t) 
   );
 });
 
+test("preserving history skips existing backups even in the same millisecond", (t) => {
+  const dir = historyDir(t);
+  t.mock.method(Date, "now", () => 123);
+  const file = path.join(dir, "history.json");
+  const backup = `${file}.corrupt-123-${process.pid}`;
+  for (const suffix of ["", "-1", "-2"]) {
+    fs.writeFileSync(file, `broken${suffix}`);
+    loadHistory(dir).list();
+    assert.strictEqual(fs.readFileSync(backup + suffix, "utf8"), `broken${suffix}`);
+  }
+  assert.strictEqual(fs.readFileSync(backup, "utf8"), "broken");
+});
+
 test("history that can't be read is never overwritten by a new entry", async (t) => {
   // An unreadable file (EACCES, a locked file on Windows) used to load as an
   // empty list, and the next add() replaced it, losing every transcript in it
   // (#427 audit 01 L10). usage.js already refuses to write in that case.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const file = path.join(dir, "history.json");
   const body = JSON.stringify([{ id: "kept-1", text: "precious words", at: "2026-01-01T00:00:00.000Z" }]);
   fs.writeFileSync(file, body);
@@ -62,9 +81,9 @@ test("history that can't be read is never overwritten by a new entry", async (t)
     return realRead.call(this, p, ...rest);
   };
   try {
-    history.add({ text: "new words" }, { enabled: true, limit: 100 });
+    history.add({ text: "new words" }, CFG);
     assert.strictEqual(history.list()[0].text, "new words", "this session still shows it");
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
   } finally {
     fs.readFileSync = realRead;
   }
@@ -72,14 +91,13 @@ test("history that can't be read is never overwritten by a new entry", async (t)
 });
 
 test("history keeps a copy of a file whose bad rows it is about to drop", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const file = path.join(dir, "history.json");
   const body = JSON.stringify([{ id: "a", text: "good" }, { id: "b", text: 42 }, null]);
   fs.writeFileSync(file, body);
   const history = loadHistory(dir);
-  history.add({ text: "new" }, { enabled: true, limit: 100 });
-  await new Promise((resolve) => setImmediate(resolve));
+  history.add({ text: "new" }, CFG);
+  await flush();
   const backup = fs.readdirSync(dir).find((name) => name.startsWith("history.json.corrupt-"));
   assert.ok(backup, "the rows that didn't load are kept somewhere");
   assert.strictEqual(fs.readFileSync(path.join(dir, backup), "utf8"), body);
@@ -90,8 +108,7 @@ test("history keeps a copy of a file whose bad rows it is about to drop", async 
 });
 
 test("history copies a file with bad rows aside once, not on every launch", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify([{ id: "a", text: "good" }, null]));
   for (let launch = 0; launch < 3; launch++) {
     assert.deepStrictEqual(
@@ -100,7 +117,7 @@ test("history copies a file with bad rows aside once, not on every launch", asyn
         .map((e) => e.text),
       ["good"]
     );
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
   }
   assert.strictEqual(fs.readdirSync(dir).filter((name) => name.startsWith("history.json.corrupt-")).length, 1);
 });
@@ -110,8 +127,7 @@ test("history copies a file with bad rows aside once, not on every launch", asyn
 test("a hand-edited History limit above 10000 keeps every entry through an add", async (t) => {
   const { sanitize } = require("../main/settings-schema");
   const { DEFAULTS, deepMerge } = require("../main/settings");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const at = "2026-09-10T00:00:00.000Z";
   const old = Array.from({ length: 12000 }, (_, i) => ({ text: `entry ${i}`, at }));
   fs.writeFileSync(path.join(dir, "history.json"), JSON.stringify(old));
@@ -119,7 +135,7 @@ test("a hand-edited History limit above 10000 keeps every entry through an add",
   const history = loadHistory(dir);
 
   history.add({ text: "new" }, cfg);
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
 
   const saved = JSON.parse(fs.readFileSync(path.join(dir, "history.json"), "utf8"));
   assert.strictEqual(saved.length, 12001);
@@ -127,25 +143,23 @@ test("a hand-edited History limit above 10000 keeps every entry through an add",
 });
 
 test("history.list() hands out a copy, so a caller can't reorder History", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const history = loadHistory(dir);
-  history.add({ text: "one" }, { enabled: true, limit: 100 });
+  history.add({ text: "one" }, CFG);
   history.list().length = 0;
   assert.strictEqual(history.list().length, 1);
 });
 
 test("history removes a temp file when the replacement fails", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = historyDir(t);
   const history = loadHistory(dir);
   const originalRename = fs.renameSync;
   fs.renameSync = () => {
     throw new Error("simulated rename failure");
   };
   try {
-    history.add({ text: "not lost" }, { enabled: true, limit: 100 });
-    await new Promise((resolve) => setImmediate(resolve));
+    history.add({ text: "not lost" }, CFG);
+    await flush();
   } finally {
     fs.renameSync = originalRename;
   }
@@ -157,14 +171,6 @@ test("history removes a temp file when the replacement fails", async (t) => {
 });
 
 /* ---- Clear history only clears what it deleted (#287) ---- */
-
-function historyDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "earheart-history-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-const CFG = { enabled: true, limit: 100 };
 
 for (const code of ["EPERM", "EBUSY", "EACCES"]) {
   test(`a clear that can't delete the file (${code}) says so and keeps the transcripts`, async (t) => {
@@ -549,7 +555,7 @@ test("a failed delete keeps the pending write, so queued entries still reach dis
 test("setRetry keeps the original transcript and the entry count", async (t) => {
   const dir = historyDir(t);
   const history = loadHistory(dir);
-  const cfg = { enabled: true, limit: 100 };
+  const cfg = CFG;
   const id = history.add({ raw: "orig raw", text: "Orig text.", cleaned: true }, cfg);
   history.add({ raw: "other", text: "other", cleaned: false }, cfg);
   const before = history.list().find((e) => e.id === id);
@@ -577,7 +583,7 @@ test("setRetry keeps the original transcript and the entry count", async (t) => 
 
 test("an older retry finishing late can't overwrite a newer result", (t) => {
   const history = loadHistory(historyDir(t));
-  const id = history.add({ raw: "a", text: "a", cleaned: false }, { enabled: true, limit: 100 });
+  const id = history.add({ raw: "a", text: "a", cleaned: false }, CFG);
   assert.strictEqual(history.setRetry(id, { seq: 5, status: "done", text: "newer" }).stored, true);
   assert.deepStrictEqual(history.setRetry(id, { seq: 4, status: "done", text: "older" }), { ok: true, stored: false });
   assert.strictEqual(history.list()[0].retry.text, "newer");
@@ -587,7 +593,7 @@ test("an older retry finishing late can't overwrite a newer result", (t) => {
 test("a retry for a deleted entry is dropped; a failed write changes nothing", (t) => {
   const dir = historyDir(t);
   const history = loadHistory(dir);
-  const id = history.add({ raw: "a", text: "a", cleaned: false }, { enabled: true, limit: 100 });
+  const id = history.add({ raw: "a", text: "a", cleaned: false }, CFG);
   assert.deepStrictEqual(history.setRetry("4a1b2c3d-0000-4000-8000-000000000000", { seq: 1, status: "done" }), {
     ok: true,
     stored: false,

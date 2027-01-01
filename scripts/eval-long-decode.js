@@ -49,6 +49,7 @@ const path = require("node:path");
 
 const e = require("./stt-eval");
 const manifest = require("./stt-eval-manifest");
+const { createWorker } = require("./decode-worker");
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 const { encodeWav, toPcm16, toPcm16Sample, wavDurationSec, SAMPLE_RATE } = require("../main/util/wav");
@@ -56,8 +57,6 @@ const { transcribeChunked, MAX_DECODE_SECONDS, EVERY_PAUSE } = require("../main/
 const { quietestOffset } = require("../renderer/chunk-boundary");
 
 const GAP_SAMPLES = Math.round(0.3 * SAMPLE_RATE);
-const LOAD_TIMEOUT_MS = 600000;
-const transcribeTimeoutMs = (audioSec) => Math.max(180000, audioSec * 20000);
 
 /* ---------------- pure helpers (unit-tested) ---------------- */
 
@@ -83,60 +82,27 @@ function parseArgs(argv) {
     return n;
   };
   for (let i = 0; i < argv.length; i++) {
-    let arg = argv[i];
-    let value = null;
-    const eq = arg.indexOf("=");
-    if (arg.startsWith("--") && eq > 0) {
-      value = arg.slice(eq + 1);
-      arg = arg.slice(0, eq);
-    }
+    const [arg, inline] = argv[i].startsWith("--") ? argv[i].split(/=(.*)/s) : [argv[i]];
     const next = () => {
-      const v = value !== null ? value : argv[++i];
+      const v = inline ?? argv[++i];
       if (v === undefined || v.startsWith("--")) throw new Error(`${arg} needs a value`);
       return v;
     };
-    switch (arg) {
-      case "--cache-dir":
-        opts.cacheDir = next();
-        break;
-      case "--out":
-        opts.out = next();
-        break;
-      case "--model":
-        opts.model = next();
-        break;
-      case "--targets":
-        opts.targets = numbers(next());
-        break;
-      case "--caps":
-        opts.caps = numbers(next());
-        break;
-      case "--single":
-        opts.single = true;
-        break;
-      case "--no-pauses":
-        opts.pauses = false;
-        break;
-      case "--dictation":
-        opts.dictation = true;
-        break;
-      case "--before":
-        opts.before = true;
-        break;
-      case "--seed":
-        opts.seed = Number(next());
-        break;
-      case "--max-wer-over-short":
-        opts.maxWerOverShort = fraction(arg, next());
-        break;
-      case "--min-ratio":
-        opts.minRatio = fraction(arg, next());
-        break;
-      default:
-        // Chromium's own switches (--no-sandbox, …) reach the script too.
-        if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
-          throw new Error(`unknown argument: ${argv[i]}`);
-        }
+    if (arg === "--cache-dir") opts.cacheDir = next();
+    else if (arg === "--out") opts.out = next();
+    else if (arg === "--model") opts.model = next();
+    else if (arg === "--targets") opts.targets = numbers(next());
+    else if (arg === "--caps") opts.caps = numbers(next());
+    else if (arg === "--single") opts.single = true;
+    else if (arg === "--no-pauses") opts.pauses = false;
+    else if (arg === "--dictation") opts.dictation = true;
+    else if (arg === "--before") opts.before = true;
+    else if (arg === "--seed") opts.seed = Number(next());
+    else if (arg === "--max-wer-over-short") opts.maxWerOverShort = fraction(arg, next());
+    else if (arg === "--min-ratio") opts.minRatio = fraction(arg, next());
+    // Chromium's own switches (--no-sandbox, …) reach the script too.
+    else if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
+      throw new Error(`unknown argument: ${argv[i]}`);
     }
   }
   for (const [name, list] of [
@@ -348,37 +314,6 @@ function markdown(result) {
 
 const log = (...args) => console.error("[eval-long-decode]", ...args);
 
-// A real engine worker with the model loaded on demand — reloaded after the
-// worker dies, the way the app's facade does it.
-function createWorker(model, dir) {
-  const { createHost } = require("../main/engines/host");
-  const host = createHost({ serviceName: "earheart-long-decode" });
-  let loaded = false;
-  host.onExit(() => {
-    loaded = false;
-  });
-  async function ensure() {
-    if (loaded) return;
-    await host.request("load-stt", { dir, sherpa: model.sherpa, modelId: model.id }, { timeoutMs: LOAD_TIMEOUT_MS });
-    loaded = true;
-  }
-  return {
-    async transcribe(wav, { onDecodeMs } = {}) {
-      await ensure();
-      const ab = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength);
-      const reply = await host.request(
-        "transcribe",
-        { wav: ab },
-        { timeoutMs: transcribeTimeoutMs(wavDurationSec(wav)) }
-      );
-      if (onDecodeMs && Number.isFinite(reply?.decodeMs)) onDecodeMs(reply.decodeMs);
-      return (reply?.text || "").trim();
-    },
-    restart: () => host.stop(),
-    stop: () => host.stop(),
-  };
-}
-
 // One (recording, mode) measurement: decode, score against the reference,
 // check the worker still answers, and judge a pieces run against the gate.
 async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, baseline, aliveWav, opts }) {
@@ -404,7 +339,7 @@ async function measureMode(m, { worker, wav, audioSec, ref, target, utterances, 
     } else {
       const r = await transcribeChunked(wav, {
         runTranscribe,
-        restartStt: worker.restart,
+        restartStt: worker.stop,
         maxSec: m.cap,
         minPauseSec: m.pauses ? undefined : Infinity,
         // "before": cut at every pause, decode every piece — the splitter
@@ -478,7 +413,9 @@ async function run(opts) {
     return new Int16Array(buf.buffer.slice(buf.byteOffset + 44, buf.byteOffset + buf.length));
   };
 
-  const worker = createWorker(model, manager.modelDir(cacheDir, model));
+  const worker = createWorker(model, manager.modelDir(cacheDir, model), "earheart-long-decode", (wav) =>
+    Math.max(180000, wavDurationSec(wav) * 20000)
+  );
   const result = {
     model: model.id,
     electron: process.versions.electron,

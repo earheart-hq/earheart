@@ -94,10 +94,11 @@ function rms(samples, from, to) {
 /**
  * @param {ArrayLike<number>} samples
  * @param {number} sampleRate
+ * @param {number} seconds
  * @returns {number[]}
  */
-function windowRmsSeries(samples, sampleRate) {
-  const size = Math.max(1, Math.floor(SPEECH_WINDOW_SEC * sampleRate));
+function windowRmsSeries(samples, sampleRate, seconds) {
+  const size = Math.max(1, Math.floor(seconds * sampleRate));
   const out = [];
   for (let start = 0; start + size <= samples.length; start += size) {
     out.push(rms(samples, start, start + size));
@@ -128,7 +129,7 @@ function noiseFloor(rmsSeries) {
  * @returns {boolean}
  */
 function containsSpeech(samples, sampleRate) {
-  const series = windowRmsSeries(samples, sampleRate);
+  const series = windowRmsSeries(samples, sampleRate, SPEECH_WINDOW_SEC);
   if (!series.length) return false;
   // Whichever bar is easier to clear — min() is how "either one counts" is
   // spelled once the two bars are numbers.
@@ -180,12 +181,7 @@ const DEAD_AIR_RMS = 0.0001;
  * @returns {boolean}
  */
 function steadyBackground(samples, sampleRate) {
-  const size = Math.max(1, Math.floor(STEADY_WINDOW_SEC * sampleRate));
-  const series = [];
-  for (let start = 0; start + size <= samples.length; start += size) {
-    series.push(rms(samples, start, start + size));
-  }
-  if (!series.length && samples.length) series.push(rms(samples, 0, samples.length));
+  const series = windowRmsSeries(samples, sampleRate, STEADY_WINDOW_SEC);
   const live = series.filter((x) => x >= DEAD_AIR_RMS).sort((a, b) => a - b);
   if (!live.length) return true; // dead air
   const loudIndex = Math.max(0, Math.min(Math.floor(STEADY_LOUD_Q * live.length), live.length - STEADY_MIN_LOUD));

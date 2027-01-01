@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const http = require("node:http");
+const { withServer, stalledBody } = require("./helpers/http");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -9,15 +9,13 @@ const { pathToFileURL } = require("node:url");
 const { fetchUpdateText } = require("../main/services/update-fetch");
 
 test("update metadata fetch times out when the server never responds", async () => {
-  const server = http.createServer(() => {});
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const url = `http://127.0.0.1:${server.address().port}/latest-linux.yml`;
-  try {
-    await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 20 }), /Update server timed out/);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withServer(
+    () => {},
+    async (base) => {
+      const url = `${base}/latest-linux.yml`;
+      await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 20 }), /Update server timed out/);
+    }
+  );
 });
 
 test("local file update feeds remain supported", async (t) => {
@@ -29,18 +27,16 @@ test("local file update feeds remain supported", async (t) => {
 });
 
 test("update metadata fetch times out when the body stalls after headers", async () => {
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.write("version: 1.2");
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const url = `http://127.0.0.1:${server.address().port}/latest-linux.yml`;
-  try {
-    await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 50 }), /Update server timed out/);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withServer(
+    (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.write("version: 1.2");
+    },
+    async (base) => {
+      const url = `${base}/latest-linux.yml`;
+      await assert.rejects(() => fetchUpdateText(url, { timeoutMs: 50 }), /Update server timed out/);
+    }
+  );
 });
 
 const respond =
@@ -92,16 +88,7 @@ test("update metadata fetch reads a body stall net.fetch reports as AbortError a
   const fetchImpl = async (_url, init) => ({
     status: 200,
     ok: true,
-    text: () =>
-      new Promise((_resolve, reject) => {
-        // Stands in for the open socket a real body read holds: the deadline
-        // timer is unref'd, so on Node 22 nothing else keeps the loop alive.
-        const socket = setTimeout(() => {}, 60_000);
-        init.signal.addEventListener("abort", () => {
-          clearTimeout(socket);
-          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
-        });
-      }),
+    text: () => stalledBody(init.signal),
   });
   await assert.rejects(
     () => fetchUpdateText("https://example.test/latest.yml", { timeoutMs: 20, fetchImpl }),

@@ -71,13 +71,12 @@ function cueLengthMs(name) {
   return Math.round((Math.max(...notes.map((n) => n.at + n.dur)) + CUE_LEAD_S) * 1000);
 }
 
-// `value` may be undefined at runtime (a platform that reports no latency): it
-// is not finite, so the fallback applies. Callers cast it to number for that.
 /**
- * @param {number} value
+ * @param {number | undefined} value
  * @param {number} fallback
  */
-const knownLatency = (value, fallback) => (Number.isFinite(value) && value >= 0 ? value : fallback);
+const knownLatency = (value, fallback) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 
 // The first capture frame that may join the take after a start cue whose last
 // note ends at `cueEnd` (seconds on the RECORDING context's clock — the cue is
@@ -93,9 +92,9 @@ function guardEndFrame({ cueEnd, outputLatency, baseLatency, inputLatency, sampl
   if (!Number.isFinite(cueEnd) || !(sampleRate > 0)) return 0;
   const seconds =
     cueEnd +
-    knownLatency(/** @type {number} */ (outputLatency), FALLBACK_OUTPUT_LATENCY_S) +
-    knownLatency(/** @type {number} */ (baseLatency), 0) +
-    knownLatency(/** @type {number} */ (inputLatency), FALLBACK_INPUT_LATENCY_S) +
+    knownLatency(outputLatency, FALLBACK_OUTPUT_LATENCY_S) +
+    knownLatency(baseLatency, 0) +
+    knownLatency(inputLatency, FALLBACK_INPUT_LATENCY_S) +
     GUARD_TAIL_S;
   return Math.ceil(seconds * sampleRate);
 }
@@ -185,14 +184,10 @@ function cueStep(state, event) {
       if (event.type === "error") return to("ended", "error");
       return same;
     case "cueing":
-      if (event.type === "guardDone") return to("live");
+    case "live":
+      if (s.phase === "cueing" && event.type === "guardDone") return to("live");
       // Stopped during the cue: nothing was kept, but the user heard a start,
       // so they hear the matching stop.
-      if (event.type === "stop") return to("ended", "stop");
-      if (event.type === "cancel") return to("ended");
-      if (event.type === "trackEnded" || event.type === "error") return to("ended", "error");
-      return same;
-    case "live":
       if (event.type === "stop") return to("ended", "stop");
       if (event.type === "cancel") return to("ended");
       if (event.type === "trackEnded" || event.type === "error") return to("ended", "error");

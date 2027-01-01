@@ -12,6 +12,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { withReply } = require("./helpers/http");
 const { withStubs } = require("./helpers/stub-modules");
 
 const ipcPath = require.resolve("../main/ipc");
@@ -54,6 +55,7 @@ test("cleanup:test passes the saved max dictation length to the cleanup route", 
 function loadIpcHandlers(
   cfg,
   {
+    app = {},
     engines = {},
     hf = {},
     route = {},
@@ -98,7 +100,7 @@ function loadIpcHandlers(
       windowCalls.push([name, ...args]);
   const stubs = {
     [resolveFrom("electron")]: {
-      app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
+      app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0", ...app },
       ipcMain: {
         handle: (channel, fn) => {
           handlers[channel] = fromAllowedWindow(channel, fn);
@@ -329,17 +331,11 @@ test("remove-custom drops a definition the registry doesn't know without deletin
   assert.deepStrictEqual(saved[0].customModels, []);
 });
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => (resolve = r));
-  return { promise, resolve };
-}
-
 // An engines.download fake that streams until aborted, then takes a deferred
 // cleanup step before rejecting — the window in which an rm would race it.
 function abortableDownload(events) {
-  const started = deferred();
-  const cleanup = deferred();
+  const started = Promise.withResolvers();
+  const cleanup = Promise.withResolvers();
   const download = (kind, id, { signal }) => {
     events.push(`download:${kind}:${id}`);
     started.resolve();
@@ -553,7 +549,7 @@ test("a failed wipe on re-add keeps the old definition", async (t) => {
 
 test("a download refused while its model is being removed still reports models:done", async (t) => {
   t.after(() => registry.setCustomModels([]));
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const { handlers, broadcasts } = loadIpcHandlers(configWith("gemma-3-1b"), {
     engines: { remove: () => gate.promise },
   });
@@ -576,7 +572,7 @@ test("a download refused while its model is being removed still reports models:d
 
 test("a second change to a model that is already being changed is refused", async (t) => {
   t.after(() => registry.setCustomModels([]));
-  const gate = deferred();
+  const gate = Promise.withResolvers();
   const removed = [];
   const { handlers, saved } = loadIpcHandlers(configWith(customCleanup.id), {
     engines: {
@@ -772,23 +768,6 @@ for (const [what, url, message] of [
 // The Test buttons show whatever these handlers return. Driven here through
 // the real remote clients against a local server whose error replies echo a
 // key and the dictated text, the way providers do.
-async function withReply(status, body, run) {
-  const server = require("node:http").createServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(body);
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    await run(`http://127.0.0.1:${server.address().port}/v1`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
-
 const remoteRoute = {
   transcribe: require("../main/services/stt").transcribe,
   clean: require("../main/services/cleanup").clean,
@@ -1470,6 +1449,39 @@ test("history:search returns the page history.search found", async () => {
   );
   assert.deepStrictEqual(await handlers["history:search"]({}, { query: "hello", limit: 5 }), { ok: true, ...page });
   assert.deepStrictEqual(requests, [{ query: "hello", limit: 5 }]);
+});
+
+test("usage:runtime keeps usable worker sizes even when the process total is unknown", async () => {
+  const metrics = [
+    { pid: 1, memory: { workingSetSize: 10 } },
+    { pid: 2, memory: { workingSetSize: 20 } },
+    { pid: 3, memory: { workingSetSize: 30 } },
+  ];
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      app: { getAppMetrics: () => metrics },
+      engines: {
+        workerPids: () => ({ stt: 2, cleanup: 3 }),
+        loadedModels: () => ({ stt: "speech", cleanup: "text" }),
+        cleanupPlacement: async () => null,
+      },
+    }
+  );
+  const full = {
+    memoryKiB: 60,
+    stt: "speech",
+    cleanup: "text",
+    sttMemoryKiB: 20,
+    cleanupMemoryKiB: 30,
+    cleanupPlacement: null,
+    gpu: null,
+  };
+  assert.deepStrictEqual(await handlers["usage:runtime"](), full);
+  for (const size of [0, -1, NaN, Infinity, "20", undefined]) {
+    metrics[1].memory.workingSetSize = size;
+    assert.deepStrictEqual(await handlers["usage:runtime"](), { ...full, memoryKiB: null, sttMemoryKiB: null });
+  }
 });
 
 test("each updater handler calls its updater action and answers what the UI reads", async () => {

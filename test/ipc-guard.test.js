@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const Module = require("node:module");
+const { bridgeFor, readScripts, scriptSources } = require("./helpers/page-scripts");
 const { pathToFileURL } = require("node:url");
 
 const { guardIpc, registerWindow, NOT_ALLOWED, INVALID } = require("../main/ipc-guard");
@@ -36,51 +36,10 @@ function fakeIpcMain() {
 
 // --- The role table is preload's allowlist -----------------------------------
 
-// Run the real preload.js for `role` against a fake electron and return the
-// bridge it exposes.
-function bridgeFor(role) {
-  let bridge = null;
-  const electron = {
-    contextBridge: {
-      exposeInMainWorld: (key, api) => {
-        if (key === "earheart") bridge = api;
-      },
-    },
-    ipcRenderer: { on() {}, removeListener() {}, send() {}, invoke: async () => {} },
-  };
-  const realLoad = Module._load;
-  const realArgv = process.argv;
-  Module._load = function (request, ...rest) {
-    return request === "electron" ? electron : realLoad.call(this, request, ...rest);
-  };
-  process.argv = ["electron", `--earheart-role=${role}`];
-  delete require.cache[PRELOAD];
-  try {
-    require(PRELOAD);
-  } finally {
-    Module._load = realLoad;
-    process.argv = realArgv;
-    delete require.cache[PRELOAD];
-  }
-  return bridge;
-}
-
-function readAll(dir) {
-  let out = "";
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) out += readAll(p);
-    else if (entry.name.endsWith(".js")) out += `${fs.readFileSync(p, "utf8")}\n`;
-  }
-  return out;
-}
-
 // Every channel-shaped literal in the preload or main, tried against each
 // bridge. Digits too: "i18n:get".
 const UNIVERSE = new Set(
-  [...(fs.readFileSync(PRELOAD, "utf8") + readAll(path.join(ROOT, "main"))).matchAll(/"([a-z0-9]+:[a-z-]+)"/g)].map(
-    (m) => m[1]
-  )
+  [...(fs.readFileSync(PRELOAD, "utf8") + readScripts()).matchAll(/"([a-z0-9]+:[a-z-]+)"/g)].map((m) => m[1])
 );
 
 function allowedBy(bridge, method) {
@@ -98,7 +57,7 @@ function allowedBy(bridge, method) {
 }
 
 test("main's role table names exactly the roles preload knows", () => {
-  for (const role of Object.keys(ROLES)) assert.ok(bridgeFor(role), role);
+  for (const role of Object.keys(ROLES)) assert.ok(bridgeFor(["electron", `--earheart-role=${role}`]), role);
   const preload = fs.readFileSync(PRELOAD, "utf8");
   // The ROLES object's top-level keys (two-space indented).
   const block = preload.replace(/\r\n/g, "\n").match(/const ROLES = \{([\s\S]*?)\n\};/)[1];
@@ -109,7 +68,7 @@ test("main's role table names exactly the roles preload knows", () => {
 
 for (const role of Object.keys(ROLES)) {
   test(`the ${role} window's SEND and INVOKE channels are the same in main and preload`, () => {
-    const bridge = bridgeFor(role);
+    const bridge = bridgeFor(["electron", `--earheart-role=${role}`]);
     assert.deepStrictEqual([...ROLES[role].SEND].sort(), allowedBy(bridge, "send"), `${role} SEND`);
     assert.deepStrictEqual([...ROLES[role].INVOKE].sort(), allowedBy(bridge, "invoke"), `${role} INVOKE`);
   });
@@ -345,17 +304,8 @@ for (const channel of Object.keys(PAYLOADS)) {
 
 // --- Every handler goes through the guard -------------------------------------
 
-// The source of every main/ file that registers an IPC handler.
-function sources(dir = path.join(ROOT, "main")) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) return sources(p);
-    return entry.name.endsWith(".js") ? [[path.relative(ROOT, p), fs.readFileSync(p, "utf8")]] : [];
-  });
-}
-
 test("every file that registers an IPC handler registers it on a guarded ipcMain", () => {
-  const registering = sources().filter(
+  const registering = scriptSources().filter(
     ([file, src]) => file !== path.join("main", "ipc-guard.js") && /\bipcMain\.(handle|on|once)\(/.test(src)
   );
   assert.ok(registering.length >= 10, `expected the handler modules, found ${registering.length}`);
@@ -368,7 +318,7 @@ test("every file that registers an IPC handler registers it on a guarded ipcMain
     );
   }
   // Nothing registers through another name for the raw object.
-  for (const [file, src] of sources()) {
+  for (const [file, src] of scriptSources()) {
     assert.doesNotMatch(src, /\.ipcMain\.(handle|on|once)\(/, `${file} registers on a raw ipcMain`);
   }
 });
@@ -393,7 +343,7 @@ function strayWindows(files) {
 // openers in windows.test.js (and that each role is one the preload knows);
 // this sweep of all of main/ and the preload keeps any new window on that path.
 test("every window main creates is built by the one factory, createAppWindow", () => {
-  const files = [...sources(), [path.relative(ROOT, PRELOAD), fs.readFileSync(PRELOAD, "utf8")]];
+  const files = [...scriptSources(), [path.relative(ROOT, PRELOAD), fs.readFileSync(PRELOAD, "utf8")]];
   const built = files.flatMap(([file, src]) => (/\bnew\s+(?:[\w$]+\.)*BrowserWindow\s*\(/.test(src) ? [file] : []));
   assert.deepStrictEqual(built, [path.join("main", "windows.js")], "only windows.js constructs windows");
   assert.deepStrictEqual(strayWindows(files), [], "every window goes through createAppWindow");

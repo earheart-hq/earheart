@@ -17,19 +17,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { transcribeChunked } = require("../main/chunked-decode");
-const { encodeWav, wavDurationSec } = require("../main/util/wav");
-
-const SR = 16000;
+const { wavDurationSec } = require("../main/util/wav");
+const { SR, speechWav } = require("./helpers/speech-wav");
 const salvage = (fromSec, toSec, text) => ({ from: Math.round(fromSec * SR), to: Math.round(toSec * SR), text });
-
-// Loud at the given [startSec, endSec] ranges, silent elsewhere.
-function speechWav(seconds, loud) {
-  const samples = new Int16Array(Math.round(seconds * SR));
-  for (const [from, to] of loud) {
-    for (let i = Math.floor(from * SR); i < Math.floor(to * SR); i++) samples[i] = i % 2 ? 8000 : -8000;
-  }
-  return encodeWav(samples, SR);
-}
 
 test("salvage pieces: a chunk edge just short of a pause is cut at the pause, with no sliver piece", async () => {
   // Speech 0-5.3 s and 5.7-10 s; the chunk was committed at 5.2 s, 0.1 s

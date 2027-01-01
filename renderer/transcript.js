@@ -37,37 +37,14 @@ function reconcileTranscript(rawText, cleanText) {
   const raw = (rawText || "").trim();
   const clean = (cleanText || "").trim();
 
-  let tail = "";
-  if (!clean) {
-    tail = raw;
-  } else if (raw) {
-    const rawWords = raw.split(/\s+/);
-    const cleanTokens = clean.split(/\s+/).map(normToken).filter(Boolean);
-    const anchor = cleanTokens[cleanTokens.length - 1];
-    const rawTokens = rawWords.map(normToken);
-    // Find the LAST raw word matching the cleaned line's final word; the tail is
-    // everything spoken after it. Last (not first) so a repeated word doesn't
-    // anchor too early.
-    let idx = -1;
-    if (anchor) {
-      for (let i = rawTokens.length - 1; i >= 0; i--) {
-        if (rawTokens[i] === anchor) {
-          idx = i;
-          break;
-        }
-      }
-    }
-    if (idx >= 0 && idx < rawWords.length - 1) {
-      tail = rawWords.slice(idx + 1).join(" ");
-    }
-    // idx not found, or it's the last raw word: nothing fresh to show (cleanup
-    // has caught up, or reworded the ending) — show the cleaned line alone.
-  }
+  if (!clean) return { clean, tail: raw, hasText: Boolean(raw) };
 
-  // Keep a space between the cleaned line and the faint tail when both present.
-  if (clean && tail) tail = ` ${tail}`;
-
-  return { clean, tail, hasText: Boolean(clean || tail.trim()) };
+  // Match the last occurrence so a repeated word can't anchor the tail too early.
+  const anchor = clean.split(/\s+/).map(normToken).findLast(Boolean);
+  const words = raw.split(/\s+/);
+  const index = anchor ? words.map(normToken).lastIndexOf(anchor) : -1;
+  const tail = index >= 0 && index < words.length - 1 ? ` ${words.slice(index + 1).join(" ")}` : "";
+  return { clean, tail, hasText: true };
 }
 
 if (typeof module !== "undefined" && module.exports) {

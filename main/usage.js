@@ -13,7 +13,7 @@
 // Format, counting policy and degrade rules: docs/usage-stats.md.
 
 const fs = require("node:fs");
-const { writeFileAtomic } = require("./util/atomic-write");
+const { writeFileAtomic, preserveCorruptFile } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
@@ -108,13 +108,17 @@ function emptyState(since = null) {
   return { since, totals: bucket(), days: {}, readOnly: false };
 }
 
-// Drop the oldest day buckets past MAX_DAYS. Totals are untouched.
-/** @param {Record<string, IpcUsageBucket>} days */
-function prune(days) {
-  const keys = Object.keys(days);
-  if (keys.length <= MAX_DAYS) return;
+// Keep the newest MAX_DAYS buckets and return the first day still in view.
+// Leave totals and the file's day ordering alone.
+/**
+ * @param {Record<string, IpcUsageBucket>} days
+ * @param {string[]} keys
+ */
+function prune(days, keys) {
   keys.sort();
-  for (const key of keys.slice(0, keys.length - MAX_DAYS)) delete days[key];
+  const first = Math.max(0, keys.length - MAX_DAYS);
+  for (let i = 0; i < first; i++) delete days[keys[i]];
+  return keys[first] ?? null;
 }
 
 // Whatever a usage file held, as a valid in-memory state: bad numbers become
@@ -136,8 +140,7 @@ function sanitize(raw) {
       if (day.takes > 0) days[key] = day;
     }
   }
-  prune(days);
-  const earliest = Object.keys(days).sort()[0] || null;
+  const earliest = prune(days, Object.keys(days));
   return {
     since: isDayKey(raw.since) ? raw.since : earliest,
     totals: bucket(raw.totals),
@@ -256,29 +259,15 @@ function load() {
   // Not a usage object at all: keep it aside (as history.js does) and start
   // again, rather than refusing to count forever.
   cached = emptyState();
-  let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
-  for (let suffix = 1; fs.existsSync(backup); suffix++) {
-    backup = `${file}.corrupt-${Date.now()}-${process.pid}-${suffix}`;
-  }
-  try {
-    fs.renameSync(file, backup);
-    logger.warn("corrupt usage stats preserved at", backup);
-  } catch (err) {
-    logger.warn("corrupt usage stats backup failed:", /** @type {Error} */ (err).message);
-  }
+  preserveCorruptFile(file, fs.renameSync, "usage stats", logger);
   return cached;
-}
-
-/** @param {UsageState} state */
-function serialize(state) {
-  return JSON.stringify({ version: VERSION, since: state.since, totals: state.totals, days: state.days });
 }
 
 // Replace usage.json through a temp file + rename, so a crash mid-write never
 // leaves a truncated file. Throws on failure, after removing the temp file.
 /** @param {UsageState} state */
-function writeAtomic(state) {
-  writeFileAtomic(usagePath(), serialize(state));
+function writeAtomic({ since, totals, days }) {
+  writeFileAtomic(usagePath(), JSON.stringify({ version: VERSION, since, totals, days }));
 }
 
 // Deferred one turn and coalesced, like history.js: record() returns at once
@@ -317,13 +306,12 @@ function emit() {
  */
 function record({ takeId, words, speechMs, now = new Date() } = {}, cfg) {
   try {
-    if (cfg && cfg.enabled === false) return false;
-    if (takeId !== undefined && takeId !== null) {
-      if (recentIds.includes(takeId)) return false;
-    }
+    if (cfg?.enabled === false) return false;
+    const hasId = takeId !== undefined && takeId !== null;
+    if (hasId && recentIds.includes(takeId)) return false;
     const state = load();
     if (state.readOnly) return false;
-    if (takeId !== undefined && takeId !== null) {
+    if (hasId) {
       recentIds.push(takeId);
       if (recentIds.length > RECENT_IDS) recentIds.shift();
     }
@@ -336,7 +324,8 @@ function record({ takeId, words, speechMs, now = new Date() } = {}, cfg) {
     }
     state.days[key] = day;
     if (!state.since) state.since = key;
-    prune(state.days);
+    const keys = Object.keys(state.days);
+    if (keys.length > MAX_DAYS) prune(state.days, keys);
     scheduleFlush();
     emit();
     return true;

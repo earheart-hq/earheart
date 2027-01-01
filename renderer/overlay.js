@@ -70,7 +70,6 @@ const takeDiscard = $("take-discard");
  * @property {number | null} partialTimerId
  * @property {Promise<void>} [flushed]
  */
-/** The recorder worklet's node (recorder-worklet.js). @typedef {AudioWorkletNode} RecorderNode */
 /**
  * A capture event for the cue lifecycle (record-cues.js cueStep).
  * @typedef {{ type: string; sid: number | null }} CueEvent
@@ -231,15 +230,14 @@ const MIC_CLOCK_STALL_MS = 1000;
 /**
  * @param {Recording} rec
  * @param {AudioContext} context
- * @param {Promise<number | null>} resumedAt
- * @param {() => void} recover
+ * @param {(rec: Recording) => void} recover
  */
-function watchMicClock(rec, context, resumedAt, recover) {
+function watchMicClock(rec, context, recover) {
   let resumed = false;
   let lastTime = context.currentTime;
   /** @type {number | null} */
   let stillSince = null;
-  resumedAt.then((at) => {
+  rec.resumedAt.then((at) => {
     if (at === null) return;
     resumed = true;
     lastTime = context.currentTime;
@@ -256,7 +254,7 @@ function watchMicClock(rec, context, resumedAt, recover) {
     } else if (time !== lastTime || stillSince === null) {
       stillSince = now;
     } else if (now - stillSince >= MIC_CLOCK_STALL_MS) {
-      recover();
+      recover(rec);
       return;
     }
     lastTime = time;
@@ -440,10 +438,9 @@ function updateTimer() {
 
 /**
  * @param {Float32Array[]} chunks
- * @param {number} [knownTotal]
+ * @param {number} [total]
  */
-function encodeWav(chunks, knownTotal) {
-  const total = knownTotal !== undefined ? knownTotal : totalSamples(chunks);
+function encodeWav(chunks, total = totalSamples(chunks)) {
   const buffer = new ArrayBuffer(44 + total * 2);
   const view = new DataView(buffer);
   /**
@@ -522,31 +519,21 @@ function firstChunkIndex(chunkOffsets, from) {
   return lo;
 }
 
-// Flatten the recorded samples in [from, to) into one buffer. Uses `chunkOffsets`
-// when available to jump straight to `from`, so we only ever touch the slice the
-// live preview needs — not the whole growing buffer.
+// pushChunk records every chunk's starting offset, so live preview can jump
+// straight to [from, to) without walking the growing recording.
 /**
- * @param {Float32Array[]} chunks
+ * @param {Recording} rec
  * @param {number} from
  * @param {number} to
- * @param {number[] | null} [chunkOffsets]
  */
-function flattenRange(chunks, from, to, chunkOffsets = null) {
+function flattenRange({ chunks, chunkOffsets }, from, to) {
   const flat = new Float32Array(to - from);
-  if (!chunks.length || to <= from) return flat;
-  let idx = chunkOffsets && chunkOffsets.length === chunks.length ? firstChunkIndex(chunkOffsets, from) : 0;
-  let pos = chunkOffsets && chunkOffsets.length === chunks.length ? chunkOffsets[idx] : 0;
-  let out = 0;
-  for (; idx < chunks.length; idx++) {
+  for (let idx = firstChunkIndex(chunkOffsets, from); idx < chunks.length && chunkOffsets[idx] < to; idx++) {
     const chunk = chunks[idx];
+    const pos = chunkOffsets[idx];
     const start = Math.max(from, pos);
     const end = Math.min(to, pos + chunk.length);
-    if (end > start) {
-      flat.set(chunk.subarray(start - pos, end - pos), out);
-      out += end - start;
-    }
-    pos += chunk.length;
-    if (pos >= to) break;
+    if (end > start) flat.set(chunk.subarray(start - pos, end - pos), start - from);
   }
   return flat;
 }
@@ -625,13 +612,13 @@ function sendPartial() {
     boundary =
       searchFrom +
       quietestOffset(
-        flattenRange(recording.chunks, searchFrom, total, recording.chunkOffsets),
+        flattenRange(recording, searchFrom, total),
         windowSamples,
         Math.floor(BOUNDARY_HOP_SEC * SAMPLE_RATE)
       );
   }
 
-  const samples = flattenRange(recording.chunks, from, final ? boundary : total, recording.chunkOffsets);
+  const samples = flattenRange(recording, from, boundary);
   // Did the user speak inside this chunk? Paired with the decode on the main
   // side: speech in, no text out, means the words are still in the audio and it
   // must be decoded again (see speech-probe.js and main/live-preview.js).
@@ -842,18 +829,17 @@ try {
   });
 } catch {}
 
+/** @param {MediaStream | null | undefined} stream */
+function stopStream(stream) {
+  if (stream) for (const track of stream.getTracks()) track.stop();
+}
+
 /** @param {IpcRecordStart} start */
 async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: live, discardHotkey, sounds }) {
   // A new session always supersedes whatever was running.
   teardown();
   const myGeneration = ++generation;
   const isCurrent = () => myGeneration === generation;
-  /** @param {MediaStream | null | undefined} stream */
-  const stopStream = (stream) => {
-    stream?.getTracks().forEach((track) => {
-      track.stop();
-    });
-  };
   currentSid = sid;
   destinationEl.hidden = true;
   destinationEl.textContent = "";
@@ -862,11 +848,8 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   stopWhenReady = false;
   livePreview = live?.enabled ? live : null;
   // Read per take, like the cap: a Settings change applies from the next one.
-  // Number.isFinite(undefined) is false, so sounds is set past the first test.
   cueSounds =
-    Number.isFinite(sounds?.volume) && /** @type {{ volume: number }} */ (sounds).volume > 0
-      ? { volume: Math.min(1, /** @type {{ volume: number }} */ (sounds).volume) }
-      : null;
+    sounds && Number.isFinite(sounds.volume) && sounds.volume > 0 ? { volume: Math.min(1, sounds.volume) } : null;
   cuePlayer.begin(); // cut the previous take's cue, void its park
   stepCue({ type: "start", sid });
   // Wake the stop/error cue output while the mic opens, off the capture path.
@@ -882,48 +865,37 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   card.removeAttribute("data-cap-warning");
   let microphoneNotice = "";
 
-  /** @type {Promise<MediaStream | null> | null} */
-  let streamPromise = null;
+  async function openMicrophone() {
+    // Auto mode picks a device for this take without rewriting the saved id.
+    let wanted = deviceId;
+    if (mic?.mode === "auto") {
+      const picked = await pickMicrophone(mic, deviceId);
+      if (!isCurrent()) return null;
+      wanted = picked.deviceId;
+      microphoneNotice = picked.notice;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(wanted) });
+    } catch (err) {
+      if (!isCurrent()) return null;
+      // A saved USB/Bluetooth device can disappear between sessions. Retry
+      // once with the system default instead of making every dictation fail.
+      if (!wanted || !isMissingMicrophone(err)) throw err;
+      microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+    }
+    if (isCurrent()) return stream;
+    stopStream(stream);
+    return null;
+  }
+
+  // Open the microphone and ready the shared context in parallel. A stale
+  // grant must be released even if the context is still warming up.
+  const streamPromise = openMicrophone();
   try {
-    // The two independent waits overlap: opening the mic and readying the
-    // shared context. getUserMedia dominates; the context is usually warm.
-    streamPromise = (async () => {
-      // Auto mode picks a device now; the saved deviceId is only the fallback
-      // and is never rewritten. Manual mode is the saved deviceId, as before.
-      let wanted = deviceId;
-      if (mic?.mode === "auto") {
-        const picked = await pickMicrophone(mic, deviceId);
-        if (!isCurrent()) return null;
-        wanted = picked.deviceId;
-        microphoneNotice = picked.notice;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: microphoneConstraints(wanted),
-        });
-        if (!isCurrent()) {
-          stopStream(stream);
-          return null;
-        }
-        return stream;
-      } catch (err) {
-        if (!isCurrent()) return null;
-        // A saved USB/Bluetooth device can disappear between sessions. Retry
-        // once with the system default instead of making every dictation fail.
-        if (!wanted || !isMissingMicrophone(err)) throw err;
-        microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: microphoneConstraints(),
-        });
-        if (!isCurrent()) {
-          stopStream(stream);
-          return null;
-        }
-        return stream;
-      }
-    })();
     let [stream, context] = await Promise.all([streamPromise, ensureAudioEngine()]);
-    if (myGeneration !== generation || !stream) {
+    if (!isCurrent() || !stream) {
       // Cancelled while the microphone was being opened: shut it down. The
       // shared context stays parked (whoever superseded us manages it).
       stopStream(stream);
@@ -934,7 +906,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       // Rebuild once rather than failing every dictation until app restart.
       resetAudioEngine();
       context = await ensureAudioEngine();
-      if (myGeneration !== generation) {
+      if (!isCurrent()) {
         stopStream(stream);
         return;
       }
@@ -955,12 +927,11 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         message: tr("overlay.micTimeout"),
       });
     }, MIC_START_TIMEOUT_MS);
-    // connect runs only once the stream is open (the !stream return above).
     /**
      * @param {AudioContext} context
-     * @param {MediaStream} [activeStream]
+     * @param {MediaStream} activeStream
      */
-    function connect(context, activeStream = /** @type {MediaStream} */ (stream)) {
+    function connect(context, activeStream) {
       // Keep the normal resume/graph setup overlap. Probe only after the
       // resume promise resolves; its rejection still uses the main watchdog.
       const resumedAt = context.resume().then(
@@ -1044,12 +1015,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           // Stale: another session, a stop/cancel that already tore the take down,
           // or a track we already replaced. A second "ended" for the same loss
           // (the event and a devicechange both fire) is absorbed by trackEnded.
-          // recorder is set: this closure is built after it is assigned.
-          if (
-            recording?.recorder !== /** @type {RecorderNode} */ (recorder) ||
-            recording.stream.getAudioTracks()[0] !== ended
-          )
-            return;
+          if (!recording || recording.recorder !== recorder || recording.stream.getAudioTracks()[0] !== ended) return;
           // A clock rebuild is swapping the graph: recoverClock re-checks the
           // track when the new graph is in place, so recover once, on that graph.
           if (recording.clockSwapping) return;
@@ -1059,7 +1025,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           recording.recovering = false;
           recording.trackEnded = true;
           reportCapture(false);
-          recoverCapture(recording, /** @type {RecorderNode} */ (recorder), context, { sid, deviceId, mic, isCurrent });
+          recoverCapture(recording, context, { sid, deviceId, mic, isCurrent });
         };
         track?.addEventListener("ended", () => onTrackEnded(track));
 
@@ -1118,7 +1084,6 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       }
     }
 
-    const graph = connect(context);
     recording = {
       sid,
       microphoneNotice,
@@ -1127,7 +1092,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       recoveries: 0,
       recovering: false,
       stream,
-      ...graph,
+      ...connect(context, stream),
       clockProbeId: null,
       clockRetried: false,
       clockSwapping: false,
@@ -1166,8 +1131,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       capWarned: false,
       partialTimerId: livePreview ? setInterval(sendPartial, livePreview.intervalMs || 1200) : null,
     };
-    const rec = recording;
-    watchMicClock(rec, context, graph.resumedAt, () => recoverClock(rec));
+    watchMicClock(recording, context, recoverClock);
     SpeechMeter.start(meterLevel); // rAF loop runs for the whole session (recording is now set)
     rememberMicrophoneLabels(); // a stream is open: labels are readable now
     if (stopWhenReady) {
@@ -1178,11 +1142,11 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
     // Whatever failed, never leak a live microphone: if the mic open itself
     // succeeded (say, the audio engine was what broke — or a later setup step
     // threw), release the granted stream whenever it materializes.
-    streamPromise?.then(stopStream).catch(() => {});
+    streamPromise.then(stopStream).catch(() => {});
     // Only touch shared session state if this session still owns it: a stale
     // catch must not clear a superseding session's watchdog or suspend the
     // context it just resumed.
-    if (myGeneration === generation) {
+    if (isCurrent()) {
       clearStartWatchdog();
       // resume() may already have run before the throw; park the context so a
       // failed session never leaves the audio thread ticking while idle
@@ -1214,11 +1178,11 @@ const MAX_RECOVERIES = 2;
 
 /**
  * @param {Recording} rec
- * @param {AudioWorkletNode} recorder
  * @param {AudioContext} context
  * @param {{ sid: number; deviceId: string; mic: IpcRecordStart["mic"]; isCurrent: () => boolean }} take
  */
-async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCurrent }) {
+async function recoverCapture(rec, context, { sid, deviceId, mic, isCurrent }) {
+  const { recorder } = rec;
   const stillCurrent = () => recording === rec && recording.recorder === recorder && isCurrent();
   /** @param {string} notice */
   const fail = (notice) => {
@@ -1253,9 +1217,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
       next = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
     }
     if (!stillCurrent()) {
-      next.getTracks().forEach((t) => {
-        t.stop();
-      });
+      stopStream(next);
       return;
     }
     const [track] = next.getAudioTracks();
@@ -1267,9 +1229,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     try {
       rec.source.disconnect();
     } catch {}
-    rec.stream.getTracks().forEach((t) => {
-      t.stop();
-    });
+    stopStream(rec.stream);
     rec.source = source;
     rec.stream = next;
     rec.inputLatency = /** @type {LatencyTrack} */ (track).getSettings?.().latency;
@@ -1279,9 +1239,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     next = null;
     rememberMicrophoneLabels();
   } catch {
-    next?.getTracks().forEach((t) => {
-      t.stop();
-    });
+    stopStream(next);
     fail(tr("overlay.micLostKept"));
   }
 }
@@ -1368,9 +1326,7 @@ function teardown({ collectTail = false } = {}) {
   try {
     rec.recorder.disconnect();
   } catch {}
-  rec.stream.getTracks().forEach((track) => {
-    track.stop();
-  });
+  stopStream(rec.stream);
   audioContext?.suspend().catch(() => {});
   return rec;
 }

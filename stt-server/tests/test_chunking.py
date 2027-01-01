@@ -65,6 +65,24 @@ def test_fragments_join_a_neighbour():
     assert len(spans) == 3
 
 
+@pytest.mark.parametrize(
+    ("length", "pauses", "cuts"),
+    [
+        (22, [(8, 10), (11, 13)], [12]),  # Equal pauses favour the left neighbour.
+        (33, [(18, 20), (21, 25)], [19]),  # Only the right neighbour fits.
+        (41, [(18, 20), (21, 23)], [19, 22]),  # Neither fits.
+    ],
+)
+def test_fragment_merges_respect_ties_and_cap(length, pauses, cuts):
+    # One sample per second gives exact pause edges around a 1 s fragment.
+    samples = np.ones(length)
+    for start, end in pauses:
+        samples[start:end] = 0
+    spans = chunking.chunk_spans(samples, 1)
+    assert_contiguous(spans, length)
+    assert [end for _, end in spans[:-1]] == cuts
+
+
 def test_speech_without_pauses_is_capped():
     audio = tone(65)
     spans = chunking.chunk_spans(audio, RATE)

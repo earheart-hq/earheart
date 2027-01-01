@@ -33,6 +33,37 @@ const DEMO_SETTINGS = Object.freeze({
   cleanup: { engine: "builtin", dictionary: [] },
 });
 
+// The same unavailable volume control is shown in Settings and setup.
+const NO_VOLUME_TOOL = Object.freeze({
+  available: false,
+  mechanism: null,
+  reason: "smoke: no volume tool",
+  state: "idle",
+  detail: "",
+  lastError: "",
+  enabled: false,
+});
+
+// Written before anything reads usage.json (main/usage.js caches the first
+// load): two days of counts, today and yesterday.
+function seedUsage(userData, version = 1) {
+  const usage = require("../main/usage");
+  const today = usage.localDayKey(new Date());
+  const yesterday = usage.addDays(today, -1);
+  fs.writeFileSync(
+    path.join(userData, "usage.json"),
+    JSON.stringify({
+      version,
+      since: yesterday,
+      totals: { takes: 12, words: 1840, speechMs: 731000 },
+      days: {
+        [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
+        [today]: { takes: 7, words: 1230, speechMs: 491000 },
+      },
+    })
+  );
+}
+
 /**
  * Create a seeded demo profile under `root` (the OS temp dir by default).
  * @param {{ root?: string, prefix?: string }} [options]
@@ -143,6 +174,8 @@ function assertIsolated(app, profile) {
 
 module.exports = {
   DEMO_SETTINGS,
+  NO_VOLUME_TOOL,
+  seedUsage,
   createDemoProfile,
   isDemoProfile,
   removeAfterExit,

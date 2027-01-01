@@ -111,8 +111,7 @@ function planExpansion(raw, snippets) {
 const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
 
 /**
- * A transcript with its snippets expanded. Non-strict tsc does not narrow
- * expandTranscript's result on `.stale`, so callers cast to this past the check.
+ * A transcript with its snippets expanded.
  * @typedef {{ stale?: false, text: string, cleaned: boolean }} Expanded
  */
 
@@ -145,7 +144,7 @@ async function expandTranscript(
   /** @type {string[]} */
   const parts = [];
   let cleaned = false;
-  let cleaning = typeof clean === "function";
+  let cleaning = typeof clean === "function" ? clean : null;
   for (const [index, segment] of plan.segments.entries()) {
     if (segment.type === "snippet") {
       let body = segment.content;
@@ -167,14 +166,13 @@ async function expandTranscript(
     const trail = segment.text.slice(segment.text.trimEnd().length);
     let words = core;
     if (cleaning) {
-      // `cleaning` starts true only when clean is a function.
-      const result = await /** @type {NonNullable<typeof clean>} */ (clean)(core);
+      const result = await cleaning(core);
       if (stale()) return { stale: true };
       if (result?.cleaned) {
         cleaned = true;
         words = String(result.text ?? "").trim();
       } else {
-        cleaning = false;
+        cleaning = null;
       }
     }
     words = finish(words);

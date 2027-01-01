@@ -5,10 +5,8 @@
 // 8ms, so a message per quantum means ~125 posts/sec — each one a structured
 // clone and one more entry in the overlay's chunk list (a 5-minute take used
 // to accumulate ~37k chunks). Coalescing to ~32ms per post cuts that traffic
-// 4× with no audible or visual difference: the meter reads levels on an
-// animation-frame loop anyway, and 32ms still outpaces a 60 Hz refresh. Each
-// post costs exactly one copy — the slice out of the reused batch buffer —
-// because the slice's buffer is transferred with the message, not cloned.
+// 4×. The meter reads the latest level on each animation frame. Each post
+// copies one slice of the reused batch buffer and transfers that slice.
 
 // ~32ms of audio in whole 128-sample render quanta, derived from the rate the
 // overlay actually created the context with (the AudioWorkletGlobalScope

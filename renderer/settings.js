@@ -1,6 +1,6 @@
 // Settings window renderer: the index, hotkeys, microphone, the form's
 // populate/collect, and Save. An ES module (epic #427 M6), like the section
-// modules beside it in settings/; settings/init.js boots the page. The state
+// modules beside it in settings/. settings/system.js boots the page. The state
 // the sections share is in settings/state.js. The shared helpers (i18n,
 // hotkey-capture.js, settings-sync.js, …) are classic scripts settings.html
 // loads first, used here as the globals they define.
@@ -9,7 +9,6 @@ import { $ } from "./forms/dom.js";
 import {
   baseUrlToApply,
   checkOutputMode,
-  num,
   numInRange,
   outputModeChanged,
   showStyleLabel,
@@ -20,7 +19,7 @@ import {
   takeMainOwned,
 } from "./forms/controls.js";
 import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
-import { HOTKEY_SLOTS, hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits } from "./forms/settings-form.js";
+import { hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits } from "./forms/settings-form.js";
 import {
   baseline,
   cleanupStyles,
@@ -41,10 +40,10 @@ import {
   setKeys,
   setPromptOffer,
 } from "./settings/state.js";
+import { invokeSafe } from "./settings/request.js";
 import {
   engineValue,
   finishModelDownload,
-  invokeSafe,
   modelDownloadKey,
   modelDownloads,
   refreshModels,
@@ -61,10 +60,9 @@ import {
   snippetEditorDirty,
   snippetsList,
 } from "./settings/automation.js";
-import { formSnapshot } from "./settings/system.js";
-import { bootSettings } from "./settings/init.js";
+import { bootSettings, formSnapshot } from "./settings/system.js";
 /** @import { ModelKind } from "./settings/models.js" */
-/** @import { FormField, FormSnapshot } from "./settings/state.js" */
+/** @import { FormField, FormSnapshot, ModelStatusReply } from "./settings/state.js" */
 /** @import { HotkeySlotKey } from "./forms/settings-form.js" */
 /** @import { Snippet } from "./settings/automation.js" */
 
@@ -405,60 +403,32 @@ markActiveTab("dictation");
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
-const hotkeyInput = $("hotkey");
-wireHotkeyCapture(hotkeyInput, {
-  apply: (accelerator) => {
-    current.hotkey = accelerator;
-    hotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.hotkey || "",
-});
-$("hotkey-clear").addEventListener("click", () => {
-  current.hotkey = defaults.hotkey;
-  hotkeyInput.value = displayHotkey(defaults.hotkey);
-});
+const hotkeyFields = /** @type {const} */ ([
+  ["commandsHotkey", $("commands-hotkey"), $("commands-hotkey-clear"), $("commands-hotkey-status")],
+  ["hotkey", $("hotkey"), $("hotkey-clear"), $("hotkey-status")],
+  ["pauseHotkey", $("pause-hotkey"), $("pause-hotkey-clear"), $("pause-hotkey-status")],
+  ["discardHotkey", $("discard-hotkey"), $("discard-hotkey-clear"), $("discard-hotkey-status")],
+  ["correctHotkey", $("correct-hotkey"), $("correct-hotkey-clear"), $("correct-hotkey-status")],
+  ["paletteHotkey", $("palette-hotkey"), $("palette-hotkey-clear"), $("palette-hotkey-status")],
+]);
 
-// The pause hotkey is optional: Clear unbinds it entirely (empty = not
-// registered) rather than resetting to a default.
-const pauseHotkeyInput = $("pause-hotkey");
-wireHotkeyCapture(pauseHotkeyInput, {
-  apply: (accelerator) => {
-    current.pauseHotkey = accelerator;
-    pauseHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.pauseHotkey || "",
-});
-$("pause-hotkey-clear").addEventListener("click", () => {
-  current.pauseHotkey = "";
-  pauseHotkeyInput.value = "";
-});
+/** @param {HotkeySlotKey} key */
+function hotkeyValue(key) {
+  return (key === "commandsHotkey" ? current?.commands?.hotkey : current?.[key]) || "";
+}
 
-// The discard hotkey is optional in the same way: Clear unbinds it.
-const discardHotkeyInput = $("discard-hotkey");
-wireHotkeyCapture(discardHotkeyInput, {
-  apply: (accelerator) => {
-    current.discardHotkey = accelerator;
-    discardHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.discardHotkey || "",
-});
-$("discard-hotkey-clear").addEventListener("click", () => {
-  current.discardHotkey = "";
-  discardHotkeyInput.value = "";
-});
+for (const [key, input, clear] of hotkeyFields) {
+  /** @param {string} accelerator */
+  function apply(accelerator) {
+    if (key === "commandsHotkey") current.commands = { ...current.commands, hotkey: accelerator };
+    else current[key] = accelerator;
+    input.value = displayHotkey(accelerator);
+  }
+  wireHotkeyCapture(input, { apply, restore: () => hotkeyValue(key) });
+  // Only Record is required. Clear unbinds the others.
+  clear.addEventListener("click", () => apply(key === "hotkey" ? defaults.hotkey : ""));
+}
 
-const paletteHotkeyInput = $("palette-hotkey");
-wireHotkeyCapture(paletteHotkeyInput, {
-  apply: (accelerator) => {
-    current.paletteHotkey = accelerator;
-    paletteHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.paletteHotkey || "",
-});
-$("palette-hotkey-clear").addEventListener("click", () => {
-  current.paletteHotkey = "";
-  paletteHotkeyInput.value = "";
-});
 async function openCommands() {
   const result = await invokeSafe("palette:open");
   const status = $("commands-status");
@@ -477,33 +447,6 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     openCommands();
   }
-});
-
-const correctHotkeyInput = $("correct-hotkey");
-wireHotkeyCapture(correctHotkeyInput, {
-  apply: (accelerator) => {
-    current.correctHotkey = accelerator;
-    correctHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.correctHotkey || "",
-});
-$("correct-hotkey-clear").addEventListener("click", () => {
-  current.correctHotkey = "";
-  correctHotkeyInput.value = "";
-});
-
-// The voice command hotkey (#344) is optional like the others.
-const commandsHotkeyInput = $("commands-hotkey");
-wireHotkeyCapture(commandsHotkeyInput, {
-  apply: (accelerator) => {
-    current.commands = { ...current.commands, hotkey: accelerator };
-    commandsHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.commands?.hotkey || "",
-});
-$("commands-hotkey-clear").addEventListener("click", () => {
-  current.commands = { ...current.commands, hotkey: "" };
-  commandsHotkeyInput.value = "";
 });
 
 // Remote fields show only for the remote engine; the engine hint says where
@@ -769,12 +712,7 @@ function showOutputMode(output) {
 
 // The hotkey fields show `current`'s accelerators; no control holds them.
 export function showHotkeys() {
-  hotkeyInput.value = displayHotkey(current.hotkey);
-  pauseHotkeyInput.value = displayHotkey(current.pauseHotkey || "");
-  discardHotkeyInput.value = displayHotkey(current.discardHotkey || "");
-  correctHotkeyInput.value = displayHotkey(current.correctHotkey || "");
-  paletteHotkeyInput.value = displayHotkey(current.paletteHotkey || "");
-  commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
+  for (const [key, input] of hotkeyFields) input.value = displayHotkey(hotkeyValue(key));
 }
 
 export function populate() {
@@ -865,12 +803,7 @@ export function collect() {
     ...current,
     hotkey: current.hotkey,
     activationMode: $("activation-mode").value === "double-tap" ? "double-tap" : "toggle",
-    // Clamped as main clamps it; blank or junk keeps the stored value.
-    doubleTapWindowMs: whenEdited($("double-tap-window"), current.doubleTapWindowMs ?? 500, () =>
-      Number.isFinite(parseFloat($("double-tap-window").value))
-        ? Math.round(Math.min(1000, Math.max(250, parseFloat($("double-tap-window").value))))
-        : (current.doubleTapWindowMs ?? 500)
-    ),
+    doubleTapWindowMs: savedOrTyped($("double-tap-window"), current.doubleTapWindowMs ?? 500),
     pauseHotkey: current.pauseHotkey || "",
     discardHotkey: current.discardHotkey || "",
     correctHotkey: current.correctHotkey || "",
@@ -1082,17 +1015,15 @@ function collectCleanupStyle() {
   // A blanked field falls back to its saved value, not a neutral constant —
   // clearing a box must never silently change behaviour on save.
   const cur = current.cleanup.custom || {};
+  /** @type {(field: HTMLInputElement, saved: number) => number} */
+  const decimal = (field, saved) => whenEdited(field, saved, () => numInRange(field, saved));
   return {
     style,
     custom: {
-      temperature: whenEdited($("cleanup-temperature"), cur.temperature ?? 0.2, () =>
-        num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2)
-      ),
-      topP: whenEdited($("cleanup-top-p"), cur.topP ?? 1, () => num($("cleanup-top-p"), 0, 1, cur.topP ?? 1)),
-      topK: whenEdited($("cleanup-top-k"), cur.topK ?? 0, () =>
-        Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0))
-      ),
-      minP: whenEdited($("cleanup-min-p"), cur.minP ?? 0, () => num($("cleanup-min-p"), 0, 1, cur.minP ?? 0)),
+      temperature: decimal($("cleanup-temperature"), cur.temperature ?? 0.2),
+      topP: decimal($("cleanup-top-p"), cur.topP ?? 1),
+      topK: savedOrTyped($("cleanup-top-k"), cur.topK ?? 0),
+      minP: decimal($("cleanup-min-p"), cur.minP ?? 0),
     },
   };
 }
@@ -1285,14 +1216,13 @@ function applySettingsChange({ previous, current: saved }) {
     const field = $("cleanup-aliases");
     const caret = /** @type {const} */ ([field.selectionStart, field.selectionEnd, field.selectionDirection]);
     const focused = document.activeElement === field;
-    const shown = new Set();
+    const known = new Set((baseline.aliases || []).flatMap(/** @param {AliasRule} r */ (r) => r.heard.map(aliasKey)));
     for (const line of field.value.split("\n")) {
       const heardPart = line.split(/->|→/)[0];
-      for (const heard of heardPart.split(",")) if (heard.trim()) shown.add(aliasKey(heard));
+      for (const heard of heardPart.split(",")) if (heard.trim()) known.add(aliasKey(heard));
     }
-    const before = new Set((baseline.aliases || []).flatMap(/** @param {AliasRule} r */ (r) => r.heard.map(aliasKey)));
     const added = /** @type {AliasRule[]} */ (saved.aliases)
-      .map((r) => ({ term: r.term, heard: r.heard.filter((h) => !before.has(aliasKey(h)) && !shown.has(aliasKey(h))) }))
+      .map((r) => ({ term: r.term, heard: r.heard.filter((h) => !known.has(aliasKey(h))) }))
       .filter((r) => r.heard.length);
     if (added.length) {
       const text = formatAliases(added);
@@ -1331,10 +1261,11 @@ function applySettingsChange({ previous, current: saved }) {
     )?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);
-    if (!preserveEdit) showOutputMode(saved.output);
-    baseline.outputMode = sharedBaseline(saved).outputMode;
+    const mode = displayedOutputMode(saved.output);
+    if (!preserveEdit) checkOutputMode(document, mode);
+    baseline.outputMode = mode;
     // Only main's tray radios change the mode while this window is open.
-    if (!preserveEdit && shownBefore !== displayedOutputMode(saved.output)) {
+    if (!preserveEdit && shownBefore !== mode) {
       flipped.push(i18n.t("rt.outputModeChangedFromThe"));
     }
   }
@@ -1642,20 +1573,13 @@ i18n.onChange(renderKeyStorage);
 // `unbound` one — a failed restore left the saved hotkey itself unregistered.
 /** @param {Partial<Record<HotkeySlotKey, IpcHotkeyResult>> | null | undefined} status */
 export function renderHotkeyStatus(status) {
-  const rows = [
-    [$("commands-hotkey-status"), status?.commandsHotkey, current.commands?.hotkey],
-    [$("hotkey-status"), status?.hotkey, current.hotkey],
-    [$("pause-hotkey-status"), status?.pauseHotkey, current.pauseHotkey],
-    [$("discard-hotkey-status"), status?.discardHotkey, current.discardHotkey],
-    [$("correct-hotkey-status"), status?.correctHotkey, current.correctHotkey],
-    [$("palette-hotkey-status"), status?.paletteHotkey, current.paletteHotkey],
-  ];
-  for (const [row, result, shown] of rows) {
-    const stale = !result?.unbound && result?.accelerator !== undefined && result.accelerator !== (shown || "");
+  for (const [key, , , row] of hotkeyFields) {
+    const result = status?.[key];
+    const stale = !result?.unbound && result?.accelerator !== undefined && result.accelerator !== hotkeyValue(key);
     // A bound key can carry a warning (the voice command hotkey on Enter
     // while Enter-to-stop is on), shown plainly rather than as an error.
     const warning = result?.ok && result.warning;
-    row.textContent = !result || stale ? "" : result.ok ? warning || "" : result.error;
+    row.textContent = !result || stale ? "" : result.ok ? warning || "" : result.error || "";
     row.className = warning ? "status" : "status err";
   }
 }
@@ -2028,27 +1952,30 @@ function downloadThenSwitch({ kind, modelId, label }) {
   });
 }
 
-// Built-in models the settings would run that aren't downloaded. Asked
-// fresh, since another window may have downloaded or removed one.
 // Only a model this change starts to use counts: one the saved settings
 // already run (a download deferred from the wizard) waits for its own
 // Download button rather than starting with an unrelated toggle.
 // A save runs only once the form loaded, after models:status (bootSettings).
+/** @param {IpcSettings} next */
+function newlyMissing(next, savedUses = ModelSave.used(current)) {
+  const saved = new Set(savedUses.map(([kind, id]) => modelDownloadKey(kind, id)));
+  return ModelSave.missing(next, /** @type {ModelStatusReply} */ (modelStatus)).filter(
+    (m) => !saved.has(modelDownloadKey(m.kind, m.modelId))
+  );
+}
+
+// Another window may have downloaded or removed a model. Recheck with the
+// same saved choices after refreshing the status.
 /**
  * @param {IpcSettings} next
  * @returns {Promise<MissingModel[]>}
  */
 async function missingModels(next) {
-  const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
-  /** @type {(list: MissingModel[]) => MissingModel[]} */
-  const fresh = (list) => list.filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`));
-  if (
-    !fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus))).length
-  )
-    return [];
+  const savedUses = ModelSave.used(current);
+  if (!newlyMissing(next, savedUses).length) return [];
   // Without fresh status nothing can tell what is missing: apply nothing.
   if (!(await refreshModels())) throw i18n.refusal(i18n.t("rt.modelStatusUnavailable"));
-  return fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)));
+  return newlyMissing(next, savedUses);
 }
 
 // One field's own error line, under the text that caused it.
@@ -2112,14 +2039,7 @@ function sendBeforeClosing() {
   const next = collect();
   holdUnparsedLists(next);
   try {
-    const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
-    holdMissingModels(
-      next,
-      // Only once the form loaded (formReady, checked above), after models:status.
-      ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)).filter(
-        (m) => !savedUses.has(`${m.kind}:${m.modelId}`)
-      )
-    );
+    holdMissingModels(next, newlyMissing(next));
   } catch {
     return; // an unknown model: nothing safe to send
   }
@@ -2190,7 +2110,8 @@ async function saveSettings() {
     // itself didn't change.
     const editEndedMeanwhile = [...heldAtSend].some((el) => !editing.has(el));
     lastSent = sentSignature;
-    lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
+    const failures = hotkeyFailures(result);
+    lastSaveHeld = held.length > 0 || downloads.length > 0 || failures.some((slot) => slot.core);
     const returned = formSnapshot();
     // `el` is a form control (one of the snapshot's keys).
     /** @type {(el: Element) => boolean} */
@@ -2253,9 +2174,7 @@ async function saveSettings() {
     renderRecordingsStatus();
     // Every hotkey slot, the voice command one included (L1). Older mains
     // don't report some slots; those count as fine.
-    const hotkeyStatus = Object.fromEntries(HOTKEY_SLOTS.map(({ key }) => [key, result[key]]));
-    const failures = hotkeyFailures(result);
-    renderHotkeyStatus(hotkeyStatus);
+    renderHotkeyStatus(result);
     // Nothing edited while waiting: the fields main rewrote (the clamped
     // limits, the emptied key fields) are part of the form now, not edits.
     if (!capturedMeanwhile.length && !editEndedMeanwhile && [...returned.keys()].every(unchanged)) {

@@ -15,9 +15,12 @@
 // app), start dictating, and the overlay must appear there — on every show, across
 // several launches. Background: #164.
 
+const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const assert = require("node:assert");
 const Module = require("node:module");
+const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const { fromAllowedWindow } = require("./helpers/ipc-sender");
 const { readCameraAreas, watchNotch } = require("../main/mac-notch");
@@ -305,15 +308,6 @@ function loadWindows({
   }
 }
 
-// Pin process.platform for one test, restored afterwards — the pattern
-// test/deliver.test.js:50-54 already uses. Both platform guards in
-// main/windows.js read process.platform at call time, so no reload is needed.
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
-}
-
 // The opening the "one show on macOS" cases share: load, create, then note where
 // the show begins so assertions can slice the calls it made. Cases that assert
 // between create and show, or load twice, set themselves up instead — calling
@@ -516,8 +510,8 @@ test("a window load cut off by a close is logged, not left as an unhandled rejec
     windows.createOverlay();
     windows.openSettings();
     windows.openCorrection({ text: "x" });
-    await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
+    await nextTurn();
     assert.deepStrictEqual(unhandled, []);
     assert.ok(warnings.filter((line) => /ERR_ABORTED/.test(line)).length >= 3, warnings.join("\n"));
   } finally {
@@ -1028,6 +1022,15 @@ test("every window main creates is registered with the guard under its preload r
     const [arg] = constructs[0][1].webPreferences.additionalArguments;
     const role = arg.replace("--earheart-role=", "");
     assert.strictEqual(senderRole({ sender: win.webContents }).role, role, `${role} is registered with the guard`);
+    if (role === "palette") {
+      assert.ok(!calls.some(([name]) => name === "loadFile"), "palette waits for its controller");
+      windows.loadPalette(win);
+    }
+    const loads = calls.filter(([name]) => name === "loadFile");
+    assert.deepStrictEqual(
+      loads.map(([, file]) => path.basename(file)),
+      [`${role}.html`]
+    );
     roles.push(role);
   }
   assert.deepStrictEqual(roles.sort(), Object.keys(require("../main/ipc-roles").ROLES).sort());
@@ -1195,7 +1198,7 @@ const laptop = () => ({
   displays: [{ x: 0, y: 32, width: 1512, height: 900 }],
   probe: async () => measured,
 });
-const measuredDisplay = () => new Promise((resolve) => setImmediate(resolve));
+const measuredDisplay = nextTurn;
 
 const desktop = () => ({
   primary: { id: 1, scaleFactor: 1.25, bounds: { x: 0, y: 0, width: 1536, height: 864 } },
