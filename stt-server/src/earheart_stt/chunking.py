@@ -20,6 +20,7 @@ decoded waveform, not copies.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
@@ -82,54 +83,47 @@ def _pauses(samples: np.ndarray, rate: int) -> list[tuple[int, int]]:
     return spans
 
 
-def _merge_fragments(
+@dataclass
+class _Group:
+    start: int
+    end: int
+    speech: int
+    pause_after: int
+    stuck: bool = False
+
+
+def _merged_edges(
     pauses: list[tuple[int, int]], length: int, max_len: int, min_speech: int
-) -> list[tuple[int, int]]:
-    """Pauses still cut at once stretches with too little speech joined a neighbour."""
-    edges = [0, *((a + b) // 2 for a, b in pauses), length]
+) -> list[int]:
+    """Chunk edges after short stretches of speech have joined a neighbour."""
     groups = []
-    for i in range(len(edges) - 1):
-        speech_from = 0 if i == 0 else pauses[i - 1][1]
-        speech_to = length if i == len(pauses) else pauses[i][0]
-        speech = max(0, speech_to - speech_from)
-        span = {"from": edges[i], "to": edges[i + 1]}
-        groups.append({"first": i, "last": i, **span, "speech": speech})
-    stuck: set[int] = set()
+    edge = speech_from = 0
+    # The final stretch ends at the buffer's end, with no trailing pause.
+    for a, b in [*pauses, (length, length)]:
+        midpoint = (a + b) // 2
+        groups.append(_Group(edge, midpoint, max(0, a - speech_from), b - a))
+        edge, speech_from = midpoint, b
+
     while True:
         candidates = [
-            i for i, g in enumerate(groups) if g["speech"] < min_speech and id(g) not in stuck
+            (g.speech, i) for i, g in enumerate(groups) if g.speech < min_speech and not g.stuck
         ]
         if not candidates:
-            break
-        gi = min(candidates, key=lambda i: groups[i]["speech"])
-        g = groups[gi]
-        options = []
-        if gi > 0:
-            options.append((gi - 1, pauses[g["first"] - 1]))
-        if gi < len(groups) - 1:
-            options.append((gi + 1, pauses[g["last"]]))
-        options.sort(key=lambda option: option[1][1] - option[1][0])
-        fits = next(
-            (
-                j
-                for j, _ in options
-                if max(g["to"], groups[j]["to"]) - min(g["from"], groups[j]["from"]) <= max_len
-            ),
-            None,
-        )
-        if fits is None:
-            stuck.add(id(g))
+            return [0, *(g.end for g in groups)]
+        _, i = min(candidates)
+        # Compare the two adjacent pairs by pause length, preferring left on ties.
+        choices = [
+            (groups[j].pause_after, j)
+            for j in (i - 1, i)
+            if 0 <= j < len(groups) - 1 and groups[j + 1].end - groups[j].start <= max_len
+        ]
+        if not choices:
+            groups[i].stuck = True
             continue
-        a, b = (groups[fits], g) if fits < gi else (g, groups[fits])
-        merged = {
-            "first": a["first"],
-            "last": b["last"],
-            "from": a["from"],
-            "to": b["to"],
-            "speech": a["speech"] + b["speech"],
-        }
-        groups[min(gi, fits) : min(gi, fits) + 2] = [merged]
-    return [pauses[g["last"]] for g in groups[:-1]]
+        _, left = min(choices)
+        first, last = groups[left : left + 2]
+        merged = _Group(first.start, last.end, first.speech + last.speech, last.pause_after)
+        groups[left : left + 2] = [merged]
 
 
 def _quietest_end(region: np.ndarray, window: int, hop: int) -> int:
@@ -173,10 +167,7 @@ def chunk_spans(samples: np.ndarray, rate: int) -> list[tuple[int, int]]:
     max_len = int(MAX_CHUNK_SEC * rate)
     if length <= max_len:
         return [(0, length)]
-    pauses = _merge_fragments(
-        _pauses(samples, rate), length, max_len, int(MIN_UTTERANCE_SEC * rate)
-    )
-    edges = [0, *((a + b) // 2 for a, b in pauses), length]
+    edges = _merged_edges(_pauses(samples, rate), length, max_len, int(MIN_UTTERANCE_SEC * rate))
     bounds = [0]
     for start, end in pairwise(edges):
         bounds.extend(_cap_cuts(samples, start, end, rate, max_len))
