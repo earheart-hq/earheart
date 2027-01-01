@@ -400,10 +400,6 @@ export async function refreshModels(preferred = {}) {
   return true;
 }
 
-// "42% · 280 MB / 660 MB" — concrete progress so a slow download reads as
-// working, not stalled.
-const progressLabel = ModelProgress.label;
-
 earheart.on("models:progress", (p) => {
   const key = modelDownloadKey(p.kind, p.modelId);
   let download = modelDownloads.get(key);
@@ -412,7 +408,9 @@ earheart.on("models:progress", (p) => {
     modelDownloads.set(key, download);
   }
   download.fraction = p.fraction;
-  download.message = progressLabel(p);
+  // "42% · 280 MB / 660 MB" — concrete progress so a slow download reads as
+  // working, not stalled.
+  download.message = ModelProgress.label(p);
   renderSetupBanner();
   const m = /** @type {Partial<ManageRow>} */ (manage[/** @type {ModelKind} */ (p.kind)]);
   if (m && m.modelId === p.modelId && m.fill) {

@@ -177,8 +177,6 @@ function known(device) {
   return device.bluetooth === false && device.virtual === false;
 }
 
-const fallbackChoice = (/** @type {string} */ saved) => (saved ? saved : "");
-
 // resolveMicrophone: what to open for a take.
 //   { mode, savedId, includeBluetooth, includeVirtual, devices, records }
 // → { deviceId, source, notice }
@@ -209,7 +207,7 @@ function resolveMicrophone(input = {}) {
   // do what manual mode would.
   const labelled = classified.filter((d) => normalizeLabel(d.label, platform));
   if (labelled.length === 0) {
-    return { deviceId: fallbackChoice(savedId), source: "saved", notice: "" };
+    return { deviceId: savedId, source: "saved", notice: "" };
   }
   const eligible = classified.filter((d) => !excludedByPreference(d, prefs));
   if (eligible.length === 0) {
