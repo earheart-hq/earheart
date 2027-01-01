@@ -2016,6 +2016,12 @@ function flakyStt() {
   return stt;
 }
 
+function retryRig() {
+  const stt = flakyStt();
+  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  return { rig, stt };
+}
+
 function missingPasteRig() {
   return dictationRig({
     engine: "remote",
@@ -2035,8 +2041,7 @@ async function retried(rig) {
 }
 
 test("pipeline: a failed transcription keeps the take, and a retry delivers it once", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   const take = speechWav(30);
   await rig.dictate(take);
   assert.deepStrictEqual(rig.log.delivered, []);
@@ -2056,8 +2061,7 @@ test("pipeline: a failed transcription keeps the take, and a retry delivers it o
 });
 
 test("pipeline: a retry that fails again keeps the take for the next one", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   await retried(rig);
   assert.ok(rig.pipeline.getFailedTake(), "still held after a second failure");
@@ -2069,8 +2073,7 @@ test("pipeline: a retry that fails again keeps the take for the next one", async
 });
 
 test("pipeline: a retry uses the engine chosen since the failure", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   rig.cfg.stt.engine = "builtin"; // switched in Settings
   stt.down = false;
@@ -2080,8 +2083,7 @@ test("pipeline: a retry uses the engine chosen since the failure", async () => {
 });
 
 test("pipeline: the failure card offers the held take, and the notice says how to retry", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig } = retryRig();
   await rig.dictate(speechWav(5));
   assert.deepStrictEqual(rig.log.failedTakeCards, [{ expiresInSec: 600 }]);
   const [note] = rig.log.notifications;
@@ -2118,8 +2120,7 @@ test("pipeline: cancelling a retry mid-transcription releases the take", async (
 });
 
 test("pipeline: only a new dictation that transcribes lets the failed take go", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   const take = speechWav(30);
   await rig.dictate(take);
   rig.pipeline.toggle(); // a mic check, or a mis-press...
@@ -2171,8 +2172,7 @@ test("pipeline: a take sent as a view partway into its buffer is transcribed fro
 // nothing to hold: the card offers no retry, the notice says nothing was
 // delivered, and a take held from before is left exactly as it was.
 test("pipeline: a take whose audio can't be read holds nothing and keeps the earlier held take", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig } = retryRig();
   const take = speechWav(5);
   await rig.dictate(take);
   const held = rig.pipeline.getFailedTake();
@@ -2192,8 +2192,7 @@ test("pipeline: a take whose audio can't be read holds nothing and keeps the ear
 });
 
 test("pipeline: a longer new failure replaces the held take", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig } = retryRig();
   await rig.dictate(speechWav(2));
   const longer = speechWav(20);
   await rig.dictate(longer);
@@ -2202,8 +2201,7 @@ test("pipeline: a longer new failure replaces the held take", async () => {
 });
 
 test("pipeline: a retry waiting on a reloading overlay keeps the take until it runs", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   let finishLoad;
   rig.overlayLoading((fn) => {
@@ -2224,8 +2222,7 @@ test("pipeline: a retry waiting on a reloading overlay keeps the take until it r
 });
 
 test("pipeline: a retry runs once its overlay finishes loading, and a failed load doesn't block the next", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   // A load that fails never finishes...
   let failLoad;
@@ -2257,8 +2254,7 @@ test("pipeline: a retry runs once its overlay finishes loading, and a failed loa
 // load (a renderer crash reload minutes later) and pasted the held take into
 // whatever app had focus by then.
 test("pipeline: a retry whose overlay load failed never runs on a later load", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   let finishLoad;
   let failLoad;
@@ -2458,8 +2454,7 @@ test("pipeline: pressing stop again doesn't push the watchdog back", (t) => {
 });
 
 test("pipeline: discard releases the held take, from the overlay or earheart --discard", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig } = retryRig();
   await rig.dictate(speechWav(5));
   const hiddenBefore = rig.log.hidden;
   rig.handlers["pipeline:discard-take"]();
@@ -2472,8 +2467,7 @@ test("pipeline: discard releases the held take, from the overlay or earheart --d
 });
 
 test("pipeline: the overlay's Retry runs the held take", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(5));
   stt.down = false;
   const idle = rig.nextIdle();
@@ -2720,8 +2714,7 @@ for (const [seconds, duration] of [
   test(`pipeline: an earlier take with ${seconds}s left has an honest retry notice`, async (t) => {
     let now = Date.now();
     t.mock.method(Date, "now", () => now);
-    const stt = flakyStt();
-    const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+    const { rig } = retryRig();
     await rig.dictate(speechWav(30));
     const expiresAt = rig.pipeline.getFailedTake().expiresAt;
     now = expiresAt - seconds * 1000;
@@ -3232,8 +3225,7 @@ test("pipeline: usage counts nothing for an empty transcript or a failed deliver
 });
 
 test("pipeline: a failed transcription counts nothing, and its retry counts once", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig, stt } = retryRig();
   await rig.dictate(speechWav(4));
   assert.deepStrictEqual(rig.log.usage, []);
   stt.down = false;
@@ -3329,8 +3321,7 @@ test("pipeline: record and retry dismiss Commands without beginning a take", asy
   rig.pipeline.cancel();
 });
 test("pipeline: a pending retry excludes the palette even while state is idle", async () => {
-  const stt = flakyStt();
-  const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
+  const { rig } = retryRig();
   await rig.dictate(speechWav(5));
   assert.equal(rig.pipeline.isPaletteIdle(), true);
   let finishLoad;
