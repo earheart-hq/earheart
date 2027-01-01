@@ -354,14 +354,15 @@ test("a cancel during the paste delay wins over the permission check", async (t)
   assert.strictEqual(state.prompts, 0);
 });
 
-test("cancelling before paste restores the previous clipboard", async () => {
+function startRestoringPaste(mode) {
   const { deliver, state } = loadDeliver({ trusted: true });
   const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const pending = deliver("new transcript", { mode, restoreClipboard: true, pasteDelayMs: 10 }, controller.signal);
+  return { state, controller, pending };
+}
+
+test("cancelling before paste restores the previous clipboard", async () => {
+  const { state, controller, pending } = startRestoringPaste("paste");
   await flush();
   assert.strictEqual(state.clip.text, "new transcript");
   controller.abort();
@@ -372,13 +373,7 @@ test("cancelling before paste restores the previous clipboard", async () => {
 });
 
 test("cancelling does not overwrite a newer clipboard change", async () => {
-  const { deliver, state } = loadDeliver({ trusted: true });
-  const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const { state, controller, pending } = startRestoringPaste("paste");
   await flush();
   state.clip = { text: "copied by another app" };
   controller.abort();
@@ -388,13 +383,7 @@ test("cancelling does not overwrite a newer clipboard change", async () => {
 });
 
 test("cancelling paste-copy keeps the transcript on the clipboard", async () => {
-  const { deliver, state } = loadDeliver({ trusted: true });
-  const controller = new AbortController();
-  const pending = deliver(
-    "new transcript",
-    { mode: "paste-copy", restoreClipboard: true, pasteDelayMs: 10 },
-    controller.signal
-  );
+  const { state, controller, pending } = startRestoringPaste("paste-copy");
   controller.abort();
 
   assert.deepStrictEqual(await pending, { method: "cancelled" });
