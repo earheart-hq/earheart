@@ -206,6 +206,58 @@ async function clickClose(win) {
   await waitFor(() => win.isDestroyed(), "closing did not close Settings");
 }
 
+function selectModel(run, kind, modelId) {
+  return run(`(() => {
+    const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
+    select.value = ${JSON.stringify(modelId)};
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+}
+
+function typeField(run, id, value, inputType) {
+  return run(`(() => {
+    const field = document.getElementById(${JSON.stringify(id)});
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new InputEvent("input", ${JSON.stringify({ bubbles: true, inputType })}));
+    return true;
+  })()`);
+}
+
+function fieldEdits(run, kind) {
+  const settled = () =>
+    waitFor(
+      () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
+      `a ${kind} field save never settled`,
+      1000
+    ).catch(() => false);
+  // A typing pause, and every other save mid-edit: forced here.
+  const pauseThenSave = async () => {
+    await sleep(900);
+    await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+    await settled();
+  };
+  const focus = (id) =>
+    run(`(async () => {
+      const { activateTab } = await import("./settings.js");
+      const field = document.getElementById(${JSON.stringify(id)});
+      activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
+      for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
+        fold.open = true;
+      }
+      field.focus();
+      return document.activeElement === field;
+    })()`);
+  const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+  const switchApp = (id) =>
+    run(`(() => {
+      const field = document.getElementById(${JSON.stringify(id)});
+      field.dispatchEvent(new FocusEvent("blur"));
+      field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      return true;
+    })()`);
+  return { settled, pauseThenSave, focus, shown, switchApp };
+}
+
 const { createChecks } = require("./smoke-checks");
 const { check, summarize } = createChecks("settings-smoke");
 
@@ -332,12 +384,6 @@ app.whenReady().then(async () => {
       button.click();
       return true;
     })()`);
-    const selectModel = (kind, modelId) =>
-      js(`(() => {
-      const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
-      select.value = ${JSON.stringify(modelId)};
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
     const definitionIds = () => (settings.get().customModels || []).map((m) => m.id);
 
     for (const kind of ["stt", "cleanup"]) {
@@ -349,13 +395,13 @@ app.whenReady().then(async () => {
         registry.listModels(kind).every((m) => options.some((o) => o.id === m.id && o.label === m.label))
       );
     }
-    await selectModel("stt", "fluid-speech-pro-int8");
+    await selectModel(js, "stt", "fluid-speech-pro-int8");
     check(
       "Fluid Speech Pro is selectable by its full label",
       (await js(`document.getElementById("stt-builtin-model").selectedOptions[0].textContent`)) ===
         registry.getModel("stt", "fluid-speech-pro-int8").label
     );
-    await selectModel("stt", registry.DEFAULT_STT_MODEL);
+    await selectModel(js, "stt", registry.DEFAULT_STT_MODEL);
 
     // 15. API key storage note and the on-disk form of a saved key.
     const keyStorage = settings.keyStorage();
@@ -2002,7 +2048,7 @@ app.whenReady().then(async () => {
       })()`);
       await setCleanupForm({ enabled: true, engine: "builtin" });
       await js(`window.confirmDialog = window.realConfirmDialog; true`);
-      await selectModel("cleanup", cleanupModel);
+      await selectModel(js, "cleanup", cleanupModel);
       // As after a finished download: the window re-reads models:status.
       win.webContents.send("models:done", { kind: "cleanup", modelId: cleanupModel, ok: true });
       await js(`document.getElementById("cleanup-builtin-model").scrollIntoView({ block: "center" }); true`);
@@ -2369,7 +2415,7 @@ app.whenReady().then(async () => {
       `[...document.querySelectorAll("#stt-model-manage button")].every((b) => !b.disabled)`
     );
     // A failed delete through "Remove from list" on an uninstalled custom model.
-    await selectModel("cleanup", customListed.id);
+    await selectModel(js, "cleanup", customListed.id);
     if (!(await clickRowButton("cleanup", "Remove from list"))) {
       throw new Error("uninstalled custom row has no Remove from list");
     }
@@ -2597,7 +2643,7 @@ app.whenReady().then(async () => {
     );
     // Removing the selected custom models: each select must land on the
     // default, not on "" (a select set to a missing option reads back empty).
-    await selectModel("cleanup", customCleanup.id);
+    await selectModel(js, "cleanup", customCleanup.id);
     await clickRowButton("cleanup", "Remove");
     await clickRowButton("stt", "Remove");
     await waitFor(
@@ -2993,12 +3039,6 @@ app.whenReady().then(async () => {
       await waitForLoad(saveWin.webContents);
       await sleep(1200);
       const run = (code) => saveWin.webContents.executeJavaScript(code, true);
-      const select = (kind, modelId) =>
-        run(`(() => {
-        const select = document.getElementById(${JSON.stringify(`${kind}-builtin-model`)});
-        select.value = ${JSON.stringify(modelId)};
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
       const state = (kind) =>
         run(`import("./settings.js").then((m) => JSON.stringify({
         save: document.getElementById("save-status").textContent,
@@ -3008,7 +3048,7 @@ app.whenReady().then(async () => {
         width: document.querySelector(${JSON.stringify(`#${kind}-model-manage .dl-fill`)})?.style.width,
         buttons: [...document.querySelectorAll(${JSON.stringify(`#${kind}-model-manage button`)})].map((b) => b.textContent),
       }))`).then(JSON.parse);
-      return { saveWin, run, select, state };
+      return { saveWin, run, state };
     }
     try {
       // Choosing a model that isn't downloaded applies everything else at
@@ -3016,12 +3056,12 @@ app.whenReady().then(async () => {
       // row's progress, and switches when it lands. Repeated saves start no
       // second transfer.
       {
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         const callsBefore = downloadCalls.length;
         const savesBefore = saveCount;
         const previous = savedJson().stt.builtin.model;
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
-        await select("stt", saveSttModel);
+        await selectModel(run, "stt", saveSttModel);
         await waitFor(() => downloadCalls.length > callsBefore, "choosing a missing model did not start its download");
         downloads.get(`stt:${saveSttModel}`).onProgress({ fraction: 0.42, received: 42, total: 100 });
         await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
@@ -3058,10 +3098,10 @@ app.whenReady().then(async () => {
 
       // Failure, cancel, then a Download already running when the model is chosen.
       {
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const savedCleanup = savedJson().cleanup.builtin.model;
-        await select("cleanup", saveCleanupModel);
+        await selectModel(run, "cleanup", saveCleanupModel);
         // The raw transfer error is for the log; the form shows its code's
         // translated text (error-text.js).
         const checksumError = require("../main/i18n").t("error.downloadChecksum");
@@ -3156,12 +3196,12 @@ app.whenReady().then(async () => {
             .filter((id) => !installedModels.has(`${kind}:${id}`) && !isInstalled(kind, id));
         const [sttTwo] = missingModels("stt");
         const [cleanupFirst] = missingModels("cleanup");
-        const { saveWin, run, select, state } = await openSaveWindow();
+        const { saveWin, run, state } = await openSaveWindow();
         await run(`import("./settings.js").then((m) => (m.activateTab("models"), true))`);
         const before = savedJson();
         const callsBefore = downloadCalls.length;
-        await select("stt", sttTwo);
-        await select("cleanup", cleanupFirst);
+        await selectModel(run, "stt", sttTwo);
+        await selectModel(run, "cleanup", cleanupFirst);
         await waitFor(
           () =>
             downloadCalls.slice(callsBefore).includes(`stt:${sttTwo}`) &&
@@ -3581,13 +3621,7 @@ app.whenReady().then(async () => {
               field.select();
               return document.activeElement === field;
             })()`);
-            const typeValue = (value) =>
-              run(`(() => {
-                const field = document.getElementById(${JSON.stringify(id)});
-                field.value = ${JSON.stringify(value)};
-                field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-                return true;
-              })()`);
+            const typeValue = (value) => typeField(run, id, value);
             const seen = [];
             for (let n = 1; n <= url.length; n++) {
               await typeValue(url.slice(0, n));
@@ -3717,52 +3751,17 @@ app.whenReady().then(async () => {
           return recordedSave(next);
         };
         const { saveWin, run } = await openSaveWindow();
-        const settled = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a number field save never settled",
-            1000
-          ).catch(() => false);
-        // A typing pause, and every other save mid-edit: forced here.
-        const pauseThenSave = async () => {
-          await sleep(900);
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
-          await settled();
-        };
-        const focus = (id) =>
-          run(`(async () => {
-            const { activateTab } = await import("./settings.js");
-            const field = document.getElementById(${JSON.stringify(id)});
-            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
-            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
-              fold.open = true;
-            }
-            field.focus();
-            return document.activeElement === field;
-          })()`);
-        const typeValue = (id, value) =>
-          run(`(() => {
-            const field = document.getElementById(${JSON.stringify(id)});
-            field.value = ${JSON.stringify(value)};
-            field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-            return true;
-          })()`);
-        const shown = (id) => run(`document.getElementById(${JSON.stringify(id)}).value`);
+        const { settled, pauseThenSave, focus, shown, switchApp } = fieldEdits(run, "number");
         try {
           // Days: 30, backspaced to 3, a pause, an app switch, then 14 by change.
           const daysFocused = await focus("recordings-days");
-          await typeValue("recordings-days", "3");
+          await typeField(run, "recordings-days", "3");
           await pauseThenSave();
           const daysAfterPause = { disk: settings.get().recordings.maxAgeDays, shown: await shown("recordings-days") };
-          await run(`(() => {
-            const field = document.getElementById("recordings-days");
-            field.dispatchEvent(new FocusEvent("blur"));
-            field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-            return true;
-          })()`);
+          await switchApp("recordings-days");
           await pauseThenSave();
           const daysAfterSwitch = settings.get().recordings.maxAgeDays;
-          await typeValue("recordings-days", "14");
+          await typeField(run, "recordings-days", "14");
           await run(
             `document.getElementById("recordings-days").dispatchEvent(new Event("change", { bubbles: true })); true`
           );
@@ -3784,12 +3783,12 @@ app.whenReady().then(async () => {
           );
           // Megabytes: 1024 backspaced through 102 and 10, then 2048 by Enter.
           await focus("recordings-mb");
-          await typeValue("recordings-mb", "102");
+          await typeField(run, "recordings-mb", "102");
           await pauseThenSave();
-          await typeValue("recordings-mb", "10");
+          await typeField(run, "recordings-mb", "10");
           await pauseThenSave();
           const mbHeld = settings.get().recordings.maxMegabytes;
-          await typeValue("recordings-mb", "2048");
+          await typeField(run, "recordings-mb", "2048");
           await run(`(() => {
             const field = document.getElementById("recordings-mb");
             field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -3808,11 +3807,11 @@ app.whenReady().then(async () => {
           );
           // Max dictation length: "3" on the way to "300" isn't rewritten to 10.
           await focus("max-seconds");
-          await typeValue("max-seconds", "3");
+          await typeField(run, "max-seconds", "3");
           await pauseThenSave();
           const secondsShown = await shown("max-seconds");
           const secondsHeld = settings.get().audio.maxRecordingSeconds;
-          await typeValue("max-seconds", "240");
+          await typeField(run, "max-seconds", "240");
           await run(`document.getElementById("max-seconds").blur(); true`);
           const secondsApplied = await waitFor(
             () => Promise.resolve(settings.get().audio.maxRecordingSeconds === 240),
@@ -3827,7 +3826,7 @@ app.whenReady().then(async () => {
           );
           // Closing the window mid-edit still sends what the field holds.
           await focus("recordings-days");
-          await typeValue("recordings-days", "21");
+          await typeField(run, "recordings-days", "21");
           await clickClose(saveWin);
           const closedApplied = await waitFor(
             () => Promise.resolve(settings.get().recordings.maxAgeDays === 21),
@@ -3862,36 +3861,8 @@ app.whenReady().then(async () => {
           return recordedSave(next);
         };
         const { saveWin, run } = await openSaveWindow();
-        const settled = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a key field save never settled",
-            1000
-          ).catch(() => false);
-        const pauseThenSave = async () => {
-          await sleep(900);
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
-          await settled();
-        };
-        const focusKey = () =>
-          run(`(async () => {
-            const { activateTab } = await import("./settings.js");
-            const field = document.getElementById("stt-key");
-            activateTab(field.closest(".panel").id.replace(/^tab-/, ""));
-            for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) {
-              fold.open = true;
-            }
-            field.focus();
-            return document.activeElement === field;
-          })()`);
-        const typeKey = (value, inputType = "insertText") =>
-          run(`(() => {
-            const field = document.getElementById("stt-key");
-            field.value = ${JSON.stringify(value)};
-            field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
-            return true;
-          })()`);
-        const shownKey = () => run(`document.getElementById("stt-key").value`);
+        const edits = fieldEdits(run, "key");
+        const typeKey = (value, inputType = "insertText") => typeField(run, "stt-key", value, inputType);
         // Stored once the field is left, and the field emptied after.
         const storedThenEmptied = async (key) => {
           const stored = await waitFor(
@@ -3899,9 +3870,9 @@ app.whenReady().then(async () => {
             `the key ${key} was never stored`,
             1500
           ).catch(() => false);
-          await settled();
+          await edits.settled();
           const emptied = await waitFor(
-            () => shownKey().then((v) => v === ""),
+            () => edits.shown("stt-key").then((v) => v === ""),
             "the key field never emptied",
             1000
           ).catch(() => false);
@@ -3909,22 +3880,17 @@ app.whenReady().then(async () => {
         };
         try {
           const full = "sk-typed-by-hand-123";
-          const focused = await focusKey();
+          const focused = await edits.focus("stt-key");
           const leaks = [];
           for (let n = 1; n <= full.length; n++) {
             await typeKey(full.slice(0, n));
             // Halfway, the user switches apps to look at the rest of the key.
             if (n === Math.floor(full.length / 2)) {
-              await run(`(() => {
-                const field = document.getElementById("stt-key");
-                field.dispatchEvent(new FocusEvent("blur"));
-                field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-                return true;
-              })()`);
+              await edits.switchApp("stt-key");
             }
             if (n % 4 === 0 || n === Math.floor(full.length / 2)) {
-              await pauseThenSave();
-              const shown = await shownKey();
+              await edits.pauseThenSave();
+              const shown = await edits.shown("stt-key");
               if (settings.get().stt.apiKey !== "sk-smoke-saved" || shown !== full.slice(0, n)) {
                 leaks.push({ n, stored: settings.get().stt.apiKey, shown });
               }
@@ -3942,9 +3908,9 @@ app.whenReady().then(async () => {
             JSON.stringify({ focused, leaks, typed, sentKeys })
           );
           // Pasted, then the field left.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-pasted-key-456", "insertFromPaste");
-          await pauseThenSave();
+          await edits.pauseThenSave();
           const pastedHeld = settings.get().stt.apiKey === full;
           await run(`document.getElementById("stt-key").blur(); true`);
           const pasted = await storedThenEmptied("sk-pasted-key-456");
@@ -3954,7 +3920,7 @@ app.whenReady().then(async () => {
             JSON.stringify({ pastedHeld, pasted })
           );
           // Enter applies it in place.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-entered-789");
           await run(`(() => {
             const field = document.getElementById("stt-key");
@@ -3964,7 +3930,7 @@ app.whenReady().then(async () => {
           const entered = await storedThenEmptied("sk-entered-789");
           check("Enter in a key field stores the key", entered.stored && entered.emptied, JSON.stringify(entered));
           // Closing the window mid-edit stores it.
-          await focusKey();
+          await edits.focus("stt-key");
           await typeKey("sk-closed-000");
           await clickClose(saveWin);
           const closed = await waitFor(
