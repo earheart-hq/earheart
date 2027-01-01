@@ -26,8 +26,8 @@
 // The bench's fidelity guards don't apply here: they count a correct
 // "dot dot slash" -> "../" as lost words.
 //
-// Outputs land under --out/<id>/runs.jsonl (never inside the repo). Not in the
-// test suite: it needs a multi-GB model.
+// Outputs land under --out/<id>/runs.jsonl. Only the report can run in
+// the test suite without a multi-GB model.
 
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -161,12 +161,7 @@ function report(out) {
     const file = path.join(out, id, "runs.jsonl");
     if (!fs.existsSync(file)) continue;
     const rows = fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
-    const groups = new Map();
-    for (const r of rows) {
-      const k = `${r.style}|${r.corpus}`;
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(r);
-    }
+    const groups = Map.groupBy(rows, (r) => `${r.style}|${r.corpus}`);
     for (const [k, rs] of groups) {
       const [style, corpus] = k.split("|");
       const keeps = rs.flatMap((r) => r.keep);
