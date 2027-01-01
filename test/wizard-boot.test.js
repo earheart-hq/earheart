@@ -97,10 +97,14 @@ async function loadWizard(invoke) {
   };
   globalThis.earheart = { invoke, on() {} };
   globalThis.i18n = i18nClient();
-  globalThis.wireHotkeyCapture = () => {};
-  globalThis.followSettingsChanges = () => () => {};
+  globalThis.wireHotkeyCapture = (input, handlers) => Object.assign(input, handlers);
+  let changed;
+  globalThis.followSettingsChanges = (apply) => {
+    changed = apply;
+    return () => {};
+  };
   const wizard = await import(wizardModuleUrl(++loads));
-  return { wizard, el: byId, main, radios, created };
+  return { wizard, el: byId, main, radios, created, changed };
 }
 
 // wizard.js as an ES module of its own each time: a data: URL is one without
@@ -158,9 +162,9 @@ test("wizard: once the settings load, the steps answer", async (t) => {
     ModelProgress: require("../renderer/model-progress"),
     setHotkeyPlatform() {},
     showForPlatform() {},
-    sharedBaseline: () => ({}),
+    sharedBaseline: require("../renderer/settings-sync").sharedBaseline,
     displayHotkey: (accelerator) => accelerator,
-    displayedOutputMode: (output) => output.mode,
+    displayedOutputMode: require("../renderer/settings-sync").displayedOutputMode,
   });
   t.after(() => {
     for (const name of [
@@ -174,11 +178,33 @@ test("wizard: once the settings load, the steps answer", async (t) => {
     ])
       delete globalThis[name];
   });
-  const { wizard, el, main } = await loadWizard(loaded);
+  const { wizard, el, main, changed } = await loadWizard(loaded);
   await settle();
   assert.strictEqual(wizard.current?.hotkey, SETTINGS.hotkey);
   assert.strictEqual(main.inert, false);
   assert.strictEqual(el("next").disabled, false);
+
+  el("double-tap").checked = true;
+  el("hotkey").apply("Control+F8");
+  assert.ok(el("shortcut-hint").textContent.includes("Control+F8"));
+  el("hotkey-status").textContent = "Unavailable";
+  el("hotkey-clear").click();
+  assert.strictEqual(el("hotkey-status").textContent, "");
+  assert.strictEqual(el("hotkey").restore(), SETTINGS.hotkey);
+  assert.ok(el("shortcut-hint").textContent.includes(SETTINGS.hotkey));
+
+  const current = {
+    output: { mode: "paste", restoreClipboard: false },
+    updates: {},
+    aliases: [{ term: "Ace", heard: ["ays"] }],
+    snippets: [{ id: "s1", triggers: ["bye"], content: "Regards" }],
+  };
+  changed({ previous: SETTINGS, current });
+  assert.strictEqual(wizard.baseline.outputMode, "paste-copy");
+  wizard.current.cleanup.aliases[0].heard.push("ace");
+  wizard.current.snippets[0].triggers.push("done");
+  assert.deepStrictEqual(wizard.baseline.aliases[0].heard, ["ays"]);
+  assert.deepStrictEqual(wizard.baseline.snippets[0].triggers, ["bye"]);
 });
 
 test("wizard: Retry after a failed load keeps the steps inert until the settings arrive", async (t) => {
