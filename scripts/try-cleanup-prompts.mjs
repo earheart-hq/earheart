@@ -10,7 +10,7 @@
 // The app keeps its downloads under <userData>/models/cleanup/<id>/<file>.gguf.
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { isEntryScript } from "./is-entry.mjs";
 
 const require = createRequire(import.meta.url);
 const { DEFAULTS } = require("../main/settings");
@@ -127,18 +127,8 @@ async function run(args) {
   process.exit(0);
 }
 
-// True when this module is the script node was started with. import.meta.url
-// is the realpath, process.argv[1] the path as invoked, so a run through a
-// symlink must match either form (realpathSync throws if argv[1] is not a file).
 function isEntry(argv1) {
-  if (!argv1) return false;
-  const forms = [pathToFileURL(argv1).href];
-  try {
-    forms.push(pathToFileURL(fs.realpathSync(argv1)).href);
-  } catch {
-    // not a path on disk: only the literal form can match
-  }
-  return forms.includes(import.meta.url);
+  return isEntryScript(import.meta.url, argv1);
 }
 
 // Run as a command; imported (by test/try-cleanup-prompts.test.js) it only
