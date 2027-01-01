@@ -606,16 +606,12 @@ function applyCorrection(next) {
   }
   const goal = correctError ? held : desired;
 
+  // Dictation slots asking for the key correction currently holds.
+  const takers = DICTATION.filter((id) => sameAccelerator(target[id], held) && !charged[id]);
   if (sameBinding(goal, held)) {
-    // The correction key stays put: no dictation slot may take it.
-    for (const id of DICTATION) {
-      if (sameAccelerator(target[id], held) && !charged[id]) keep(id, usedBy("correct", held));
-    }
+    for (const id of takers) keep(id, usedBy("correct", held));
     return finish(applyLive(dictation), correctError ? { ok: false, error: correctError } : ok(held));
   }
-
-  // Dictation slots asking for the key the correction shortcut is leaving.
-  const takers = DICTATION.filter((id) => sameAccelerator(target[id], held) && !charged[id]);
 
   if (!holderOf(goal)) {
     // The new key is free: a unit of its own, moved before the dictation
@@ -633,18 +629,18 @@ function applyCorrection(next) {
   // put a pair slot back on it.
   let applied = applyLive(dictation, { reserved: goal });
   const blocker = holderOf(goal);
-  const attempt = blocker ? null : attemptRegister(goal, next.onCorrect);
-  if (attempt?.ok) {
-    if (!releasedEarly && held) globalShortcut.unregister(held);
-    registered.set("correct", { accelerator: goal, onTrigger: next.onCorrect });
-    return finish(applied, ok(goal));
+  let error;
+  if (blocker) {
+    error = applied[blocker]?.ok === false ? notChanged(blocker) : usedBy(blocker, goal);
+  } else {
+    const attempt = attemptRegister(goal, next.onCorrect);
+    if (attempt.ok) {
+      if (!releasedEarly && held) globalShortcut.unregister(held);
+      registered.set("correct", { accelerator: goal, onTrigger: next.onCorrect });
+      return finish(applied, ok(goal));
+    }
+    error = registrationFailure(goal, attempt);
   }
-
-  const error = blocker
-    ? applied[blocker]?.ok === false
-      ? notChanged(blocker)
-      : usedBy(blocker, goal)
-    : registrationFailure(goal, /** @type {Attempt} */ (attempt));
   if (!releasedEarly) return finish(applied, { ok: false, error });
 
   // The swap failed halfway: a dictation slot may already hold the old
