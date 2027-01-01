@@ -5,14 +5,18 @@
  * @returns {string[]}
  */
 function vocabularyTerms(terms) {
-  return [
-    ...new Set(
-      (Array.isArray(terms) ? terms : [])
-        .filter((term) => typeof term === "string")
-        .map((term) => term.trim())
-        .filter(Boolean)
-    ),
-  ];
+  return [...termSet(terms)];
+}
+
+/** @param {unknown} terms */
+function termSet(terms) {
+  /** @type {Set<string>} */
+  const unique = new Set();
+  for (const raw of Array.isArray(terms) ? terms : []) {
+    const term = typeof raw === "string" ? raw.trim() : "";
+    if (term) unique.add(term);
+  }
+  return unique;
 }
 
 /**
@@ -22,13 +26,12 @@ function vocabularyTerms(terms) {
  * @returns {string[]}
  */
 function mergeVocabulary(baseline, edited, live) {
-  const before = new Set(vocabularyTerms(baseline));
-  const wanted = vocabularyTerms(edited);
-  const removed = new Set([...before].filter((term) => !wanted.includes(term)));
-  return vocabularyTerms([
-    ...vocabularyTerms(live).filter((term) => !removed.has(term)),
-    ...wanted.filter((term) => !before.has(term)),
-  ]);
+  const before = termSet(baseline);
+  const wanted = termSet(edited);
+  const merged = termSet(live);
+  for (const term of before) if (!wanted.has(term)) merged.delete(term);
+  for (const term of wanted) if (!before.has(term)) merged.add(term);
+  return [...merged];
 }
 
 // Keep the form's line formatting while adding/removing concurrent terms.
@@ -40,15 +43,14 @@ function mergeVocabulary(baseline, edited, live) {
  * @returns {string}
  */
 function mergeVocabularyText(baseline, text, live) {
-  const merged = new Set(mergeVocabulary(baseline, text.split("\n"), live));
-  const lines = text.split("\n").filter((line) => !line.trim() || merged.has(line.trim()));
-  const represented = new Set(vocabularyTerms(lines));
-  return [...lines, ...[...merged].filter((term) => !represented.has(term))].join("\n");
+  const draft = text.split("\n");
+  const merged = new Set(mergeVocabulary(baseline, draft, live));
+  const lines = draft.filter((line) => !line.trim() || merged.has(line.trim()));
+  for (const line of lines) merged.delete(line.trim());
+  return [...lines, ...merged].join("\n");
 }
 
-// Limits on the user's own dictionary. They apply to every way a term arrives
-// that is not typed straight into the Settings textarea: a remembered spelling
-// and a batch learned from a folder (addVocabulary).
+// Limits on the user's own dictionary, including remembered spellings.
 const VOCAB_LIMITS = { termChars: 120, terms: 256, chars: 8192 };
 
 // The window's i18n client, or main's controller where main loads this file.
@@ -92,33 +94,29 @@ function dictionaryProblem(terms) {
   return "";
 }
 
-// Add `additions` to `terms` until a limit would be crossed. Returns the new
-// list, the terms that went in and the ones left out (invalid, duplicate or
-// over a limit), so a review UI can say what it skipped.
+// Ignore duplicates. Report invalid or over-limit additions as skipped.
 /**
  * @param {unknown} terms
  * @param {unknown} additions
  * @returns {{ terms: string[], added: string[], skipped: string[] }}
  */
 function addVocabulary(terms, additions) {
-  const dictionary = vocabularyTerms(terms);
-  const have = new Set(dictionary);
-  let chars = dictionary.join("\n").length;
+  const dictionary = termSet(terms);
+  let chars = [...dictionary].join("\n").length;
   const added = [];
   const skipped = [];
-  for (const raw of vocabularyTerms(additions)) {
-    const grown = chars + (dictionary.length ? 1 : 0) + raw.length;
-    if (have.has(raw)) continue;
-    if (!validTerm(raw) || dictionary.length >= VOCAB_LIMITS.terms || grown > VOCAB_LIMITS.chars) {
+  for (const raw of termSet(additions)) {
+    if (dictionary.has(raw)) continue;
+    const grown = chars + (dictionary.size ? 1 : 0) + raw.length;
+    if (!validTerm(raw) || dictionary.size >= VOCAB_LIMITS.terms || grown > VOCAB_LIMITS.chars) {
       skipped.push(raw);
       continue;
     }
-    dictionary.push(raw);
-    have.add(raw);
+    dictionary.add(raw);
     chars = grown;
     added.push(raw);
   }
-  return { terms: dictionary, added, skipped };
+  return { terms: [...dictionary], added, skipped };
 }
 
 /**
@@ -132,12 +130,8 @@ function rememberVocabulary(terms, spelling) {
   if (!validTerm(term)) {
     throw new Error(vocabularyI18n().t("vocab.spellingTooLong"));
   }
-  const dictionary = vocabularyTerms(terms);
-  if (dictionary.includes(term)) return dictionary;
-  dictionary.push(term);
-  if (dictionary.length > VOCAB_LIMITS.terms || dictionary.join("\n").length > VOCAB_LIMITS.chars) {
-    throw new Error(vocabularyI18n().t("vocab.full"));
-  }
+  const { terms: dictionary, skipped } = addVocabulary(terms, [term]);
+  if (skipped.length) throw new Error(vocabularyI18n().t("vocab.full"));
   return dictionary;
 }
 
