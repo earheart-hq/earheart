@@ -64,7 +64,7 @@ import {
 import { formSnapshot } from "./settings/system.js";
 import { bootSettings } from "./settings/init.js";
 /** @import { ModelKind } from "./settings/models.js" */
-/** @import { FormField, FormSnapshot } from "./settings/state.js" */
+/** @import { FormField, FormSnapshot, ModelStatusReply } from "./settings/state.js" */
 /** @import { HotkeySlotKey } from "./forms/settings-form.js" */
 /** @import { Snippet } from "./settings/automation.js" */
 
@@ -1961,27 +1961,30 @@ function downloadThenSwitch({ kind, modelId, label }) {
   });
 }
 
-// Built-in models the settings would run that aren't downloaded. Asked
-// fresh, since another window may have downloaded or removed one.
 // Only a model this change starts to use counts: one the saved settings
 // already run (a download deferred from the wizard) waits for its own
 // Download button rather than starting with an unrelated toggle.
 // A save runs only once the form loaded, after models:status (bootSettings).
+/** @param {IpcSettings} next */
+function newlyMissing(next, savedUses = ModelSave.used(current)) {
+  const saved = new Set(savedUses.map(([kind, id]) => modelDownloadKey(kind, id)));
+  return ModelSave.missing(next, /** @type {ModelStatusReply} */ (modelStatus)).filter(
+    (m) => !saved.has(modelDownloadKey(m.kind, m.modelId))
+  );
+}
+
+// Another window may have downloaded or removed a model. Recheck with the
+// same saved choices after refreshing the status.
 /**
  * @param {IpcSettings} next
  * @returns {Promise<MissingModel[]>}
  */
 async function missingModels(next) {
-  const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
-  /** @type {(list: MissingModel[]) => MissingModel[]} */
-  const fresh = (list) => list.filter((m) => !savedUses.has(`${m.kind}:${m.modelId}`));
-  if (
-    !fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus))).length
-  )
-    return [];
+  const savedUses = ModelSave.used(current);
+  if (!newlyMissing(next, savedUses).length) return [];
   // Without fresh status nothing can tell what is missing: apply nothing.
   if (!(await refreshModels())) throw i18n.refusal(i18n.t("rt.modelStatusUnavailable"));
-  return fresh(ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)));
+  return newlyMissing(next, savedUses);
 }
 
 // One field's own error line, under the text that caused it.
@@ -2045,14 +2048,7 @@ function sendBeforeClosing() {
   const next = collect();
   holdUnparsedLists(next);
   try {
-    const savedUses = new Set(ModelSave.used(current).map(([kind, id]) => `${kind}:${id}`));
-    holdMissingModels(
-      next,
-      // Only once the form loaded (formReady, checked above), after models:status.
-      ModelSave.missing(next, /** @type {import("./settings/state.js").ModelStatusReply} */ (modelStatus)).filter(
-        (m) => !savedUses.has(`${m.kind}:${m.modelId}`)
-      )
-    );
+    holdMissingModels(next, newlyMissing(next));
   } catch {
     return; // an unknown model: nothing safe to send
   }
