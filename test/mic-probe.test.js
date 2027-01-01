@@ -92,6 +92,13 @@ test("Get-PnpDevice: Bluetooth nodes only, a single object included, virtual nev
   );
 });
 
+test("PnP accepts the full case-insensitive BTH prefix and ignores malformed output", () => {
+  assert.deepStrictEqual(parsePnpDevices("not JSON"), []);
+  assert.deepStrictEqual(parsePnpDevices('{"FriendlyName":" Headset ","InstanceId":"bthOther"}'), [
+    { name: "Headset", bluetooth: true, virtual: null },
+  ]);
+});
+
 test("each platform has a command; others have none", () => {
   assert.strictEqual(commandFor("linux").cmd, "pactl");
   assert.strictEqual(commandFor("darwin").cmd, "system_profiler");
