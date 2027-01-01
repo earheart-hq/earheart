@@ -21,9 +21,7 @@ const { sendProgress, retryNotice } = require("./overlay-bridge");
 /** @type {ReturnType<typeof createPersistedRtfEstimator> | null} */
 let sttRtf = null;
 
-// Cadence of the estimated transcribing bar. Faster than the worker's own
-// 100ms progress throttle so the two bars feel equally alive, well below the
-// bar's 150ms CSS width transition so motion stays continuous.
+// Update before the bar's 150ms CSS width transition ends to keep it moving.
 const STT_PROGRESS_TICK_MS = 120;
 
 function getSttRtf() {
@@ -115,57 +113,47 @@ function transcribeRemoteTake(wav, sttCfg, signal, stale, onRetry) {
  * @returns {Promise<{ text: string, partial: boolean }>}
  */
 async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, terms = []) {
-  const rtf = sttCfg.engine === "builtin" ? getSttRtf() : null;
-  const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, rtf ? assembly : null);
-  if (rtf) {
-    // Load the model BEFORE starting the clock: a cold load (first dictation,
-    // post-idle-unload, worker restart) takes seconds and would both freeze
-    // the bar at its cap and poison the persisted RTF sample with load time
-    // that isn't decode speed. Idempotent — route.transcribe re-runs it as a
-    // no-op. A load that fails can't decode anything, but the words the live
-    // preview already decoded are still the user's: deliver those.
-    try {
-      await withRetry(() => engines.ensureStt(sttCfg.builtin.model), {
-        stale,
-        signal,
-        onRetry: retryNotice("transcribing", "STT model load"),
-      });
-    } catch (err) {
-      const recovered = prefixText || salvageText;
-      if (!recovered) throw err;
-      logger.error("STT model load failed; delivering the live-preview text:", /** @type {Error} */ (err).message);
-      return { text: recovered, partial: true };
-    }
-    if (stale()) return { text: "", partial: false };
-    // An effectively empty tail (stop landed right on a chunk boundary):
-    // the committed text IS the transcript, no decode needed.
-    if (tailOnly && wavDurationSec(decodeWav) < 0.05) {
-      sendProgress("transcribing", 1);
-      return { text: prefixText, partial: false };
-    }
+  if (sttCfg.engine !== "builtin") {
+    const { text } = await transcribeRemoteTake(wav, sttCfg, signal, stale, retryNotice("transcribing", "STT request"));
+    return { text, partial: false };
   }
-  const durationSec = wavDurationSec(decodeWav);
-  const startedAt = Date.now();
-  const elapsedSec = () => (Date.now() - startedAt) / 1000;
-  const tick = rtf
-    ? setInterval(() => {
-        if (stale()) return;
-        sendProgress("transcribing", rtf.progressAt(elapsedSec(), durationSec));
-      }, STT_PROGRESS_TICK_MS)
-    : null;
+
+  const rtf = getSttRtf();
+  const { decodeWav, tailOnly, prefixText, salvageText, salvageChunks } = decodePlan(wav, assembly);
+  // Load the model BEFORE starting the clock: a cold load (first dictation,
+  // post-idle-unload, worker restart) takes seconds and would both freeze
+  // the bar at its cap and poison the persisted RTF sample with load time
+  // that isn't decode speed. Idempotent — route.transcribe re-runs it as a
+  // no-op. A load that fails can't decode anything, but the words the live
+  // preview already decoded are still the user's: deliver those.
   try {
-    if (!rtf) {
-      // Remote STT: one upload, as the HTTP API expects (pieces for a take
-      // too long for one) — another one if the service blinked.
-      const { text } = await transcribeRemoteTake(
-        decodeWav,
-        sttCfg,
-        signal,
-        stale,
-        retryNotice("transcribing", "STT request")
-      );
-      return { text, partial: false };
-    }
+    await withRetry(() => engines.ensureStt(sttCfg.builtin.model), {
+      stale,
+      signal,
+      onRetry: retryNotice("transcribing", "STT model load"),
+    });
+  } catch (err) {
+    const recovered = prefixText || salvageText;
+    if (!recovered) throw err;
+    logger.error("STT model load failed; delivering the live-preview text:", /** @type {Error} */ (err).message);
+    return { text: recovered, partial: true };
+  }
+  if (stale()) return { text: "", partial: false };
+  const durationSec = wavDurationSec(decodeWav);
+  // An effectively empty tail (stop landed right on a chunk boundary):
+  // the committed text IS the transcript, no decode needed.
+  if (tailOnly && durationSec < 0.05) {
+    sendProgress("transcribing", 1);
+    return { text: prefixText, partial: false };
+  }
+
+  const startedAt = Date.now();
+  const tick = setInterval(() => {
+    if (stale()) return;
+    const elapsedSec = (Date.now() - startedAt) / 1000;
+    sendProgress("transcribing", rtf.progressAt(elapsedSec, durationSec));
+  }, STT_PROGRESS_TICK_MS);
+  try {
     // The RTF sample comes from the worker's own decode timing, not wall
     // clock: elapsed here also contains queueing behind an in-flight
     // live-preview decode on the single STT worker, which would drag the
@@ -199,7 +187,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, term
     }
     return { text: result.text, partial: result.partial };
   } finally {
-    if (tick) clearInterval(tick);
+    clearInterval(tick);
   }
 }
 
