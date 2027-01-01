@@ -17,13 +17,13 @@ let composing = false;
 /** @type {Replacement[]} */
 const replacements = [];
 
-function pendingSpelling() {
-  return (
-    selection &&
-    selection.text === transcript.value &&
-    spelling.value.trim() &&
-    spelling.value.trim() !== selection.text.slice(selection.start, selection.end)
-  );
+function pendingSpelling(selected = selectedText()) {
+  const replacement = spelling.value.trim();
+  return Boolean(replacement && selected && replacement !== selected);
+}
+
+function selectedText() {
+  return selection && selection.text === transcript.value ? selection.text.slice(selection.start, selection.end) : "";
 }
 
 /** @param {KeyboardEvent} event */
@@ -38,12 +38,9 @@ document.addEventListener("compositionend", () => {
 });
 
 function updateActions() {
-  const selected = selection && selection.text === transcript.value && selection.end > selection.start;
-  // `selected` implies `selection` is set; tsc can't follow that alias on a `let`.
+  const selected = selectedText();
   $("selection-hint").textContent = selected
-    ? i18n.t("correction.selectedHint", {
-        text: `${/** @type {CorrectionSelection} */ (selection).text.slice(/** @type {CorrectionSelection} */ (selection).start, /** @type {CorrectionSelection} */ (selection).end).slice(0, 120)}${/** @type {CorrectionSelection} */ (selection).end - /** @type {CorrectionSelection} */ (selection).start > 120 ? "…" : ""}`,
-      })
+    ? i18n.t("correction.selectedHint", { text: selected.length > 120 ? `${selected.slice(0, 120)}…` : selected })
     : i18n.t("correction.selectionHint");
   $("replace").disabled = busy || !selected || !spelling.value.trim();
   $("remember").disabled = $("replace").disabled;
@@ -54,7 +51,7 @@ function updateActions() {
   $("always-replace").disabled = busy || !ready;
   $("cancel").disabled = busy;
   if (ready) {
-    const dirty = transcript.value !== original || Boolean(pendingSpelling());
+    const dirty = transcript.value !== original || pendingSpelling(selected);
     if (dirty !== lastDirty) {
       earheart.send("correction:dirty", dirty);
       lastDirty = dirty;
@@ -96,9 +93,8 @@ spelling.addEventListener("input", updateActions);
 
 /** @param {boolean} remember */
 async function replace(remember) {
-  if ($("replace").disabled) return;
-  // Replace is disabled (checked above) unless a selection is held.
-  const chosen = { .../** @type {CorrectionSelection} */ (selection) };
+  if ($("replace").disabled || !selection) return;
+  const chosen = selection;
   const replacement = spelling.value.trim();
   busy = true;
   updateActions();
