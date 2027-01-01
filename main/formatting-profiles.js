@@ -119,7 +119,7 @@ function normalizeHost(input) {
   const ascii = domainToASCII(s);
   if (!ascii || ascii.length > MAX_HOST_LENGTH) return "";
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(ascii)) return "";
-  return ascii.replace(/^www\./, "") || "";
+  return ascii.replace(/^www\./, "");
 }
 
 // An application scope is an opaque id the detector reports (the macOS bundle

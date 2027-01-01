@@ -140,7 +140,7 @@ async function transcribeWithEstimate(wav, sttCfg, signal, stale, assembly, term
     // An effectively empty tail (stop landed right on a chunk boundary):
     // the committed text IS the transcript, no decode needed.
     if (tailOnly && wavDurationSec(decodeWav) < 0.05) {
-      if (!stale()) sendProgress("transcribing", 1);
+      sendProgress("transcribing", 1);
       return { text: prefixText, partial: false };
     }
   }

@@ -8,7 +8,7 @@
 const core = require("../renderer/i18n");
 
 let locale = core.DEFAULT_LOCALE;
-let translator = core.createTranslator({ locale });
+let translator = core.createTranslator({ locale, onMissing: diagnostic });
 // Bumped on every locale change; windows ignore a reply older than one they
 // have already seen, so a slow initial lookup cannot undo a later change.
 let rev = 0;
@@ -95,7 +95,5 @@ function onChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-
-rebuild();
 
 module.exports = { t, getLocale, snapshot, onChange, bind, apply, setLocale, systemLanguagesOf };

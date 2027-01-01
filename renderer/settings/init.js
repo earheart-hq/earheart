@@ -33,7 +33,7 @@ import {
 } from "../settings.js";
 import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
 import { renderHistory } from "./history.js";
-import { navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateState } from "./system.js";
+import { navigateSettings, pendingNavigation, renderUpdateState } from "./system.js";
 
 /* ---------- init ---------- */
 
@@ -102,7 +102,6 @@ export async function bootSettings() {
             message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
           });
       }
-    renderSetupBanner();
     populateModelSelect("stt");
     populateModelSelect("cleanup");
     populate();
