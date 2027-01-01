@@ -830,79 +830,61 @@ test("the pipeline's capture signal drives ducking, and saving settings refreshe
   ]);
 });
 
-test("quitting while other audio is lowered waits for the restore, then quits again", async () => {
-  let holding = true;
-  let finish;
-  const { events, appHandlers } = await loadMain({
-    ducking: {
-      holding: () => holding,
-      shutdown: (ms) => {
-        events.push(`ducking.shutdown:${ms}`);
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
-      },
-    },
-  });
-  events.length = 0;
+function quitPrevented(appHandlers) {
   let prevented = false;
   appHandlers["before-quit"]({
     preventDefault: () => {
       prevented = true;
     },
   });
-  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  return prevented;
+}
+
+test("quitting while other audio is lowered waits for the restore, then quits again", async () => {
+  let holding = true;
+  const { promise, resolve: finish } = Promise.withResolvers();
+  const { events, appHandlers } = await loadMain({
+    ducking: {
+      holding: () => holding,
+      shutdown: (ms) => {
+        events.push(`ducking.shutdown:${ms}`);
+        return promise;
+      },
+    },
+  });
+  events.length = 0;
+  assert.strictEqual(quitPrevented(appHandlers), true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "ducking.shutdown:2000"]);
   holding = false;
   finish();
   await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
   // The second pass finds nothing held and lets the quit through.
-  prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false);
+  assert.strictEqual(quitPrevented(appHandlers), false);
 });
 
 // Quitting inside a paste's 1 s restore window left the transcript on the
 // clipboard (and on X11 without a clipboard manager, no clipboard at all).
 test("quitting inside a paste's restore window puts the clipboard back first, then quits", async () => {
   let pending = true;
-  let finish;
+  const { promise, resolve: finish } = Promise.withResolvers();
   const { events, appHandlers } = await loadMain({
     deliver: {
       restorePending: () => pending,
       settlePendingRestore: () => {
         events.push("deliver.settle");
         pending = false;
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+        return promise;
       },
     },
   });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true, "the first quit waits for the restore");
+  assert.strictEqual(quitPrevented(appHandlers), true, "the first quit waits for the restore");
   assert.deepStrictEqual(events, ["destroyOverlay", "deliver.settle"]);
   finish();
   await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
-  prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false, "the second pass lets the quit through");
+  assert.strictEqual(quitPrevented(appHandlers), false, "the second pass lets the quit through");
 });
 
 test("a clipboard restore that never settles holds the quit only briefly", async (t) => {
@@ -947,26 +929,14 @@ test("correction hotkey and desktop command open the latest saved transcript onl
 test("cancelling quit with an uncopied correction keeps the recording overlay alive", async () => {
   const { events, appHandlers } = await loadMain({ canCloseCorrection: false });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true);
+  assert.strictEqual(quitPrevented(appHandlers), true);
   assert.deepStrictEqual(events, []);
 });
 
 test("quitting with unsaved Settings edits holds the quit, keeps the overlay, and quits once the page closes Settings", async () => {
   const { events, appHandlers, settingsCloseThen } = await loadMain({ canCloseSettings: false });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, true);
+  assert.strictEqual(quitPrevented(appHandlers), true);
   assert.deepStrictEqual(events, [], "the overlay stays while Settings asks");
   settingsCloseThen.at(-1)();
   assert.deepStrictEqual(events, ["app.quit"]);
@@ -1024,13 +994,7 @@ test("an update hand-off asks about a correction edited since, and closes the ed
 test("once the installer is handed off, a correction draft can't cancel the quit", async () => {
   const { events, appHandlers } = await loadMain({ canCloseCorrection: false, updatesHandedOff: true });
   events.length = 0;
-  let prevented = false;
-  appHandlers["before-quit"]({
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  assert.strictEqual(prevented, false);
+  assert.strictEqual(quitPrevented(appHandlers), false);
   assert.deepStrictEqual(events.slice(0, 2), ["discardCorrection", "destroyOverlay"]);
 });
 
