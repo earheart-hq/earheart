@@ -54,6 +54,7 @@ test("cleanup:test passes the saved max dictation length to the cleanup route", 
 function loadIpcHandlers(
   cfg,
   {
+    app = {},
     engines = {},
     hf = {},
     route = {},
@@ -98,7 +99,7 @@ function loadIpcHandlers(
       windowCalls.push([name, ...args]);
   const stubs = {
     [resolveFrom("electron")]: {
-      app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0" },
+      app: { getPath: () => os.tmpdir(), getVersion: () => "0.0.0", ...app },
       ipcMain: {
         handle: (channel, fn) => {
           handlers[channel] = fromAllowedWindow(channel, fn);
@@ -1464,6 +1465,39 @@ test("history:search returns the page history.search found", async () => {
   );
   assert.deepStrictEqual(await handlers["history:search"]({}, { query: "hello", limit: 5 }), { ok: true, ...page });
   assert.deepStrictEqual(requests, [{ query: "hello", limit: 5 }]);
+});
+
+test("usage:runtime keeps usable worker sizes even when the process total is unknown", async () => {
+  const metrics = [
+    { pid: 1, memory: { workingSetSize: 10 } },
+    { pid: 2, memory: { workingSetSize: 20 } },
+    { pid: 3, memory: { workingSetSize: 30 } },
+  ];
+  const { handlers } = loadIpcHandlers(
+    {},
+    {
+      app: { getAppMetrics: () => metrics },
+      engines: {
+        workerPids: () => ({ stt: 2, cleanup: 3 }),
+        loadedModels: () => ({ stt: "speech", cleanup: "text" }),
+        cleanupPlacement: async () => null,
+      },
+    }
+  );
+  const full = {
+    memoryKiB: 60,
+    stt: "speech",
+    cleanup: "text",
+    sttMemoryKiB: 20,
+    cleanupMemoryKiB: 30,
+    cleanupPlacement: null,
+    gpu: null,
+  };
+  assert.deepStrictEqual(await handlers["usage:runtime"](), full);
+  for (const size of [0, -1, NaN, Infinity, "20", undefined]) {
+    metrics[1].memory.workingSetSize = size;
+    assert.deepStrictEqual(await handlers["usage:runtime"](), { ...full, memoryKiB: null, sttMemoryKiB: null });
+  }
 });
 
 test("each updater handler calls its updater action and answers what the UI reads", async () => {
