@@ -73,13 +73,11 @@ function createController({
     send({ event: "setImage", context, payload: { image: uri } });
   }
 
-  /**
-   * @param {string} context
-   * @param {Key} key
-   */
-  function paint(context, key) {
-    const { display } = key.action;
-    if (!display) return;
+  /** @param {string} context */
+  function paint(context) {
+    const key = keys.get(context);
+    const display = key?.action.display;
+    if (!key || !display) return;
     if (display === "phase") {
       const look = phaseLook(status);
       setImage(context, key, image(KEY_IMAGES[look.image]));
@@ -105,7 +103,7 @@ function createController({
     const next = usageView(view);
     if (next === key.view) return;
     key.view = next;
-    paint(context, key);
+    paint(context);
   }
 
   // Tick the Models countdown only while one is on screen and counting.
@@ -120,7 +118,7 @@ function createController({
       [...keys.values()].some((k) => k.action.display === "models");
     if (counting && ticker === null) {
       ticker = every(() => {
-        for (const [context, key] of keys) if (key.action.display === "models") paint(context, key);
+        for (const [context, key] of keys) if (key.action.display === "models") paint(context);
       }, TICK_MS);
     } else if (!counting && ticker !== null) {
       stopEvery(ticker);
@@ -187,7 +185,7 @@ function createController({
     if (held) return press(context, key.action);
     key.view = USAGE_VIEWS[(USAGE_VIEWS.indexOf(key.view) + 1) % USAGE_VIEWS.length];
     send({ event: "setSettings", context, payload: { view: key.view } });
-    paint(context, key);
+    paint(context);
   }
 
   return {
@@ -198,16 +196,14 @@ function createController({
         case "willAppear": {
           const action = uuid && actionFor(uuid);
           if (!context || !action) return;
-          /** @type {Key} */
-          const key = {
+          keys.set(context, {
             action,
             view: usageView(msg.payload?.settings?.view),
             downAt: null,
             painted: "",
             titled: UNSET,
-          };
-          keys.set(context, key);
-          paint(context, key);
+          });
+          paint(context);
           syncTicker();
           return;
         }
@@ -270,7 +266,7 @@ function createController({
         Boolean(next.silent) !== Boolean(status.silent) ||
         next.version !== status.version;
       status = next;
-      for (const [context, key] of keys) paint(context, key);
+      for (const context of keys.keys()) paint(context);
       syncTicker();
       if (inspectorChanged) {
         for (const context of inspectors) reportToInspector(context);
