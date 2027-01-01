@@ -82,4 +82,26 @@ function flush(fs, target, flags) {
   }
 }
 
-module.exports = { writeFileAtomic };
+/**
+ * @param {string} file
+ * @param {(from: string, to: string) => void} keep fs.renameSync or fs.copyFileSync
+ * @param {string} label
+ * @param {Pick<typeof import("./logger"), "warn">} logger
+ */
+function preserveCorruptFile(file, keep, label, logger) {
+  let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
+  let suffix = 0;
+  while (nodeFs.existsSync(backup)) {
+    backup = `${file}.corrupt-${Date.now()}-${process.pid}-${++suffix}`;
+  }
+  try {
+    keep(file, backup);
+    logger.warn(`corrupt ${label} preserved at`, backup);
+    return true;
+  } catch (err) {
+    logger.warn(`corrupt ${label} backup failed:`, /** @type {Error} */ (err).message);
+    return false;
+  }
+}
+
+module.exports = { writeFileAtomic, preserveCorruptFile };

@@ -13,7 +13,7 @@
 // Format, counting policy and degrade rules: docs/usage-stats.md.
 
 const fs = require("node:fs");
-const { writeFileAtomic } = require("./util/atomic-write");
+const { writeFileAtomic, preserveCorruptFile } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
@@ -256,16 +256,7 @@ function load() {
   // Not a usage object at all: keep it aside (as history.js does) and start
   // again, rather than refusing to count forever.
   cached = emptyState();
-  let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
-  for (let suffix = 1; fs.existsSync(backup); suffix++) {
-    backup = `${file}.corrupt-${Date.now()}-${process.pid}-${suffix}`;
-  }
-  try {
-    fs.renameSync(file, backup);
-    logger.warn("corrupt usage stats preserved at", backup);
-  } catch (err) {
-    logger.warn("corrupt usage stats backup failed:", /** @type {Error} */ (err).message);
-  }
+  preserveCorruptFile(file, fs.renameSync, "usage stats", logger);
   return cached;
 }
 

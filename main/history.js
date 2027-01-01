@@ -4,7 +4,7 @@
 const { app } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const { writeFileAtomic } = require("./util/atomic-write");
+const { writeFileAtomic, preserveCorruptFile } = require("./util/atomic-write");
 const path = require("node:path");
 const logger = require("./util/logger");
 
@@ -120,31 +120,12 @@ function load() {
   }
   // A file only partly usable is kept whole before the next write drops what
   // didn't load: moved aside when nothing in it parsed, copied when some rows did.
-  const kept = (corrupt || droppedRows) && preserve(file, corrupt ? fs.renameSync : fs.copyFileSync);
+  const kept =
+    (corrupt || droppedRows) && preserveCorruptFile(file, corrupt ? fs.renameSync : fs.copyFileSync, "history", logger);
   // Once copied aside, written back without the bad rows, so the next launch
   // doesn't copy the same file again.
   if (droppedRows && kept) scheduleFlush();
   return cached;
-}
-
-/**
- * @param {string} file
- * @param {(from: string, to: string) => void} keep fs.renameSync or fs.copyFileSync
- */
-function preserve(file, keep) {
-  let backup = `${file}.corrupt-${Date.now()}-${process.pid}`;
-  let suffix = 0;
-  while (fs.existsSync(backup)) {
-    backup = `${file}.corrupt-${Date.now()}-${process.pid}-${++suffix}`;
-  }
-  try {
-    keep(file, backup);
-    logger.warn("corrupt history preserved at", backup);
-    return true;
-  } catch (err) {
-    logger.warn("corrupt history backup failed:", /** @type {Error} */ (err).message);
-    return false;
-  }
 }
 
 // Persistence is deferred one event-loop turn and coalesced: add() returns
