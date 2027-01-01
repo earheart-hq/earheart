@@ -172,6 +172,46 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
   }
 
   /**
+   * @param {number} sid
+   * @param {unknown} err
+   * @param {Buffer | null} wav
+   * @param {Formatting} formatting
+   */
+  function reportFailure(sid, err, wav, formatting) {
+    // There is one retry slot. A quick "testing?" must not replace the five
+    // minutes it was testing for.
+    let kept = null;
+    let earlier = false;
+    if (wav) {
+      const held = hold.failedTake.info();
+      earlier = !!held && held.bytes > wav.length;
+      kept = earlier ? held : hold.failedTake.keep(wav);
+      if (kept && !earlier) hold.setFormatting(formatting);
+    }
+
+    const message = describeError(err);
+    if (!kept) {
+      overlayStatus("error", { message });
+      notify({ title: t("pipeline.failedNothing.title"), body: message });
+      hideOverlaySoon(session, sid, 5000);
+      return;
+    }
+    const { expiresInSec } = kept;
+    overlayStatus("error", { message, failedTake: { expiresInSec, ...(earlier ? { earlier: true } : {}) } });
+    // Never "0 minutes", never more time than is left.
+    const minutes = Math.floor(expiresInSec / 60);
+    const remaining = minutes < 1 ? t("pipeline.lessThanMinute") : t("pipeline.minutes", { count: minutes });
+    notify({
+      title: earlier ? t("pipeline.failedEarlierKept.title") : t("pipeline.failedKept.title"),
+      body: t(trayOrMenuBar({ tray: "pipeline.failedKept.body", menuBar: "pipeline.failedKept.bodyMac" }), {
+        remaining,
+        reason: message,
+      }),
+    });
+    hideOverlaySoon(session, sid, FAILED_TAKE_CARD_MS);
+  }
+
+  /**
    * @param {number} sid the session the take belongs to
    * @param {IpcAudio} wavArrayBuffer the take's WAV as the overlay sent it (a retry's is the held Buffer)
    * @param {{ retry?: boolean, purpose?: string, formatting?: Formatting | null }} [opts]
@@ -404,39 +444,9 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         hideOverlaySoon(session, sid, 1600);
         return;
       }
-      // Nothing reached the target app. A deliver() failure leaves the words in
-      // History (written above, before delivery). A transcription failure has
-      // only the audio, so the take is held for a retry instead of lost (#293).
-      // Either way the overlay line goes, so the notice has to say it.
-      // Only one take is held. When one already is (the service is still down
-      // and the user tried again), keep the longer: a quick "testing?" must not
-      // replace the five minutes it was testing for.
-      // No audio (it failed before the take's buffer existed): nothing to hold.
-      const holdable = !transcribed && !!wav;
-      const held = holdable ? hold.failedTake.info() : null;
-      // `held` and `keep` are only reached when holdable, so `wav` is set.
-      const earlier = !!held && held.bytes > /** @type {Buffer} */ (wav).length;
-      const kept = !holdable ? null : earlier ? held : hold.failedTake.keep(/** @type {Buffer} */ (wav));
-      if (kept && !earlier) hold.setFormatting(formatting);
-      overlayStatus("error", {
-        message: describeError(err),
-        ...(kept ? { failedTake: { expiresInSec: kept.expiresInSec, ...(earlier ? { earlier: true } : {}) } } : {}),
-      });
-      if (kept) {
-        // Never "0 minutes", never more time than is left.
-        const minutes = Math.floor(kept.expiresInSec / 60);
-        const remaining = minutes < 1 ? t("pipeline.lessThanMinute") : t("pipeline.minutes", { count: minutes });
-        notify({
-          title: earlier ? t("pipeline.failedEarlierKept.title") : t("pipeline.failedKept.title"),
-          body: t(trayOrMenuBar({ tray: "pipeline.failedKept.body", menuBar: "pipeline.failedKept.bodyMac" }), {
-            remaining,
-            reason: describeError(err),
-          }),
-        });
-      } else {
-        notify({ title: t("pipeline.failedNothing.title"), body: describeError(err) });
-      }
-      hideOverlaySoon(session, sid, kept ? FAILED_TAKE_CARD_MS : 5000);
+      // A delivery failure already has words in History. Only offer the
+      // recording for retry when transcription itself failed.
+      reportFailure(sid, err, transcribed ? null : wav, formatting);
     } finally {
       if (session.abortController === controller) {
         session.abortController = null;
