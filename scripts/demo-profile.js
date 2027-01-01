@@ -33,6 +33,17 @@ const DEMO_SETTINGS = Object.freeze({
   cleanup: { engine: "builtin", dictionary: [] },
 });
 
+// The same unavailable volume control is shown in Settings and setup.
+const NO_VOLUME_TOOL = Object.freeze({
+  available: false,
+  mechanism: null,
+  reason: "smoke: no volume tool",
+  state: "idle",
+  detail: "",
+  lastError: "",
+  enabled: false,
+});
+
 // Written before anything reads usage.json (main/usage.js caches the first
 // load): two days of counts, today and yesterday.
 function seedUsage(userData, version = 1) {
@@ -163,6 +174,7 @@ function assertIsolated(app, profile) {
 
 module.exports = {
   DEMO_SETTINGS,
+  NO_VOLUME_TOOL,
   seedUsage,
   createDemoProfile,
   isDemoProfile,

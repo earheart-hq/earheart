@@ -11,6 +11,7 @@ const settings = require("../main/settings");
 const usage = require("../main/usage");
 const { ipcMain } = require("electron");
 const { waitForLoad } = require("./wait-for-load");
+const { CLEAR_AND_APPLY } = require("./smoke-checks");
 const { seedUsage } = require("./demo-profile");
 
 const digits = (s) => String(s).replace(/\D/g, "");
@@ -240,9 +241,7 @@ async function checkUsage({ waitFor, check, savedThenClose, userData, invokeHand
       return true;
     })()`);
     const hint = await run(`!document.getElementById("usage-off-hint").hidden`);
-    await run(
-      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-    );
+    await run(`${CLEAR_AND_APPLY}; true`);
     await waitFor(
       () => run(`document.getElementById("usage-baseline").textContent === "60"`),
       "the new baseline did not reach the estimate"

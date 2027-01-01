@@ -34,4 +34,8 @@ function waitForMessage(channel, timeoutMs = 15000) {
   });
 }
 
-module.exports = { createChecks, waitForMessage };
+// Reset the old Saved indicator so the next check observes the new save.
+// A caller appending "; true" starts the save without awaiting the import.
+const CLEAR_AND_APPLY = `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`;
+
+module.exports = { createChecks, waitForMessage, CLEAR_AND_APPLY };

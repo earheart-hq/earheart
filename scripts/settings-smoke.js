@@ -205,6 +205,10 @@ async function savedThenClose(win, message) {
 }
 
 const { discardAndCloseSettings } = require("./discard-settings");
+const { NO_VOLUME_TOOL } = require("./demo-profile");
+const { createChecks, CLEAR_AND_APPLY } = require("./smoke-checks");
+const APPLY_AGAIN = `import("./settings.js").then((m) => (m.applyAgain(), true))`;
+const SAVE_SETTLED = `import("./settings.js").then((m) => !m.saveInFlight())`;
 
 // There is no Close button any more (changes apply live): close the window
 // as the OS frame would. A change still pending is sent as the page unloads.
@@ -212,6 +216,17 @@ async function clickClose(win) {
   if (!win.isDestroyed()) win.close();
   await waitFor(() => win.isDestroyed(), "closing did not close Settings");
 }
+
+const snippetDraft = (triggers, content) => `
+  const set = (id, value) => {
+    const el = document.getElementById(id);
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  document.getElementById("snippet-new").click();
+  set("snippet-triggers", ${JSON.stringify(triggers)});
+  set("snippet-content", ${JSON.stringify(content)});
+`;
 
 function selectModel(run, kind, modelId) {
   return run(`(() => {
@@ -231,16 +246,11 @@ function typeField(run, id, value, inputType) {
 }
 
 function fieldEdits(run, kind) {
-  const settled = () =>
-    waitFor(
-      () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-      `a ${kind} field save never settled`,
-      1000
-    ).catch(() => false);
+  const settled = () => waitFor(() => run(SAVE_SETTLED), `a ${kind} field save never settled`, 1000).catch(() => false);
   // A typing pause, and every other save mid-edit: forced here.
   const pauseThenSave = async () => {
     await sleep(900);
-    await run(`import("./settings.js").then((m) => (m.applyAgain(), true))`);
+    await run(APPLY_AGAIN);
     await settled();
   };
   const focus = (id) =>
@@ -265,7 +275,6 @@ function fieldEdits(run, kind) {
   return { settled, pauseThenSave, focus, shown, switchApp };
 }
 
-const { createChecks } = require("./smoke-checks");
 const { check, summarize } = createChecks("settings-smoke");
 
 app.whenReady().then(async () => {
@@ -307,15 +316,7 @@ app.whenReady().then(async () => {
     // main/ducking/index.js answers this in the app; here a fixed "no tool"
     // status checks that Settings says so plainly (the controller's own
     // honesty is unit-tested in test/ducking.test.js).
-    let duckingStatus = {
-      available: false,
-      mechanism: null,
-      reason: "smoke: no volume tool",
-      state: "idle",
-      detail: "",
-      lastError: "",
-      enabled: false,
-    };
+    let duckingStatus = { ...NO_VOLUME_TOOL };
     ipcMain.handle("ducking:status", async () => duckingStatus);
     // Handlers main.js registers beside ipc.init (mic-probe #339); the smoke
     // boots only ipc, so stand in with its empty answer.
@@ -2275,7 +2276,7 @@ app.whenReady().then(async () => {
     await js(`(() => {
       document.getElementById("max-seconds").value = "-5";
       document.getElementById("idle-unload").value = "9999";
-      import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+      ${CLEAR_AND_APPLY};
     })()`);
     const savedLimits = await waitFor(() => {
       const saved = settings.get();
@@ -2661,9 +2662,7 @@ app.whenReady().then(async () => {
       rendererSaves++;
       return saveSettings(next);
     };
-    await js(
-      `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-    );
+    await js(`${CLEAR_AND_APPLY}; true`);
     await waitFor(() => rendererSaves > 0, "Save after removing custom models did not reach main");
     settings.save = saveSettings;
     const persisted = {
@@ -2690,7 +2689,7 @@ app.whenReady().then(async () => {
       try {
         await js(action);
         await waitFor(() => rendererSaves > before, `${label} did not reach main`);
-        await waitFor(() => js(`import("./settings.js").then((m) => !m.saveInFlight())`), `${label} did not finish`);
+        await waitFor(() => js(SAVE_SETTLED), `${label} did not finish`);
       } finally {
         settings.save = saveSettings;
       }
@@ -2858,9 +2857,7 @@ app.whenReady().then(async () => {
         })()`)
         );
         if (save) {
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-          );
+          await run(CLEAR_AND_APPLY);
           await savedThenClose(raceWin, "Save never reported Saved");
           const savedAudio = JSON.parse(fs.readFileSync(path.join(userData, "settings.json"), "utf8")).audio;
           state.persisted = savedAudio.deviceId;
@@ -3054,7 +3051,7 @@ app.whenReady().then(async () => {
         await selectModel(run, "stt", saveSttModel);
         await waitFor(() => downloadCalls.length > callsBefore, "choosing a missing model did not start its download");
         downloads.get(`stt:${saveSttModel}`).onProgress({ fraction: 0.42, received: 42, total: 100 });
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         const during = await waitFor(
           () => state("stt").then((s) => s.width === "42%" && !s.saveDisabled && s),
           "the switch download never showed progress"
@@ -3123,7 +3120,7 @@ app.whenReady().then(async () => {
         // An unrelated save keeps holding the failed model back without
         // starting its download again; the row's Retry does.
         callsBefore = downloadCalls.length;
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         await sleep(300);
         check(
           "an unrelated save does not restart a failed switch download",
@@ -3156,7 +3153,7 @@ app.whenReady().then(async () => {
           `[...document.querySelectorAll("#cleanup-model-manage button")].find((b) => b.textContent === "Download").click(); true`
         );
         await waitFor(() => downloadCalls.length > callsBefore, "Download did not start");
-        await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+        await run(`${APPLY_AGAIN}; true`);
         await sleep(150);
         const joined = {
           calls: downloadCalls.slice(callsBefore),
@@ -3585,13 +3582,8 @@ app.whenReady().then(async () => {
         await settings.sealKeys(withKeys);
         settings.save(withKeys);
         const { saveWin, run } = await openSaveWindow();
-        const settle = () =>
-          waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "a base URL save never settled",
-            1000
-          );
-        const pause = () => run(`import("./settings.js").then((m) => (m.applyAgain(), true))`).then(settle);
+        const settle = () => waitFor(() => run(SAVE_SETTLED), "a base URL save never settled", 1000);
+        const pause = () => run(APPLY_AGAIN).then(settle);
         try {
           for (const section of ["stt", "cleanup", "commands"]) {
             const id = `${section}-url`;
@@ -3975,11 +3967,7 @@ app.whenReady().then(async () => {
                 `the ${id} edit ended during a save was never sent`,
                 2000
               ).catch(() => false);
-              await waitFor(
-                () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-                "the save never settled",
-                1000
-              ).catch(() => false);
+              await waitFor(() => run(SAVE_SETTLED), "the save never settled", 1000).catch(() => false);
             } finally {
               hold.release();
               hold.restore();
@@ -4006,7 +3994,7 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+          await run(`${APPLY_AGAIN}; true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
           await run(`(() => {
             const field = document.getElementById("max-seconds");
@@ -4041,7 +4029,7 @@ app.whenReady().then(async () => {
         const hold = holdFirstSave();
         try {
           const { saveWin, run } = await openSaveWindow();
-          await run(`import("./settings.js").then((m) => (m.applyAgain(), true)); true`);
+          await run(`${APPLY_AGAIN}; true`);
           await waitFor(() => Promise.resolve(hold.calls() === 1), "the first save never reached main");
           await run(`(async () => {
             const { current } = await import("./settings/state.js");
@@ -4178,7 +4166,7 @@ app.whenReady().then(async () => {
           field.value = ["", "  Padded  ", "dupe", "dupe", ...kept, ""].join("\\n");
           field.dispatchEvent(new Event("input", { bubbles: true }));
           document.querySelector('input[name="output-mode"]:not(:checked)').click();
-          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+          ${CLEAR_AND_APPLY};
         })()`);
         await savedThenClose(saveWin, "a dictionary and output edit never reported Saved");
         check(
@@ -4266,9 +4254,7 @@ app.whenReady().then(async () => {
           shown === "air heart, ear heart -> Earheart\ncube cuddle -> kubectl",
           JSON.stringify(shown)
         );
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(CLEAR_AND_APPLY);
         await waitForSaved(saveWin, "the alias Save never reported Saved");
         check(
           "Save stores the typed and the concurrently saved aliases",
@@ -4342,9 +4328,7 @@ app.whenReady().then(async () => {
           return document.querySelectorAll("#format-rules .format-rule").length === 2;
         })()`);
         check("rule rows can be added and removed", ok === true);
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(CLEAR_AND_APPLY);
         await waitForSaved(saveWin, "the formatting Save never reported Saved");
         const saved = savedJson().formatting;
         check(
@@ -4370,14 +4354,7 @@ app.whenReady().then(async () => {
         const { saveWin, run } = await openSaveWindow();
         const body = "Ada Lovelace\n  12 Analytical Way\n\nOn {{date}}";
         const created = await run(`(() => {
-          const set = (id, value) => {
-            const el = document.getElementById(id);
-            el.value = value;
-            el.dispatchEvent(new Event("input", { bubbles: true }));
-          };
-          document.getElementById("snippet-new").click();
-          set("snippet-triggers", "my address\\nhome address");
-          set("snippet-content", ${JSON.stringify(body)});
+          ${snippetDraft("my address\nhome address", body)}
           const preview = document.getElementById("snippet-preview").textContent;
           document.getElementById("snippet-apply").click();
           return {
@@ -4424,9 +4401,7 @@ app.whenReady().then(async () => {
           "the unknown-tag error never appeared"
         ).catch(() => run(`document.getElementById("snippet-error").textContent`));
         check("an unknown tag is refused where it is typed", /Unknown tag {{nope}}/.test(blocked), blocked);
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         const halfEdited = await waitFor(
           () =>
             run(
@@ -4440,9 +4415,7 @@ app.whenReady().then(async () => {
             savedJson().snippets.every((r) => !r.triggers.includes("bad tag")),
           JSON.stringify({ halfEdited, snippets: savedJson().snippets })
         );
-        await run(
-          `document.getElementById("snippet-cancel").click(); import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; })`
-        );
+        await run(`document.getElementById("snippet-cancel").click(); ${CLEAR_AND_APPLY}`);
         await waitForSaved(saveWin, "the snippet Save never reported Saved");
         const stored = savedJson().snippets;
         check(
@@ -4459,7 +4432,7 @@ app.whenReady().then(async () => {
         await reopened.run(`(() => {
           document.querySelector("#snippet-list li button").click();
           document.getElementById("snippet-delete").click();
-          import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; });
+          ${CLEAR_AND_APPLY};
         })()`);
         await waitForSaved(reopened.saveWin, "the snippet delete never reported Saved");
         check(
@@ -4485,18 +4458,7 @@ app.whenReady().then(async () => {
           warnings.push(args.join(" "));
           return realWarn(...args);
         };
-        const draft = (run, triggers, content) =>
-          run(`(() => {
-            const set = (id, value) => {
-              const el = document.getElementById(id);
-              el.value = value;
-              el.dispatchEvent(new Event("input", { bubbles: true }));
-            };
-            document.getElementById("snippet-new").click();
-            set("snippet-triggers", ${JSON.stringify(triggers)});
-            set("snippet-content", ${JSON.stringify(content)});
-            return true;
-          })()`);
+        const draft = (run, triggers, content) => run(`(() => { ${snippetDraft(triggers, content)} return true; })()`);
         const headerText = (run) => run(`document.getElementById("save-status").textContent`);
         const DRAFT_NOTE = "Snippet draft not saved yet — add it to keep it";
         const hasTrigger = (trigger) => (savedJson().snippets || []).some((r) => r.triggers.includes(trigger));
@@ -4519,10 +4481,7 @@ app.whenReady().then(async () => {
               "the unrelated change beside a snippet draft was never saved",
               1000
             );
-            await waitFor(
-              () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-              "the save beside a snippet draft never settled"
-            );
+            await waitFor(() => run(SAVE_SETTLED), "the save beside a snippet draft never settled");
             const afterSave = await headerText(run);
             check(
               "while a snippet draft is open the header says it isn't saved yet, through an unrelated save",
@@ -4622,9 +4581,7 @@ app.whenReady().then(async () => {
           return reply;
         });
         try {
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-          );
+          await run(`${CLEAR_AND_APPLY}; true`);
           await waitFor(() => reached, "the held Save never reached main");
           await run(`(() => {
             const field = document.getElementById(${JSON.stringify(id)});
@@ -4654,9 +4611,7 @@ app.whenReady().then(async () => {
           release();
           replaceHandler("settings:save", realSave);
         }
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         await savedThenClose(saveWin, `${id}: the second Save never reported Saved`);
         check(
           `${id}: a second Save persists the edit made during the first`,
@@ -4702,9 +4657,7 @@ app.whenReady().then(async () => {
         });
         try {
           await setField(sent);
-          await run(
-            `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-          );
+          await run(`${CLEAR_AND_APPLY}; true`);
           await waitFor(() => reached, "Save did not reach the held handler");
           await setField(edited);
           releaseSave();
@@ -4724,10 +4677,7 @@ app.whenReady().then(async () => {
             JSON.stringify({ shown: broadcastValue, saved: readSaved(), edited, sent })
           );
           releaseReply();
-          await waitFor(
-            () => run(`import("./settings.js").then((m) => !m.saveInFlight())`),
-            "held response did not finish"
-          );
+          await waitFor(() => run(SAVE_SETTLED), "held response did not finish");
           const responseValue = await readField();
           await waitFor(() => readSaved() === edited, `${field}: the later edit was never applied`, 500);
           check(
@@ -4740,9 +4690,7 @@ app.whenReady().then(async () => {
           releaseReply();
           replaceHandler("settings:save", realSave);
         }
-        await run(
-          `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
-        );
+        await run(`${CLEAR_AND_APPLY}; true`);
         await savedThenClose(saveWin, `${field}: second Save did not report Saved`);
         check(
           `${field}: second Save persists the edit protected from the broadcast`,

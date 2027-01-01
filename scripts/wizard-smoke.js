@@ -6,6 +6,8 @@ const engines = require("../main/engines");
 const settings = require("../main/settings");
 const { downloadError } = require("../main/util/download-guard");
 const { waitForLoad } = require("./wait-for-load");
+const { NO_VOLUME_TOOL } = require("./demo-profile");
+const { CLEAR_AND_APPLY } = require("./smoke-checks");
 
 async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus }) {
   const original = {
@@ -208,15 +210,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     // "Lower other audio while recording" on the microphone step (#365): the
     // saved choice is shown, an unavailable system says so without blocking
     // setup, and what is chosen here is what Finish saves (checked below).
-    setDuckingStatus({
-      available: false,
-      mechanism: null,
-      reason: "smoke: no volume tool",
-      state: "idle",
-      detail: "",
-      lastError: "",
-      enabled: false,
-    });
+    setDuckingStatus({ ...NO_VOLUME_TOOL });
     const savedAudio = settings.get().audio;
     await open();
     await shot("wizard-preview");
@@ -1000,7 +994,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     await edit(`document.getElementById("cleanup-prompt").value = "Concurrent Settings prompt #373";
       document.getElementById("idle-unload").value = "9";
       document.getElementById("record-sounds").checked = true;
-      import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); undefined`);
+      ${CLEAR_AND_APPLY}; undefined`);
     await waitFor(
       () =>
         edit(
