@@ -70,7 +70,6 @@ const takeDiscard = $("take-discard");
  * @property {number | null} partialTimerId
  * @property {Promise<void>} [flushed]
  */
-/** The recorder worklet's node (recorder-worklet.js). @typedef {AudioWorkletNode} RecorderNode */
 /**
  * A capture event for the cue lifecycle (record-cues.js cueStep).
  * @typedef {{ type: string; sid: number | null }} CueEvent
@@ -231,15 +230,14 @@ const MIC_CLOCK_STALL_MS = 1000;
 /**
  * @param {Recording} rec
  * @param {AudioContext} context
- * @param {Promise<number | null>} resumedAt
- * @param {() => void} recover
+ * @param {(rec: Recording) => void} recover
  */
-function watchMicClock(rec, context, resumedAt, recover) {
+function watchMicClock(rec, context, recover) {
   let resumed = false;
   let lastTime = context.currentTime;
   /** @type {number | null} */
   let stillSince = null;
-  resumedAt.then((at) => {
+  rec.resumedAt.then((at) => {
     if (at === null) return;
     resumed = true;
     lastTime = context.currentTime;
@@ -256,7 +254,7 @@ function watchMicClock(rec, context, resumedAt, recover) {
     } else if (time !== lastTime || stillSince === null) {
       stillSince = now;
     } else if (now - stillSince >= MIC_CLOCK_STALL_MS) {
-      recover();
+      recover(rec);
       return;
     }
     lastTime = time;
@@ -929,12 +927,11 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
         message: tr("overlay.micTimeout"),
       });
     }, MIC_START_TIMEOUT_MS);
-    // connect runs only once the stream is open (the !stream return above).
     /**
      * @param {AudioContext} context
-     * @param {MediaStream} [activeStream]
+     * @param {MediaStream} activeStream
      */
-    function connect(context, activeStream = /** @type {MediaStream} */ (stream)) {
+    function connect(context, activeStream) {
       // Keep the normal resume/graph setup overlap. Probe only after the
       // resume promise resolves; its rejection still uses the main watchdog.
       const resumedAt = context.resume().then(
@@ -1018,12 +1015,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           // Stale: another session, a stop/cancel that already tore the take down,
           // or a track we already replaced. A second "ended" for the same loss
           // (the event and a devicechange both fire) is absorbed by trackEnded.
-          // recorder is set: this closure is built after it is assigned.
-          if (
-            recording?.recorder !== /** @type {RecorderNode} */ (recorder) ||
-            recording.stream.getAudioTracks()[0] !== ended
-          )
-            return;
+          if (!recording || recording.recorder !== recorder || recording.stream.getAudioTracks()[0] !== ended) return;
           // A clock rebuild is swapping the graph: recoverClock re-checks the
           // track when the new graph is in place, so recover once, on that graph.
           if (recording.clockSwapping) return;
@@ -1033,7 +1025,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
           recording.recovering = false;
           recording.trackEnded = true;
           reportCapture(false);
-          recoverCapture(recording, /** @type {RecorderNode} */ (recorder), context, { sid, deviceId, mic, isCurrent });
+          recoverCapture(recording, context, { sid, deviceId, mic, isCurrent });
         };
         track?.addEventListener("ended", () => onTrackEnded(track));
 
@@ -1092,7 +1084,6 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       }
     }
 
-    const graph = connect(context);
     recording = {
       sid,
       microphoneNotice,
@@ -1101,7 +1092,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       recoveries: 0,
       recovering: false,
       stream,
-      ...graph,
+      ...connect(context, stream),
       clockProbeId: null,
       clockRetried: false,
       clockSwapping: false,
@@ -1140,8 +1131,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       capWarned: false,
       partialTimerId: livePreview ? setInterval(sendPartial, livePreview.intervalMs || 1200) : null,
     };
-    const rec = recording;
-    watchMicClock(rec, context, graph.resumedAt, () => recoverClock(rec));
+    watchMicClock(recording, context, recoverClock);
     SpeechMeter.start(meterLevel); // rAF loop runs for the whole session (recording is now set)
     rememberMicrophoneLabels(); // a stream is open: labels are readable now
     if (stopWhenReady) {
@@ -1188,11 +1178,11 @@ const MAX_RECOVERIES = 2;
 
 /**
  * @param {Recording} rec
- * @param {AudioWorkletNode} recorder
  * @param {AudioContext} context
  * @param {{ sid: number; deviceId: string; mic: IpcRecordStart["mic"]; isCurrent: () => boolean }} take
  */
-async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCurrent }) {
+async function recoverCapture(rec, context, { sid, deviceId, mic, isCurrent }) {
+  const { recorder } = rec;
   const stillCurrent = () => recording === rec && recording.recorder === recorder && isCurrent();
   /** @param {string} notice */
   const fail = (notice) => {
