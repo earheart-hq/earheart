@@ -1871,14 +1871,18 @@ test("pipeline: every cleanup call carries the saved max dictation length, read 
   assert.deepStrictEqual(seen.at(-1), ["clean", 1200], "the live preview's cleanup reads it per call");
 });
 
-test("pipeline: cleanup warm-up failures are logged without blocking recording", async () => {
-  const err = new Error("model load failed");
-  const rig = dictationRig({
+function failedWarmupRig(error) {
+  return dictationRig({
     cleanup: true,
     primeCleanup: async () => {
-      throw err;
+      throw error;
     },
   });
+}
+
+test("pipeline: cleanup warm-up failures are logged without blocking recording", async () => {
+  const err = new Error("model load failed");
+  const rig = failedWarmupRig(err);
   rig.pipeline.toggle();
   await flush();
   assert.strictEqual(rig.pipeline.getState(), "recording");
@@ -1898,12 +1902,7 @@ for (const error of [
   Object.assign(new Error("aborted"), { name: "AbortError" }),
 ]) {
   test(`pipeline: expected warm-up cancellation stays quiet (${error.name}: ${error.message})`, async () => {
-    const rig = dictationRig({
-      cleanup: true,
-      primeCleanup: async () => {
-        throw error;
-      },
-    });
+    const rig = failedWarmupRig(error);
     rig.pipeline.toggle();
     await flush();
     assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
@@ -1911,12 +1910,7 @@ for (const error of [
   });
 
   test(`pipeline: a cancelled background warm-up after a download stays quiet (${error.name}: ${error.message})`, async () => {
-    const rig = dictationRig({
-      cleanup: true,
-      primeCleanup: async () => {
-        throw error;
-      },
-    });
+    const rig = failedWarmupRig(error);
     rig.cfg.cleanup.builtin = { model: "fresh" };
     rig.pipeline.onCleanupDownloaded("fresh");
     await flush();
@@ -1927,12 +1921,7 @@ for (const error of [
 
 test("pipeline: a failed background warm-up after a download is logged", async () => {
   const err = new Error("model load failed");
-  const rig = dictationRig({
-    cleanup: true,
-    primeCleanup: async () => {
-      throw err;
-    },
-  });
+  const rig = failedWarmupRig(err);
   rig.cfg.cleanup.builtin = { model: "fresh" };
   rig.pipeline.onCleanupDownloaded("fresh");
   await flush();
