@@ -70,103 +70,6 @@ function withResolvedKeys(candidate, previous, clearKeys, unreadable = []) {
   return { settings: out, dropped };
 }
 
-// Fields both a form and main write: the output mode (tray radios) and update
-// reminders ("Don't remind me" on the update prompt). Main changed one while
-// the form was open when the live value differs from the form's baseline;
-// that change wins, otherwise the form's value (edited or not) is saved. Once
-// the form has applied the settings:changed broadcast its baseline moves on,
-// so the user can change the field again.
-/**
- * A field both a form and main write: `read` its value from settings, `write`
- * the live one (merged with what the form last saw, `seen`) into a save.
- *
- * @typedef {object} SharedField
- * @property {string} name
- * @property {"array" | "string" | "boolean"} type
- * @property {(cfg: IpcSettings) => unknown} read
- * @property {(cfg: IpcSettings, live: IpcSettings, seen: unknown) => IpcSettings} write
- */
-
-/**
- * @param {Pick<import("../ipc-guard").IpcDeps, "settings" | "mergeVocabulary" | "mergeAliases" | "mergeSnippets">} deps
- * @returns {SharedField[]}
- */
-function buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets }) {
-  /** @type {SharedField[]} */
-  const SHARED_FIELDS = [
-    {
-      name: "dictionary",
-      type: "array",
-      read: (cfg) => cfg.cleanup?.dictionary || [],
-      write: (cfg, live, seen) => ({
-        ...cfg,
-        cleanup: {
-          ...cfg.cleanup,
-          dictionary: mergeVocabulary(seen, cfg.cleanup?.dictionary, live.cleanup?.dictionary),
-        },
-      }),
-    },
-    {
-      // Explicit aliases (#335), merged per heard form like the dictionary is
-      // per term: the correction window adds them while Settings may be open.
-      name: "aliases",
-      type: "array",
-      read: (cfg) => cfg.cleanup?.aliases || [],
-      write: (cfg, live, seen) => ({
-        ...cfg,
-        cleanup: {
-          ...cfg.cleanup,
-          aliases: mergeAliases(seen, cfg.cleanup?.aliases, live.cleanup?.aliases),
-        },
-      }),
-    },
-    {
-      // Text snippets (#334), merged per snippet id: Settings and the wizard
-      // each hold a copy, and a trigger clash between two windows' additions
-      // throws, so that save fails whole and the live snippets stay.
-      name: "snippets",
-      type: "array",
-      read: (cfg) => cfg.snippets || [],
-      write: (cfg, live, seen) => ({ ...cfg, snippets: mergeSnippets(seen, cfg.snippets, live.snippets) }),
-    },
-    {
-      // Appearance (#348) is edited only in Settings; the wizard carries the
-      // value it opened with. A save elsewhere since then wins over that copy.
-      name: "appearance",
-      type: "string",
-      read: (cfg) => cfg.appearance,
-      write: (cfg, live) => ({ ...cfg, appearance: live.appearance }),
-    },
-    {
-      // UI language (#349): edited only in Settings, carried by the wizard.
-      name: "uiLanguage",
-      type: "string",
-      read: (cfg) => cfg.uiLanguage,
-      write: (cfg, live) => ({ ...cfg, uiLanguage: live.uiLanguage }),
-    },
-    {
-      name: "outputMode",
-      type: "string",
-      // Compared as the mode delivery performs, so retiring the legacy
-      // { mode: "paste", restoreClipboard: false } encoding counts as a change.
-      read: (cfg) => (cfg.output ? settings.effectiveOutputMode(cfg.output) : undefined),
-      // Keep main's restoreClipboard with its mode: the pair is what decides
-      // whether "paste" restores the clipboard (main/output/deliver.js).
-      write: (cfg, live) => ({
-        ...cfg,
-        output: { ...cfg.output, mode: live.output.mode, restoreClipboard: live.output.restoreClipboard },
-      }),
-    },
-    {
-      name: "remind",
-      type: "boolean",
-      read: (cfg) => cfg.updates?.remind !== false,
-      write: (cfg, live) => ({ ...cfg, updates: { ...cfg.updates, remind: live.updates.remind } }),
-    },
-  ];
-  return SHARED_FIELDS;
-}
-
 // Only project edits onto live settings. A second window can be editing even
 // the same section, and early exit may leave whole steps untouched.
 const WIZARD_FIELDS = [
@@ -316,7 +219,64 @@ function registerSettingsIpc(deps, hooks) {
   const { applyHotkeys, suspendHotkeys, getHotkeyStatus, getCommandCapabilities } = hooks;
   const ipcMain = guardIpc(rawIpcMain);
 
-  const sharedFields = buildSharedFields({ settings, mergeVocabulary, mergeAliases, mergeSnippets });
+  // Reconcile edits against what the form last saw. Lists merge individual
+  // edits. For scalars a later change in main wins over the stale form.
+  // Only the top level of out is private. Replace nested objects before editing.
+  /** @type {{name: string, apply: (out: IpcSettings, live: IpcSettings, seen: unknown) => void}[]} */
+  const SHARED_FIELDS = [
+    {
+      name: "dictionary",
+      apply(out, live, seen) {
+        if (!Array.isArray(seen)) return;
+        const dictionary = mergeVocabulary(seen, out.cleanup?.dictionary, live.cleanup?.dictionary);
+        out.cleanup = { ...out.cleanup, dictionary };
+      },
+    },
+    {
+      name: "aliases",
+      apply(out, live, seen) {
+        if (!Array.isArray(seen)) return;
+        const aliases = mergeAliases(seen, out.cleanup?.aliases, live.cleanup?.aliases);
+        out.cleanup = { ...out.cleanup, aliases };
+      },
+    },
+    {
+      name: "snippets",
+      apply(out, live, seen) {
+        if (Array.isArray(seen)) out.snippets = mergeSnippets(seen, out.snippets, live.snippets);
+      },
+    },
+    {
+      name: "appearance",
+      apply(out, live, seen) {
+        if (typeof seen === "string" && live.appearance !== seen) out.appearance = live.appearance;
+      },
+    },
+    {
+      name: "uiLanguage",
+      apply(out, live, seen) {
+        if (typeof seen === "string" && live.uiLanguage !== seen) out.uiLanguage = live.uiLanguage;
+      },
+    },
+    {
+      name: "outputMode",
+      apply(out, live, seen) {
+        if (typeof seen !== "string") return;
+        // The legacy paste mode depends on restoreClipboard. Keep both together.
+        const mode = live.output ? settings.effectiveOutputMode(live.output) : undefined;
+        if (mode !== seen)
+          out.output = { ...out.output, mode: live.output.mode, restoreClipboard: live.output.restoreClipboard };
+      },
+    },
+    {
+      name: "remind",
+      apply(out, live, seen) {
+        if (typeof seen === "boolean" && (live.updates?.remind !== false) !== seen) {
+          out.updates = { ...out.updates, remind: live.updates.remind };
+        }
+      },
+    },
+  ];
 
   // Settings only main writes, which no form edits: the dragged overlay position
   // (main/windows.js), custom model definitions (models:add/remove-custom) and
@@ -330,7 +290,7 @@ function registerSettingsIpc(deps, hooks) {
    */
   function withMainOwned(next, live, baseline) {
     /** @type {IpcSettings} */
-    let out = { ...next, overlay: live.overlay, customModels: live.customModels };
+    const out = { ...next, overlay: live.overlay, customModels: live.customModels };
     if (live.updates) {
       out.updates = {
         ...next.updates,
@@ -339,12 +299,7 @@ function registerSettingsIpc(deps, hooks) {
         lastCheckedAt: live.updates.lastCheckedAt,
       };
     }
-    for (const field of sharedFields) {
-      const seen = baseline[field.name];
-      if (field.type === "array" ? !Array.isArray(seen) : typeof seen !== field.type) continue;
-      // Arrays reconcile per-term edits; scalars only need a write when changed.
-      if (field.type === "array" || field.read(live) !== seen) out = field.write(out, live, seen);
-    }
+    for (const { name, apply } of SHARED_FIELDS) apply(out, live, baseline[name]);
     return out;
   }
 
