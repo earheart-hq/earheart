@@ -133,8 +133,7 @@ function load() {
 // and the paste, delaying it), a burst of adds writes once, and the flush
 // still runs within milliseconds — before any later quit event can be
 // processed — so an entry is durably on disk by the time the user could exit.
-// The write itself
-// goes through a temp file + rename (same pattern as model-manager/updates),
+// The write goes through a temp file + rename,
 // so a crash mid-write can never leave a truncated history.json behind; if an
 // older write did leave one, load() preserves it before starting fresh.
 let flushScheduled = false;
@@ -257,6 +256,26 @@ function search({ query = "", offset = 0, limit = DEFAULT_PAGE } = {}) {
   return { entries: matches.slice(start, start + size), total, offset: start, limit: size, all: items.length };
 }
 
+// A retry or deletion replaces the whole list. Only a successful write
+// commits it to memory and supersedes any queued flush.
+/**
+ * @param {IpcHistoryEntry[]} next
+ * @param {string} failure
+ * @returns {IpcFailure | null}
+ */
+function replaceEntries(next, failure) {
+  try {
+    writeAtomic(next);
+  } catch (err) {
+    const error = /** @type {NodeJS.ErrnoException} */ (err);
+    logger.warn(failure, error.message);
+    return { ok: false, error: error.code || "unknown error" };
+  }
+  cached = next;
+  flushScheduled = false;
+  return null;
+}
+
 /* ---- Retranscription result ---- */
 
 // Record a retranscription of entry `id`'s kept audio (#343) beside it, never
@@ -280,17 +299,8 @@ function setRetry(id, retry) {
   if (index === -1) return { ok: true, stored: false };
   const current = items[index].retry;
   if (current && Number.isFinite(current.seq) && current.seq > retry.seq) return { ok: true, stored: false };
-  const next = items.slice();
-  next[index] = { ...items[index], retry: { ...retry } };
-  try {
-    writeAtomic(next);
-  } catch (err) {
-    logger.warn("history retry write failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
-    return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
-  }
-  cached = next;
-  flushScheduled = false;
-  return { ok: true, stored: true };
+  const next = items.with(index, { ...items[index], retry: { ...retry } });
+  return replaceEntries(next, "history retry write failed:") ?? { ok: true, stored: true };
 }
 
 /* ---- Delete one entry ---- */
@@ -311,16 +321,7 @@ function remove(id) {
   const items = load();
   const index = isValidId(id) ? items.findIndex((entry) => entry.id === id) : -1;
   if (index === -1) return { ok: true, removed: false };
-  const next = items.filter((_, i) => i !== index);
-  try {
-    writeAtomic(next);
-  } catch (err) {
-    logger.warn("history delete failed:", /** @type {NodeJS.ErrnoException} */ (err).message);
-    return { ok: false, error: /** @type {NodeJS.ErrnoException} */ (err).code || "unknown error" };
-  }
-  cached = next;
-  flushScheduled = false;
-  return { ok: true, removed: true };
+  return replaceEntries(items.toSpliced(index, 1), "history delete failed:") ?? { ok: true, removed: true };
 }
 
 // Delete the saved history. Only a delete that worked — or found nothing to
