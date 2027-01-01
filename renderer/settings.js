@@ -1216,14 +1216,13 @@ function applySettingsChange({ previous, current: saved }) {
     const field = $("cleanup-aliases");
     const caret = /** @type {const} */ ([field.selectionStart, field.selectionEnd, field.selectionDirection]);
     const focused = document.activeElement === field;
-    const shown = new Set();
+    const known = new Set((baseline.aliases || []).flatMap(/** @param {AliasRule} r */ (r) => r.heard.map(aliasKey)));
     for (const line of field.value.split("\n")) {
       const heardPart = line.split(/->|→/)[0];
-      for (const heard of heardPart.split(",")) if (heard.trim()) shown.add(aliasKey(heard));
+      for (const heard of heardPart.split(",")) if (heard.trim()) known.add(aliasKey(heard));
     }
-    const before = new Set((baseline.aliases || []).flatMap(/** @param {AliasRule} r */ (r) => r.heard.map(aliasKey)));
     const added = /** @type {AliasRule[]} */ (saved.aliases)
-      .map((r) => ({ term: r.term, heard: r.heard.filter((h) => !before.has(aliasKey(h)) && !shown.has(aliasKey(h))) }))
+      .map((r) => ({ term: r.term, heard: r.heard.filter((h) => !known.has(aliasKey(h))) }))
       .filter((r) => r.heard.length);
     if (added.length) {
       const text = formatAliases(added);
@@ -1262,10 +1261,11 @@ function applySettingsChange({ previous, current: saved }) {
     )?.value;
     current.output = { ...current.output, mode: saved.output.mode, restoreClipboard: saved.output.restoreClipboard };
     const preserveEdit = ![...document.querySelectorAll('input[name="output-mode"]')].every(unchangedSinceSave);
-    if (!preserveEdit) showOutputMode(saved.output);
-    baseline.outputMode = sharedBaseline(saved).outputMode;
+    const mode = displayedOutputMode(saved.output);
+    if (!preserveEdit) checkOutputMode(document, mode);
+    baseline.outputMode = mode;
     // Only main's tray radios change the mode while this window is open.
-    if (!preserveEdit && shownBefore !== displayedOutputMode(saved.output)) {
+    if (!preserveEdit && shownBefore !== mode) {
       flipped.push(i18n.t("rt.outputModeChangedFromThe"));
     }
   }

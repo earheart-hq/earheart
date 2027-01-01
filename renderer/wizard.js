@@ -951,12 +951,12 @@ function applySettingsChange({ previous, current: saved }) {
   }
   if (Array.isArray(saved.aliases)) {
     current.cleanup.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
-    baseline.aliases = saved.aliases.map((r) => ({ term: r.term, heard: [...r.heard] }));
+    baseline.aliases = structuredClone(current.cleanup.aliases);
   }
   if (Array.isArray(saved.snippets)) {
     // The wizard never edits snippets: it carries the saved list unchanged.
     current.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
-    baseline.snippets = saved.snippets.map((r) => ({ id: r.id, triggers: [...r.triggers], content: r.content }));
+    baseline.snippets = structuredClone(current.snippets);
   }
   takeMainOwned(current, saved);
   // Settings alone owns audio retention. Leave the History switch as drafted.
@@ -973,12 +973,13 @@ function applySettingsChange({ previous, current: saved }) {
     const shownBefore = /** @type {HTMLInputElement | null} */ (
       document.querySelector('input[name="output-mode"]:checked')
     )?.value;
-    checkOutputMode(document, displayedOutputMode(saved.output));
-    baseline.outputMode = sharedBaseline(saved).outputMode;
+    const mode = displayedOutputMode(saved.output);
+    checkOutputMode(document, mode);
+    baseline.outputMode = mode;
     renderSummary();
     if (step === "step-output") renderOutput();
     if (step === "step-practice") renderPracticeOutput();
-    if (shownBefore !== displayedOutputMode(saved.output)) {
+    if (shownBefore !== mode) {
       // Say why the choice just changed under the user.
       $("sync-announce").textContent = i18n.t("rt.outputModeChangedFromThe");
     }
