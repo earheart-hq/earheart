@@ -23,6 +23,15 @@ const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
 
 // --- parsers (pure; exported for the tests) ----------------------------------
 
+/** @param {string} text */
+function parseOutput(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 // pactl -f json list sources → records. Monitor sources (the loopback of an
 // output) are virtual; bluez devices are Bluetooth. A source with a bus
 // (pci/usb/…) is physical, so both flags are false; with no hints, null.
@@ -31,12 +40,7 @@ const TIMEOUT_MS = { win32: 8000, darwin: 6000 };
  * @returns {IpcMicRecord[]}
  */
 function parsePactlSources(text) {
-  let sources;
-  try {
-    sources = JSON.parse(text);
-  } catch {
-    return [];
-  }
+  const sources = parseOutput(text);
   if (!Array.isArray(sources)) return [];
   const records = [];
   for (const source of sources) {
@@ -67,12 +71,7 @@ function parsePactlSources(text) {
  * @returns {IpcMicRecord[]}
  */
 function parseSystemProfiler(text) {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return [];
-  }
+  const data = parseOutput(text);
   const records = [];
   for (const group of Array.isArray(data?.SPAudioDataType) ? data.SPAudioDataType : []) {
     for (const item of Array.isArray(group?._items) ? group._items : []) {
@@ -102,17 +101,12 @@ function parseSystemProfiler(text) {
  * @returns {IpcMicRecord[]}
  */
 function parsePnpDevices(text) {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return [];
-  }
+  const data = parseOutput(text);
   const list = Array.isArray(data) ? data : data ? [data] : [];
   const records = [];
   for (const item of list) {
     const name = String(item?.FriendlyName || "").trim();
-    if (name && /^(BTHENUM|BTHHFENUM|BTH)/i.test(String(item?.InstanceId || ""))) {
+    if (name && /^BTH/i.test(String(item?.InstanceId || ""))) {
       records.push({ name, bluetooth: true, virtual: null });
     }
   }
@@ -206,7 +200,7 @@ function createProbe({
 /** @typedef {ReturnType<typeof createProbe>} Probe */
 // Set by init() before the handler that reads it is registered.
 /** @type {Probe} */
-let probe = /** @type {Probe} */ (/** @type {unknown} */ (null));
+let probe;
 /** @type {IpcMicDevice[]} */
 let seenDevices = [];
 
