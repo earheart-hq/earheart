@@ -133,7 +133,7 @@ function createStateMachine({ initial = "idle", onTransition = () => {}, logger 
     get state() {
       return state;
     },
-    phase: () => /** @type {PhaseTable} */ (PHASE)[state],
+    phase: () => phaseOf(state),
     /** @param {...string} states */
     is: (...states) => states.includes(state),
     /** @param {string} event */

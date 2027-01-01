@@ -16,7 +16,6 @@ const { emit } = require("../util/emit");
  *   onEnd: (sid: number, reason: string, message?: string) => void,
  * }} CommandHandlers
  */
-/** @typedef {ReturnType<typeof createStateMachine>} StateMachine */
 
 // `onTransition(prev, next)` runs for every applied move, before anything
 // else; `onPhase(phase)` runs when the public phase changes, before the
@@ -34,28 +33,11 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
   /** @type {Set<(live: boolean) => void>} */
   const captureListeners = new Set();
 
-  const session = {
-    sid: 0, // current dictation session id
-    // What the current take is for. "dictation" is everything the user
-    // normally does; "command" (#344) is a voice command, whose recording and
-    // speech-to-text run here but whose transcript is HANDED to the command
-    // session instead of being cleaned up, aliased, saved or delivered. Set
-    // per take in startRecording and never inferred from the audio or the
-    // words. The handlers are the command session's { onTranscript, onEnd };
-    // each take reports exactly one of them (endCommand).
-    purpose: "dictation",
-    commandHandlers: /** @type {CommandHandlers | null} */ (null),
-    abortController: /** @type {AbortController | null} */ (null),
-    capturing: false,
-    // Set just below, before anything can read it.
-    machine: /** @type {StateMachine} */ (/** @type {unknown} */ (null)),
-  };
-
   // Every applied transition lands here. Everything but `onTransition`
   // follows the public phase, and only when it changes: a self-transition (a
   // cancel while idle, a second stop) and a move within a phase (starting →
   // recording, processing → delivering) notify nobody.
-  session.machine = createStateMachine({
+  const machine = createStateMachine({
     logger,
     onTransition: (prev, next) => {
       onTransition(prev, next);
@@ -70,6 +52,22 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
       emit(stateListeners, [after], logger, "state");
     },
   });
+
+  const session = {
+    sid: 0, // current dictation session id
+    // What the current take is for. "dictation" is everything the user
+    // normally does; "command" (#344) is a voice command, whose recording and
+    // speech-to-text run here but whose transcript is HANDED to the command
+    // session instead of being cleaned up, aliased, saved or delivered. Set
+    // per take in startRecording and never inferred from the audio or the
+    // words. The handlers are the command session's { onTranscript, onEnd };
+    // each take reports exactly one of them (endCommand).
+    purpose: "dictation",
+    commandHandlers: /** @type {CommandHandlers | null} */ (null),
+    abortController: /** @type {AbortController | null} */ (null),
+    capturing: false,
+    machine,
+  };
 
   // Whether the overlay's microphone is capturing right now: from its first
   // samples, off while paused, back on resume, off when the track ends or the
@@ -98,14 +96,12 @@ function createSession({ logger, onTransition = () => {}, onPhase = () => {} }) 
   }
 
   // The fine-grained state (state.js), read live.
-  Object.defineProperty(session, "state", { get: () => session.machine.state });
+  Object.defineProperty(session, "state", { get: () => machine.state });
   return Object.assign(/** @type {typeof session & { readonly state: string }} */ (session), {
     // The public phase: "idle", "recording" or "processing".
-    phase: () => session.machine.phase(),
-    /** @param {string} event */
-    dispatch: (event) => session.machine.dispatch(event),
-    /** @param {string} event */
-    can: (event) => session.machine.can(event),
+    phase: machine.phase,
+    dispatch: machine.dispatch,
+    can: machine.can,
     // A new session id: the old one's late events become stale.
     next: () => ++session.sid,
     /** @param {number} sid */
