@@ -8,7 +8,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const RENDERER = path.join(__dirname, "..", "..", "renderer");
+const assert = require("node:assert");
+const { withStubs } = require("./stub-modules");
+
+const ROOT = path.join(__dirname, "..", "..");
+const RENDERER = path.join(ROOT, "renderer");
+const PRELOAD = path.join(ROOT, "preload.js");
 
 const STATIC_IMPORT = /^\s*import\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["'];?/gm;
 
@@ -40,7 +45,47 @@ function pageScriptFiles(page) {
 
 const read = (files) => files.map((file) => fs.readFileSync(path.join(RENDERER, file), "utf8")).join("\n");
 
+function scriptSources(dir = path.join(ROOT, "main")) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) return scriptSources(p);
+    return entry.name.endsWith(".js") ? [[path.relative(ROOT, p), fs.readFileSync(p, "utf8")]] : [];
+  });
+}
+
+function readScripts(dir) {
+  return scriptSources(dir)
+    .map(([, text]) => `${text}\n`)
+    .join("");
+}
+
+// Run preload.js with `argv` as the renderer's command line and return the
+// window.earheart bridge it exposes.
+function bridgeFor(argv) {
+  let bridge = null;
+  const electron = {
+    contextBridge: {
+      exposeInMainWorld: (key, api) => {
+        if (key === "earheart") bridge = api;
+      },
+    },
+    ipcRenderer: { on() {}, removeListener() {}, send() {}, invoke: async () => {} },
+  };
+  const previous = process.argv;
+  process.argv = argv;
+  try {
+    withStubs({ [require.resolve("electron")]: electron }, [PRELOAD], () => require(PRELOAD));
+  } finally {
+    process.argv = previous;
+  }
+  assert.ok(bridge, "preload.js should expose window.earheart");
+  return bridge;
+}
+
 module.exports = {
+  bridgeFor,
+  scriptSources,
+  readScripts,
   RENDERER,
   pageModules,
   pageScriptFiles,
