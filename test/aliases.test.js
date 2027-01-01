@@ -183,6 +183,35 @@ test("formatAliases and parseAliases round-trip", () => {
   assert.deepEqual(parseAliases(""), []);
 });
 
+test("split lines share first-seen spelling, Unicode duplicates and the heard-form limit", () => {
+  const forms = Array.from({ length: ALIAS_HEARD_MAX - 2 }, (_, i) => `form ${i}`);
+  const text = `σ -> Sigma\nother -> Second\nς, ${forms.join(", ")} -> Sigma\nΣ -> Sigma`;
+  const full = parseAliases(text);
+  assert.deepEqual(full, [
+    { term: "Sigma", heard: ["σ", ...forms] },
+    { term: "Second", heard: ["other"] },
+  ]);
+  assert.deepEqual(rememberAlias(full, "ς", "Sigma"), full);
+  assert.throws(() => parseAliases(`${text}\nextra -> Second`), /holds up to 256 heard forms/);
+  assert.throws(() => parseAliases(`${text}\nextra -> Second\nno arrow`), /line 6: write it as/);
+});
+
+test("a stored spelling reserves its position before the first valid heard form", () => {
+  const invalid = { term: "Reserved", heard: ["..."] };
+  const stored = [invalid, { term: "Later", heard: ["reserved", "second"] }, { term: "Reserved", heard: ["first"] }];
+  const dropped = [];
+  assert.deepEqual(
+    normalizeAliases(stored, (reason) => dropped.push(reason)),
+    [
+      { term: "Reserved", heard: ["first"] },
+      { term: "Later", heard: ["second"] },
+    ]
+  );
+  assert.equal(dropped.length, 2);
+  assert.match(dropped[1], /already become “Reserved”/);
+  assert.deepEqual(rememberAlias([invalid], "reserved", "Other"), [{ term: "Other", heard: ["reserved"] }]);
+});
+
 test("parseAliases names the line and never drops a conflicting alias", () => {
   assert.throws(
     () => parseAliases("air heart -> Earheart\nair heart -> Airheart"),
