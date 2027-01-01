@@ -259,8 +259,7 @@ async function renderHistoryPage(request) {
     list.appendChild(li);
     // Still playing this entry's recording from before the redraw: keep it.
     if (activePlayer?.id === item.id) li.insertBefore(activePlayer.audio, li.querySelector(".meta"));
-    // The card is laid out as soon as it is attached (the History section is
-    // always visible), so overflow past the 3-line clamp is measurable here.
+    // Offer expansion only for measured overflow past the three-line clamp.
     if (text.scrollHeight > text.clientHeight + 1) {
       const more = document.createElement("button");
       more.className = "more";
@@ -650,8 +649,7 @@ $("history-clear").addEventListener("click", async () => {
   renderRecordingsStatus();
 });
 
-// The History section is always on the panel now, so keep it live. A new
-// dictation snaps back to the newest page so it is immediately visible.
+// A new dictation returns History to the newest page.
 // `{ updated: true }` marks a change to entries already listed (a
 // retranscription, a recording kept, pruned or deleted): stay on the page.
 earheart.on("history:changed", (change) => {
