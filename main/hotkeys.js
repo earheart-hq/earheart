@@ -263,16 +263,12 @@ function transact(ids, target) {
   const previous = new Map(ids.map((id) => [id, registered.get(id)]));
   const changed = ids.filter((id) => !sameBinding(previous.get(id)?.accelerator, target[id].accelerator));
   const results = Object.fromEntries(ids.map((id) => [id, ok(target[id].accelerator)]));
-  const held = ids.map((id) => previous.get(id)?.accelerator).filter(Boolean);
-  /** @param {string} key */
-  const isHeld = (key) => held.some((heldKey) => sameAccelerator(heldKey, key));
-  const nonEmpty = changed.filter((id) => target[id].accelerator);
-  const free = nonEmpty.filter((id) => !isHeld(target[id].accelerator));
-  const crossed = nonEmpty.filter((id) => isHeld(target[id].accelerator));
+  /** @type {string[]} */
+  const crossed = [];
   /** @type {string[]} */
   const added = [];
-  /** @type {[string, HotkeyEntry][]} */
-  const released = [];
+  /** @type {Map<string, HotkeyEntry>} */
+  const released = new Map();
 
   /**
    * @param {string} id
@@ -324,7 +320,14 @@ function transact(ids, target) {
     return results;
   }
 
-  for (const id of free) {
+  // Claim free keys first. Defer swaps until their old bindings are released.
+  for (const id of changed) {
+    const key = target[id].accelerator;
+    if (!key) continue;
+    if (ids.some((other) => sameAccelerator(previous.get(other)?.accelerator, key))) {
+      crossed.push(id);
+      continue;
+    }
     const failure = tryRegister(id);
     if (failure) return rollBack(id, failure);
   }
@@ -334,7 +337,7 @@ function transact(ids, target) {
     const entry = previous.get(id);
     if (entry && crossed.some((other) => sameAccelerator(target[other].accelerator, entry.accelerator))) {
       globalShortcut.unregister(entry.accelerator);
-      released.push([id, entry]);
+      released.set(id, entry);
     }
   }
   for (const id of crossed) {
@@ -342,10 +345,9 @@ function transact(ids, target) {
     if (failure) return rollBack(id, failure);
   }
 
-  const releasedIds = new Set(released.map(([id]) => id));
   for (const id of changed) {
     const entry = previous.get(id);
-    if (entry && !releasedIds.has(id)) globalShortcut.unregister(entry.accelerator);
+    if (entry && !released.has(id)) globalShortcut.unregister(entry.accelerator);
     if (target[id].accelerator) registered.set(id, target[id]);
     else registered.delete(id);
   }
@@ -555,11 +557,12 @@ function pairTriggers() {
   return triggers;
 }
 
-// The accelerator each dictation slot holds now. Discard counts while idle
-// (configured, not armed): it re-grabs that key at the next dictation.
-/** @returns {Record<DictationId, string>} */
-function dictationAccelerators() {
-  return /** @type {Record<DictationId, string>} */ (Object.fromEntries(DICTATION.map((id) => [id, accelerator(id)])));
+// The requested keys, or the configured ones (including discard while idle).
+/** @param {HotkeyRequest} [next] */
+function dictationAccelerators(next) {
+  return /** @type {Record<DictationId, string>} */ (
+    Object.fromEntries(DICTATION.map((id) => [id, next ? next[id] || "" : accelerator(id)]))
+  );
 }
 
 // The correction shortcut is always available, unlike the live-only discard
@@ -577,28 +580,19 @@ function applyCorrection(next) {
   const held = previous?.accelerator || "";
   const before = dictationAccelerators();
   const triggers = pairTriggers();
-  const target = /** @type {Record<DictationId, string>} */ (
-    Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]))
-  );
+  const target = dictationAccelerators(next);
   const dictation = { ...next };
-  /** @type {Partial<Record<DictationId, string>>} */
+  /** @type {Partial<Record<DictationId, HotkeyResult>>} */
   const charged = {};
   /** @type {(id: DictationId, error: string) => void} */
   const keep = (id, error) => {
     dictation[id] = before[id];
-    charged[id] = error;
+    charged[id] = { ok: false, error };
   };
   /** @type {(key: string) => DictationId | undefined} */
-  const holderOf = (key) => {
-    const now = dictationAccelerators();
-    return DICTATION.find((id) => sameAccelerator(now[id], key));
-  };
+  const holderOf = (key) => DICTATION.find((id) => sameAccelerator(accelerator(id), key));
   /** @type {(applied: AllResults, correct: HotkeyResult) => AllResults} */
-  const finish = (applied, correct) => {
-    const out = { ...applied, correct };
-    for (const id of /** @type {DictationId[]} */ (Object.keys(charged))) out[id] = { ok: false, error: charged[id] };
-    return out;
-  };
+  const finish = (applied, correct) => ({ ...applied, correct, ...charged });
 
   // A clash in the requested settings goes to the slot that changed into it.
   // When both changed — or on a cold start, where nothing is held yet — the
@@ -677,7 +671,7 @@ function applyCorrection(next) {
  * @param {HotkeyRequest} next
  * @param {Record<DictationId, string>} before
  * @param {Record<DictationId, string>} target
- * @param {Partial<Record<DictationId, string>>} charged
+ * @param {Partial<Record<DictationId, HotkeyResult>>} charged
  * @returns {AllResults}
  */
 function revertDictation(next, before, target, charged) {
@@ -732,9 +726,7 @@ function revertDictation(next, before, target, charged) {
  * @returns {LiveResults}
  */
 function applyLive(next, { vacate = true, reserved = "" } = {}) {
-  const target = /** @type {Record<DictationId, string>} */ (
-    Object.fromEntries(DICTATION.map((id) => [id, next[id] || ""]))
-  );
+  const target = dictationAccelerators(next);
   const previous = dictationAccelerators();
   const undo = { ...next, ...pairTriggers() };
   /** @type {Partial<Record<DictationId, string>>} */
