@@ -25,4 +25,16 @@ function withReply(status, body, run) {
   }, run);
 }
 
-module.exports = { withServer, withService, withReply };
+// A stalled Electron body read rejects with AbortError on timeout. Hold the
+// event loop open like a real socket while Node's unref'd deadline runs.
+function stalledBody(signal) {
+  return new Promise((_resolve, reject) => {
+    const socket = setTimeout(() => {}, 60_000);
+    signal.addEventListener("abort", () => {
+      clearTimeout(socket);
+      reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+    });
+  });
+}
+
+module.exports = { withServer, withService, withReply, stalledBody };

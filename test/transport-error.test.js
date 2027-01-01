@@ -9,7 +9,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
-const { withServer } = require("./helpers/http");
+const { withServer, stalledBody } = require("./helpers/http");
 
 const { requestJson, parseRetryAfter } = require("../main/services/transport-error");
 const { attemptsFor } = require("../main/util/retry");
@@ -104,17 +104,7 @@ test("requestJson: a body-read deadline that net.fetch reports as AbortError is 
   withFetch(t, async (_url, init) => ({
     ok: true,
     status: 200,
-    json: () =>
-      new Promise((_resolve, reject) => {
-        // A real body read holds its socket open; without a stand-in, the
-        // unref'd AbortSignal.timeout timer is all that is left and Node 22's
-        // test runner sees an empty event loop before the deadline fires.
-        const socket = setTimeout(() => {}, 60_000);
-        init.signal.addEventListener("abort", () => {
-          clearTimeout(socket);
-          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
-        });
-      }),
+    json: () => stalledBody(init.signal),
   }));
   const err = await requestJson("https://api.example.test/v1/x", POST, { ...opts, timeoutMs: 30 }).catch((e) => e);
   assert.strictEqual(err.code, "SERVICE_TIMEOUT");
