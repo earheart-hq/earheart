@@ -1,6 +1,7 @@
 // Settings: transcript history and kept recordings.
 
 import { $ } from "../forms/dom.js";
+import { settingsNavigation } from "./state.js";
 import { invokeSafe } from "./models.js";
 
 /** Which control in which card held focus before a redraw (historyFocus).
@@ -10,18 +11,9 @@ import { invokeSafe } from "./models.js";
 
 /* ---------- history ---------- */
 
-export const HISTORY_PAGE_SIZE = 5;
+const HISTORY_PAGE_SIZE = 5;
 let historyPage = 0; // 0 = the newest page
-export let historyQuery = ""; // what the search field filters by; "" = everything
-// A jump to an entry (settings/system.js navigateSettings) sets both.
-/** @param {number} page */
-export function setHistoryPage(page) {
-  historyPage = page;
-}
-/** @param {string} query */
-export function setHistoryQuery(query) {
-  historyQuery = query;
-}
+let historyQuery = ""; // what the search field filters by; "" = everything
 // Each render asks main for one page; only the newest request may draw it, so
 // a slow answer for an older query or page can't land under the current one.
 let historyRequest = 0;
@@ -67,6 +59,39 @@ function historyNotice(message) {
 export function renderHistory() {
   historyRender = renderHistoryPage(++historyRequest);
   return historyRender;
+}
+
+/**
+ * @param {string} query
+ * @param {string | null | undefined} entryId
+ * @param {number} navigationVersion
+ */
+export async function navigateHistory(query, entryId, navigationVersion) {
+  historyQuery = query.slice(0, 200);
+  $("history-search").value = historyQuery;
+  historyPage = 0;
+  if (entryId) {
+    const page = await earheart.invoke("history:search", { query: historyQuery, limit: 50 });
+    if (navigationVersion !== settingsNavigation) return;
+    const index = page.ok ? page.entries.findIndex((item) => item.id === entryId) : -1;
+    if (index >= 0) historyPage = Math.floor(index / HISTORY_PAGE_SIZE);
+  }
+  await renderHistory();
+  if (navigationVersion !== settingsNavigation) return;
+  const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(
+    (item) => item.dataset.id === entryId
+  );
+  if (card) {
+    card.tabIndex = -1;
+    card.focus();
+    card.scrollIntoView({ block: "center" });
+  } else {
+    $("history-search").focus();
+    if (entryId) {
+      $("history-clear-status").hidden = false;
+      $("history-clear-status").textContent = i18n.t("rt.historyEntryNotInResults");
+    }
+  }
 }
 
 // Every change rebuilds the list (a dictation, a delete), so keyboard focus

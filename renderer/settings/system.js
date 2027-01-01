@@ -40,14 +40,7 @@ import {
   updateVocabCount,
 } from "../settings.js";
 import { invokeSafe, modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
-import {
-  HISTORY_PAGE_SIZE,
-  historyQuery,
-  historyRender,
-  renderHistory,
-  setHistoryPage,
-  setHistoryQuery,
-} from "./history.js";
+import { historyRender, navigateHistory } from "./history.js";
 import { renderSnippets, snippetsList } from "./automation.js";
 
 /* ---------- setup wizard ---------- */
@@ -265,31 +258,7 @@ export async function navigateSettings(destination) {
     ...(promptAnchor ? { page: "words", anchor: promptAnchor } : {}),
   });
   if (destination.section === "history" && typeof destination.query === "string") {
-    setHistoryQuery(destination.query.slice(0, 200));
-    $("history-search").value = historyQuery;
-    setHistoryPage(0);
-    if (destination.entryId) {
-      const page = await earheart.invoke("history:search", { query: historyQuery, limit: 50 });
-      if (navigationVersion !== settingsNavigation) return;
-      const index = page.ok ? page.entries.findIndex((item) => item.id === destination.entryId) : -1;
-      if (index >= 0) setHistoryPage(Math.floor(index / HISTORY_PAGE_SIZE));
-    }
-    await renderHistory();
-    if (navigationVersion !== settingsNavigation) return;
-    const card = /** @type {HTMLElement[]} */ ([...$("history-list").children]).find(
-      (item) => item.dataset.id === destination.entryId
-    );
-    if (card) {
-      card.tabIndex = -1;
-      card.focus();
-      card.scrollIntoView({ block: "center" });
-    } else {
-      $("history-search").focus();
-      if (destination.entryId) {
-        $("history-clear-status").hidden = false;
-        $("history-clear-status").textContent = i18n.t("rt.historyEntryNotInResults");
-      }
-    }
+    return navigateHistory(destination.query, destination.entryId, navigationVersion);
   }
   if (destination.model && ["stt", "cleanup"].includes(/** @type {string} */ (destination.section))) {
     const target = $(`${destination.section}-model-manage`);
