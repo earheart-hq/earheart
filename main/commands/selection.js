@@ -205,11 +205,11 @@ function createSelectionCapture({
   }
 
   /**
-   * @param {AbortSignal} [signal]
-   * @param {{done: Promise<unknown>}} [loan] gets the late-copy watch, if one runs
+   * @param {AbortSignal | undefined} signal
+   * @param {{done: Promise<unknown>}} loan gets the late-copy watch, if one runs
    * @returns {Promise<CaptureResult>}
    */
-  async function captureOnce(signal, loan = { done: Promise.resolve() }) {
+  async function captureOnce(signal, loan) {
     /** @type {(reason: string, message: string) => CaptureResult} */
     const fail = (reason, message) => ({ ok: false, reason, message });
     if (signal?.aborted) return fail("cancelled", "Cancelled");

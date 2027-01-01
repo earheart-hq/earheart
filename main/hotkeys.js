@@ -799,10 +799,10 @@ function applyLive(next, { vacate = true, reserved = "" } = {}) {
  * @param {Record<DictationId, string>} previous
  * @param {HotkeyRequest} next
  * @param {HotkeyResult} failure
- * @param {string} [reserved]
+ * @param {string} reserved
  * @returns {HotkeyResult | null}
  */
-function vacateFailed(pair, previous, next, failure, reserved = "") {
+function vacateFailed(pair, previous, next, failure, reserved) {
   const taker = PAIR.find((id) => sameAccelerator(accelerator(id), discard.accelerator));
   if (!taker) return null;
   const kept = discard.accelerator;

@@ -400,11 +400,10 @@ function clockText(seconds) {
 /**
  * @param {number} capturedMs
  * @param {number} capSeconds
- * @param {number} [warnMs]
  */
-function capCountdown(capturedMs, capSeconds, warnMs = 60000) {
+function capCountdown(capturedMs, capSeconds) {
   const remainingMs = capSeconds * 1000 - capturedMs;
-  if (remainingMs > warnMs) return null;
+  if (remainingMs > 60000) return null;
   return Math.max(0, Math.ceil(remainingMs / 1000));
 }
 

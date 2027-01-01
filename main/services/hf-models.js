@@ -746,16 +746,13 @@ function unsupportedSttFamily(text) {
 
 // Name a few of the files we did find, so "this isn't a model Earheart can
 // run" never reads as "your repo is empty" when it plainly isn't.
-/**
- * @param {Array<{ path: string }>} files
- * @param {number} [limit]
- */
-function samplePaths(files, limit = 3) {
+/** @param {Array<{ path: string }>} files */
+function samplePaths(files) {
   return (
     files
-      .slice(0, limit)
+      .slice(0, 3)
       .map((f) => f.path)
-      .join(", ") + (files.length > limit ? ", …" : "")
+      .join(", ") + (files.length > 3 ? ", …" : "")
   );
 }
 
