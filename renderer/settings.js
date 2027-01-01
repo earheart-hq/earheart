@@ -9,7 +9,6 @@ import { $ } from "./forms/dom.js";
 import {
   baseUrlToApply,
   checkOutputMode,
-  num,
   numInRange,
   outputModeChanged,
   showStyleLabel,
@@ -805,12 +804,7 @@ export function collect() {
     ...current,
     hotkey: current.hotkey,
     activationMode: $("activation-mode").value === "double-tap" ? "double-tap" : "toggle",
-    // Clamped as main clamps it; blank or junk keeps the stored value.
-    doubleTapWindowMs: whenEdited($("double-tap-window"), current.doubleTapWindowMs ?? 500, () =>
-      Number.isFinite(parseFloat($("double-tap-window").value))
-        ? Math.round(Math.min(1000, Math.max(250, parseFloat($("double-tap-window").value))))
-        : (current.doubleTapWindowMs ?? 500)
-    ),
+    doubleTapWindowMs: savedOrTyped($("double-tap-window"), current.doubleTapWindowMs ?? 500),
     pauseHotkey: current.pauseHotkey || "",
     discardHotkey: current.discardHotkey || "",
     correctHotkey: current.correctHotkey || "",
@@ -1022,17 +1016,15 @@ function collectCleanupStyle() {
   // A blanked field falls back to its saved value, not a neutral constant —
   // clearing a box must never silently change behaviour on save.
   const cur = current.cleanup.custom || {};
+  /** @type {(field: HTMLInputElement, saved: number) => number} */
+  const decimal = (field, saved) => whenEdited(field, saved, () => numInRange(field, saved));
   return {
     style,
     custom: {
-      temperature: whenEdited($("cleanup-temperature"), cur.temperature ?? 0.2, () =>
-        num($("cleanup-temperature"), 0, 2, cur.temperature ?? 0.2)
-      ),
-      topP: whenEdited($("cleanup-top-p"), cur.topP ?? 1, () => num($("cleanup-top-p"), 0, 1, cur.topP ?? 1)),
-      topK: whenEdited($("cleanup-top-k"), cur.topK ?? 0, () =>
-        Math.round(num($("cleanup-top-k"), 0, 200, cur.topK ?? 0))
-      ),
-      minP: whenEdited($("cleanup-min-p"), cur.minP ?? 0, () => num($("cleanup-min-p"), 0, 1, cur.minP ?? 0)),
+      temperature: decimal($("cleanup-temperature"), cur.temperature ?? 0.2),
+      topP: decimal($("cleanup-top-p"), cur.topP ?? 1),
+      topK: savedOrTyped($("cleanup-top-k"), cur.topK ?? 0),
+      minP: decimal($("cleanup-min-p"), cur.minP ?? 0),
     },
   };
 }
