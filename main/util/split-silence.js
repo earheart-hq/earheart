@@ -200,9 +200,9 @@ function pauseSpansFromMerged(merged, sampleRate, hop, minPauseSec = MIN_PAUSE_S
  * @param {{minPauseSec?: number, quietRms?: number, minSoundSec?: number}} [opts]
  * @returns {PauseSpan[]}
  */
-function pauseSpans(samples, sampleRate, { minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
-  const { runs, hop } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
-  return pauseSpansFromMerged(runs, sampleRate, hop, minPauseSec);
+function pauseSpans(samples, sampleRate, opts = {}) {
+  const { runs, hop } = mergedRuns(samples, sampleRate, opts);
+  return pauseSpansFromMerged(runs, sampleRate, hop, opts.minPauseSec);
 }
 
 // Where a pause is cut: the middle of its longest truly quiet part — the
@@ -263,9 +263,8 @@ function soundSecondsFromMerged(merged) {
  * @param {{quietRms?: number, minSoundSec?: number}} [opts]
  * @returns {number}
  */
-function soundSeconds(samples, sampleRate, { quietRms = QUIET_RMS, minSoundSec = 0 } = {}) {
-  const { runs } = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
-  return soundSecondsFromMerged(runs);
+function soundSeconds(samples, sampleRate, opts = {}) {
+  return soundSecondsFromMerged(mergedRuns(samples, sampleRate, opts).runs);
 }
 
 // Cut points inside one stretch [from, to) so no piece exceeds `max` samples.
@@ -372,26 +371,11 @@ function utteranceGroups(samples, pauses, { minUtterance, max, keep }) {
  * @param {{maxSec: number, minPauseSec?: number, quietRms?: number, minSoundSec?: number, minUtteranceSec?: number, keepPauseSec?: number, lookbackSec?: number, windowSec?: number, hopSec?: number}} opts
  * @returns {number[]}
  */
-function splitPoints(
-  samples,
-  sampleRate,
-  {
-    maxSec,
-    minPauseSec = MIN_PAUSE_SEC,
-    quietRms = QUIET_RMS,
-    minSoundSec = 0,
-    minUtteranceSec = 0,
-    keepPauseSec = Infinity,
-    lookbackSec = 10,
-    windowSec = 0.3,
-    hopSec = 0.05,
-  }
-) {
+function splitPoints(samples, sampleRate, opts) {
+  const { maxSec, minPauseSec = MIN_PAUSE_SEC, minUtteranceSec = 0, keepPauseSec = Infinity } = opts;
   const max = Math.floor(maxSec * sampleRate);
   if (!(max > 0)) throw new Error(`splitPoints: maxSec must be positive (got ${maxSec})`);
-  let pauses = Number.isFinite(minPauseSec)
-    ? pauseSpans(samples, sampleRate, { minPauseSec, quietRms, minSoundSec })
-    : [];
+  let pauses = Number.isFinite(minPauseSec) ? pauseSpans(samples, sampleRate, opts) : [];
   if (minUtteranceSec > 0 && pauses.length) {
     const groups = utteranceGroups(samples, pauses, {
       minUtterance: minUtteranceSec * sampleRate,
@@ -402,10 +386,9 @@ function splitPoints(
   }
   const edges = pauseEdges(pauses, samples.length);
   const cuts = [];
-  const shape = { maxSec, minPauseSec, quietRms, minSoundSec, keepPauseSec, lookbackSec, windowSec, hopSec };
   for (let i = 1; i < edges.length; i++) {
     if (i > 1) cuts.push(edges[i - 1]);
-    cuts.push(...fitCap(samples, sampleRate, edges[i - 1], edges[i], shape));
+    cuts.push(...fitCap(samples, sampleRate, edges[i - 1], edges[i], opts));
   }
   return cuts;
 }
@@ -425,29 +408,15 @@ function splitPoints(
  * @param {{maxSec: number, minPauseSec?: number, quietRms?: number, minSoundSec?: number, keepPauseSec?: number, lookbackSec?: number, windowSec?: number, hopSec?: number}} opts
  * @returns {number[]}
  */
-function fitCap(
-  samples,
-  sampleRate,
-  from,
-  to,
-  {
-    maxSec,
-    minPauseSec = MIN_PAUSE_SEC,
-    quietRms = QUIET_RMS,
-    minSoundSec = 0,
-    keepPauseSec = Infinity,
-    lookbackSec = 10,
-    windowSec = 0.3,
-    hopSec = 0.05,
-  }
-) {
+function fitCap(samples, sampleRate, from, to, opts) {
+  const { maxSec, keepPauseSec = Infinity, lookbackSec = 10, windowSec = 0.3, hopSec = 0.05 } = opts;
   const max = Math.floor(maxSec * sampleRate);
   if (to - from <= max) return [];
   if (Number.isFinite(keepPauseSec)) {
     const piece = samples.subarray(from, to);
     const keep = Math.round(keepPauseSec * sampleRate);
     let dropped = 0;
-    for (const span of pauseSpans(piece, sampleRate, { minPauseSec, quietRms, minSoundSec })) {
+    for (const span of pauseSpans(piece, sampleRate, opts)) {
       for (const [a, b] of pauseDrops(span, keep)) dropped += b - a;
     }
     if (piece.length - dropped <= max) return [];
@@ -500,14 +469,10 @@ function squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPause
  * @param {{keepPauseSec: number, minPauseSec?: number, quietRms?: number, minSoundSec?: number}} opts
  * @returns {Float32Array}
  */
-function squeezePauses(
-  samples,
-  sampleRate,
-  { keepPauseSec, minPauseSec = MIN_PAUSE_SEC, quietRms = QUIET_RMS, minSoundSec = 0 }
-) {
-  if (!Number.isFinite(keepPauseSec)) return samples;
-  const merged = mergedRuns(samples, sampleRate, { quietRms, minSoundSec });
-  return squeezeFromMerged(samples, sampleRate, merged, { keepPauseSec, minPauseSec });
+function squeezePauses(samples, sampleRate, opts) {
+  if (!Number.isFinite(opts.keepPauseSec)) return samples;
+  const merged = mergedRuns(samples, sampleRate, opts);
+  return squeezeFromMerged(samples, sampleRate, merged, opts);
 }
 
 module.exports = {
