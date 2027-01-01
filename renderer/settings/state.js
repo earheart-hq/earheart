@@ -16,7 +16,7 @@
 /** Each control's value, and `checked` for an <input> (undefined for the others).
  * @typedef {Map<FormField, { value: string, checked: boolean | undefined }>} FormSnapshot */
 
-// Typed without null: init.js sets it from settings:get before any section
+// Typed without null: bootSettings sets it from settings:get before any section
 // handler can run, so every reader sees a loaded object.
 /** The settings object being edited.
  * @type {IpcSettings} */

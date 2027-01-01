@@ -1,6 +1,6 @@
-// Settings: setup wizard, error log, macOS permissions, navigation, and updates.
+// Settings: window startup, navigation and wizard handoff, system controls and updates.
 
-import { $ } from "../forms/dom.js";
+import { $, loadedReply } from "../forms/dom.js";
 import { unsavedEdits, withEdits } from "../forms/settings-form.js";
 import {
   baseline,
@@ -14,34 +14,54 @@ import {
   promptOffer,
   savedSetup,
   setBaseline,
+  setCleanupStyles,
   setCurrent,
+  setDefaults,
+  setFormReady,
+  setFormattingStyles,
   setKeyStorage,
+  setModelStatus,
+  setPlatform,
+  setPromptOffer,
   setSavedSetup,
   settingsNavigation,
 } from "./state.js";
 import {
+  DUCK_STATUS_REFRESH_MS,
   adoptKeys,
   cleanSettings,
   collect,
   flushSaves,
   formChanged,
+  initMicrophonePolicy,
   markClean,
   openSection,
   populate,
+  refreshDuckStatus,
+  renderCommandCapabilities,
+  renderHotkeyStatus,
   renderKeyStorage,
   renderMicPolicy,
   renderPromptOffer,
   renderStyleLabel,
   renderUrlWarnings,
   setSaveStatus,
+  settingsChangesReady,
   showHotkeys,
   syncCleanupEnabled,
   syncStyleMode,
   updateVocabCount,
 } from "../settings.js";
 import { invokeSafe } from "./request.js";
-import { modelDownloadKey, modelDownloads, refreshModels, syncEngine } from "./models.js";
-import { historyRender, navigateHistory } from "./history.js";
+import {
+  modelDownloadKey,
+  modelDownloads,
+  populateModelSelect,
+  refreshModels,
+  seedModelDownloads,
+  syncEngine,
+} from "./models.js";
+import { historyRender, navigateHistory, renderHistory } from "./history.js";
 import { renderSnippets, snippetsList } from "./automation.js";
 
 /* ---------- setup wizard ---------- */
@@ -125,7 +145,7 @@ window.addEventListener("focus", async () => {
 
 // A jump asked for before the form loaded, taken once it has.
 /** @type {SettingsDestination | null} */
-export let pendingNavigation = null;
+let pendingNavigation = null;
 /** @returns {import("./state.js").FormSnapshot} */
 export function formSnapshot() {
   const fields = /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>} */ (
@@ -136,8 +156,8 @@ export function formSnapshot() {
 }
 export function renderSetupBanner() {
   if (!savedSetup || !modelStatus) return;
-  // savedSetup was checked just above; the callback runs before this returns.
-  const speech = modelStatus.stt.find((m) => m.id === /** @type {IpcSettings} */ (savedSetup).stt.builtin?.model);
+  const speechId = savedSetup.stt.builtin?.model;
+  const speech = modelStatus.stt.find((m) => m.id === speechId);
   const unavailable = savedSetup.stt.engine === "builtin" && !speech?.installed;
   $("wizard-banner-title").textContent = unavailable ? i18n.t("rt.setupSavedTitle") : i18n.t("rt.setupDoneTitle");
   $("wizard-saved-message").textContent = unavailable
@@ -162,7 +182,7 @@ export function renderSetupBanner() {
 }
 i18n.onChange(renderSetupBanner);
 /** @param {SettingsDestination} destination */
-export async function navigateSettings(destination) {
+async function navigateSettings(destination) {
   const navigationVersion = nextNavigation();
   if (!formReady) {
     pendingNavigation = destination;
@@ -304,7 +324,7 @@ function renderUpdateNotes(entries) {
 }
 
 /** @param {IpcUpdateState} u */
-export function renderUpdateState(u) {
+function renderUpdateState(u) {
   updateState = u;
   const action = $("update-action");
   const status = $("update-status");
@@ -382,3 +402,102 @@ earheart.on("updates:state", renderUpdateState);
 i18n.onChange(() => {
   if (updateState) renderUpdateState(updateState);
 });
+
+/* ---------- init ---------- */
+
+// A failed load (a handler that threw, or the IPC guard's { ok: false, error }
+// refusal) must not leave an interactive-looking form that does nothing:
+// the pages go inert, nothing applies (formReady stays false), and the
+// header status line says why with a Retry. Closing the window keeps
+// working: an unloaded form has nothing to send.
+/** @param {unknown} err */
+function showLoadFailure(err) {
+  console.error("Settings failed to load:", err);
+  setFormReady(false);
+  /** @type {HTMLElement} */ (document.querySelector("main")).inert = true;
+  setSaveStatus(i18n.t("rt.settingsLoadFailed", { message: i18n.errorText(err) }), "err");
+  if (!document.querySelector("header .load-retry")) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "ghost load-retry";
+    retry.textContent = i18n.t("rt.retry");
+    // Loads again in place: a page reload counts as navigating away, which
+    // the window guard refuses (main/window-guard.js).
+    retry.addEventListener("click", () => {
+      retry.remove();
+      /** @type {HTMLElement} */ (document.querySelector("main")).inert = false;
+      setSaveStatus("");
+      bootSettings();
+    });
+    $("save-status").after(retry);
+  }
+}
+
+export async function bootSettings() {
+  try {
+    const data = loadedReply(await earheart.invoke("settings:get"), "settings", i18n.t);
+    setCurrent(data.settings);
+    setBaseline(sharedBaseline(current));
+    setDefaults(data.defaults);
+    setPlatform(data.platform);
+    setHotkeyPlatform(platform);
+    showForPlatform(document, { platform, wayland: data.wayland });
+    setCleanupStyles(data.cleanupStyles || []);
+    setFormattingStyles(data.formattingStyles || []);
+    setPromptOffer(data.promptOffer || null);
+    setKeyStorage(data.keyStorage || null);
+    adoptKeys(data);
+    // A hotkey that failed at launch shows now, not after a Save — and before
+    // the update and model round-trips below.
+    renderHotkeyStatus(data.hotkeyStatus);
+    renderCommandCapabilities(data.commandCapabilities);
+    // The Accessibility permission only exists on macOS.
+    if (platform === "darwin") $("accessibility-field").hidden = false;
+    $("version").textContent = `v${data.version}`;
+    // The update card is optional: its failure must not block the form.
+    try {
+      renderUpdateState(loadedReply(await earheart.invoke("updates:get"), "status", i18n.t));
+    } catch (err) {
+      console.warn("update state unavailable:", err);
+    }
+    setModelStatus(loadedReply(await earheart.invoke("models:status"), "stt", i18n.t));
+    seedModelDownloads();
+    populateModelSelect("stt");
+    populateModelSelect("cleanup");
+    populate();
+    renderPromptOffer();
+    markClean();
+  } catch (err) {
+    // Changes from main stay queued: they can't apply to a form that never
+    // loaded, and a Retry that loads it takes them then.
+    showLoadFailure(err);
+    return;
+  }
+  initMicrophonePolicy();
+  // A copy: hotkey capture edits `current` in place, and the banner must
+  // name the saved hotkey, not an unsaved one.
+  setSavedSetup(structuredClone(current));
+  const query = new URLSearchParams(location.search);
+  const destination = pendingNavigation || {
+    fromWizard: query.has("wizard"),
+    section: query.get("section"),
+    model: query.has("model"),
+    ...(query.has("query") ? { query: query.get("query"), entryId: query.get("entryId") } : {}),
+  };
+  if (destination.section !== "history" || typeof destination.query !== "string") renderHistory();
+  setFormReady(true);
+  try {
+    await navigateSettings(destination);
+  } catch (err) {
+    // The form is loaded; only the jump (or the wizard's reload) failed.
+    console.error("Settings navigation failed:", err);
+  } finally {
+    settingsChangesReady();
+  }
+  refreshDuckStatus();
+  // The line says what is happening now (lowered, skipped, failed), which
+  // changes with every take: keep it current while the window is shown.
+  setInterval(() => {
+    if (!document.hidden) refreshDuckStatus();
+  }, DUCK_STATUS_REFRESH_MS);
+}

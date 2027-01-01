@@ -1,6 +1,6 @@
 // Settings window renderer: the index, hotkeys, microphone, the form's
 // populate/collect, and Save. An ES module (epic #427 M6), like the section
-// modules beside it in settings/; settings/init.js boots the page. The state
+// modules beside it in settings/. settings/system.js boots the page. The state
 // the sections share is in settings/state.js. The shared helpers (i18n,
 // hotkey-capture.js, settings-sync.js, …) are classic scripts settings.html
 // loads first, used here as the globals they define.
@@ -60,8 +60,7 @@ import {
   snippetEditorDirty,
   snippetsList,
 } from "./settings/automation.js";
-import { formSnapshot } from "./settings/system.js";
-import { bootSettings } from "./settings/init.js";
+import { bootSettings, formSnapshot } from "./settings/system.js";
 /** @import { ModelKind } from "./settings/models.js" */
 /** @import { FormField, FormSnapshot, ModelStatusReply } from "./settings/state.js" */
 /** @import { HotkeySlotKey } from "./forms/settings-form.js" */
