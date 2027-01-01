@@ -20,6 +20,7 @@ decoded waveform, not copies.
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -69,13 +70,11 @@ def _pauses(samples: np.ndarray, rate: int) -> list[tuple[int, int]]:
     window_energy = cumulative[hops_per_window:] - cumulative[:-hops_per_window]
     quiet = window_energy < QUIET_RMS * QUIET_RMS * win
     # Run boundaries: indices where quiet flips.
-    flips = np.flatnonzero(np.diff(quiet.astype(np.int8))) + 1
-    starts = np.concatenate(([0], flips))
-    ends = np.concatenate((flips, [quiet.shape[0]]))
+    flips = np.flatnonzero(np.diff(quiet)) + 1
     min_span = MIN_PAUSE_SEC * rate - hop
     spans = []
     # A quiet run touching either end of the buffer separates nothing.
-    for start, end in zip(starts[1:-1], ends[1:-1], strict=True):
+    for start, end in pairwise(flips):
         if quiet[start]:
             span = (int(start) * hop, (int(end) - 1) * hop + win)
             if span[1] - span[0] >= min_span:
@@ -178,13 +177,11 @@ def chunk_spans(samples: np.ndarray, rate: int) -> list[tuple[int, int]]:
         _pauses(samples, rate), length, max_len, int(MIN_UTTERANCE_SEC * rate)
     )
     edges = [0, *((a + b) // 2 for a, b in pauses), length]
-    cuts = []
-    for start, end in zip(edges, edges[1:], strict=False):
-        if start:
-            cuts.append(start)
-        cuts.extend(_cap_cuts(samples, start, end, rate, max_len))
-    bounds = [0, *cuts, length]
-    return list(zip(bounds, bounds[1:], strict=False))
+    bounds = [0]
+    for start, end in pairwise(edges):
+        bounds.extend(_cap_cuts(samples, start, end, rate, max_len))
+        bounds.append(end)
+    return list(pairwise(bounds))
 
 
 def transcribe(model: Any, samples: np.ndarray, rate: int, kwargs: dict[str, Any]) -> str:
