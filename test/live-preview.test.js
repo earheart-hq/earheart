@@ -843,6 +843,11 @@ test("a stale decode's completion does not free the new session's busy state", a
   await extra;
 });
 
+// Drain cleanup continuations without advancing the mocked retry timer.
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 test("cleanup failures back off, dedupe logs, and reset after recovery", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness();
@@ -850,9 +855,6 @@ test("cleanup failures back off, dedupe logs, and reset after recovery", async (
   h.setCleanup(async () => {
     throw new Error("model load failed");
   });
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();
@@ -907,9 +909,6 @@ test("persistent cleanup failures cap retries at 30 seconds and cancel clears th
   h.setCleanup(async () => {
     throw new Error("model failed");
   });
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
   await h.lp.handleAudio(1, chunk(0, true));
   t.mock.timers.tick(5);
   await flush();
