@@ -493,19 +493,19 @@ function dictationRig({
     },
   });
   pipeline.init({ isDownloading });
+  const nextIdle = () => new Promise((resolve) => pipeline.onStateChange((s) => s === "idle" && resolve(s)));
   async function dictate(wav, snap = { committedRaw: "", decodedSamples: 0, broken: false }) {
     snapshot = engine === "builtin" ? snap : null;
     pipeline.toggle();
     assert.strictEqual(pipeline.getState(), "recording");
-    const idle = new Promise((resolve) => {
-      pipeline.onStateChange((s) => s === "idle" && resolve());
-    });
+    const idle = nextIdle();
     handlers["audio:captured"]({}, { sid: lastStart.sid, wav });
     await idle;
   }
   return {
     log,
     dictate,
+    nextIdle,
     pipeline,
     cfg,
     clipboard: clipboardState,
@@ -592,9 +592,7 @@ test("pipeline: discard presses the overlay's ✕ while a dictation is live, and
   assert.strictEqual(discards(), 1, "recording");
   assert.strictEqual(rig.pipeline.getState(), "recording", "the overlay's handler decides, not the pipeline");
 
-  const idle = new Promise((resolve) => {
-    rig.pipeline.onStateChange((state) => state === "idle" && resolve());
-  });
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
   await deliveryStarted;
   rig.pipeline.discard();
@@ -675,9 +673,7 @@ test("pipeline: dismissing the overlay during delivery preserves delivery and hi
 
   rig.pipeline.toggle();
   const sid = rig.log.lastStart.sid;
-  const idle = new Promise((resolve) => {
-    rig.pipeline.onStateChange((state) => state === "idle" && resolve());
-  });
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await deliveryStarted;
   assert.ok(rig.log.statuses.includes("delivering"));
@@ -1720,14 +1716,14 @@ test("pipeline: a take whose setup throws still returns to idle and shows the er
   process.on("unhandledRejection", onUnhandled);
   try {
     rig.pipeline.toggle();
-    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+    const idle = rig.nextIdle();
     rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
     const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
     assert.strictEqual(outcome, "idle", `the take is left in "${rig.pipeline.getState()}"`);
     assert.ok(rig.log.statuses.includes("error"), "the failure is shown on the overlay");
     assert.deepStrictEqual(rig.log.delivered, []);
     assert.ok(rig.log.logs.some(([level, label]) => level === "error" && label === "pipeline failed:"));
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
     assert.deepStrictEqual(unhandled, []);
     rig.pipeline.toggle();
     assert.strictEqual(rig.pipeline.getState(), "recording", "the next press records again");
@@ -1768,13 +1764,13 @@ for (const cleanup of [false, true])
         rig.log.logs.some(([, ...rest]) => rest.join(" ").includes("unreadable destination")),
         "the formatting failure is logged"
       );
-      const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve("idle")));
+      const idle = rig.nextIdle();
       rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
       const outcome = await Promise.race([idle, new Promise((resolve) => setTimeout(() => resolve("stuck"), 1000))]);
       assert.strictEqual(outcome, "idle");
       assert.ok(rig.log.statuses.includes("error"), "the take still sees the rejection and fails visibly");
       assert.deepStrictEqual(rig.log.delivered, []);
-      await new Promise((resolve) => setImmediate(resolve));
+      await flush();
       assert.deepStrictEqual(unhandled, []);
     } finally {
       process.off("unhandledRejection", onUnhandled);
@@ -1944,7 +1940,7 @@ test("pipeline: cleanup warm-up failures are logged without blocking recording",
     },
   });
   rig.pipeline.toggle();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.strictEqual(rig.pipeline.getState(), "recording");
   assert.ok(
     rig.log.logs.some(
@@ -1969,7 +1965,7 @@ for (const error of [
       },
     });
     rig.pipeline.toggle();
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
     assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
     rig.pipeline.cancel();
   });
@@ -1983,7 +1979,7 @@ for (const error of [
     });
     rig.cfg.cleanup.builtin = { model: "fresh" };
     rig.pipeline.onCleanupDownloaded("fresh");
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
     assert.deepStrictEqual(rig.log.warmups, ["cleanup"], "the idle reconcile primed the new model");
     assert.ok(!rig.log.logs.some(([, label]) => label === "cleanup warm-up failed:"));
   });
@@ -1999,7 +1995,7 @@ test("pipeline: a failed background warm-up after a download is logged", async (
   });
   rig.cfg.cleanup.builtin = { model: "fresh" };
   rig.pipeline.onCleanupDownloaded("fresh");
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.ok(
     rig.log.logs.some(
       ([level, label, , error]) => level === "warn" && label === "cleanup warm-up failed:" && error === err
@@ -2053,7 +2049,7 @@ test("pipeline: cleanup completion before save reconciles once and primes only w
   assert.equal(rig.log.notifications.length, 1);
   assert.ok(!rig.log.warmups.includes("cleanup"));
   rig.pipeline.cancel();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.deepStrictEqual(
     rig.log.warmups.filter((k) => k === "cleanup"),
     ["cleanup"]
@@ -2093,7 +2089,7 @@ function flakyStt() {
 
 // Run the held take through the pipeline again and wait for it to settle.
 async function retried(rig) {
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   const started = rig.pipeline.retryFailedTake();
   if (started) await idle;
   return started;
@@ -2316,7 +2312,7 @@ test("pipeline: a retry runs once its overlay finishes loading, and a failed loa
   stt.down = false;
   assert.strictEqual(rig.pipeline.retryFailedTake(), true, "not blocked by the failed load");
   assert.ok(rig.pipeline.getFailedTake());
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.overlayLoading(null);
   finishLoad();
   await idle;
@@ -2347,7 +2343,7 @@ test("pipeline: a retry whose overlay load failed never runs on a later load", a
   stt.down = false;
   // Later: the overlay reloads (a renderer crash) and that load finishes.
   finishLoad();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.strictEqual(rig.pipeline.getState(), "idle");
   assert.deepStrictEqual(rig.log.delivered, [], "nothing pasted behind the user's back");
   assert.ok(rig.pipeline.getFailedTake(), "the take is still held for a deliberate retry");
@@ -2500,11 +2496,11 @@ test("pipeline: an answered stop disarms the watchdog, however long processing t
   const sid = rig.log.lastStart.sid;
   rig.pipeline.toggle(); // stop
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.strictEqual(rig.pipeline.getState(), "processing");
   t.mock.timers.tick(STOP_WATCHDOG_MS * 2);
   assert.strictEqual(rig.pipeline.getState(), "processing", "a slow transcription is not a hung overlay");
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   finish("slow words");
   await idle;
   assert.deepStrictEqual(rig.log.delivered, ["slow words"]);
@@ -2554,7 +2550,7 @@ test("pipeline: the overlay's Retry runs the held take", async () => {
   const rig = dictationRig({ engine: "remote", transcribe: stt.transcribe });
   await rig.dictate(speechWav(5));
   stt.down = false;
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["pipeline:retry"]();
   await idle;
   assert.deepStrictEqual(rig.log.delivered, ["the whole explanation"]);
@@ -2621,7 +2617,7 @@ test("pipeline: a new take cancelled before delivery, or cut short, keeps the he
   stt.reply = "said again";
   // Cancelled while the new take is cleaning: its words never land, and the
   // held recording must not go with them.
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.pipeline.toggle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(3) });
   await held.started;
@@ -3210,7 +3206,7 @@ test("pipeline: the capture signal follows first samples, pause/resume and every
   capture(true); // repeated: no duplicate edge
   capture(false); // pause
   capture(true); // resume
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
   assert.deepStrictEqual(seen, [true, false, true, false], "stopping ends capture before processing");
   await idle;
@@ -3388,10 +3384,10 @@ test("pipeline: a take is counted only once its delivery has finished", async ()
     },
   });
   rig.pipeline.toggle();
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(2) });
-  while (!finishDelivery) await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
+  while (!finishDelivery) await flush();
+  await flush();
   assert.deepStrictEqual(usageAtDelivery, [0], "nothing counted when delivery starts");
   assert.strictEqual(rig.log.usage.length, 0, "nothing counted while delivery is in flight");
   finishDelivery({ method: "paste" });
@@ -3489,7 +3485,7 @@ test("pipeline: a command take hands its transcript over and delivers nothing", 
   });
   const sid = rig.pipeline.startCommandRecording(handlers);
   assert.strictEqual(sid, rig.log.lastStart.sid);
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
 
@@ -3508,7 +3504,7 @@ test("pipeline: a failed command transcription is reported and never held for a 
     },
   });
   const sid = rig.pipeline.startCommandRecording(handlers);
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
 
@@ -3523,7 +3519,7 @@ test("pipeline: a command take that hears nothing, is cancelled or errors ends e
   // Heard nothing: the STT path reports it as a failure with its own words.
   let { rig, events, handlers } = commandRig({ transcribe: async () => "" });
   let sid = rig.pipeline.startCommandRecording(handlers);
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
   assert.deepStrictEqual(events, [["end", sid, "error", GENERIC_ERROR]]);
@@ -3551,7 +3547,7 @@ for (const phase of ["recording", "processing"]) {
     const { rig, events, handlers } = commandRig({ transcribe: () => pending });
     rig.pipeline.toggle();
     const sid = rig.log.lastStart.sid;
-    const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+    const idle = rig.nextIdle();
     if (phase === "processing") {
       rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
     }
@@ -3587,7 +3583,7 @@ test("pipeline: ordinary dictation after a command is still a dictation", async 
   let spoken = "rewrite this";
   const { rig, events, handlers } = commandRig({ transcribe: async () => spoken });
   const sid = rig.pipeline.startCommandRecording(handlers);
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
   await idle;
   assert.strictEqual(events.length, 1);
@@ -3693,7 +3689,7 @@ test("pipeline delivery: the take's starting app is the paste target only after 
     if (beforeStart) rig.handlers["overlay:pointer"]();
     rig.pipeline.toggle();
     if (!beforeStart) rig.handlers["overlay:pointer"]();
-    const idle = new Promise((resolve) => rig.pipeline.onStateChange((st) => st === "idle" && resolve()));
+    const idle = rig.nextIdle();
     rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
     await idle;
   };
@@ -3721,11 +3717,11 @@ test("pipeline formatting: changing the destination or the rules mid-take change
   const detector = fakeDetector(inBrowser("github.com"));
   const { rig, seen } = formattingRig({ detector });
   rig.pipeline.toggle();
-  await new Promise((resolve) => setImmediate(resolve)); // detection settled
+  await flush(); // detection settled
   // The user switches tab and edits the rules while still speaking.
   detector.answer = inBrowser("mail.example.com");
   rig.cfg.formatting = { defaultStyle: "chat", rules: [] };
-  const idle = new Promise((resolve) => rig.pipeline.onStateChange((s) => s === "idle" && resolve()));
+  const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
   await rig.liveCleanup("live words", rig.cfg.cleanup, new AbortController().signal);
   await idle;
@@ -3766,7 +3762,7 @@ test("pipeline formatting: warm-up waits for the destination, not the recording"
   assert.ok(rig.log.lastStart, "recording started");
   assert.deepStrictEqual(primed, [], "not primed before the destination is known");
   release();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.deepStrictEqual(primed, ["code-safe"]);
   rig.pipeline.cancel();
 });
@@ -3775,7 +3771,7 @@ test("pipeline formatting: the overlay is told the destination and style, never 
   const detector = fakeDetector(inBrowser("github.com"));
   const { rig } = formattingRig({ detector });
   rig.pipeline.toggle();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.ok(rig.log.overlaySent.includes("record:destination"));
   assert.deepStrictEqual(rig.log.destination, { sid: rig.log.lastStart.sid, label: "github.com · Code-safe" });
   rig.pipeline.cancel();
