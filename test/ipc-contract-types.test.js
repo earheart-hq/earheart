@@ -10,15 +10,10 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
+const { preloadRoles, readContract: read } = require("./helpers/page-scripts");
 
 const { ROLES } = require("../main/ipc-roles");
 const { PAYLOADS } = require("../main/ipc-payloads");
-
-const ROOT = path.join(__dirname, "..");
-const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8").replace(/\r\n/g, "\n");
 
 // One contract interface, read back as channel → its entry's text. An entry
 // starts on a line `  "channel": {` (or is `  "channel": IpcNone;`) and
@@ -49,14 +44,6 @@ function contractEntries(name) {
   }
   assert.strictEqual(open, null, `${name}: ${open} is never closed`);
   return entries;
-}
-
-// preload.js ROLES (LISTEN included), evaluated from its source: a plain
-// object literal of string arrays (as test/renderer-types.test.js reads it).
-function preloadRoles() {
-  const match = /^const ROLES = (\{[\s\S]*?\n\});$/m.exec(read("preload.js"));
-  assert.ok(match, "preload.js should declare `const ROLES = { … };`");
-  return vm.runInNewContext(`(${match[1]})`);
 }
 
 const union = (lists) => [...new Set(lists.flat())].sort();

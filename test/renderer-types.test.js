@@ -6,19 +6,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
-
-const ROOT = path.join(__dirname, "..");
-const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8").replace(/\r\n/g, "\n");
-
-// preload.js ROLES, evaluated from its source: a plain object literal of
-// string arrays, so running it on its own yields exactly what the bridge uses.
-function preloadRoles() {
-  const match = /^const ROLES = (\{[\s\S]*?\n\});$/m.exec(read("preload.js"));
-  assert.ok(match, "preload.js should declare `const ROLES = { … };`");
-  return vm.runInNewContext(`(${match[1]})`);
-}
+const { preloadRoles, readContract: read } = require("./helpers/page-scripts");
 
 // renderer/types/bridge.d.ts EarheartRoles, read back into the same shape:
 // role → { LISTEN, SEND, INVOKE } channel lists in file order.

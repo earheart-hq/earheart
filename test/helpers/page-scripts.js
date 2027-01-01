@@ -8,6 +8,7 @@
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { withStubs } = require("./stub-modules");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -60,6 +61,15 @@ function readScripts(dir) {
     .join("");
 }
 
+const readContract = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8").replace(/\r\n/g, "\n");
+
+// Evaluate only the role literal so these type checks need no Electron runtime.
+function preloadRoles() {
+  const match = /^const ROLES = (\{[\s\S]*?\n\});$/m.exec(readContract("preload.js"));
+  assert.ok(match, "preload.js should declare `const ROLES = { … };`");
+  return vm.runInNewContext(`(${match[1]})`);
+}
+
 // Run preload.js with `argv` as the renderer's command line and return the
 // window.earheart bridge it exposes.
 function bridgeFor(argv) {
@@ -84,6 +94,8 @@ function bridgeFor(argv) {
 }
 
 module.exports = {
+  readContract,
+  preloadRoles,
   bridgeFor,
   scriptSources,
   readScripts,
