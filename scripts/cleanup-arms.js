@@ -54,14 +54,18 @@ const armKey = (arm) => `${arm.directive}\0${JSON.stringify(Object.entries(arm.s
  */
 function dedupeArms(arms) {
   const first = new Map();
+  const kept = [];
   const dropped = [];
   for (const arm of arms) {
     const key = armKey(arm);
     const twin = first.get(key);
     if (twin) dropped.push({ id: arm.id, sameAs: twin.id });
-    else first.set(key, arm);
+    else {
+      first.set(key, arm);
+      kept.push(arm);
+    }
   }
-  return { arms: [...first.values()], dropped };
+  return { arms: kept, dropped };
 }
 
 const { arms: ALL_ARMS, dropped: DROPPED_ARMS } = dedupeArms(RAW_ARMS);
