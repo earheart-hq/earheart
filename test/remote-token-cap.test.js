@@ -6,7 +6,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert");
-const http = require("node:http");
+const { withService } = require("./helpers/http");
 
 const { clean } = require("../main/services/cleanup");
 const { transform } = require("../main/services/transform");
@@ -16,24 +16,20 @@ const { remoteCleanMaxTokens, REMOTE_REASONING_MODEL_TOKENS } = require("../main
 // body; every body is recorded.
 async function withChat(answer, run) {
   const seen = [];
-  const server = http.createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      const body = JSON.parse(raw || "{}");
-      seen.push(body);
-      const { status = 200, json } = answer(body);
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(json));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    await run(`http://127.0.0.1:${server.address().port}/v1`, seen);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withService(
+    (req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const body = JSON.parse(raw || "{}");
+        seen.push(body);
+        const { status = 200, json } = answer(body);
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(json));
+      });
+    },
+    (baseUrl) => run(baseUrl, seen)
+  );
 }
 
 const ok = (content, extra = {}) => ({

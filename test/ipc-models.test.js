@@ -12,6 +12,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { withReply } = require("./helpers/http");
 const { withStubs } = require("./helpers/stub-modules");
 
 const ipcPath = require.resolve("../main/ipc");
@@ -767,23 +768,6 @@ for (const [what, url, message] of [
 // The Test buttons show whatever these handlers return. Driven here through
 // the real remote clients against a local server whose error replies echo a
 // key and the dictated text, the way providers do.
-async function withReply(status, body, run) {
-  const server = require("node:http").createServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(body);
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    await run(`http://127.0.0.1:${server.address().port}/v1`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
-
 const remoteRoute = {
   transcribe: require("../main/services/stt").transcribe,
   clean: require("../main/services/cleanup").clean,

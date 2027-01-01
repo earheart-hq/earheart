@@ -1,37 +1,13 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
+const { withService: withServer, withReply: withErrorServer } = require("./helpers/http");
 
 const { serviceUrl, authHeaders, HTTP_TIMEOUT_MS } = require("../main/services/service-url");
 const { transcribe } = require("../main/services/stt");
 const { clean, stripThinking } = require("../main/services/cleanup");
 const { CLEAN_RUNAWAY_MESSAGE } = require("../main/util/clean-budget");
 const { listRemoteModels } = require("../main/services/models-remote");
-
-// A local server whose handler the test writes: a hang, a stalled or dropped
-// body, a canned reply.
-async function withServer(handler, run) {
-  const server = require("node:http").createServer(handler);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    await run(`http://127.0.0.1:${server.address().port}/v1`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
-
-// A canned reply, sent once the request body is drained (STT posts a
-// multipart upload; answering before it is read can reset the connection).
-function withErrorServer(status, body, run) {
-  return withServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(body);
-    });
-  }, run);
-}
 
 test("serviceUrl preserves base paths and removes trailing slashes", () => {
   assert.strictEqual(serviceUrl(" https://api.example.test/v1/// ", "/models"), "https://api.example.test/v1/models");

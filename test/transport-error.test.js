@@ -9,6 +9,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const http = require("node:http");
+const { withServer } = require("./helpers/http");
 
 const { requestJson, parseRetryAfter } = require("../main/services/transport-error");
 const { attemptsFor } = require("../main/util/retry");
@@ -16,17 +17,6 @@ const { createHttpFetch } = require("../main/util/http-fetch");
 
 const opts = { service: "STT service", timeoutMs: 1000 };
 const POST = { method: "POST", headers: { Authorization: "Bearer sk-test" }, body: "{}" };
-
-async function withServer(handler, run) {
-  const server = http.createServer(handler);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    return await run(`http://127.0.0.1:${server.address().port}`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
 
 // Swap the global fetch (what requestJson reaches outside Electron) for the
 // rest of one test; a test may swap it several times.
