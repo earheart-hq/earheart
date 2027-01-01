@@ -24,7 +24,8 @@
 /**
  * @typedef {object} AliasIndex
  * @property {Map<string, string>} owned
- * @property {Map<string, Set<string>>} termOwners
+ * @property {AliasRecord[]} records
+ * @property {Map<string, string[]>} termOwners
  * @property {Map<string, number>} order
  */
 
@@ -58,8 +59,7 @@ function foldChar(ch) {
  * @returns {string}
  */
 function aliasKey(text) {
-  const phrase = String(text).normalize("NFC").trim().replace(/\s+/gu, " ");
-  return Array.from(phrase, foldChar).join("");
+  return Array.from(cleanPhrase(text), foldChar).join("");
 }
 
 // The window's i18n client, or main's controller where main loads this file:
@@ -104,7 +104,7 @@ function phraseProblem(text, what) {
 //   records reports the earliest one, as a scan in record order would
 /** @returns {AliasIndex} */
 function newAliasIndex() {
-  return { owned: new Map(), termOwners: new Map(), order: new Map() };
+  return { records: [], owned: new Map(), termOwners: new Map(), order: new Map() };
 }
 
 /**
@@ -112,33 +112,26 @@ function newAliasIndex() {
  * @param {string} term
  */
 function indexTerm(index, term) {
-  if (!index.order.has(term)) index.order.set(term, index.order.size);
-  const termKey = aliasKey(term);
-  let set = index.termOwners.get(termKey);
-  if (!set) {
-    set = new Set();
-    index.termOwners.set(termKey, set);
-  }
-  set.add(term);
+  const at = index.order.get(term);
+  if (at !== undefined) return index.records[at];
+
+  const record = { term, heard: [] };
+  index.order.set(term, index.records.length);
+  index.records.push(record);
+  const key = aliasKey(term);
+  const owners = index.termOwners.get(key);
+  if (owners) owners.push(term);
+  else index.termOwners.set(key, [term]);
+  return record;
 }
 
 /**
  * @param {AliasIndex} index
- * @param {string} key
- * @param {string} term
+ * @param {AliasPair & { key: string }} checked
  */
-function indexHeard(index, key, term) {
+function indexHeard(index, { key, heard, term }) {
+  indexTerm(index, term).heard.push(heard);
   index.owned.set(key, term);
-}
-
-/** @param {AliasRecord[]} records */
-function aliasIndexOf(records) {
-  const index = newAliasIndex();
-  for (const record of records) {
-    indexTerm(index, record.term);
-    for (const heard of record.heard) indexHeard(index, aliasKey(heard), record.term);
-  }
-  return index;
 }
 
 /**
@@ -207,17 +200,6 @@ function checkAliasWithIndex(index, heard, term) {
   return { key, heard: checked.heard, term: canonical };
 }
 
-// The same check against a plain list of normalized records, for callers
-// adding a single rule (rememberAlias).
-/**
- * @param {AliasRecord[]} records
- * @param {string} heard
- * @param {string} term
- */
-function checkAlias(records, heard, term) {
-  return checkAliasWithIndex(aliasIndexOf(records), heard, term);
-}
-
 // The records as stored, made valid without ever throwing: what settings.json
 // holds may be hand-edited or written by another version. Invalid entries are
 // dropped; a heard form claimed twice stays with the first record that has it.
@@ -230,25 +212,15 @@ function checkAlias(records, heard, term) {
  * @returns {AliasRecord[]}
  */
 function normalizeAliases(value, onDrop = () => {}) {
-  /** @type {AliasRecord[]} */
-  const records = [];
-  /** @type {Map<string, AliasRecord>} */
-  const byTerm = new Map();
   const index = newAliasIndex();
-  let count = 0;
   for (const entry of Array.isArray(value) ? value : []) {
     if (!entry || typeof entry !== "object" || phraseProblem(entry.term, "term")) {
       onDrop("an alias record without a valid spelling", aliasesI18n().t("vocab.alias.notSavedInvalid"));
       continue;
     }
     const term = cleanPhrase(entry.term);
-    let record = byTerm.get(term);
-    if (!record) {
-      record = { term, heard: [] };
-      byTerm.set(term, record);
-      records.push(record);
-      indexTerm(index, term);
-    }
+    // Even a spelling with no usable forms reserves its position for later entries.
+    indexTerm(index, term);
     for (const heard of Array.isArray(entry.heard) ? entry.heard : []) {
       let checked;
       try {
@@ -267,18 +239,16 @@ function normalizeAliases(value, onDrop = () => {}) {
         }
         continue;
       }
-      if (count >= ALIAS_HEARD_MAX) {
+      if (index.owned.size >= ALIAS_HEARD_MAX) {
         onDrop("an alias past the limit", aliasesI18n().t("vocab.alias.notSavedLimit"));
         continue;
       }
-      indexHeard(index, checked.key, term);
-      record.heard.push(checked.heard);
-      count += 1;
+      indexHeard(index, checked);
     }
   }
   // A term whose heard forms were all dropped has nothing left to say, and an
   // empty record would come back as a blank line in Settings.
-  return records.filter((record) => record.heard.length > 0);
+  return index.records.filter((record) => record.heard.length > 0);
 }
 
 // Flat heard → term pairs keyed by aliasKey, in stored order.
@@ -353,15 +323,16 @@ function mergeAliases(baseline, edited, live) {
  * @param {string} term
  */
 function rememberAlias(records, heard, term) {
-  const current = normalizeAliases(records);
-  const checked = checkAlias(current, heard, term);
-  const pairs = aliasPairs(current);
-  if (pairs.get(checked.key)?.term === checked.term) return current;
-  if (pairs.size >= ALIAS_HEARD_MAX) {
-    throw new Error(aliasesI18n().t("vocab.alias.listFull"));
+  const index = newAliasIndex();
+  // Only surviving spellings participate in a new correction.
+  for (const record of normalizeAliases(records)) {
+    for (const form of record.heard) indexHeard(index, { key: aliasKey(form), heard: form, term: record.term });
   }
-  pairs.set(checked.key, { heard: checked.heard, term: checked.term });
-  return recordsFromPairs(pairs.values());
+  const checked = checkAliasWithIndex(index, heard, term);
+  if (index.owned.has(checked.key)) return index.records;
+  if (index.owned.size >= ALIAS_HEARD_MAX) throw new Error(aliasesI18n().t("vocab.alias.listFull"));
+  indexHeard(index, checked);
+  return index.records;
 }
 
 // The Settings textarea: one canonical term per line, its heard forms first.
@@ -381,14 +352,7 @@ function formatAliases(records) {
  * @returns {AliasRecord[]}
  */
 function parseAliases(text) {
-  /** @type {AliasRecord[]} */
-  const records = [];
-  /** @type {Map<string, AliasRecord>} */
-  const byTerm = new Map();
   const index = newAliasIndex();
-  /** @type {Map<AliasRecord, Set<string>>} */
-  const recordKeys = new Map();
-  let count = 0;
   const lines = String(text).split("\n");
   lines.forEach((line, lineIndex) => {
     if (!line.trim()) return;
@@ -399,8 +363,6 @@ function parseAliases(text) {
     const term = parts[1];
     const heardList = parts[0].split(",").filter((h) => h.trim());
     if (heardList.length === 0) throw new Error(t("vocab.alias.lineNoHeard", { line: line1 }));
-    const cleanTerm = cleanPhrase(term);
-    let record = byTerm.get(cleanTerm);
     for (const heard of heardList) {
       let checked;
       try {
@@ -408,24 +370,12 @@ function parseAliases(text) {
       } catch (err) {
         throw new Error(t("vocab.alias.lineProblem", { line: line1, message: /** @type {Error} */ (err).message }));
       }
-      if (!record) {
-        record = { term: checked.term, heard: [] };
-        records.push(record);
-        byTerm.set(checked.term, record);
-        recordKeys.set(record, new Set());
-        indexTerm(index, checked.term);
-      }
-      const seen = /** @type {Set<string>} */ (recordKeys.get(record));
-      if (!seen.has(checked.key)) {
-        seen.add(checked.key);
-        indexHeard(index, checked.key, checked.term);
-        record.heard.push(checked.heard);
-        count += 1;
-      }
+      if (!index.owned.has(checked.key)) indexHeard(index, checked);
     }
   });
-  if (count > ALIAS_HEARD_MAX) throw new Error(aliasesI18n().t("vocab.alias.tooMany", { max: ALIAS_HEARD_MAX }));
-  return records;
+  if (index.owned.size > ALIAS_HEARD_MAX)
+    throw new Error(aliasesI18n().t("vocab.alias.tooMany", { max: ALIAS_HEARD_MAX }));
+  return index.records;
 }
 
 // Canonical terms, for the cleanup prompt's preferred-vocabulary block.
