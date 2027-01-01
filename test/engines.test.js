@@ -9,11 +9,11 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { Writable } = require("node:stream");
 
 const registry = require("../main/engines/registry");
 const manager = require("../main/engines/model-manager");
 
+const { simulateFullDisk } = require("./helpers/full-disk");
 const { stubModules, withStubs } = require("./helpers/stub-modules");
 
 // Load main/engines/index.js with `electron`, `./host`, and `./model-manager`
@@ -843,19 +843,7 @@ test("the free-space check counts only the bytes still to fetch", async () => {
 test("a disk that fills mid-download reports it in plain words, not ENOSPC", async (t) => {
   const body = Buffer.from("bytes for a full disk ".repeat(20));
   const { server, base } = await serveFiles({ "/m.gguf": body });
-  // Every write to a .part fails the way a full disk does.
-  const { createWriteStream } = fs;
-  fs.createWriteStream = (file, ...rest) =>
-    String(file).endsWith(".part")
-      ? new Writable({
-          write(_chunk, _enc, cb) {
-            cb(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
-          },
-        })
-      : createWriteStream(file, ...rest);
-  t.after(() => {
-    fs.createWriteStream = createWriteStream;
-  });
+  simulateFullDisk(t);
   try {
     await withTmp(async (dir) => {
       const model = {
