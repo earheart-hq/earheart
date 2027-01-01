@@ -49,26 +49,11 @@ function createDoubleTap({
   let quiet = null;
   let disposed = false;
 
-  function clearTimers() {
+  function reset() {
     if (settle) clearTimer(settle);
     if (quiet) clearTimer(quiet);
     settle = quiet = null;
-  }
-
-  function reset() {
-    clearTimers();
     firstAt = null;
-  }
-
-  function holdOff() {
-    // A held key: forget the sequence and ignore it until it goes quiet.
-    if (settle) clearTimer(settle);
-    settle = null;
-    firstAt = null;
-    if (quiet) clearTimer(quiet);
-    quiet = setTimer(() => {
-      quiet = null;
-    }, QUIET_MS);
   }
 
   function press() {
@@ -84,8 +69,14 @@ function createDoubleTap({
       stop();
       return;
     }
-    if (settle) return holdOff(); // another press inside the settle check
-    if (quiet) return holdOff(); // still held: restart the quiet period
+    // Another press during settling or the quiet period means the key is held.
+    if (settle || quiet) {
+      reset();
+      quiet = setTimer(() => {
+        quiet = null;
+      }, QUIET_MS);
+      return;
+    }
     if (gap < REPEAT_MS) return; // auto-repeat of the press we already counted
 
     if (firstAt !== null && t - firstAt <= windowMs()) {
