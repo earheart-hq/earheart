@@ -657,9 +657,7 @@ function precisionPriority(label) {
  * @returns {string | null}
  */
 function componentOf(name) {
-  if (!ONNX_RE.test(name)) return null;
-  const m = name.match(/encoder|decoder|joiner/i);
-  return m ? m[0].toLowerCase() : null;
+  return name.match(/encoder|decoder|joiner/i)?.[0].toLowerCase() ?? null;
 }
 
 /** @param {string} filePath */
@@ -748,7 +746,14 @@ function samplePaths(files) {
 function assertSttFamily(repoFull, byDepth) {
   const allOnnx = byDepth.filter((f) => ONNX_RE.test(f.name));
   if (allOnnx.length === 0) throw refused("error.hfNoOnnx");
-  const onnx = byDepth.filter((f) => componentOf(f.name));
+  const onnx = [];
+  const roles = new Set();
+  for (const file of allOnnx) {
+    const role = componentOf(file.name);
+    if (!role) continue;
+    onnx.push(file);
+    roles.add(role);
+  }
   if (onnx.length === 0) {
     throw refused("error.hfNoRoleOnnx", { count: allOnnx.length, files: samplePaths(allOnnx) });
   }
@@ -756,10 +761,7 @@ function assertSttFamily(repoFull, byDepth) {
   // symbol table: an encoder and a decoder are needed by every family, and
   // saying which part is missing beats complaining about a tokens.txt that
   // was never the real problem.
-  /** @param {string} part */
-  const has = (part) => onnx.some((f) => componentOf(f.name) === part);
-  const hasJoiner = has("joiner");
-  const missing = ["encoder", "decoder"].filter((part) => !has(part));
+  const missing = ["encoder", "decoder"].filter((part) => !roles.has(part));
   if (missing.length) {
     const found = { count: onnx.length, files: samplePaths(onnx) };
     throw missing.length === 2
@@ -770,26 +772,24 @@ function assertSttFamily(repoFull, byDepth) {
   // use a plain "tokens.txt". Match either; assembleVariants pairs one to each encoder.
   const tokensFiles = byDepth.filter((f) => TOKENS_RE.test(f.name));
 
-  // The family needs a positive marker. A joiner is one. Without it, an
-  // encoder + decoder is only Whisper when something says so: a family we
-  // know we can't run is named before anything else (even a missing
-  // tokens.txt wouldn't be the real problem), and an unidentified bundle is
-  // rejected rather than guessed.
+  if (roles.has("joiner")) {
+    if (!tokensFiles.length) throw refused("error.hfNoTokensTransducer");
+    return { onnx, tokensFiles, family: "transducer" };
+  }
+
+  // Without a joiner require a positive Whisper marker. Explain a known
+  // unsupported family before reporting a missing symbol table.
   const markerText = [repoFull, ...onnx.map((f) => f.path), ...tokensFiles.map((f) => f.path)].join(" ");
-  const unsupported = hasJoiner ? null : unsupportedSttFamily(markerText);
-  if (unsupported) {
-    throw refused("error.hfUnsupportedFamily", { family: unsupported });
-  }
-  if (tokensFiles.length === 0) {
-    throw refused(hasJoiner ? "error.hfNoTokensTransducer" : "error.hfNoTokensWhisper");
-  }
+  const unsupported = unsupportedSttFamily(markerText);
+  if (unsupported) throw refused("error.hfUnsupportedFamily", { family: unsupported });
+  if (!tokensFiles.length) throw refused("error.hfNoTokensWhisper");
   const whisperPrefixed = onnx.some((f) => {
     const prefix = bundlePrefix(f.name);
     return WHISPER_PREFIX_RE.test(prefix) && tokensFiles.some((t) => tokensPrefix(t.name) === prefix);
   });
-  const family = hasJoiner ? "transducer" : WHISPER_RE.test(markerText) || whisperPrefixed ? "whisper" : null;
-  if (!family) throw refused("error.hfUnknownFamily", { files: samplePaths(onnx) });
-  return { onnx, tokensFiles, family };
+  if (!WHISPER_RE.test(markerText) && !whisperPrefixed)
+    throw refused("error.hfUnknownFamily", { files: samplePaths(onnx) });
+  return { onnx, tokensFiles, family: "whisper" };
 }
 
 // One variant per precision whose encoder lines up with the other roles the
