@@ -566,20 +566,14 @@ test("pipeline: record:start names the discard hotkey for the ✕ key's tooltip"
 // rather than deciding here (the handler mapping is pinned in
 // overlay-contract.test.js).
 test("pipeline: discard presses the overlay's ✕ while a dictation is live, and only then", async () => {
-  let finishDelivery;
-  let announceDeliveryStarted;
-  const pendingDelivery = new Promise((resolve) => {
-    finishDelivery = resolve;
-  });
-  const deliveryStarted = new Promise((resolve) => {
-    announceDeliveryStarted = resolve;
-  });
+  const delivery = Promise.withResolvers();
+  const started = Promise.withResolvers();
   const rig = dictationRig({
     engine: "remote",
     transcribe: async () => "dictated words",
     deliver: async () => {
-      announceDeliveryStarted();
-      return pendingDelivery;
+      started.resolve();
+      return delivery.promise;
     },
   });
   const discards = () => rig.log.overlaySent.filter((c) => c === "record:discard").length;
@@ -594,11 +588,11 @@ test("pipeline: discard presses the overlay's ✕ while a dictation is live, and
 
   const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(1) });
-  await deliveryStarted;
+  await started.promise;
   rig.pipeline.discard();
   assert.strictEqual(discards(), 2, "processing");
 
-  finishDelivery({ method: "paste" });
+  delivery.resolve({ method: "paste" });
   await idle;
   rig.pipeline.discard();
   assert.strictEqual(discards(), 2, "idle again: nothing to discard");
@@ -650,32 +644,30 @@ test("pipeline: overlay renderer loss outside recording is a no-op", () => {
   assert.deepStrictEqual(rig.log.statuses, []);
 });
 
-test("pipeline: dismissing the overlay during delivery preserves delivery and history", async () => {
-  let finishDelivery;
-  let announceDeliveryStarted;
-  const pendingDelivery = new Promise((resolve) => {
-    finishDelivery = resolve;
-  });
-  const deliveryStarted = new Promise((resolve) => {
-    announceDeliveryStarted = resolve;
-  });
-  let deliverySignal;
+// Keep a delivery in flight and expose the signal passed to the paste tool.
+function heldDeliveryRig(onHistory) {
+  const delivery = Promise.withResolvers();
+  const started = Promise.withResolvers();
   const rig = dictationRig({
     engine: "remote",
     transcribe: async () => "dictated words",
+    onHistory,
     deliver: async (text, _output, signal) => {
-      deliverySignal = signal;
       rig.log.delivered.push(text);
-      announceDeliveryStarted();
-      return pendingDelivery;
+      started.resolve(signal);
+      return delivery.promise;
     },
   });
+  return { rig, deliveryStarted: started.promise, finishDelivery: delivery.resolve };
+}
 
+test("pipeline: dismissing the overlay during delivery preserves delivery and history", async () => {
+  const { rig, deliveryStarted, finishDelivery } = heldDeliveryRig();
   rig.pipeline.toggle();
   const sid = rig.log.lastStart.sid;
   const idle = rig.nextIdle();
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
-  await deliveryStarted;
+  const deliverySignal = await deliveryStarted;
   assert.ok(rig.log.statuses.includes("delivering"));
 
   rig.handlers["pipeline:cancel"]({}, { dismiss: true });
@@ -693,35 +685,12 @@ test("pipeline: dismissing the overlay during delivery preserves delivery and hi
 });
 
 test("pipeline: tray cancellation during delivery still records the transcript", async () => {
-  let finishDelivery;
-  let announceDeliveryStarted;
-  let announceHistoryWritten;
-  const pendingDelivery = new Promise((resolve) => {
-    finishDelivery = resolve;
-  });
-  const deliveryStarted = new Promise((resolve) => {
-    announceDeliveryStarted = resolve;
-  });
-  const historyWritten = new Promise((resolve) => {
-    announceHistoryWritten = resolve;
-  });
-  let deliverySignal;
-  const rig = dictationRig({
-    engine: "remote",
-    transcribe: async () => "dictated words",
-    onHistory: announceHistoryWritten,
-    deliver: async (text, _output, signal) => {
-      deliverySignal = signal;
-      rig.log.delivered.push(text);
-      announceDeliveryStarted();
-      return pendingDelivery;
-    },
-  });
-
+  const historyWritten = Promise.withResolvers();
+  const { rig, deliveryStarted, finishDelivery } = heldDeliveryRig(historyWritten.resolve);
   rig.pipeline.toggle();
   const sid = rig.log.lastStart.sid;
   rig.handlers["audio:captured"]({}, { sid, wav: speechWav(1) });
-  await deliveryStarted;
+  const deliverySignal = await deliveryStarted;
   // The words are the user's as soon as they exist: history has them before
   // the paste keystroke is even attempted, so no cancel can lose them.
   assert.strictEqual(rig.log.history.length, 1, "history is written before delivery starts");
@@ -730,7 +699,7 @@ test("pipeline: tray cancellation during delivery still records the transcript",
   assert.strictEqual(rig.pipeline.getState(), "idle");
 
   finishDelivery({ method: "cancelled" });
-  await historyWritten;
+  await historyWritten.promise;
   assert.deepStrictEqual(rig.log.delivered, ["dictated words"]);
   assert.strictEqual(rig.log.history.length, 1);
   assert.strictEqual(rig.log.history[0].raw, "dictated words");
@@ -2761,21 +2730,16 @@ test("pipeline: without the setting a multi-line transcript is delivered as it i
 // Cancelling a replacement take must not discard the earlier failed audio.
 test("pipeline: cancelling delivery keeps the earlier failed take retryable", async () => {
   const stt = flakyStt();
-  let finishDelivery;
-  let deliveryStarted;
-  const started = new Promise((resolve) => {
-    deliveryStarted = resolve;
-  });
+  const delivery = Promise.withResolvers();
+  const started = Promise.withResolvers();
   let holdDelivery = true;
   const rig = dictationRig({
     engine: "remote",
     transcribe: stt.transcribe,
     deliver: async () => {
       if (!holdDelivery) return { method: "paste" };
-      deliveryStarted();
-      return new Promise((resolve) => {
-        finishDelivery = resolve;
-      });
+      started.resolve();
+      return delivery.promise;
     },
   });
   const original = speechWav(30);
@@ -2783,9 +2747,9 @@ test("pipeline: cancelling delivery keeps the earlier failed take retryable", as
   stt.down = false;
   rig.pipeline.toggle();
   rig.handlers["audio:captured"]({}, { sid: rig.log.lastStart.sid, wav: speechWav(3) });
-  await started;
+  await started.promise;
   rig.pipeline.cancel();
-  finishDelivery({ method: "cancelled" });
+  delivery.resolve({ method: "cancelled" });
   await flush();
   assert.strictEqual(rig.pipeline.getFailedTake().bytes, original.length);
   holdDelivery = false;
