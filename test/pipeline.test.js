@@ -1355,6 +1355,19 @@ test("pipeline: a history failure never costs the user's words or says they were
   assert.ok(rig.log.logs.some(([level, label]) => level === "error" && label === "history add failed:"));
 });
 
+test("pipeline: a failed History notification keeps the saved id for clipboard recovery", async () => {
+  const rig = dictationRig({
+    transcribe: async () => "Saved words.",
+    deliver: async () => ({ method: "clipboard-changed", hint: "nothing was pasted" }),
+  });
+  // Make sendToSettings throw after history.add has returned the entry id.
+  Object.freeze(rig.log.settingsEvents);
+  await rig.dictate(speechWav(1));
+  assert.ok(rig.log.logs.some(([level, label]) => level === "error" && label === "history add failed:"));
+  assert.strictEqual(rig.pipeline.getUndelivered().historyId, rig.savedHistory()[0].id);
+  assert.strictEqual(rig.log.done.method, "clipboard-changed");
+});
+
 test("pipeline: an arbitrary error never reaches the notification text (#349)", async () => {
   const { BODY_MAX } = require("../main/setup-notices");
   const SECRET = "sk-sentinel-secret-body";
