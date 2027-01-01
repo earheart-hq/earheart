@@ -4,8 +4,8 @@
 // the user configured under Settings → Commands: there is no fallback to the
 // cleanup or STT endpoints, because the selected text it sends is private.
 //
-// Unlike cleanup, a reply cut off at the token limit is a failure and so is an
-// empty one: half a rewrite pasted over a selection is worse than none.
+// Reject empty and truncated replies. Pasting half a rewrite over a selection
+// is worse than leaving the selection alone.
 
 const { serviceUrl, authHeaders } = require("./service-url");
 const { requestCompletion } = require("./token-cap");
