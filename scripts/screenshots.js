@@ -8,7 +8,7 @@
 const { app, session, nativeTheme, ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { isolateProfile, assertIsolated } = require("./demo-profile");
+const { isolateProfile, assertIsolated, seedUsage } = require("./demo-profile");
 
 // A throwaway demo profile, set before anything below can read userData or
 // logs (settings, history, models and the logger all resolve them from the
@@ -26,7 +26,7 @@ const ipc = require(path.join(ROOT, "main", "ipc.js"));
 const { waitForLoad } = require("./wait-for-load");
 const { installPermissionHandler } = require(path.join(ROOT, "main", "window-guard.js"));
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 
 // The overlay mid-dictation, as the README's hero shot shows it. These
 // bindings come from the classic scripts overlay.js and speech-meter.js.
@@ -82,20 +82,7 @@ async function shootUsage(settings, suffix = "") {
 
 function installComparisonFixtures() {
   const usage = require("../main/usage");
-  const today = usage.localDayKey(new Date());
-  const yesterday = usage.addDays(today, -1);
-  fs.writeFileSync(
-    path.join(app.getPath("userData"), "usage.json"),
-    JSON.stringify({
-      version: usage.VERSION,
-      since: yesterday,
-      totals: { takes: 12, words: 1840, speechMs: 731000 },
-      days: {
-        [yesterday]: { takes: 5, words: 610, speechMs: 240000 },
-        [today]: { takes: 7, words: 1230, speechMs: 491000 },
-      },
-    })
-  );
+  seedUsage(app.getPath("userData"), usage.VERSION);
   ipcMain.handle("command:get", () => ({
     ok: true,
     view: {
