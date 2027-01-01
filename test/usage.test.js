@@ -98,6 +98,13 @@ test("usage: the file holds counts only, never text", async (t) => {
   assert.doesNotMatch(body, /secret|"text"|"raw"/);
 });
 
+test("usage: missing ids count independently but zero is a real id", (t) => {
+  const usage = loadUsage(t, tmpDir(t));
+  for (const takeId of [undefined, null, null, 0]) assert.strictEqual(usage.record({ takeId }), true);
+  assert.strictEqual(usage.record({ takeId: 0 }), false);
+  assert.strictEqual(usage.summary().totals.takes, 4);
+});
+
 test("usage: one take id counts once, and disabled counts nothing but keeps the numbers", (t) => {
   const usage = loadUsage(t, tmpDir(t));
   const now = at(2026, 11, 5);
@@ -458,6 +465,7 @@ test("usage: at most 3660 day buckets are kept, oldest dropped, totals unchanged
   const kept = Object.keys(state.days).sort();
   assert.strictEqual(kept.length, pure.MAX_DAYS);
   assert.strictEqual(kept[0], pure.addDays("2016-01-01", 40));
+  assert.strictEqual(pure.sanitize({ days }).since, kept[0]);
   assert.strictEqual(state.totals.takes, 3700);
   assert.strictEqual(state.since, "2016-01-01");
 
