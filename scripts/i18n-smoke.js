@@ -9,6 +9,7 @@
 // - the choice persists in settings.json and is independent of stt.language;
 // - an unsupported saved value falls back to English, readably.
 
+const { setTimeout: sleep } = require("node:timers/promises");
 const fs = require("node:fs");
 const path = require("node:path");
 const { app } = require("electron");
@@ -157,7 +158,7 @@ async function checkI18n({ waitFor, check }) {
       ["correction", correction, 520, 600],
     ]) {
       win.setContentSize(w, h);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await sleep(150);
       const clip = await read(win, clipProbe);
       check(
         `${name} has no clipped controls or sideways scroll in Romanian at its minimum size`,
@@ -186,7 +187,7 @@ async function checkI18n({ waitFor, check }) {
           JSON.stringify(labels)
         );
         win.setContentSize(772, 780);
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        await sleep(150);
         const wide = await read(
           win,
           `[...document.querySelectorAll(".tab")].filter((t) => t.hasAttribute("title")).length`

@@ -1,4 +1,5 @@
 // Real renderer, controllable main-process transfers: no network or model files.
+const { setTimeout: sleep, setImmediate: nextTurn } = require("node:timers/promises");
 const windows = require("../main/windows");
 const { discardAndCloseSettings } = require("./discard-settings");
 const engines = require("../main/engines");
@@ -432,10 +433,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       windows.handleWizardShortcut(true);
     };
     const micCount = await js("window.micChecks");
-    let warmed;
-    const loading = new Promise((resolve) => {
-      warmed = resolve;
-    });
+    const { promise: loading, resolve: warmed } = Promise.withResolvers();
     let loads = 0;
     engines.ensureStt = async () => {
       loads++;
@@ -466,10 +464,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     const clean = engines.getCleanupReadiness,
       transcribe = engines.transcribe;
     let takes = 0;
-    let release;
-    const pending = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise: pending, resolve: release } = Promise.withResolvers();
     try {
       engines.getCleanupReadiness = () => ({ ok: false });
       engines.transcribe = async (wav) => {
@@ -948,7 +943,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
     // A transfer begun by Settings is adopted, never cancelled by wizard Skip.
     // Use a real Settings renderer because contextBridge is immutable.
     discardAndCloseSettings();
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     const sw = windows.openSettings();
     externalSettings = sw;
     await waitForLoad(sw.webContents);
@@ -1169,10 +1164,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
         await until('document.querySelector(".step.active")?.id==="step-practice"', "could not reach practice");
         if (section === "sound") {
           const realClean = engines.clean;
-          let finish;
-          const cleaning = new Promise((resolve) => {
-            finish = resolve;
-          });
+          const { promise: cleaning, resolve: finish } = Promise.withResolvers();
           try {
             engines.getCleanupReadiness = () => ({ ok: true });
             engines.transcribe = async () => "Um, fix the login bug and, uh, add a regression test.";
@@ -1264,11 +1256,11 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       await waitState("ready");
       windows.handleWizardShortcut();
       windows.handleWizardShortcut();
-      await new Promise((resolve) => setTimeout(resolve, 220));
+      await sleep(220);
       check("repeat events do not open the practice microphone", await js(stateIs("ready")));
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await sleep(500);
       windows.handleWizardShortcut();
-      await new Promise((resolve) => setTimeout(resolve, 180));
+      await sleep(180);
       windows.handleWizardShortcut();
       check("a deliberate double tap starts practice", await waitState("recording"));
       // The stop guard ignores repeats immediately after a double tap.
@@ -1375,7 +1367,7 @@ async function checkWizard({ waitFor, check, invokeHandlers, setDuckingStatus })
       settle();
     });
     for (const item of active.values()) item.fail();
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
     Object.assign(engines, original);
   }
 }
@@ -1387,7 +1379,7 @@ async function poll(fn, ms = 3000) {
   for (;;) {
     const value = await fn();
     if (value || Date.now() > end) return value || null;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await sleep(25);
   }
 }
 

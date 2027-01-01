@@ -14,10 +14,10 @@
 // themeSource is always set explicitly: under xvfb "system" resolves to
 // whatever the runner's GTK says, so nothing here depends on it.
 
-const { nativeTheme } = require("electron");
+const { setTimeout: sleep } = require("node:timers/promises");
+const { app, nativeTheme } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { app } = require("electron");
 const windows = require("../main/windows");
 const settings = require("../main/settings");
 const appearance = require("../main/appearance");
@@ -188,7 +188,7 @@ async function checkSettingsTheme({ waitFor, check, savedThenClose, waitForSaved
     };
     if (seen.stored === "light" && seen.ok && !seen.inFlight) break;
     if (Date.now() >= stored) throw new Error(`Save never stored Light; last: ${JSON.stringify(seen)}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await sleep(25);
   }
   await waitFor(async () => (await pageInk(win)) === INK.light, "Settings did not re-theme to light after Save", 300);
   const afterSave = await snapshot();
