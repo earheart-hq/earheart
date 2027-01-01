@@ -46,7 +46,7 @@ const { wavToFloat32, wavDurationSec } = require("../main/util/wav");
 app.commandLine.appendSwitch("use-fake-device-for-media-stream");
 app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 
 // How far the delivered WAV may fall short of the wall-clock window it should
 // cover. The gap is audio-thread scheduling: the worklet posts 128-sample
@@ -71,12 +71,8 @@ const WAV_LAG_ALLOWANCE_SEC = process.platform === "darwin" ? 0.35 : 0.15;
 // (#341: a 0.54 s take came back rms=0.0000). 1.2 s always holds two beeps.
 const SIGNAL_HOLD_MS = 1200;
 
-const checks = [];
-function check(name, ok, detail) {
-  checks.push({ name, ok });
-  const suffix = detail ? ` (${detail})` : "";
-  console.log(`[overlay-smoke] ${ok ? "ok  " : "FAIL"} ${name}${suffix}`);
-}
+const { createChecks, waitForMessage } = require("./smoke-checks");
+const { check, assertAll } = createChecks("overlay-smoke");
 
 // Any record:error is a failure: the fake device always delivers, so a mic
 // error here means the session plumbing broke. Collected so waitForStatus can
@@ -94,20 +90,6 @@ const ACCENT = (() => {
   };
   return { dark: rgb(p.dark.get("--accent")), light: rgb(p.light.get("--accent")) };
 })();
-
-function waitForMessage(channel, timeoutMs = 15000) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      ipcMain.removeListener(channel, handler);
-      reject(new Error(`timed out waiting for ${channel}`));
-    }, timeoutMs);
-    const handler = (_event, payload) => {
-      clearTimeout(timer);
-      resolve(payload);
-    };
-    ipcMain.once(channel, handler);
-  });
-}
 
 function cardStatus(win) {
   return win.webContents.executeJavaScript(`document.getElementById("card").dataset.status`);
@@ -2083,11 +2065,7 @@ app.whenReady().then(async () => {
     }
     check("no mic errors during the run", micErrors.length === 0, micErrors.join("; "));
 
-    const failed = checks.filter((c) => !c.ok);
-    if (failed.length > 0) {
-      throw new Error(`${failed.length} check(s) failed`);
-    }
-    console.log(`[overlay-smoke] all ${checks.length} checks passed`);
+    assertAll();
     windows.destroyOverlay();
     app.exit(0);
   } catch (err) {

@@ -51,7 +51,7 @@ const watchdog = setTimeout(() => {
   app.exit(1);
 }, 60000);
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 async function waitFor(read, message, attempts = 200) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (await read()) return;
@@ -60,11 +60,8 @@ async function waitFor(read, message, attempts = 200) {
   throw new Error(message);
 }
 
-const checks = [];
-function check(name, ok, detail) {
-  checks.push({ name, ok });
-  console.log(`[command-smoke] ${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
-}
+const { createChecks } = require("./smoke-checks");
+const { check, summarize } = createChecks("command-smoke");
 
 const SELECTION = '<img src=x onerror="window.__pwned=1"> original <b>selected</b> text';
 const INSTRUCTION = "make it <i>friendlier</i>";
@@ -372,8 +369,7 @@ app.whenReady().then(async () => {
     console.error(`[command-smoke] ERROR: ${err.stack || err.message}`);
     check("no unexpected error", false, err.message);
   }
-  const failed = checks.filter((c) => !c.ok);
-  console.log(`[command-smoke] ${checks.length - failed.length}/${checks.length} checks passed`);
+  const code = summarize();
   clearTimeout(watchdog);
-  app.exit(failed.length ? 1 : 0);
+  app.exit(code);
 });

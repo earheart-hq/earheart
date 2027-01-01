@@ -44,7 +44,7 @@ app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 // one; like main.js, stay alive in between instead of quitting.
 app.on("window-all-closed", () => {});
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 
 // How late a backoff reload may start. Timers on a loaded CI runner fire late,
 // never early; 600 ms is well under the gap between two steps of the schedule
@@ -56,26 +56,8 @@ const EARLY_MS = 25;
 // did-start-loading lands in the same tick. Generous for a slow runner.
 const AT_ONCE_MS = 250;
 
-const checks = [];
-function check(name, ok, detail) {
-  checks.push({ name, ok });
-  const suffix = detail ? ` (${detail})` : "";
-  console.log(`[overlay-crash-smoke] ${ok ? "ok  " : "FAIL"} ${name}${suffix}`);
-}
-
-function waitForMessage(channel, timeoutMs = 15000) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      ipcMain.removeListener(channel, handler);
-      reject(new Error(`timed out waiting for ${channel}`));
-    }, timeoutMs);
-    const handler = (_event, payload) => {
-      clearTimeout(timer);
-      resolve(payload);
-    };
-    ipcMain.once(channel, handler);
-  });
-}
+const { createChecks, waitForMessage } = require("./smoke-checks");
+const { check, assertAll } = createChecks("overlay-crash-smoke");
 
 const cardStatus = (win) => win.webContents.executeJavaScript(`document.getElementById("card")?.dataset.status`);
 
@@ -391,9 +373,7 @@ app.whenReady().then(async () => {
     check("no did-fail-load from any dying page", fails.length === 0, JSON.stringify(fails));
     check("no crash-loop notice besides the one give-up", crashLoops === 1, `calls=${crashLoops}`);
 
-    const failed = checks.filter((c) => !c.ok);
-    if (failed.length > 0) throw new Error(`${failed.length} check(s) failed`);
-    console.log(`[overlay-crash-smoke] all ${checks.length} checks passed`);
+    assertAll();
     windows.destroyOverlay();
     app.exit(0);
   } catch (err) {

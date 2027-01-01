@@ -143,7 +143,7 @@ app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 // would end the smoke with exit 0 before the summary is printed.
 app.on("window-all-closed", () => {});
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: sleep } = require("node:timers/promises");
 // Each read is bounded too: an executeJavaScript whose window is destroyed
 // mid-call never settles, and would otherwise hang the run past every check.
 async function waitFor(read, message, attempts = 100) {
@@ -206,17 +206,8 @@ async function clickClose(win) {
   await waitFor(() => win.isDestroyed(), "closing did not close Settings");
 }
 
-const checks = [];
-function check(name, ok, detail) {
-  checks.push({ name, ok });
-  const suffix = detail ? ` (${detail})` : "";
-  console.log(`[settings-smoke] ${ok ? "ok  " : "FAIL"} ${name}${suffix}`);
-}
-
-// Like main.js: a closed window must not quit the app. Without this, a check
-// that closes the Settings window by mistake ends the run before the summary,
-// and Electron's default quit exits 0 — a silent pass.
-app.on("window-all-closed", () => {});
+const { createChecks } = require("./smoke-checks");
+const { check, summarize } = createChecks("settings-smoke");
 
 app.whenReady().then(async () => {
   try {
@@ -4872,9 +4863,7 @@ app.whenReady().then(async () => {
     );
     await require("./palette-smoke").checkPalette({ waitFor, check, invokeHandlers });
 
-    const failed = checks.filter((c) => !c.ok);
-    console.log(`[settings-smoke] ${checks.length - failed.length}/${checks.length} checks passed`);
-    app.exit(failed.length ? 1 : 0);
+    app.exit(summarize());
   } catch (err) {
     console.error("[settings-smoke] error:", err);
     app.exit(1);
