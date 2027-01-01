@@ -146,12 +146,12 @@ function createModelsIpc(deps) {
     { kind, modelId, owner, join } = /** @type {IpcInvokeContract["models:download"]["payload"]} */ ({})
   ) {
     const key = modelKey(kind, modelId);
-    if (downloads.has(key)) {
+    const running = downloads.get(key);
+    if (running) {
       // `running` tells the window the transfer is another one's, whatever
       // language the text is in.
-      // has() above; `done` is set when an entry is made.
       return join === true
-        ? /** @type {Promise<IpcDownloadResult>} */ (/** @type {DownloadEntry} */ (downloads.get(key)).done)
+        ? /** @type {Promise<IpcDownloadResult>} */ (running.done)
         : { ok: false, running: true, error: t("error.alreadyDownloading") };
     }
     /** @param {IpcDownloadResult} result */
@@ -190,22 +190,16 @@ function createModelsIpc(deps) {
    * @returns {Promise<T>}
    */
   async function withModelsBusy(models, fn) {
-    const keys = [...new Set(models.map(({ kind, id }) => modelKey(kind, id)))];
+    const keys = new Set(models.map(({ kind, id }) => modelKey(kind, id)));
     for (const key of keys) {
-      if (busyModels.has(key)) {
-        throw userError("MODEL_BUSY", "error.modelBusy");
-      }
+      if (busyModels.has(key)) throw userError("MODEL_BUSY", "error.modelBusy");
     }
-    keys.forEach((key) => {
-      busyModels.add(key);
-    });
+    for (const key of keys) busyModels.add(key);
     try {
       for (const { kind, id } of models) await stopDownload(kind, id);
       return await fn();
     } finally {
-      keys.forEach((key) => {
-        busyModels.delete(key);
-      });
+      for (const key of keys) busyModels.delete(key);
     }
   }
 
@@ -383,6 +377,15 @@ function createModelsIpc(deps) {
       })
     );
 
+    /** @param {string} key */
+    function transferStatus(key) {
+      const entry = downloads.get(key);
+      return {
+        ...(entry && { download: { ...entry.progress } }),
+        ...(downloadFailures.has(key) && { error: downloadFailures.get(key) }),
+      };
+    }
+
     ipcMain.handle("models:status", () => {
       /** @param {string} kind */
       const describe = (kind) =>
@@ -396,13 +399,10 @@ function createModelsIpc(deps) {
           bytes:
             Array.isArray(m.files) &&
             m.files.length &&
-            m.files.every((f) => Number.isFinite(f.bytes) && /** @type {number} */ (f.bytes) > 0)
+            m.files.every((f) => typeof f.bytes === "number" && Number.isFinite(f.bytes) && f.bytes > 0)
               ? engines.registry.totalBytes(m)
               : null,
-          ...(downloads.has(modelKey(kind, m.id))
-            ? { download: { .../** @type {DownloadEntry} */ (downloads.get(modelKey(kind, m.id))).progress } }
-            : {}),
-          ...(downloadFailures.has(modelKey(kind, m.id)) ? { error: downloadFailures.get(modelKey(kind, m.id)) } : {}),
+          ...transferStatus(modelKey(kind, m.id)),
         }));
       return { stt: describe("stt"), cleanup: describe("cleanup") };
     });
