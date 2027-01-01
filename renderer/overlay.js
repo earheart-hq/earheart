@@ -440,10 +440,9 @@ function updateTimer() {
 
 /**
  * @param {Float32Array[]} chunks
- * @param {number} [knownTotal]
+ * @param {number} [total]
  */
-function encodeWav(chunks, knownTotal) {
-  const total = knownTotal !== undefined ? knownTotal : totalSamples(chunks);
+function encodeWav(chunks, total = totalSamples(chunks)) {
   const buffer = new ArrayBuffer(44 + total * 2);
   const view = new DataView(buffer);
   /**
@@ -522,31 +521,21 @@ function firstChunkIndex(chunkOffsets, from) {
   return lo;
 }
 
-// Flatten the recorded samples in [from, to) into one buffer. Uses `chunkOffsets`
-// when available to jump straight to `from`, so we only ever touch the slice the
-// live preview needs — not the whole growing buffer.
+// pushChunk records every chunk's starting offset, so live preview can jump
+// straight to [from, to) without walking the growing recording.
 /**
- * @param {Float32Array[]} chunks
+ * @param {Recording} rec
  * @param {number} from
  * @param {number} to
- * @param {number[] | null} [chunkOffsets]
  */
-function flattenRange(chunks, from, to, chunkOffsets = null) {
+function flattenRange({ chunks, chunkOffsets }, from, to) {
   const flat = new Float32Array(to - from);
-  if (!chunks.length || to <= from) return flat;
-  let idx = chunkOffsets && chunkOffsets.length === chunks.length ? firstChunkIndex(chunkOffsets, from) : 0;
-  let pos = chunkOffsets && chunkOffsets.length === chunks.length ? chunkOffsets[idx] : 0;
-  let out = 0;
-  for (; idx < chunks.length; idx++) {
+  for (let idx = firstChunkIndex(chunkOffsets, from); idx < chunks.length && chunkOffsets[idx] < to; idx++) {
     const chunk = chunks[idx];
+    const pos = chunkOffsets[idx];
     const start = Math.max(from, pos);
     const end = Math.min(to, pos + chunk.length);
-    if (end > start) {
-      flat.set(chunk.subarray(start - pos, end - pos), out);
-      out += end - start;
-    }
-    pos += chunk.length;
-    if (pos >= to) break;
+    if (end > start) flat.set(chunk.subarray(start - pos, end - pos), start - from);
   }
   return flat;
 }
@@ -625,13 +614,13 @@ function sendPartial() {
     boundary =
       searchFrom +
       quietestOffset(
-        flattenRange(recording.chunks, searchFrom, total, recording.chunkOffsets),
+        flattenRange(recording, searchFrom, total),
         windowSamples,
         Math.floor(BOUNDARY_HOP_SEC * SAMPLE_RATE)
       );
   }
 
-  const samples = flattenRange(recording.chunks, from, final ? boundary : total, recording.chunkOffsets);
+  const samples = flattenRange(recording, from, boundary);
   // Did the user speak inside this chunk? Paired with the decode on the main
   // side: speech in, no text out, means the words are still in the audio and it
   // must be decoded again (see speech-probe.js and main/live-preview.js).
