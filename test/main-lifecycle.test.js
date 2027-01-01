@@ -603,6 +603,17 @@ test("each overlay key's hotkey and CLI flag, and the failed take's flags, reach
   }
 });
 
+test("launch logs each rejected shortcut in presentation order", async () => {
+  const cfg = makeCfg({ discardHotkey: "F8", correctHotkey: "F9" });
+  const keys = ["hotkey", "pauseHotkey", "discardHotkey", "paletteHotkey", "correctHotkey"];
+  const { events, ipcInit } = await loadMain({ cfg, occupied: keys.map((key) => cfg[key]) });
+  const status = ipcInit.getHotkeyStatus();
+  assert.deepStrictEqual(
+    events.filter((event) => event.startsWith("warn:")),
+    keys.map((key) => `warn:${status[key].error}`)
+  );
+});
+
 test("a record hotkey that fails to register opens Settings instead of a ready notice", async () => {
   const { events, notices } = await loadMain({ occupied: [RECORD] });
   assert.ok(events.includes("openSettings"), events.join(", "));
