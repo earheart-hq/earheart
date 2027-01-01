@@ -37,7 +37,7 @@ const { t } = require("./i18n");
 /** @typedef {"record" | "pause" | "discard"} DictationId */
 /** @typedef {"onRecord" | "onPause" | "onDiscard" | "onCorrect" | "onPalette"} CallbackKey */
 /**
- * @typedef {{id: SlotId, label: string, setting: string, callback: CallbackKey,
+ * @typedef {{id: SlotId, setting: string, callback: CallbackKey,
  *   required?: boolean, whileLive?: boolean, optIn?: boolean}} Slot
  */
 /**
@@ -52,8 +52,7 @@ const { t } = require("./i18n");
 
 /**
  * The hotkey slots, in the order results are reported.
- * - `label`: how messages name the slot: the suffix of its hotkey.slot.*
- *   locale key, resolved at call time in the UI language.
+ * - `id`: also the suffix of the hotkey.slot.* locale key.
  * - `setting`: its settings.json key, and its key in toHotkeyResults.
  * - `callback`: the handler's key in applyAll's argument.
  * - `required`: record must stay bound; a cold start keeps it over pause.
@@ -64,27 +63,20 @@ const { t } = require("./i18n");
  */
 /** @type {Slot[]} */
 const SLOTS = [
-  { id: "record", label: "record", setting: "hotkey", callback: "onRecord", required: true },
-  { id: "pause", label: "pause", setting: "pauseHotkey", callback: "onPause" },
-  { id: "discard", label: "discard", setting: "discardHotkey", callback: "onDiscard", whileLive: true },
-  { id: "correct", label: "correct", setting: "correctHotkey", callback: "onCorrect", optIn: true },
-  { id: "palette", label: "palette", setting: "paletteHotkey", callback: "onPalette", optIn: true },
+  { id: "record", setting: "hotkey", callback: "onRecord", required: true },
+  { id: "pause", setting: "pauseHotkey", callback: "onPause" },
+  { id: "discard", setting: "discardHotkey", callback: "onDiscard", whileLive: true },
+  { id: "correct", setting: "correctHotkey", callback: "onCorrect", optIn: true },
+  { id: "palette", setting: "paletteHotkey", callback: "onPalette", optIn: true },
 ];
 const SLOT = Object.fromEntries(SLOTS.map((slot) => [slot.id, slot]));
 // The dictation slots are the ones every apply carries; the pair, the
 // always-held ones among them, move as one transaction.
 const DICTATION = /** @type {DictationId[]} */ (SLOTS.filter((slot) => !slot.optIn).map((slot) => slot.id));
 const PAIR = /** @type {PairId[]} */ (SLOTS.filter((slot) => !slot.optIn && !slot.whileLive).map((slot) => slot.id));
-// The voice command hotkey is bound by main/commands, not here (it has its own
-// suspension and status, and is applied after a save lands). It is named in
-// messages like a slot, and the two sides check each other: applyAll refuses
-// to move a slot onto the key it holds, and main/commands refuses a key a slot
-// is saved with (commandHotkeyClash).
-const COMMAND = { id: "command", label: "command" };
-
 // A slot's name in messages ("the {slot} hotkey"), in the UI language.
 /** @type {(id: string) => string} */
-const slotName = (id) => t(`hotkey.slot.${(SLOT[id] || COMMAND).label}`);
+const slotName = (id) => t(`hotkey.slot.${id}`);
 
 // ---- accelerator identity
 
@@ -446,7 +438,7 @@ function setDiscard(key, onTrigger) {
  * re-applies the earlier unit's previous keys (vacateFailed, and the
  * correction swap's rollback).
  *
- * `command` is the key the voice command hotkey holds (see COMMAND): no slot
+ * `command` is the key the voice command hotkey holds in main/commands: no slot
  * may move onto it, and one that asks to is charged with the clash.
  *
  * @param {{record?: string, pause?: string, discard?: string, correct?: string, palette?: string,
@@ -488,7 +480,7 @@ function applyCommandClaim(next) {
     if (!takesPart(id, next) || !sameAccelerator(next[id], claimed) || sameBinding(next[id], accelerator(id))) continue;
     adjusted[id] = accelerator(id);
     // next[id] is set: it matched the claimed key above.
-    charged[id] = { ok: false, error: usedBy(COMMAND.id, /** @type {string} */ (next[id])) };
+    charged[id] = { ok: false, error: usedBy("command", /** @type {string} */ (next[id])) };
   }
   return { ...applyPalette(adjusted), ...charged };
 }
