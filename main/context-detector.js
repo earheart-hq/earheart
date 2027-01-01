@@ -102,7 +102,8 @@ function createContextDetector({
   answerMs = DETECT_TIMEOUT_MS,
 } = {}) {
   // Queries still running, by key: at most one osascript per question.
-  const running = new Map();
+  /** @type {Set<string>} */
+  const running = new Set();
 
   // Run `script` unless the same query is still running; wait up to answerMs
   // for its output. Rejects NOT_YET when the dictation can't have the answer.
@@ -114,13 +115,8 @@ function createContextDetector({
   function ask(key, script) {
     if (running.has(key)) return Promise.reject(NOT_YET);
     const query = exec(OSASCRIPT, ["-e", script], { timeout: QUERY_TIMEOUT_MS });
-    running.set(key, query);
-    query
-      .then(
-        () => {},
-        () => {}
-      )
-      .finally(() => running.delete(key));
+    running.add(key);
+    query.catch(() => {}).finally(() => running.delete(key));
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
     const late = new Promise((_, reject) => {
@@ -145,11 +141,12 @@ function createContextDetector({
       return UNAVAILABLE;
     }
     if (!app) return UNAVAILABLE;
-    const tabTerm = BROWSERS.get(app.id.toLowerCase());
+    const id = app.id.toLowerCase();
+    const tabTerm = BROWSERS.get(id);
     let host = null;
     if (tabTerm) {
       try {
-        const out = await ask(`browser:${app.id.toLowerCase()}`, browserScript(app.id, tabTerm));
+        const out = await ask(`browser:${id}`, browserScript(app.id, tabTerm));
         host = normalizeHost(String(out || "").trim()) || null;
       } catch (err) {
         // Typically Automation not granted (or not yet answered) for this
@@ -160,7 +157,7 @@ function createContextDetector({
         );
       }
     }
-    return { supported: true, app: { id: app.id, name: app.name }, host };
+    return { supported: true, app, host };
   }
 
   return {
