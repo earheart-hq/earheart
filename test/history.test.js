@@ -53,6 +53,19 @@ test("history preserves a corrupt file before accepting new entries", async (t) 
   );
 });
 
+test("preserving history skips existing backups even in the same millisecond", (t) => {
+  const dir = historyDir(t);
+  t.mock.method(Date, "now", () => 123);
+  const file = path.join(dir, "history.json");
+  const backup = `${file}.corrupt-123-${process.pid}`;
+  for (const suffix of ["", "-1", "-2"]) {
+    fs.writeFileSync(file, `broken${suffix}`);
+    loadHistory(dir).list();
+    assert.strictEqual(fs.readFileSync(backup + suffix, "utf8"), `broken${suffix}`);
+  }
+  assert.strictEqual(fs.readFileSync(backup, "utf8"), "broken");
+});
+
 test("history that can't be read is never overwritten by a new entry", async (t) => {
   // An unreadable file (EACCES, a locked file on Windows) used to load as an
   // empty list, and the next add() replaced it, losing every transcript in it
