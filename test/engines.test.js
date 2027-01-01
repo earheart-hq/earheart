@@ -508,6 +508,19 @@ function rangeOffset(req) {
   return match ? Number(match[1]) : 0;
 }
 
+function sendRange(req, res, body) {
+  const offset = rangeOffset(req);
+  res.statusCode = 206;
+  res.setHeader("content-range", `bytes ${offset}-${body.length - 1}/${body.length}`);
+  res.setHeader("content-length", body.length - offset);
+  res.end(body.subarray(offset));
+}
+
+function sendPrefixThenDrop(res, body, bytes, partPath) {
+  res.flushHeaders();
+  res.write(body.subarray(0, bytes), () => dropOnceOnDisk(res, partPath, bytes));
+}
+
 // Simulate a dropped connection only once the client has `bytes` of the body
 // on disk in its `.part` file. A fixed delay between the write and the drop
 // races the client: downloadFile writes its resume metadata before it starts
@@ -1218,7 +1231,6 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
   const full = Buffer.from("the-full-payload-".repeat(64));
   const sha = crypto.createHash("sha256").update(full).digest("hex");
   const cut = 128;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const requests = [];
@@ -1228,16 +1240,10 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
     res.setHeader("etag", '"version-1"');
     if (attempt === 1) {
       res.setHeader("content-length", full.length);
-      res.flushHeaders();
-      // Abrupt failure, like a dropped connection, once the prefix is saved.
-      res.write(full.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, full, cut, () => part);
       return;
     }
-    const offset = rangeOffset(req);
-    res.statusCode = 206;
-    res.setHeader("content-range", `bytes ${offset}-${full.length - 1}/${full.length}`);
-    res.setHeader("content-length", full.length - offset);
-    res.end(full.subarray(offset));
+    sendRange(req, res, full);
   });
   try {
     await withTmp(async (dir) => {
@@ -1250,7 +1256,7 @@ test("a transient failure retains bytes and retries with Range and If-Range", as
       part = `${dest}.part`;
 
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       assert.ok(fs.existsSync(`${dest}.part.json`));
       assert.strictEqual(manager.isInstalled(dir, model), false);
@@ -1331,7 +1337,6 @@ test("a server that ignores Range safely overwrites rather than appends", async 
   const full = Buffer.from("ignore-range-".repeat(80));
   const sha = crypto.createHash("sha256").update(full).digest("hex");
   const cut = 96;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const ranges = [];
@@ -1341,8 +1346,7 @@ test("a server that ignores Range safely overwrites rather than appends", async 
     res.setHeader("etag", '"same"');
     res.setHeader("content-length", full.length);
     if (attempt === 1) {
-      res.flushHeaders();
-      res.write(full.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, full, cut, () => part);
       return;
     }
     res.end(full); // deliberately return 200 to the Range request
@@ -1357,7 +1361,7 @@ test("a server that ignores Range safely overwrites rather than appends", async 
       const dest = manager.filePath(dir, model, model.files[0]);
       part = `${dest}.part`;
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       const seen = [];
       await manager.download(dir, model, { onProgress: (p) => seen.push(p.received) });
@@ -1376,7 +1380,6 @@ test("a changed validator invalidates the partial and fetches a full representat
   assert.strictEqual(oldBody.length, newBody.length);
   const sha = crypto.createHash("sha256").update(newBody).digest("hex");
   const cut = 100;
-  let kept = 0;
   let attempt = 0;
   let part = null;
   const requests = [];
@@ -1386,19 +1389,14 @@ test("a changed validator invalidates the partial and fetches a full representat
     if (attempt === 1) {
       res.setHeader("etag", '"old"');
       res.setHeader("content-length", oldBody.length);
-      res.flushHeaders();
-      res.write(oldBody.subarray(0, cut), () => dropOnceOnDisk(res, () => part, cut));
+      sendPrefixThenDrop(res, oldBody, cut, () => part);
       return;
     }
     res.setHeader("etag", '"new"');
     if (attempt === 2) {
       // A non-compliant server sends a range despite the failed If-Range. The
       // changed ETag must still be noticed before any bytes are appended.
-      const offset = rangeOffset(req);
-      res.statusCode = 206;
-      res.setHeader("content-range", `bytes ${offset}-${newBody.length - 1}/${newBody.length}`);
-      res.setHeader("content-length", newBody.length - offset);
-      res.end(newBody.subarray(offset));
+      sendRange(req, res, newBody);
       return;
     }
     res.setHeader("content-length", newBody.length);
@@ -1414,7 +1412,7 @@ test("a changed validator invalidates the partial and fetches a full representat
       const dest = manager.filePath(dir, model, model.files[0]);
       part = `${dest}.part`;
       await assert.rejects(() => manager.download(dir, model));
-      kept = fs.statSync(part).size;
+      const kept = fs.statSync(part).size;
       assert.strictEqual(kept, cut, "the received prefix survives the drop");
       await manager.download(dir, model);
       assert.strictEqual(attempt, 3);
@@ -1622,11 +1620,7 @@ test("cancellation preserves a resumable partial", async () => {
       res.write(full.subarray(0, 256));
       return;
     }
-    const offset = rangeOffset(req);
-    res.statusCode = 206;
-    res.setHeader("content-range", `bytes ${offset}-${full.length - 1}/${full.length}`);
-    res.setHeader("content-length", full.length - offset);
-    res.end(full.subarray(offset));
+    sendRange(req, res, full);
   });
   try {
     await withTmp(async (dir) => {
