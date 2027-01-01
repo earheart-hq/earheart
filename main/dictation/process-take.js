@@ -248,18 +248,19 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       transcribed = true;
       if (stale()) return;
 
+      if (!raw) {
+        overlayStatus("empty");
+        hideOverlaySoon(session, sid, 1800);
+        if (purpose === "command") session.endCommand(sid, "empty");
+        return;
+      }
+
       // A voice command (#344) ends here: the transcript is the spoken
       // instruction, handed to the command session. It is not cleaned up (the
       // cleanup prompt would treat it as dictation), not aliased, not saved to
       // History, not counted in usage and above all never delivered — the
       // instruction must not reach the app the user is working in.
       if (purpose === "command") {
-        if (!raw) {
-          overlayStatus("empty");
-          hideOverlaySoon(session, sid, 1800);
-          session.endCommand(sid, "empty");
-          return;
-        }
         const handlers = session.commandHandlers;
         session.commandHandlers = null;
         windows.hideOverlay();
@@ -267,11 +268,6 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         return;
       }
 
-      if (!raw) {
-        overlayStatus("empty");
-        hideOverlaySoon(session, sid, 1800);
-        return;
-      }
       if (partial) {
         // Some of the audio could not be decoded (the STT engine died or failed
         // part-way). What was recovered still goes through cleanup and delivery
@@ -356,12 +352,10 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         historyId !== null && !history.list().some((/** @type {IpcHistoryEntry} */ entry) => entry.id === historyId);
       if (result.method === "clipboard-changed") {
         undelivered = deletedMeanwhile ? null : { text, at: new Date().toISOString(), historyId };
-      } else if (result.method !== "cancelled") undelivered = null;
-      // Usage stats (#347): one count per take whose words landed, made after
-      // delivery so it costs the paste nothing, and before the stale check
-      // because a dismissed overlay doesn't undo a paste. Counts only, never
-      // text; a failure here is logged and nothing else changes.
-      if (result.method !== "cancelled" && result.method !== "clipboard-changed") {
+      } else if (result.method !== "cancelled") {
+        undelivered = null;
+        // Count only words that landed, before checking stale: dismissing the
+        // overlay does not undo a paste. A stats failure cannot affect delivery.
         try {
           usage.record({ takeId: sid, words: usage.countWords(text), speechMs: wavDurationSec(wav) * 1000 }, cfg.usage);
         } catch (err) {
