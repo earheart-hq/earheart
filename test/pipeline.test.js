@@ -252,12 +252,19 @@ function speechWav(seconds) {
   return encodeWav(samples, SR);
 }
 
-// Loud sound with no pause at all: pieces are cut only by the 20 s cap.
-function loudWav(seconds) {
-  const samples = new Int16Array(Math.round(seconds * SR));
-  for (let i = 0; i < samples.length; i++) samples[i] = i % 2 ? 8000 : -8000;
+// A continuous tone, optionally marking a frame range by amplitude so a
+// fake worker can recognize that audio wherever the decoder cuts.
+function loudFrames(frames, from = 0, to = 0) {
+  const samples = new Int16Array(frames);
+  for (let i = 0; i < samples.length; i++) {
+    const amp = i >= from && i < to ? 6000 : 8000;
+    samples[i] = i % 2 ? amp : -amp;
+  }
   return encodeWav(samples, SR);
 }
+
+const loudWav = (seconds) => loudFrames(Math.round(seconds * SR));
+const holdsMarked = (w) => wavToFloat32(w).samples.some((x) => Math.abs(x * 32768 - 6000) < 1);
 
 const { countWords: realCountWords } = require("../main/usage");
 // The failed-take notice names the tray menu, or the menu bar icon on macOS.
@@ -898,20 +905,14 @@ test("pipeline: a live chunk that decodes only in part fails, so the final pass 
   );
 });
 
+async function failMarkedPiece(n, wav) {
+  if (holdsMarked(wav)) throw exited();
+  return `w${n}`;
+}
+
 test("pipeline: partial-live salvage fills a failed final range once and remains incomplete", async () => {
-  const samples = new Int16Array(50 * SR);
-  for (let i = 0; i < samples.length; i++) {
-    const amp = i >= 20 * SR && i < 30 * SR ? 6000 : 8000;
-    samples[i] = i % 2 ? amp : -amp;
-  }
-  const holdsMarked = (w) => wavToFloat32(w).samples.some((x) => Math.abs(x * 32768 - 6000) < 1);
-  const rig = dictationRig({
-    transcribe: async (n, w) => {
-      if (holdsMarked(w)) throw exited();
-      return `w${n}`;
-    },
-  });
-  await rig.dictate(encodeWav(samples, SR), {
+  const rig = dictationRig({ transcribe: failMarkedPiece });
+  await rig.dictate(loudFrames(50 * SR, 20 * SR, 30 * SR), {
     committedRaw: "recovered words",
     decodedSamples: 0,
     broken: true,
@@ -935,19 +936,8 @@ test("pipeline: speech that decodes to nothing at all falls back to the live-pre
 test("pipeline: a broken snapshot's words fill the range a failed final piece left out", async () => {
   // 50 s where 25-30 s is audio the worker dies on (amplitude-marked, so the
   // fake knows it whatever the cuts); the committed "middle" chunk covers it.
-  const samples = new Int16Array(50 * SR);
-  for (let i = 0; i < samples.length; i++) {
-    const amp = i >= 25 * SR && i < 30 * SR ? 6000 : 8000;
-    samples[i] = i % 2 ? amp : -amp;
-  }
-  const holdsMarked = (w) => wavToFloat32(w).samples.some((x) => Math.abs(x * 32768 - 6000) < 1);
-  const rig = dictationRig({
-    transcribe: async (n, w) => {
-      if (holdsMarked(w)) throw exited();
-      return `w${n}`;
-    },
-  });
-  await rig.dictate(encodeWav(samples, SR), {
+  const rig = dictationRig({ transcribe: failMarkedPiece });
+  await rig.dictate(loudFrames(50 * SR, 25 * SR, 30 * SR), {
     committedRaw: "early middle late",
     decodedSamples: 0,
     broken: true,
@@ -967,22 +957,17 @@ test("pipeline: a tail under 0.05 s after the committed text is not decoded", as
   // Stop landed right on a chunk boundary: the committed text IS the
   // transcript. The early return also has to keep the { text, partial } shape,
   // or processTake() reads the dictation as empty.
-  const framesWav = (frames) => {
-    const samples = new Int16Array(frames);
-    for (let i = 0; i < frames; i++) samples[i] = i % 2 ? 8000 : -8000;
-    return encodeWav(samples, SR);
-  };
   const snap = { committedRaw: "said so far", decodedSamples: 30 * SR, broken: false, chunks: [] };
 
   const under = dictationRig({ transcribe: async (n) => `w${n}` });
-  await under.dictate(framesWav(30 * SR + 799), snap); // 0.0499 s of tail
+  await under.dictate(loudFrames(30 * SR + 799), snap); // 0.0499 s of tail
   assert.strictEqual(under.log.transcribe.length, 0, "nothing decoded");
   assert.deepStrictEqual(under.log.delivered, ["said so far"]);
   assert.strictEqual(under.log.history[0].incomplete, undefined);
   assert.strictEqual(under.log.notifications.length, 0);
 
   const at = dictationRig({ transcribe: async (n) => `w${n}` });
-  await at.dictate(framesWav(30 * SR + 800), snap); // exactly 0.05 s: decoded
+  await at.dictate(loudFrames(30 * SR + 800), snap); // exactly 0.05 s: decoded
   assert.strictEqual(at.log.transcribe.length, 1);
   assert.deepStrictEqual(at.log.delivered, ["said so far w0"]);
 });
@@ -990,14 +975,8 @@ test("pipeline: a tail under 0.05 s after the committed text is not decoded", as
 test("pipeline: a long stretch of speech that decodes to nothing makes the dictation incomplete", async () => {
   // 50 s of pause-less speech, the middle 20 s piece decoding "" (it is at the
   // cap, so there's no padded retry): the user is told the transcript is incomplete.
-  const samples = new Int16Array(50 * SR);
-  for (let i = 0; i < samples.length; i++) {
-    const amp = i >= 20 * SR && i < 40 * SR ? 6000 : 8000;
-    samples[i] = i % 2 ? amp : -amp;
-  }
-  const holdsMarked = (w) => wavToFloat32(w).samples.some((x) => Math.abs(x * 32768 - 6000) < 1);
   const rig = dictationRig({ transcribe: async (n, w) => (holdsMarked(w) ? "" : `w${n}`) });
-  await rig.dictate(encodeWav(samples, SR));
+  await rig.dictate(loudFrames(50 * SR, 20 * SR, 40 * SR));
   assert.deepStrictEqual(rig.log.delivered, ["w0 w2"]);
   assert.strictEqual(rig.log.history[0].incomplete, true);
   assert.strictEqual(rig.log.notifications.length, 1);
@@ -1545,25 +1524,11 @@ test("pipeline: a paste hint is notified in full and the card stays up 4 s", asy
 
 // 8000 frames whose first half (amplitude 6000) is what the live preview
 // already committed and whose second half (8000) is the tail.
-function halfCommittedWav() {
-  const samples = new Int16Array(8000);
-  for (let i = 0; i < samples.length; i++) {
-    const amp = i < 4000 ? 6000 : 8000;
-    samples[i] = i % 2 ? amp : -amp;
-  }
-  return encodeWav(samples, SR);
-}
+const halfCommittedWav = () => loudFrames(8000, 0, 4000);
 const amplitudes = (w) => new Set(Array.from(wavToFloat32(w).samples, (x) => Math.round(Math.abs(x * 32768))));
 
 // 30 s: the first 20 s (committed) at one amplitude, the last 10 s at another.
-function longCommittedWav() {
-  const samples = new Int16Array(30 * SR);
-  for (let i = 0; i < samples.length; i++) {
-    const amp = i < 20 * SR ? 6000 : 8000;
-    samples[i] = i % 2 ? amp : -amp;
-  }
-  return encodeWav(samples, SR);
-}
+const longCommittedWav = () => loudFrames(30 * SR, 0, 20 * SR);
 
 test("pipeline: a trusted snapshot of a take over the cap decodes only the tail and joins it on", async () => {
   const seen = [];
