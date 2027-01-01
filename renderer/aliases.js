@@ -420,25 +420,15 @@ function compileAliasMatcher(records) {
     matcherCache.set(cacheKey, cached);
     return cached;
   }
-  const pairs = [...aliasPairs(records).values()];
-  if (pairs.length === 0) {
-    if (cacheKey !== null) {
-      if (matcherCache.size >= MATCHER_CACHE_MAX)
-        matcherCache.delete(/** @type {string} */ (matcherCache.keys().next().value));
-      matcherCache.set(cacheKey, null);
-    }
-    return null;
-  }
   // One capture group per heard form, longest first: the group that matched
   // names the term, so lookup can't disagree with the matcher's own folding.
-  const ordered = [...pairs].sort(
+  const ordered = [...aliasPairs(records).values()].sort(
     (a, b) => b.heard.length - a.heard.length || (a.heard < b.heard ? -1 : a.heard > b.heard ? 1 : 0)
   );
   const alternatives = ordered.map((p) => `(${p.heard.split(" ").map(escapeRegExp).join("\\s+")})`);
-  const compiled = {
-    ordered,
-    pattern: new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu"),
-  };
+  const compiled = ordered.length
+    ? { ordered, pattern: new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "giu") }
+    : null;
   if (cacheKey !== null) {
     if (matcherCache.size >= MATCHER_CACHE_MAX)
       matcherCache.delete(/** @type {string} */ (matcherCache.keys().next().value));
@@ -460,8 +450,7 @@ function applyAliases(text, records) {
   if (!matcher) return text;
   const { ordered, pattern } = matcher;
   const source = text.normalize("NFC");
-  const matches = [];
-  for (const m of source.matchAll(pattern)) matches.push(m);
+  const matches = [...source.matchAll(pattern)];
   if (matches.length === 0) return text;
   const guarded = [];
   for (const m of source.matchAll(PROTECTED)) {
@@ -474,13 +463,8 @@ function applyAliases(text, records) {
     const start = m.index;
     const end = start + m[0].length;
     if (guarded.some(([a, b]) => start < b && end > a)) continue;
-    let term = "";
-    for (let i = 1; i < m.length; i++) {
-      if (m[i] !== undefined) {
-        term = ordered[i - 1].term;
-        break;
-      }
-    }
+    const group = m.findIndex((value, i) => i > 0 && value !== undefined);
+    const term = ordered[group - 1].term;
     if (term !== m[0]) replaced = true;
     out += source.slice(last, start) + term;
     last = end;
