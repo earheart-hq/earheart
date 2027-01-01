@@ -279,15 +279,15 @@ function displayAt({ x, y }) {
 
 // Clamp a top-left position so the window stays on-screen. The height matters
 // for the bottom bound: a transcript-grown overlay is taller than OVERLAY_HEIGHT,
-// so pass its actual height (defaulting to the base card height) or the window's
-// bottom edge can be dragged off the work area.
+// so pass its actual height or the window's bottom edge can be dragged off the
+// work area.
 /**
  * @param {number} x
  * @param {number} y
- * @param {number} [height]
+ * @param {number} height
  * @param {Electron.Rectangle} [workArea]
  */
-function clampToWorkArea(x, y, height = OVERLAY_HEIGHT, workArea = displayAt({ x, y }).workArea) {
+function clampToWorkArea(x, y, height, workArea = displayAt({ x, y }).workArea) {
   return {
     x: Math.min(Math.max(x, workArea.x), workArea.x + workArea.width - OVERLAY_WIDTH),
     y: Math.min(Math.max(y, workArea.y), workArea.y + workArea.height - height),
@@ -1682,7 +1682,7 @@ function retitle() {
 function refreshInk() {
   const ink = inkColor();
   for (const win of [settingsWindow, wizardWindow, correctionWindow, paletteWindow, commandWindow]) {
-    if (win && !win.isDestroyed()) win.setBackgroundColor(ink);
+    if (alive(win)) win.setBackgroundColor(ink);
   }
 }
 
@@ -1716,7 +1716,6 @@ module.exports = {
   SETTINGS_ANSWER_MS,
   closeCorrection,
   discardCorrection,
-  isSettingsSender,
   openCommand,
   closeCommand,
   sendToCommand,

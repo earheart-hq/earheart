@@ -11,8 +11,8 @@ const { prettyHotkey } = require("./util/hotkey-label");
 const { t } = require("./i18n");
 const { trayOrMenuBar } = require("./util/tray-place");
 
-// Matches the other notifications' limit (pipeline.js), so a long native error
-// can't push the fix path out of view.
+// Also the limit for the pipeline's notifications (dictation/notices.js): a
+// long native error can't push the fix path out of view.
 const BODY_MAX = 180;
 
 /**
@@ -345,7 +345,6 @@ module.exports = {
   readyNotice,
   sttNotReadyNotice,
   sttDownloadingNotice,
-  sttDownloadFailedNotice,
   hotkeyFailureNotice,
   promptOfferNotice,
   createNotifier,

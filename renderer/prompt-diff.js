@@ -1,4 +1,4 @@
-// Line diff for the new-default-prompt offer (Settings → Cleanup): what the
+// Line diff for the new-default-prompt offer (Settings → Words): what the
 // new default changes relative to the user's own prompt. Prompts are a few
 // dozen lines, one rule per line, so a plain LCS table over lines is enough.
 // Pure, so it is unit-tested directly (test/unit.test.js).

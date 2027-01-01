@@ -157,17 +157,6 @@ function parseRepoInput(input) {
   return { owner, repo, ref };
 }
 
-/**
- * @param {HfFetch} fetchImpl
- * @param {string} url
- * @param {AbortSignal} [signal]
- * @param {number} [timeoutMs]
- * @returns {Promise<any>} the parsed JSON body
- */
-async function hfJson(fetchImpl, url, signal, timeoutMs) {
-  return (await hfPage(fetchImpl, url, signal, timeoutMs)).body;
-}
-
 // The URL of a `Link: <…>; rel="next"` header, or null.
 /**
  * @param {string | null | undefined} header
@@ -251,7 +240,8 @@ async function hfPage(fetchImpl, url, signal, timeoutMs = DEFAULT_REQUEST_TIMEOU
  */
 async function repoTree({ owner, repo, ref }, fetchImpl, { signal, timeoutMs } = {}) {
   const base = `https://huggingface.co/api/models/${owner}/${repo}`;
-  const info = await hfJson(fetchImpl, ref ? `${base}/revision/${encodeURIComponent(ref)}` : base, signal, timeoutMs);
+  const url = ref ? `${base}/revision/${encodeURIComponent(ref)}` : base;
+  const { body: info } = await hfPage(fetchImpl, url, signal, timeoutMs);
   if (info.gated) {
     throw coded("HF_GATED", "This repository is gated — Earheart can only download public models");
   }
@@ -746,16 +736,13 @@ function unsupportedSttFamily(text) {
 
 // Name a few of the files we did find, so "this isn't a model Earheart can
 // run" never reads as "your repo is empty" when it plainly isn't.
-/**
- * @param {Array<{ path: string }>} files
- * @param {number} [limit]
- */
-function samplePaths(files, limit = 3) {
+/** @param {Array<{ path: string }>} files */
+function samplePaths(files) {
   return (
     files
-      .slice(0, limit)
+      .slice(0, 3)
       .map((f) => f.path)
-      .join(", ") + (files.length > limit ? ", …" : "")
+      .join(", ") + (files.length > 3 ? ", …" : "")
   );
 }
 

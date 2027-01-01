@@ -412,8 +412,6 @@ $h = [E.W]::GetForegroundWindow(); $p = 0; [void][E.W]::GetWindowThreadProcessId
 module.exports = {
   createPlatform,
   isTerminal,
-  MODIFIER_WAIT_MS,
   MAC_FINGERPRINT_SCRIPT,
-  WIN_COPY_TARGET_SCRIPT,
   WIN_GUARDED_COPY_SCRIPT,
 };

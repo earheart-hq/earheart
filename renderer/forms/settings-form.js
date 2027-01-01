@@ -40,7 +40,7 @@ export function hotkeySaveMessage(failures, t) {
 // The edits Settings keeps only in `current`, with no form control holding
 // the value (a hotkey field shows a display string, not the accelerator).
 // Snippets live there too but merge by id (SnippetsLib.mergeSnippets).
-export const CURRENT_ONLY_PATHS = [
+const CURRENT_ONLY_PATHS = [
   ["hotkey"],
   ["pauseHotkey"],
   ["discardHotkey"],

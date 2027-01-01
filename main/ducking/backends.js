@@ -180,7 +180,7 @@ function createPactlBackend(run) {
     // pactl stores the integers it is given and reads them back unchanged, so
     // only an exact readback is our own set.
     matches: (got, asked) => got.length === asked.length && got.every((v, i) => v === asked[i]),
-    probe: () => run("pactl", ["get-default-sink"], C_LOCALE),
+    probe: () => run(...pactl.defaultSink(), C_LOCALE),
     read,
     scale: (raw, fraction) => raw.map((v) => Math.max(0, Math.round(v * fraction))),
     async write(device, raw) {
@@ -779,5 +779,4 @@ module.exports = {
   parseMacDefaultOutput,
   parseWinState,
   WIN_SCRIPT,
-  PACTL_NORM,
 };

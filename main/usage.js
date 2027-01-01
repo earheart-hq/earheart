@@ -409,7 +409,4 @@ module.exports = {
   summarize,
   VERSION,
   MAX_DAYS,
-  DEFAULT_TYPING_WPM,
-  MIN_TYPING_WPM,
-  MAX_TYPING_WPM,
 };

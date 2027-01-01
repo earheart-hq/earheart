@@ -513,8 +513,7 @@ function createFileStore(file, fs = require("node:fs")) {
       try {
         const data = JSON.parse(fs.readFileSync(file, "utf8"));
         return data && typeof data === "object" ? data : null;
-      } catch (err) {
-        if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") return null;
+      } catch {
         return null;
       }
     },

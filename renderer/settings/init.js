@@ -4,7 +4,6 @@
 import { $, loadedReply } from "../forms/dom.js";
 import {
   current,
-  modelStatus,
   platform,
   setBaseline,
   setCleanupStyles,
@@ -31,9 +30,9 @@ import {
   setSaveStatus,
   settingsChangesReady,
 } from "../settings.js";
-import { modelDownloadKey, modelDownloads, populateModelSelect } from "./models.js";
+import { populateModelSelect, seedModelDownloads } from "./models.js";
 import { renderHistory } from "./history.js";
-import { navigateSettings, pendingNavigation, renderSetupBanner, renderUpdateState } from "./system.js";
+import { navigateSettings, pendingNavigation, renderUpdateState } from "./system.js";
 
 /* ---------- init ---------- */
 
@@ -93,16 +92,7 @@ export async function bootSettings() {
       console.warn("update state unavailable:", err);
     }
     setModelStatus(loadedReply(await earheart.invoke("models:status"), "stt", i18n.t));
-    // modelStatus was set on the line above.
-    for (const kind of /** @type {const} */ (["stt", "cleanup"]))
-      for (const info of /** @type {import("./state.js").ModelStatusReply} */ (modelStatus)[kind]) {
-        if (info.download)
-          modelDownloads.set(modelDownloadKey(kind, info.id), {
-            fraction: ModelProgress.fraction({ ...info.download, total: info.download.total || info.bytes }),
-            message: ModelProgress.label({ ...info.download, total: info.download.total || info.bytes }),
-          });
-      }
-    renderSetupBanner();
+    seedModelDownloads();
     populateModelSelect("stt");
     populateModelSelect("cleanup");
     populate();

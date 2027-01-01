@@ -57,8 +57,8 @@ function main() {
   const log = (/** @type {string} */ message) => send({ event: "logMessage", payload: { message } });
   const controller = createController({
     send,
-    resolve: (configured) => resolveExecutable(configured),
-    run: (file, flag) => run(file, flag),
+    resolve: resolveExecutable,
+    run,
     image,
     log,
   });
@@ -71,7 +71,7 @@ function main() {
     follower = follow({
       dirs: dataDirs(),
       onChange: (status) => controller.setStatus(status),
-      probe: () => earheartProcessRunning(),
+      probe: earheartProcessRunning,
     });
   });
   socket.addEventListener("message", (event) => {
@@ -99,4 +99,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { parseArgs, image };
+module.exports = { parseArgs };

@@ -414,7 +414,7 @@ function assemble(pieces, owners) {
 }
 
 /**
- * One range's decode, as decodeChunked fills it in.
+ * One range's decode, as transcribePieces fills it in.
  * @typedef {object} Piece
  * @property {number} fromFrame
  * @property {number} toFrame

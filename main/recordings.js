@@ -307,6 +307,5 @@ module.exports = {
   startPruning,
   exportWav,
   createRetranscriber,
-  limitsOf,
   LIMIT_SETTLE_MS,
 };

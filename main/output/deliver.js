@@ -479,17 +479,6 @@ let pendingRestore = null;
 // async, so a new delivery waits for it rather than snapshot and write under it.
 let restoring = Promise.resolve();
 
-/**
- * Keep the promise of the last paste's restore now instead of in up to a
- * second: put the user's clipboard back if the transcript is still on it, and
- * wait for a restore already under way. Anything that snapshots the clipboard
- * runs this first (a new dictation, a voice command's selection capture), or
- * it would snapshot the transcript, and the restore, finding the clipboard
- * changed under it, would stand down. The trade: a target app still reading
- * that paste gets the restored contents instead. There is no signal for when
- * a paste has been consumed, and the keystroke has long been sent. Never
- * rejects.
- */
 // Called, synchronously, before deliver() writes the clipboard.
 /** @type {Set<() => void>} */
 const clipboardWriteHooks = new Set();
@@ -509,6 +498,17 @@ function restorePending() {
   return pendingRestore !== null;
 }
 
+/**
+ * Keep the promise of the last paste's restore now instead of in up to a
+ * second: put the user's clipboard back if the transcript is still on it, and
+ * wait for a restore already under way. Anything that snapshots the clipboard
+ * runs this first (a new dictation, a voice command's selection capture), or
+ * it would snapshot the transcript, and the restore, finding the clipboard
+ * changed under it, would stand down. The trade: a target app still reading
+ * that paste gets the restored contents instead. There is no signal for when
+ * a paste has been consumed, and the keystroke has long been sent. Never
+ * rejects.
+ */
 async function settlePendingRestore() {
   if (pendingRestore) {
     const { timer, text, snap } = pendingRestore;

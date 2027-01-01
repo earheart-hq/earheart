@@ -597,7 +597,7 @@ async function loadMicrophones() {
 
 // ---- Automatic selection (#339) ----
 // The three controls are written ONLY by populate()/showMicPolicy() and the
-// post-save sync above, never by device enumeration: loadMicrophones() reports
+// post-save sync below, never by device enumeration: loadMicrophones() reports
 // what it found through onMicrophonesListed(), and renderMicPolicy() reads the
 // controls to draw the preview. So a choice made while enumeration runs can't
 // be overwritten by it.

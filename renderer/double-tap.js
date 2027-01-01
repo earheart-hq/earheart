@@ -1,5 +1,5 @@
 // Shared by the record hotkey in main and private practice in the wizard.
-// Double-tap activation for the record hotkey (opt-in; Settings → General).
+// Double-tap activation for the record hotkey (opt-in; Settings → Dictation).
 //
 // Electron's globalShortcut reports key-down only: no key-up, and a held key
 // repeats the same callback. So the recognizer works on press timestamps
@@ -22,8 +22,6 @@ const QUIET_MS = 300;
 const STOP_GUARD_MS = 700;
 
 const DEFAULT_WINDOW_MS = 500;
-const MIN_WINDOW_MS = 250;
-const MAX_WINDOW_MS = 1000;
 
 /**
  * @param {{getState: () => string, start: () => void, stop: () => void,
@@ -118,12 +116,8 @@ function createDoubleTap({
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     createDoubleTap,
-    REPEAT_MS,
     SETTLE_MS,
     QUIET_MS,
     STOP_GUARD_MS,
-    DEFAULT_WINDOW_MS,
-    MIN_WINDOW_MS,
-    MAX_WINDOW_MS,
   };
 }

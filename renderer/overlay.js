@@ -294,7 +294,6 @@ let progressHideTimer = null;
 // the green done dot).
 const PROGRESS_HOLD_STATUSES = new Set(["transcribing", "cleaning", "delivering"]);
 
-// Title of the done card by how the text was delivered.
 // UI text goes through the catalog (#349): `tr` formats in the window's
 // current language, English until main reports another.
 /**
@@ -303,6 +302,7 @@ const PROGRESS_HOLD_STATUSES = new Set(["transcribing", "cleaning", "delivering"
  */
 const tr = (key, params) => i18n.t(key, params);
 
+// Title of the done card by how the text was delivered.
 /** @type {Record<string, string>} */
 const DONE_TITLE_KEY = {
   clipboard: "overlay.done.clipboard",
@@ -400,11 +400,10 @@ function clockText(seconds) {
 /**
  * @param {number} capturedMs
  * @param {number} capSeconds
- * @param {number} [warnMs]
  */
-function capCountdown(capturedMs, capSeconds, warnMs = 60000) {
+function capCountdown(capturedMs, capSeconds) {
   const remainingMs = capSeconds * 1000 - capturedMs;
-  if (remainingMs > warnMs) return null;
+  if (remainingMs > 60000) return null;
   return Math.max(0, Math.ceil(remainingMs / 1000));
 }
 

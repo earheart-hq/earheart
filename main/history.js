@@ -200,7 +200,6 @@ function add(entry, cfg) {
   const id = supplied ? /** @type {string} */ (entry.id) : crypto.randomUUID();
   items.unshift({ ...entry, id, at: new Date().toISOString() });
   items.length = Math.min(items.length, cfg.limit || 100);
-  cached = items;
   scheduleFlush();
   return id;
 }

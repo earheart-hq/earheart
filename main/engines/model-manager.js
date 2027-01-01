@@ -195,21 +195,21 @@ async function remove(baseDir, model) {
   await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-// A pass-through stream that counts and hashes bytes as they are written. With
-// a `limit`, the stream fails as soon as more than that many bytes arrive (the
-// error has `oversize` set): a host that never stops sending must not fill the
-// disk before the size check after the stream can run.
+// A pass-through stream that counts and hashes bytes as they are written. The
+// stream fails as soon as more than `limit` bytes arrive (the error has
+// `oversize` set): a host that never stops sending must not fill the disk
+// before the size check after the stream can run.
 /**
  * @param {(bytes: number) => void} onChunk
  * @param {crypto.Hash | null} hash
- * @param {number | null} [limit]
+ * @param {number} limit
  */
-function makeMeter(onChunk, hash, limit = null) {
+function makeMeter(onChunk, hash, limit) {
   let seen = 0;
   return new Transform({
     transform(chunk, _enc, cb) {
       seen += chunk.length;
-      if (limit !== null && seen > limit) {
+      if (seen > limit) {
         cb(Object.assign(new Error("more bytes than expected"), { oversize: true }));
         return;
       }

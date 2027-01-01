@@ -231,7 +231,6 @@ if (typeof module !== "undefined" && module.exports) {
     PACK_IDS,
     PACK_TERMS_MAX,
     PROMPT_TERMS_MAX,
-    enabledPacks,
     packTerms,
     mergePromptTerms,
     normalizePackIds,
