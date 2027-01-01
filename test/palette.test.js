@@ -98,6 +98,18 @@ test("sender, malformed query and unknown command are rejected", async () => {
   assert.throws(() => f.palette.query(f.win.webContents, "x".repeat(201)), /200/);
   await assert.rejects(f.palette.execute(f.win.webContents, { id: "settings:save" }), /command/);
 });
+test("every search term must match the same command across label and keywords", async () => {
+  const f = fixture();
+  f.palette.open();
+  await f.loaded();
+  const matches = (query) =>
+    f.palette
+      .query(f.win.webContents, query)
+      .items.filter((item) => item.id.startsWith("nav-"))
+      .map((item) => item.id);
+  assert.deepEqual(matches("  PREFERENCES   sOuNd  "), ["nav-sound"]);
+  assert.deepEqual(matches("sound snippets"), []);
+});
 test("history is bounded, previews remain text and deletion is authoritative", async () => {
   const f = fixture();
   f.palette.open();
