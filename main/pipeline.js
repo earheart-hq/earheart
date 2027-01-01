@@ -209,9 +209,8 @@ function discard() {
 // session id, or false when nothing started.
 /** @param {import("./commands/session").CommandHandlers | null} [command] */
 function startRecording(command = null) {
-  // Selection capture is asynchronous: a dictation may have started since
-  // the command checked availability. Never replace a live take here (a retry
-  // still waiting on the overlay is superseded, as it always was).
+  // A command shares the dictation recorder. Only a retry still waiting for
+  // the overlay can be superseded here.
   if (!session.can("start")) return false;
   if (paletteBlocksDictation()) return false;
   const cfg = settings.peek();
@@ -238,7 +237,6 @@ function startRecording(command = null) {
   session.purpose = command ? "command" : "dictation";
   session.commandHandlers = command;
   session.dispatch("start");
-  // takes.begin sets `promise` on every path (take-context.js), so it is never null here.
   const take = takes.begin(sid, cfg.formatting);
   // Warm the built-in models as recording begins, so their load time is hidden
   // under the time the user spends speaking instead of being paid after stop.
