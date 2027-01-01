@@ -2632,14 +2632,11 @@ test("engines.transcribe names its model and reloads it once when another load g
 
 test("engines cleanup snapshots each selected model and cancellation reaches a cold worker", async () => {
   const requests = [];
-  let finish;
+  const reply = Promise.withResolvers();
   const facade = loadFacadeWith({
     host: fakeHost((type, args) => {
       requests.push({ type, args });
-      if (type === "clean")
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+      if (type === "clean") return reply.promise;
       return Promise.resolve({ cancelled: 1 });
     }),
     manager: installedManager(),
@@ -2656,7 +2653,7 @@ test("engines cleanup snapshots each selected model and cancellation reaches a c
   assert.strictEqual(cancel.args.operationId, clean.args.operationId);
   facade.cancelClean();
   assert.strictEqual(requests.at(-1).args, undefined, "pipeline cancellation still aborts all preview work");
-  finish("answer");
+  reply.resolve("answer");
   await rejected;
 });
 
@@ -2676,21 +2673,19 @@ test("failed cleanup keeps its worker eligible for idle eviction", async () => {
 test("cleanup worker exit rejects pending cleanup and subsequent cancellation is a no-op", async () => {
   const { facade, hostsBySvc } = loadTwoHostFacade();
   const cleanup = hostsBySvc["earheart-cleanup"];
-  let rejectPending;
+  const reply = Promise.withResolvers();
   cleanup.request = (type) => {
     cleanup.calls.push(type);
     if (type !== "clean") return Promise.resolve({ cancelled: 0 });
     cleanup.inFlight++;
-    return new Promise((_resolve, reject) => {
-      rejectPending = reject;
-    });
+    return reply.promise;
   };
   const pending = facade.clean("hello", CLEANUP_CFG);
   const rejected = assert.rejects(pending, /engine process exited/);
   // Mirror the real host's exit: notify residency listeners, reject in-flight
   // work, and clear pending requests. Cancel must not fork a replacement.
   cleanup.die();
-  rejectPending(new Error("engine process exited"));
+  reply.reject(new Error("engine process exited"));
   cleanup.inFlight = 0;
   await rejected;
   const requestsBeforeCancel = cleanup.calls.length;
@@ -3156,13 +3151,10 @@ test("engines.transform refuses an empty reply and a missing model", async () =>
 
 test("engines.transform cancels only its own worker operation", async () => {
   const requests = [];
-  let release;
+  const reply = Promise.withResolvers();
   const hostModule = fakeHost((type, args) => {
     requests.push({ type, args });
-    if (type === "transform")
-      return new Promise((resolve) => {
-        release = resolve;
-      });
+    if (type === "transform") return reply.promise;
     return Promise.resolve({ cancelled: 1 });
   });
   const facade = loadFacadeWith({ host: hostModule, manager: installedManager() });
@@ -3174,7 +3166,7 @@ test("engines.transform cancels only its own worker operation", async () => {
   controller.abort();
   const operationId = requests.find((r) => r.type === "transform").args.operationId;
   assert.deepStrictEqual(requests.find((r) => r.type === "cancel-clean").args, { operationId });
-  release("late");
+  reply.resolve("late");
   await assert.rejects(pending, { code: "CANCELLED", message: "aborted" });
 });
 
