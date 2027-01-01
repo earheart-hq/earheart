@@ -358,22 +358,12 @@ const SHORTFALL_MIN_WORDS = 2;
 const SHORTFALL_WORDS_PER_SEC = 0.5;
 const SHORTFALL_MAX_WORDS_PER_SEC = 4.5;
 
-/**
- * @param {string} chunkText
- * @param {Piece[]} under
- * @returns {boolean}
- */
-function shortfall(chunkText, under) {
-  if (under.some(isGap)) return false;
-  const heard = wordCount(chunkText);
-  const decoded = under.reduce((n, p) => n + wordCount(p.text), 0);
-  const sound = under.reduce((n, p) => n + (p.soundSec || 0), 0);
-  const missing = heard - decoded;
-  return (
-    missing >= SHORTFALL_MIN_WORDS &&
-    missing >= sound * SHORTFALL_WORDS_PER_SEC &&
-    heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC
-  );
+/** @param {Piece[]} pieces */
+const soundDuration = (pieces) => pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
+
+/** @param {number} missing @param {number} sound */
+function shortfall(missing, sound) {
+  return missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC;
 }
 
 // The texts to join, in recording order (see joinAll).
@@ -390,12 +380,19 @@ function assemble(pieces, owners) {
   pieces.forEach((p, i) => {
     const c = owners[i];
     if (!c) return;
-    if (isGap(p)) standsIn.add(c);
-    if (!under.has(c)) under.set(c, []);
-    /** @type {Piece[]} */ (under.get(c)).push(p); // set just above
+    const list = under.get(c);
+    if (list) list.push(p);
+    else under.set(c, [p]);
   });
   for (const [c, list] of under) {
-    if (!standsIn.has(c) && shortfall(c.text, list)) {
+    if (list.some(isGap)) {
+      standsIn.add(c);
+      continue;
+    }
+    const heard = wordCount(c.text);
+    const decoded = list.reduce((n, p) => n + wordCount(p.text), 0);
+    const sound = soundDuration(list);
+    if (shortfall(heard - decoded, sound) && heard <= sound * SHORTFALL_MAX_WORDS_PER_SEC) {
       standsIn.add(c);
       for (const p of list) p.salvaged = true;
     }
@@ -531,18 +528,16 @@ async function wholeOrPieces(wav, deps) {
     );
   }
   if (stale()) return { text: "", partial: false, stale: true, pieces: pieces?.pieces || [] };
-  // `usable` is only true when `whole` is set: the casts below rely on it.
-  const usable = !!whole && !whole.partial && !whole.stale && !!whole.text;
-  if (!pieces) {
-    if (usable) return withPrefix(/** @type {ChunkedResult} */ (whole), "whole");
+  if (!whole || whole.partial || whole.stale || !whole.text) {
+    if (pieces) return withPrefix(pieces, "pieces");
     // Nothing from either: the committed prefix, or the pieces' error.
     if (prefixText) return { text: prefixText, partial: true, pieces: [], chose: "pieces" };
     throw piecesError;
   }
-  const sound = pieces.pieces.reduce((n, p) => n + (p.soundSec || 0), 0);
-  const missing = usable ? wordCount(pieces.text) - wordCount(/** @type {ChunkedResult} */ (whole).text) : 0;
-  const useWhole = usable && !(missing >= SHORTFALL_MIN_WORDS && missing >= sound * SHORTFALL_WORDS_PER_SEC);
-  return useWhole ? withPrefix(/** @type {ChunkedResult} */ (whole), "whole") : withPrefix(pieces, "pieces");
+  if (pieces && shortfall(wordCount(pieces.text) - wordCount(whole.text), soundDuration(pieces.pieces))) {
+    return withPrefix(pieces, "pieces");
+  }
+  return withPrefix(whole, "whole");
 }
 
 /**
