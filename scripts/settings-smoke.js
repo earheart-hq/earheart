@@ -126,6 +126,13 @@ ipcMain.handle = (channel, handler) => {
   invokeHandlers.set(channel, handler);
   return registerHandler(channel, handler);
 };
+
+// Temporary handlers must leave the original in invokeHandlers for restoration.
+function replaceHandler(channel, handler) {
+  ipcMain.removeHandler(channel);
+  registerHandler(channel, handler);
+}
+
 const engines = require("../main/engines");
 // Download failures as model-manager.js throws them: coded, so windows show
 // their translated text (error-text.js).
@@ -889,10 +896,8 @@ app.whenReady().then(async () => {
 
     // An older query's answer that arrives last must not replace a newer one's.
     const realSearch = invokeHandlers.get("history:search");
-    let releaseSlow;
-    const slowHeld = new Promise((resolve) => (releaseSlow = resolve));
-    ipcMain.removeHandler("history:search");
-    registerHandler("history:search", async (event, request) => {
+    const { promise: slowHeld, resolve: releaseSlow } = Promise.withResolvers();
+    replaceHandler("history:search", async (event, request) => {
       const answer = await realSearch(event, request);
       if (request?.query === "whole") await slowHeld;
       return answer;
@@ -908,8 +913,7 @@ app.whenReady().then(async () => {
       stale = await historyView();
     } finally {
       releaseSlow();
-      ipcMain.removeHandler("history:search");
-      registerHandler("history:search", realSearch);
+      replaceHandler("history:search", realSearch);
     }
     check(
       "a slow answer for an older search never replaces the newer one",
@@ -1295,11 +1299,9 @@ app.whenReady().then(async () => {
         "the older page never offered Retranscribe"
       );
       const realRetranscribe = invokeHandlers.get("history:retranscribe");
-      let finishRetry;
-      const retryHeld = new Promise((resolve) => (finishRetry = resolve));
+      const { promise: retryHeld, resolve: finishRetry } = Promise.withResolvers();
       let answer = "store";
-      ipcMain.removeHandler("history:retranscribe");
-      registerHandler("history:retranscribe", async (_event, id) => {
+      replaceHandler("history:retranscribe", async (_event, id) => {
         if (answer === "busy") return { ok: false, error: "busy" };
         await retryHeld;
         const retry = {
@@ -1372,15 +1374,13 @@ app.whenReady().then(async () => {
         );
       } finally {
         finishRetry();
-        ipcMain.removeHandler("history:retranscribe");
-        registerHandler("history:retranscribe", realRetranscribe);
+        replaceHandler("history:retranscribe", realRetranscribe);
       }
 
       // Copy retranscription copies the retranscription, not the original.
       const realCopy = invokeHandlers.get("transcript:copy");
       const copied = [];
-      ipcMain.removeHandler("transcript:copy");
-      registerHandler("transcript:copy", async (_event, text) => {
+      replaceHandler("transcript:copy", async (_event, text) => {
         copied.push(text);
         return { ok: true };
       });
@@ -1388,8 +1388,7 @@ app.whenReady().then(async () => {
         await js(`${rowWith("recovered words")}.querySelector("button.retry-copy").click(); true`);
         await waitFor(() => copied.length > 0, "Copy retranscription never copied");
       } finally {
-        ipcMain.removeHandler("transcript:copy");
-        registerHandler("transcript:copy", realCopy);
+        replaceHandler("transcript:copy", realCopy);
       }
       check(
         "Copy retranscription copies the retranscribed text, not the original",
@@ -1443,10 +1442,8 @@ app.whenReady().then(async () => {
         "the second kept recording never offered Play"
       );
       const realAudioGet = invokeHandlers.get("history:audio-get");
-      let releaseFirst;
-      const firstHeld = new Promise((resolve) => (releaseFirst = resolve));
-      ipcMain.removeHandler("history:audio-get");
-      registerHandler("history:audio-get", async (event, id) => {
+      const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers();
+      replaceHandler("history:audio-get", async (event, id) => {
         const answer = await realAudioGet(event, id);
         if (id === olderEntry.id) await firstHeld;
         return answer;
@@ -1469,8 +1466,7 @@ app.whenReady().then(async () => {
         })`).then(JSON.parse);
       } finally {
         releaseFirst();
-        ipcMain.removeHandler("history:audio-get");
-        registerHandler("history:audio-get", realAudioGet);
+        replaceHandler("history:audio-get", realAudioGet);
       }
       check(
         "a Play answered after a newer Play is dropped: one player, in the newer entry",
@@ -2384,8 +2380,7 @@ app.whenReady().then(async () => {
 
     // A failed delete of the installed, selected custom STT model. The delete
     // is held open first, to see the row while the removal is in flight.
-    let releaseRemoval;
-    const removalHeld = new Promise((resolve) => (releaseRemoval = resolve));
+    const { promise: removalHeld, resolve: releaseRemoval } = Promise.withResolvers();
     engines.remove = async () => {
       await removalHeld;
       throw inUseError();
@@ -2454,8 +2449,7 @@ app.whenReady().then(async () => {
       const GENERIC = "Something went wrong. Open the error log from Settings for details.";
       const RAW = /Error invoking remote method|fell over/;
       const realRemove = invokeHandlers.get("models:remove-custom");
-      ipcMain.removeHandler("models:remove-custom");
-      registerHandler("models:remove-custom", () => {
+      replaceHandler("models:remove-custom", () => {
         throw new Error("bridge fell over");
       });
       try {
@@ -2480,13 +2474,11 @@ app.whenReady().then(async () => {
           JSON.stringify(rejected)
         );
       } finally {
-        ipcMain.removeHandler("models:remove-custom");
-        registerHandler("models:remove-custom", realRemove);
+        replaceHandler("models:remove-custom", realRemove);
       }
       // The same for a connection test: never "Testing…" for good.
       const realTest = invokeHandlers.get("stt:test");
-      ipcMain.removeHandler("stt:test");
-      registerHandler("stt:test", () => {
+      replaceHandler("stt:test", () => {
         throw new Error("test bridge fell over");
       });
       try {
@@ -2512,15 +2504,13 @@ app.whenReady().then(async () => {
           JSON.stringify(tested)
         );
       } finally {
-        ipcMain.removeHandler("stt:test");
-        registerHandler("stt:test", realTest);
+        replaceHandler("stt:test", realTest);
       }
       // M5 (cont.): Clear history, Commands… and the auto-paste Fix each say
       // when their call itself fails, and leave their button usable.
       const failing = async (channel, run) => {
         const real = invokeHandlers.get(channel);
-        ipcMain.removeHandler(channel);
-        registerHandler(channel, () => {
+        replaceHandler(channel, () => {
           throw new Error(`${channel} fell over`);
         });
         try {
@@ -3319,12 +3309,10 @@ app.whenReady().then(async () => {
       // Returns release() and a restore().
       const holdFirstSave = () => {
         const realSave = invokeHandlers.get("settings:save");
-        let release;
-        const held = new Promise((resolve) => (release = resolve));
+        const { promise: held, resolve: release } = Promise.withResolvers();
         let calls = 0;
         let chain = Promise.resolve();
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", (event, request) => {
+        replaceHandler("settings:save", (event, request) => {
           const first = ++calls === 1;
           const reply = realSave(event, request);
           const answer = chain.then(async () => {
@@ -3337,10 +3325,7 @@ app.whenReady().then(async () => {
         return {
           release,
           calls: () => calls,
-          restore: () => {
-            ipcMain.removeHandler("settings:save");
-            registerHandler("settings:save", realSave);
-          },
+          restore: () => replaceHandler("settings:save", realSave),
         };
       };
 
@@ -3409,8 +3394,7 @@ app.whenReady().then(async () => {
         const requests = [];
         let refuse = 1;
         let reject = 0;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", (event, request) => {
+        replaceHandler("settings:save", (event, request) => {
           requests.push(request);
           if (reject > 0) {
             reject--;
@@ -3567,8 +3551,7 @@ app.whenReady().then(async () => {
             JSON.stringify(rejected)
           );
         } finally {
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
           await clickClose(saveWin);
         }
       }
@@ -4092,8 +4075,7 @@ app.whenReady().then(async () => {
       {
         const { saveWin, run } = await openSaveWindow();
         const realSave = invokeHandlers.get("settings:save");
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => ({
+        replaceHandler("settings:save", async (...args) => ({
           ...(await realSave(...args)),
           commandsHotkey: { ok: false, error: "That combination is taken" },
         }));
@@ -4120,8 +4102,7 @@ app.whenReady().then(async () => {
             JSON.stringify(status)
           );
         } finally {
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
         await clickClose(saveWin);
       }
@@ -4132,8 +4113,7 @@ app.whenReady().then(async () => {
       {
         const realGet = invokeHandlers.get("settings:get");
         const failing = async () => {
-          ipcMain.removeHandler("settings:get");
-          registerHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
+          replaceHandler("settings:get", () => ({ ok: false, error: "not allowed" }));
           try {
             const failWin = windows.openSettings();
             await waitForLoad(failWin.webContents);
@@ -4155,8 +4135,7 @@ app.whenReady().then(async () => {
             );
             return { failWin, failed };
           } finally {
-            ipcMain.removeHandler("settings:get");
-            registerHandler("settings:get", realGet);
+            replaceHandler("settings:get", realGet);
           }
         };
         const first = await failing();
@@ -4634,13 +4613,9 @@ app.whenReady().then(async () => {
         const before = readSaved();
         const typed = nextValue(before);
         const realSave = invokeHandlers.get("settings:save");
-        let release;
-        const held = new Promise((resolve) => {
-          release = resolve;
-        });
+        const { promise: held, resolve: release } = Promise.withResolvers();
         let reached = false;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => {
+        replaceHandler("settings:save", async (...args) => {
           const reply = await realSave(...args);
           reached = true;
           await held;
@@ -4677,8 +4652,7 @@ app.whenReady().then(async () => {
           );
         } finally {
           release();
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
         await run(
           `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
@@ -4716,17 +4690,10 @@ app.whenReady().then(async () => {
               : `document.getElementById("updates-remind").checked`
           );
         const realSave = invokeHandlers.get("settings:save");
-        let releaseSave;
-        let releaseReply;
-        const heldSave = new Promise((resolve) => {
-          releaseSave = resolve;
-        });
-        const heldReply = new Promise((resolve) => {
-          releaseReply = resolve;
-        });
+        const { promise: heldSave, resolve: releaseSave } = Promise.withResolvers();
+        const { promise: heldReply, resolve: releaseReply } = Promise.withResolvers();
         let reached = false;
-        ipcMain.removeHandler("settings:save");
-        registerHandler("settings:save", async (...args) => {
+        replaceHandler("settings:save", async (...args) => {
           reached = true;
           await heldSave;
           const reply = await realSave(...args);
@@ -4771,8 +4738,7 @@ app.whenReady().then(async () => {
         } finally {
           releaseSave();
           releaseReply();
-          ipcMain.removeHandler("settings:save");
-          registerHandler("settings:save", realSave);
+          replaceHandler("settings:save", realSave);
         }
         await run(
           `import("./settings.js").then((m) => { document.getElementById("save-status").className = "status save-line"; m.applyAgain(); return true; }); true`
