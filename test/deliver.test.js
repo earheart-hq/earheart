@@ -3,6 +3,7 @@
 // must run once per launch, not on every dictation. Electron and the child
 // process are stubbed; nothing here touches the real clipboard or TCC.
 
+const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
@@ -193,12 +194,6 @@ function loadDeliver({
   } finally {
     Module._load = realLoad;
   }
-}
-
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
 }
 
 function onMac(t) {

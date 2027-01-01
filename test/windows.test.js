@@ -15,6 +15,7 @@
 // app), start dictating, and the overlay must appear there — on every show, across
 // several launches. Background: #164.
 
+const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
 const assert = require("node:assert");
 const Module = require("node:module");
@@ -304,15 +305,6 @@ function loadWindows({
     Module._load = realLoad;
     delete require.cache[WINDOWS];
   }
-}
-
-// Pin process.platform for one test, restored afterwards — the pattern
-// test/deliver.test.js:50-54 already uses. Both platform guards in
-// main/windows.js read process.platform at call time, so no reload is needed.
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
 }
 
 // The opening the "one show on macOS" cases share: load, create, then note where

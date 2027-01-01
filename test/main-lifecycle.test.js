@@ -13,7 +13,7 @@ const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");
-const { withStubs } = require("./helpers/stub-modules");
+const { withStubs, onPlatform } = require("./helpers/stub-modules");
 const { pathToFileURL } = require("node:url");
 
 const MAIN = require.resolve("../main/main");
@@ -1067,12 +1067,6 @@ test("a settings save that prunes kept recordings tells History, as an update", 
 
 // #353: wake.init() is wired with the real powerMonitor and reads the pipeline at
 // wake time. main.js passes no platform, so wake.js reads process.platform.
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
-}
-
 test("darwin: waking re-joins the overlay after it is created, deferred while a dictation runs", async (t) => {
   onPlatform(t, "darwin");
   const { events, powerHandlers, setPipelineState } = await loadMain();

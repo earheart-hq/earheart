@@ -46,4 +46,10 @@ function withStubs(stubs, fresh, load) {
   }
 }
 
-module.exports = { stubModules, withStubs };
+function onPlatform(t, platform) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: platform });
+  t.after(() => Object.defineProperty(process, "platform", original));
+}
+
+module.exports = { stubModules, withStubs, onPlatform };

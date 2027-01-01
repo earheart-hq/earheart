@@ -1,3 +1,4 @@
+const { onPlatform } = require("./helpers/stub-modules");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
@@ -19,12 +20,6 @@ const gaps = (dock, { x, y, width, height }) => ({
   left: dock.x - x,
   right: x + width - dock.x - dock.width,
 });
-
-function onPlatform(t, platform) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  t.after(() => Object.defineProperty(process, "platform", original));
-}
 
 test("the nearest edge within reach is the target, and in a corner the one pushed into most", () => {
   const screen = area(0, 0, 1920, 1080);
