@@ -260,6 +260,8 @@ async function loadMain({
     "./pipeline": {
       getState: () => state,
       isPaletteIdle: () => state === "idle",
+      clearUndelivered: (...ids) => events.push(["clearUndelivered", ...ids]),
+      retranscribe: async (id) => ({ ok: true, id }),
       setPaletteGuard() {},
       init: () => events.push("pipeline.init"),
       toggle: () => events.push("pipeline.toggle"),
@@ -905,6 +907,20 @@ test("a clipboard restore that never settles holds the quit only briefly", async
   t.mock.timers.tick(1000);
   await nextTurn();
   assert.deepStrictEqual(events.slice(-1), ["app.quit"]);
+});
+
+test("History hooks distinguish a clear from a single deletion and model unloading follows live state", async () => {
+  const { ipcInit, setPipelineState, events } = await loadMain();
+  events.length = 0;
+  ipcInit.onHistoryCleared();
+  ipcInit.onHistoryEntryDeleted("entry");
+  assert.deepStrictEqual(events, [["clearUndelivered"], ["clearUndelivered", "entry"]]);
+  assert.deepStrictEqual(await ipcInit.retranscribe("entry"), { ok: true, id: "entry" });
+  for (const phase of ["recording", "processing", "idle"]) {
+    setPipelineState(phase);
+    assert.strictEqual(ipcInit.canUnloadModels(), phase === "idle");
+    assert.strictEqual(ipcInit.canCorrect(), phase === "idle");
+  }
 });
 
 test("correction hotkey and desktop command open the latest saved transcript only when idle", async () => {
