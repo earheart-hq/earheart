@@ -35,6 +35,27 @@ const FAILED_TAKE_CARD_MS = 20000;
 
 /** @typedef {import("./take-context").Formatting} Formatting */
 
+// Save before delivery. A failed notification or audio save must leave
+// both delivery and the saved entry's clipboard recovery id intact.
+/**
+ * @param {Parameters<typeof history.add>[0]} entry
+ * @param {Buffer} wav
+ * @param {IpcSettings} cfg
+ */
+function saveHistory(entry, wav, cfg) {
+  if (!cfg.history.enabled) return null;
+  let id = null;
+  try {
+    id = history.add(entry, cfg.history) ?? null;
+    windows.sendToSettings("history:changed");
+    // Defer the opted-in audio write so it never delays the paste.
+    recordings.keepLater(id, wav, cfg, () => windows.sendToSettings("history:changed", { updated: true }));
+  } catch (err) {
+    logger.error("history add failed:", err);
+  }
+  return id;
+}
+
 // Apply the user's aliases to `text`. Never throws: a failure is logged and
 // the text goes out as it was (golden rule 8).
 /**
@@ -355,24 +376,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
         text = finish(text);
       }
 
-      // History first: the final text is the user's as soon as it exists,
-      // whatever delivery does next (a cancel mid-keystroke, a paste tool that
-      // throws). And history never blocks delivery — a failure here is logged
-      // and the words still go out.
-      let historyId = null;
-      if (cfg.history.enabled) {
-        try {
-          historyId =
-            history.add({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, cfg.history) ?? null;
-          windows.sendToSettings("history:changed");
-          // Opted in (#343): keep the recording as this entry's audio — a turn
-          // later, so the encrypted write never delays the paste below.
-          recordings.keepLater(historyId, wav, cfg, () => windows.sendToSettings("history:changed", { updated: true }));
-        } catch (err) {
-          logger.error("history add failed:", err);
-        }
-      }
-
+      const historyId = saveHistory({ raw, text, cleaned, ...(partial ? { incomplete: true } : {}) }, wav, cfg);
       session.dispatch("deliver");
       overlayStatus("delivering");
       // One line for a terminal agent, if the user asked (#68). History above
@@ -388,8 +392,7 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
       // A cancelled delivery landed nothing, so it supersedes nothing either.
       // Saved to History but deleted (or cleared) while the paste ran: the user
       // removed these words on purpose, so nothing holds them back either.
-      const deletedMeanwhile =
-        historyId !== null && !history.list().some((/** @type {IpcHistoryEntry} */ entry) => entry.id === historyId);
+      const deletedMeanwhile = historyId !== null && !history.list().some((entry) => entry.id === historyId);
       if (result.method === "clipboard-changed") {
         undelivered = deletedMeanwhile ? null : { text, at: new Date().toISOString(), historyId };
       } else if (result.method !== "cancelled") {
