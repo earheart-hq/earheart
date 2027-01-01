@@ -82,53 +82,29 @@ function parseArgs(argv) {
     seed: 1,
   };
   for (let i = 0; i < argv.length; i++) {
-    const [arg, inline] = argv[i].startsWith("--") && argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i]];
+    const [arg, inline] = argv[i].startsWith("--") ? argv[i].split(/=(.*)/s) : [argv[i]];
     const next = () => {
-      const v = inline !== undefined ? inline : argv[++i];
+      const v = inline ?? argv[++i];
       if (v === undefined) throw new Error(`${arg} needs a value`);
       return v;
     };
-    switch (arg) {
-      case "--cache-dir":
-        opts.cacheDir = next();
-        break;
-      case "--model-dir":
-        opts.modelDir = next();
-        break;
-      case "--model":
-        opts.model = next();
-        break;
-      case "--out":
-        opts.out = next();
-        break;
-      case "--modes":
-        opts.modes = next().split(",").filter(Boolean);
-        break;
-      case "--singles":
-        opts.singles = Number(next());
-        break;
-      case "--multis":
-        opts.multis = Number(next());
-        break;
-      case "--chunk-seconds":
-        opts.chunkSeconds = Number(next());
-        break;
-      case "--code":
-        opts.code = next();
-        break;
-      case "--seed":
-        opts.seed = Number(next());
-        break;
-      case "--take": {
-        const v = next();
-        const eq = v.indexOf("=");
-        if (eq < 1) throw new Error("--take needs <wav>=<reference text>");
-        opts.takes.push({ file: v.slice(0, eq), ref: v.slice(eq + 1) });
-        break;
-      }
-      default:
-        if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-"))
-          throw new Error(`unknown argument: ${argv[i]}`);
+    if (arg === "--cache-dir") opts.cacheDir = next();
+    else if (arg === "--model-dir") opts.modelDir = next();
+    else if (arg === "--model") opts.model = next();
+    else if (arg === "--out") opts.out = next();
+    else if (arg === "--modes") opts.modes = next().split(",").filter(Boolean);
+    else if (arg === "--singles") opts.singles = Number(next());
+    else if (arg === "--multis") opts.multis = Number(next());
+    else if (arg === "--chunk-seconds") opts.chunkSeconds = Number(next());
+    else if (arg === "--code") opts.code = next();
+    else if (arg === "--seed") opts.seed = Number(next());
+    else if (arg === "--take") {
+      const v = next();
+      const eq = v.indexOf("=");
+      if (eq < 1) throw new Error("--take needs <wav>=<reference text>");
+      opts.takes.push({ file: v.slice(0, eq), ref: v.slice(eq + 1) });
+    } else if (!arg.startsWith("--no-sandbox") && !arg.startsWith("--enable-") && !arg.startsWith("--disable-")) {
+      throw new Error(`unknown argument: ${argv[i]}`);
     }
   }
   for (const m of opts.modes) if (!MODES.includes(m)) throw new Error(`unknown mode ${m}`);
