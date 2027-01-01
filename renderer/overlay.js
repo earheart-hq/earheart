@@ -842,18 +842,17 @@ try {
   });
 } catch {}
 
+/** @param {MediaStream | null | undefined} stream */
+function stopStream(stream) {
+  if (stream) for (const track of stream.getTracks()) track.stop();
+}
+
 /** @param {IpcRecordStart} start */
 async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: live, discardHotkey, sounds }) {
   // A new session always supersedes whatever was running.
   teardown();
   const myGeneration = ++generation;
   const isCurrent = () => myGeneration === generation;
-  /** @param {MediaStream | null | undefined} stream */
-  const stopStream = (stream) => {
-    stream?.getTracks().forEach((track) => {
-      track.stop();
-    });
-  };
   currentSid = sid;
   destinationEl.hidden = true;
   destinationEl.textContent = "";
@@ -862,11 +861,8 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   stopWhenReady = false;
   livePreview = live?.enabled ? live : null;
   // Read per take, like the cap: a Settings change applies from the next one.
-  // Number.isFinite(undefined) is false, so sounds is set past the first test.
   cueSounds =
-    Number.isFinite(sounds?.volume) && /** @type {{ volume: number }} */ (sounds).volume > 0
-      ? { volume: Math.min(1, /** @type {{ volume: number }} */ (sounds).volume) }
-      : null;
+    sounds && Number.isFinite(sounds.volume) && sounds.volume > 0 ? { volume: Math.min(1, sounds.volume) } : null;
   cuePlayer.begin(); // cut the previous take's cue, void its park
   stepCue({ type: "start", sid });
   // Wake the stop/error cue output while the mic opens, off the capture path.
@@ -882,48 +878,37 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
   card.removeAttribute("data-cap-warning");
   let microphoneNotice = "";
 
-  /** @type {Promise<MediaStream | null> | null} */
-  let streamPromise = null;
+  async function openMicrophone() {
+    // Auto mode picks a device for this take without rewriting the saved id.
+    let wanted = deviceId;
+    if (mic?.mode === "auto") {
+      const picked = await pickMicrophone(mic, deviceId);
+      if (!isCurrent()) return null;
+      wanted = picked.deviceId;
+      microphoneNotice = picked.notice;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(wanted) });
+    } catch (err) {
+      if (!isCurrent()) return null;
+      // A saved USB/Bluetooth device can disappear between sessions. Retry
+      // once with the system default instead of making every dictation fail.
+      if (!wanted || !isMissingMicrophone(err)) throw err;
+      microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+    }
+    if (isCurrent()) return stream;
+    stopStream(stream);
+    return null;
+  }
+
+  // Open the microphone and ready the shared context in parallel. A stale
+  // grant must be released even if the context is still warming up.
+  const streamPromise = openMicrophone();
   try {
-    // The two independent waits overlap: opening the mic and readying the
-    // shared context. getUserMedia dominates; the context is usually warm.
-    streamPromise = (async () => {
-      // Auto mode picks a device now; the saved deviceId is only the fallback
-      // and is never rewritten. Manual mode is the saved deviceId, as before.
-      let wanted = deviceId;
-      if (mic?.mode === "auto") {
-        const picked = await pickMicrophone(mic, deviceId);
-        if (!isCurrent()) return null;
-        wanted = picked.deviceId;
-        microphoneNotice = picked.notice;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: microphoneConstraints(wanted),
-        });
-        if (!isCurrent()) {
-          stopStream(stream);
-          return null;
-        }
-        return stream;
-      } catch (err) {
-        if (!isCurrent()) return null;
-        // A saved USB/Bluetooth device can disappear between sessions. Retry
-        // once with the system default instead of making every dictation fail.
-        if (!wanted || !isMissingMicrophone(err)) throw err;
-        microphoneNotice = mic?.mode === "auto" ? tr("overlay.micAutoUnavailable") : tr("overlay.micMissing");
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: microphoneConstraints(),
-        });
-        if (!isCurrent()) {
-          stopStream(stream);
-          return null;
-        }
-        return stream;
-      }
-    })();
     let [stream, context] = await Promise.all([streamPromise, ensureAudioEngine()]);
-    if (myGeneration !== generation || !stream) {
+    if (!isCurrent() || !stream) {
       // Cancelled while the microphone was being opened: shut it down. The
       // shared context stays parked (whoever superseded us manages it).
       stopStream(stream);
@@ -934,7 +919,7 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
       // Rebuild once rather than failing every dictation until app restart.
       resetAudioEngine();
       context = await ensureAudioEngine();
-      if (myGeneration !== generation) {
+      if (!isCurrent()) {
         stopStream(stream);
         return;
       }
@@ -1178,11 +1163,11 @@ async function startRecording({ sid, deviceId, mic, maxSeconds, livePreview: liv
     // Whatever failed, never leak a live microphone: if the mic open itself
     // succeeded (say, the audio engine was what broke — or a later setup step
     // threw), release the granted stream whenever it materializes.
-    streamPromise?.then(stopStream).catch(() => {});
+    streamPromise.then(stopStream).catch(() => {});
     // Only touch shared session state if this session still owns it: a stale
     // catch must not clear a superseding session's watchdog or suspend the
     // context it just resumed.
-    if (myGeneration === generation) {
+    if (isCurrent()) {
       clearStartWatchdog();
       // resume() may already have run before the throw; park the context so a
       // failed session never leaves the audio thread ticking while idle
@@ -1253,9 +1238,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
       next = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
     }
     if (!stillCurrent()) {
-      next.getTracks().forEach((t) => {
-        t.stop();
-      });
+      stopStream(next);
       return;
     }
     const [track] = next.getAudioTracks();
@@ -1267,9 +1250,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     try {
       rec.source.disconnect();
     } catch {}
-    rec.stream.getTracks().forEach((t) => {
-      t.stop();
-    });
+    stopStream(rec.stream);
     rec.source = source;
     rec.stream = next;
     rec.inputLatency = /** @type {LatencyTrack} */ (track).getSettings?.().latency;
@@ -1279,9 +1260,7 @@ async function recoverCapture(rec, recorder, context, { sid, deviceId, mic, isCu
     next = null;
     rememberMicrophoneLabels();
   } catch {
-    next?.getTracks().forEach((t) => {
-      t.stop();
-    });
+    stopStream(next);
     fail(tr("overlay.micLostKept"));
   }
 }
@@ -1368,9 +1347,7 @@ function teardown({ collectTail = false } = {}) {
   try {
     rec.recorder.disconnect();
   } catch {}
-  rec.stream.getTracks().forEach((track) => {
-    track.stop();
-  });
+  stopStream(rec.stream);
   audioContext?.suspend().catch(() => {});
   return rec;
 }
