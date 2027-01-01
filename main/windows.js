@@ -178,11 +178,10 @@ const alive = (win) => Boolean(win && !win.isDestroyed());
 /**
  * @param {Electron.BrowserWindow} win
  * @param {string} role
- * @param {string} file
  * @param {Electron.LoadFileOptions} [options]
  */
-function loadPage(win, role, file, options) {
-  Promise.resolve(win.loadFile(path.join(RENDERER, file), options)).catch((err) =>
+function loadPage(win, role, options) {
+  Promise.resolve(win.loadFile(path.join(RENDERER, `${role}.html`), options)).catch((err) =>
     logger.warn(`${role} window: page load failed: ${err?.message || err}`)
   );
 }
@@ -803,7 +802,7 @@ function createOverlay({ onOverlayRendererGone, onOverlayCrashLoop } = {}) {
   // re-asserts the bit on every show and depends on this call having stayed on that
   // path — see there for why once at launch is not enough.
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  loadPage(overlayWindow, "overlay", "overlay.html");
+  loadPage(overlayWindow, "overlay");
   const win = overlayWindow;
   const stopWatching = watchNotch(screen, (notch) => {
     const hadNotch = !!overlayNotch;
@@ -1255,16 +1254,9 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     destination === "history" && typeof historyQuery === "string"
       ? { query: historyQuery.slice(0, 200), ...(typeof entryId === "string" ? { entryId } : {}) }
       : {};
-  const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
-  const query = {
-    ...historyDestination,
-    ...(fromWizard ? { wizard: "1" } : {}),
-    ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
-  };
-  /** @param {Electron.BrowserWindow} win */
-  const load = (win) => loadPage(win, "settings", "settings.html", Object.keys(query).length ? { query } : undefined);
   if (alive(settingsWindow)) {
     if (fromWizard || destination) {
+      const navigation = { fromWizard, section: destination, model: !!model, ...historyDestination };
       const target = settingsWindow;
       const send = () => {
         if (alive(target) && settingsWindow === target) target.webContents.send("settings:navigate", navigation);
@@ -1282,14 +1274,17 @@ function openSettings({ fromWizard = false, section, model = false, query: histo
     // stay comfortable. Widened with the rail when the index gained its
     // section glyphs, so the content column stayed where it was.
     width: 772,
-    // The panel is one continuous scroll; this shows the whole General
-    // section (the most-visited controls) without scrolling.
     height: 780,
     minWidth: 560,
     minHeight: 480,
     title: t("window.settings.title"),
   });
-  load(settingsWindow);
+  const query = {
+    ...historyDestination,
+    ...(fromWizard ? { wizard: "1" } : {}),
+    ...(destination ? { section: destination, ...(model ? { model: "1" } : {}) } : {}),
+  };
+  loadPage(settingsWindow, "settings", Object.keys(query).length ? { query } : undefined);
   settingsDirty = false;
   afterSettingsClose = null;
   const win = settingsWindow;
@@ -1408,7 +1403,7 @@ function openCorrection(entry = null) {
     minHeight: 600,
     title: t("window.correction.title"),
   });
-  loadPage(correctionWindow, "correction", "correction.html");
+  loadPage(correctionWindow, "correction");
   correctionWindow.on("close", (event) => {
     if (!confirmCorrectionClose()) event.preventDefault();
   });
@@ -1503,7 +1498,7 @@ function openCommand({ onClosed } = {}) {
     webPreferences: { backgroundThrottling: false },
   });
   commandWindow.setAlwaysOnTop(true, "screen-saver");
-  loadPage(commandWindow, "command", "command.html");
+  loadPage(commandWindow, "command");
   commandWindow.once("ready-to-show", () => {
     if (alive(commandWindow)) commandWindow.showInactive();
   });
@@ -1619,7 +1614,7 @@ function openWizard() {
     title: t("window.wizard.title"),
   });
   fitWizard = watchWizardSize(wizardWindow);
-  loadPage(wizardWindow, "wizard", "wizard.html");
+  loadPage(wizardWindow, "wizard");
   return wizardWindow;
 }
 
@@ -1643,8 +1638,7 @@ function sendToSettings(channel, payload) {
   if (alive(settingsWindow)) settingsWindow.webContents.send(channel, payload);
 }
 
-// Send to the Settings and wizard windows only — for payloads that carry the
-// full settings (API keys included), which the overlay has no use for.
+// Only Settings and the wizard follow the shared form fields.
 /** @type {EventSender} */
 function sendToForms(channel, payload) {
   for (const win of [settingsWindow, wizardWindow]) {
