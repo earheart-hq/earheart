@@ -93,6 +93,18 @@ function residualTail(live, committed) {
 /** @typedef {Error & {partialText?: string}} PartialDecodeError what transcribeLive throws for a chunk decoded only in part */
 
 /**
+ * @param {Buffer | undefined} wav
+ * @param {number | undefined} from
+ * @param {string} text
+ * @returns {CommittedChunk | null}
+ */
+function chunkRange(wav, from, text) {
+  const frames = wav && wavSampleFrames(wav);
+  if (!frames || from === undefined || !Number.isInteger(from) || from < 0) return null;
+  return { from, to: from + frames, text };
+}
+
+/**
  * @param {{
  *   runTranscribe: (wav: Buffer, stt: IpcSettingsValue, signal: AbortSignal) => Promise<string>,
  *   runCleanup: (raw: string, cleanup: IpcSettingsValue, signal: AbortSignal) => Promise<string>,
@@ -241,6 +253,14 @@ function createLivePreview({
     const display = !!cfg.stt.livePreview?.enabled;
     if (!abortController) abortController = new AbortController();
     const { signal } = abortController;
+    // Keep any painted words the chunk's boundary stopped short of.
+    /** @param {string} text */
+    function commitText(text) {
+      lastSeq = seq;
+      committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
+      liveRaw = residualTail(liveRaw, text);
+    }
+
     sttInFlight++;
     let wav;
     try {
@@ -250,111 +270,59 @@ function createLivePreview({
       lastErrorLogged = ""; // a decode succeeded; let the next failure surface
       const text = (raw || "").trim();
 
-      if (final && seq > lastSeq) {
-        // Freeze this chunk into the committed transcript and start fresh —
-        // keeping any painted words the chunk's boundary stopped short of, so
-        // the preview only ever grows.
-        lastSeq = seq;
-        committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
-        liveRaw = residualTail(liveRaw, text);
-        // Contiguous coverage only: the chunk must start exactly where decoded
-        // coverage ends. Anything else (an earlier final dropped or failed, an
-        // out-of-order commit, an unparseable buffer) breaks the snapshot for
-        // final assembly — the preview display above is unaffected.
-        const frames = wavSampleFrames(wav);
-        // A chunk the overlay heard speech in that decodes to nothing is the
-        // same hole by another route: its samples would count as decoded and
-        // never be looked at again, so the words in them would be gone from the
-        // final transcript for good. Break the snapshot instead — the full
-        // decode costs latency, losing the user's words costs the dictation.
-        // (A silent chunk decoding to nothing is honest, and stays covered.)
-        //
-        // Only an explicit `false` buys that coverage: a payload that lost the
-        // field on the way, or a renderer too old to send it, arrives as
-        // undefined and must not be read as a promise that nobody spoke.
-        const lostWords = !text && hasSpeech !== false;
-        if (text && Number.isInteger(fromSample) && /** @type {number} */ (fromSample) >= 0 && frames > 0) {
-          committedChunks.push({
-            from: /** @type {number} */ (fromSample),
-            to: /** @type {number} */ (fromSample) + frames,
-            text,
-          });
-        }
-        if (!broken && !lostWords && fromSample === decodedSamples && frames > 0) {
-          decodedSamples = fromSample + frames;
-        } else {
-          broken = true;
-        }
-        if (display) {
-          pushRaw();
-          scheduleCleanup(sid, cfg, signal);
-        }
-      } else if (final) {
-        // A final chunk at or behind the last committed one: a duplicate, or
-        // one whose decode finished after a later chunk's. A repeat of a range
-        // already kept changes nothing. Anything else can't extend the
-        // contiguous coverage, so the snapshot breaks, and its words are kept
-        // as exact-range salvage for the final pass.
-        const frames = wavSampleFrames(wav);
-        const valid = Number.isInteger(fromSample) && /** @type {number} */ (fromSample) >= 0 && frames > 0;
-        if (!valid || !committedChunks.some((c) => c.from === fromSample && c.to === fromSample + frames)) {
-          broken = true;
-          if (text && valid)
-            committedChunks.push({
-              from: /** @type {number} */ (fromSample),
-              to: /** @type {number} */ (fromSample) + frames,
-              text,
-            });
-        }
-      } else {
-        // In-progress chunk: replace the live tail. A stale in-progress result
-        // for an already-committed seq must not resurrect its text.
-        if (seq <= lastSeq) return;
-        if (text === liveRaw) return;
+      if (!final) {
+        // An in-progress result for a committed seq must not resurrect its text.
+        if (seq <= lastSeq || text === liveRaw) return;
         liveRaw = text;
         if (display) pushRaw();
+        return;
       }
-    } catch (err) {
-      // A failed partial is cosmetic for the preview — but a failed FINAL chunk
-      // means the committed transcript is missing words, so final assembly must
-      // fall back to the full decode.
-      //
-      // Only for a chunk still belonging to this recording, though. The state
-      // below is shared across dictations and cancel() resets it, so a decode
-      // that fails after its own session ended would otherwise mark the NEXT
-      // dictation broken and cost it the tail-only decode for nothing. The
-      // session it really belonged to already had its snapshot read before the
-      // reset, so nothing is lost by staying quiet here.
+
+      const next = seq > lastSeq;
+      if (next) commitText(text);
+      const chunk = chunkRange(wav, fromSample, text);
+      if (!next) {
+        // A duplicate changes nothing. Any other late final breaks coverage,
+        // but its words can still fill this exact range in the final pass.
+        if (chunk && committedChunks.some((c) => c.from === chunk.from && c.to === chunk.to)) return;
+        broken = true;
+        if (text && chunk) committedChunks.push(chunk);
+        return;
+      }
+
+      if (text && chunk) committedChunks.push(chunk);
+      // A gap or a chunk with lost words forces a full decode. Only explicit
+      // silence can cover samples without words. An older renderer may omit
+      // hasSpeech, which says nothing about whether someone spoke.
+      const lostWords = !text && hasSpeech !== false;
+      if (!broken && !lostWords && chunk && chunk.from === decodedSamples) {
+        decodedSamples = chunk.to;
+      } else {
+        broken = true;
+      }
+      if (display) {
+        pushRaw();
+        scheduleCleanup(sid, cfg, signal);
+      }
+    } catch (failure) {
+      const err = /** @type {PartialDecodeError | null | undefined} */ (failure);
+      // Failed ticks are cosmetic. A failed final breaks coverage, but only
+      // for its own recording: cancel() resets this state for the next one.
       if (final && !stale(sid, signal)) {
         broken = true;
-        // biome-ignore format: the formatter would move the cast off `err`, out of the parentheses
-        const text = (/** @type {PartialDecodeError | null | undefined} */ (err)?.partialText || "").trim();
-        const frames = wav && wavSampleFrames(wav);
-        // A partial final decode recovered some words, but not enough to trust
-        // as contiguous coverage. Keep those words only as exact-range salvage
-        // for a later full decode, once per final sequence.
-        if (
-          text &&
-          seq > lastSeq &&
-          Number.isInteger(fromSample) &&
-          /** @type {number} */ (fromSample) >= 0 &&
-          /** @type {number} */ (frames) > 0
-        ) {
-          lastSeq = seq;
-          committedRaw = joinText(committedRaw, text, { terms: vocabularyTerms(cfg.cleanup) });
-          committedChunks.push({
-            from: /** @type {number} */ (fromSample),
-            to: /** @type {number} */ (fromSample) + /** @type {number} */ (frames),
-            text,
-          });
-          liveRaw = residualTail(liveRaw, text);
+        const text = (err?.partialText || "").trim();
+        const chunk = chunkRange(wav, fromSample, text);
+        // Keep recovered words once as salvage, never as trusted coverage.
+        if (text && seq > lastSeq && chunk) {
+          commitText(text);
+          committedChunks.push(chunk);
           if (display) pushRaw();
         }
       }
       // Report (deduped) instead of eating it silently: a persistently blank
       // preview is almost always a surfaced-here error (model loading, not
       // downloaded, or a decode failure).
-      const msg = /** @type {Error | null | undefined} */ (err)?.message || String(err);
+      const msg = err?.message || String(err);
       if (msg !== lastErrorLogged) {
         lastErrorLogged = msg;
         reportError(err);
