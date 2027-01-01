@@ -428,6 +428,37 @@ $("cleanup-prompt-reset").addEventListener("click", () => {
 
 /* ---------- connection tests ---------- */
 
+// Keep each button disabled until its own request settles, including a
+// failure while reading the form before an IPC call.
+/**
+ * @template R
+ * @param {HTMLButtonElement} btn
+ * @param {HTMLElement} el
+ * @param {string} pending
+ * @param {() => Promise<(IpcOk & R) | IpcFailure>} request
+ * @param {(el: HTMLElement, result: R & IpcOk) => void} show
+ */
+function bindRequest(btn, el, pending, request, show) {
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    el.textContent = i18n.t(pending);
+    el.className = "status";
+    try {
+      const result = await request();
+      if (result.ok) show(el, result);
+      else {
+        el.textContent = result.error;
+        el.className = "status err";
+      }
+    } catch (err) {
+      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
+      el.className = "status err";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 /**
  * @param {"stt-test" | "cleanup-test"} buttonId
  * @param {"stt-test-result" | "cleanup-test-result"} resultId
@@ -435,33 +466,11 @@ $("cleanup-prompt-reset").addEventListener("click", () => {
  * @param {() => IpcServiceConfig} getCfg
  */
 function bindTest(buttonId, resultId, channel, getCfg) {
-  const btn = $(buttonId);
-  btn.addEventListener("click", async () => {
-    const el = $(resultId);
-    // Disable while the test is in flight so a second click can't race a stale
-    // response over the result (mirrors bindFetchModels).
-    btn.disabled = true;
-    el.textContent = i18n.t("rt.testing");
-    el.className = "status";
-    try {
-      const result = await invokeSafe(channel, getCfg());
-      if (result.ok) {
-        // Only cleanup:test answers a sample.
-        el.textContent = /** @type {{ sample?: string }} */ (result).sample
-          ? i18n.t("models.testOkSample", { sample: /** @type {{ sample?: string }} */ (result).sample })
-          : i18n.t("models.testOk");
-        el.className = "status ok";
-      } else {
-        el.textContent = result.error;
-        el.className = "status err";
-      }
-    } catch (err) {
-      // getCfg() itself threw: still never leave "Testing…" up.
-      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
-      el.className = "status err";
-    } finally {
-      btn.disabled = false;
-    }
+  const test = () => invokeSafe(channel, getCfg());
+  bindRequest($(buttonId), $(resultId), "rt.testing", test, (el, result) => {
+    const sample = "sample" in result && result.sample;
+    el.textContent = sample ? i18n.t("models.testOkSample", { sample }) : i18n.t("models.testOk");
+    el.className = "status ok";
   });
 }
 
@@ -487,39 +496,17 @@ bindTest("cleanup-test", "cleanup-test-result", "cleanup:test", () => ({
  * @param {() => IpcServiceConfig & { section?: string }} getCfg
  */
 function bindFetchModels(buttonId, resultId, datalistId, getCfg) {
-  const btn = $(buttonId);
-  btn.addEventListener("click", async () => {
-    const el = $(resultId);
-    // Guard against a second click firing a concurrent fetch while one is
-    // in flight.
-    btn.disabled = true;
-    el.textContent = i18n.t("rt.fetching");
-    el.className = "status";
-    try {
-      const result = await invokeSafe("models:list-remote", getCfg());
-      if (!result.ok) {
-        el.textContent = result.error;
-        el.className = "status err";
-        return;
-      }
-      const list = $(datalistId);
-      list.replaceChildren(
-        ...result.models.map((id) => {
-          const opt = document.createElement("option");
-          opt.value = id;
-          return opt;
-        })
-      );
-      el.textContent = result.models.length
-        ? i18n.t("models.fetched", { count: result.models.length })
-        : i18n.t("models.noneReported");
-      el.className = result.models.length ? "status ok" : "status";
-    } catch (err) {
-      el.textContent = i18n.t("rt.requestFailed", { message: i18n.errorText(err) });
-      el.className = "status err";
-    } finally {
-      btn.disabled = false;
-    }
+  const fetchModels = () => invokeSafe("models:list-remote", getCfg());
+  bindRequest($(buttonId), $(resultId), "rt.fetching", fetchModels, (el, { models }) => {
+    $(datalistId).replaceChildren(
+      ...models.map((id) => {
+        const option = document.createElement("option");
+        option.value = id;
+        return option;
+      })
+    );
+    el.textContent = models.length ? i18n.t("models.fetched", { count: models.length }) : i18n.t("models.noneReported");
+    el.className = models.length ? "status ok" : "status";
   });
 }
 
