@@ -412,28 +412,22 @@ module.exports = {
   discard,
   startCommandRecording: startRecording,
   stopRecording,
-  retryFailedTake: () => failedTakes.retry(),
-  /** @param {string} id a History entry's */
-  retranscribe: (id) => retranscription.retranscribe(id),
-  discardFailedTake: () => failedTakes.discard(),
-  getFailedTake: () => failedTakes.info(),
-  /** @param {Parameters<typeof failedTakes.onChange>[0]} listener */
-  onFailedTakeChange: (listener) => failedTakes.onChange(listener),
+  retryFailedTake: failedTakes.retry,
+  retranscribe: retranscription.retranscribe,
+  discardFailedTake: failedTakes.discard,
+  getFailedTake: failedTakes.info,
+  onFailedTakeChange: failedTakes.onChange,
   cancel,
   onOverlayRendererGone,
   // The public phase: "idle", "recording" or "processing".
-  getState: () => session.phase(),
+  getState: session.phase,
   // When idle eviction unloads the built-in models (ms since the epoch), or
   // null when nothing is armed (main/status-file.js).
-  unloadAt: () => idleEviction.unloadAt(),
-  getUndelivered: () => processor.getUndelivered(),
-  /** @param {string | null} [historyId] */
-  clearUndelivered: (historyId) => processor.clearUndelivered(historyId),
-  /** @param {(phase: string) => void} listener */
-  onStateChange: (listener) => session.onStateChange(listener),
-  /** @param {(live: boolean) => void} listener */
-  onCaptureChange: (listener) => session.onCaptureChange(listener),
+  unloadAt: idleEviction.unloadAt,
+  getUndelivered: processor.getUndelivered,
+  clearUndelivered: processor.clearUndelivered,
+  onStateChange: session.onStateChange,
+  onCaptureChange: session.onCaptureChange,
   onSettingsChanged,
-  /** @param {string} id the cleanup model's */
-  onCleanupDownloaded: (id) => cleanup.onDownloaded(id),
+  onCleanupDownloaded: cleanup.onDownloaded,
 };

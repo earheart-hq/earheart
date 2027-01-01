@@ -101,8 +101,8 @@ function createRetranscription({ isIdle, onSettled }) {
     },
     clean: (raw, signal) => cleanKept(raw, settings.get(), signal),
     setRetry: (id, retry) => history.setRetry(id, retry),
-    canStart: () => isIdle(),
-    onSettled: () => onSettled(),
+    canStart: isIdle,
+    onSettled,
   });
 
   /**
@@ -120,7 +120,7 @@ function createRetranscription({ isIdle, onSettled }) {
   }
 
   // A dictation starting stops a running retranscription, marked cancelled.
-  return { retranscribe, cancel: () => retranscriber.cancel() };
+  return { retranscribe, cancel: retranscriber.cancel };
 }
 
 module.exports = { createRetranscription };
