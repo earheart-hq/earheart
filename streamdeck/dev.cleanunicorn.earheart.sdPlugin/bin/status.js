@@ -329,9 +329,5 @@ module.exports = {
   earheartProcessRunning,
   dataDirs,
   readStatus,
-  readAny,
   follow,
-  pidAlive,
-  readModels,
-  readUsage,
 };

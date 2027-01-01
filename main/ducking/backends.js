@@ -779,5 +779,4 @@ module.exports = {
   parseMacDefaultOutput,
   parseWinState,
   WIN_SCRIPT,
-  PACTL_NORM,
 };

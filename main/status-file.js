@@ -264,7 +264,6 @@ module.exports = {
   init,
   /** @param {Phase} phase */
   set: (phase) => live?.set(phase),
-  refresh: () => live?.refresh(),
   dispose: () => {
     if (poll) clearInterval(poll);
     poll = null;

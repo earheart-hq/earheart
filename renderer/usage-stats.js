@@ -197,5 +197,5 @@ function usageLoadError(hadFigures) {
 
 // Exported for unit tests only (permission-status.js pattern).
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { usageFormatDuration, usageFormatCount, usageView, usageLoadError };
+  module.exports = { usageFormatDuration, usageView };
 }

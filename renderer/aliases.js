@@ -541,7 +541,6 @@ function applyAliases(text, records) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    ALIAS_TEXT_MAX,
     ALIAS_HEARD_MAX,
     aliasKey,
     normalizeAliases,

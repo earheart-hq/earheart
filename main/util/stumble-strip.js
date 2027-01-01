@@ -670,9 +670,9 @@ function stripStumbles(text) {
   return literals.unmask(collapseRepeats(stripFillers(literals.masked)));
 }
 
-// FILLER, REPEAT, isStrippableFiller and fillerFilter are exported for the
-// cleanup benchmark (scripts/cleanup-metrics.js), which counts exactly what
-// this backstop strips and so must use the same rules, not a copy of them.
+// FILLER, REPEAT and fillerFilter are exported for the cleanup benchmark
+// (scripts/cleanup-metrics.js), which counts exactly what this backstop strips
+// and so must use the same rules, not a copy of them.
 module.exports = {
   looksNonEnglish: umMayBeAWord,
   looksEnglish,
@@ -682,6 +682,5 @@ module.exports = {
   maskLiterals,
   FILLER,
   REPEAT,
-  isStrippableFiller,
   fillerFilter,
 };

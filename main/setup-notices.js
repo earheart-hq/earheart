@@ -345,7 +345,6 @@ module.exports = {
   readyNotice,
   sttNotReadyNotice,
   sttDownloadingNotice,
-  sttDownloadFailedNotice,
   hotkeyFailureNotice,
   promptOfferNotice,
   createNotifier,

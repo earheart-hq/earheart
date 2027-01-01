@@ -1716,7 +1716,6 @@ module.exports = {
   SETTINGS_ANSWER_MS,
   closeCorrection,
   discardCorrection,
-  isSettingsSender,
   openCommand,
   closeCommand,
   sendToCommand,

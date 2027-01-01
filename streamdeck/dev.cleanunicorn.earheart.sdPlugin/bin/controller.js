@@ -281,4 +281,4 @@ function createController({
   };
 }
 
-module.exports = { createController, HOLD_MS, TICK_MS, svgUri };
+module.exports = { createController, HOLD_MS, TICK_MS };

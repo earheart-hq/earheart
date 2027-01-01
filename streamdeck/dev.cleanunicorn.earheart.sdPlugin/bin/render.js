@@ -360,4 +360,4 @@ function renderUsage(status, view) {
   return frame(head + big(duration(u.timeSavedMs), "vs typing", C.green) + foot(u.avgWpm ? `${u.avgWpm} wpm` : ""));
 }
 
-module.exports = { renderModels, renderUsage, USAGE_VIEWS, compact, duration, countdown, SIZE };
+module.exports = { renderModels, renderUsage, USAGE_VIEWS, compact, duration, countdown };

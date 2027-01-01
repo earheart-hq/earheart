@@ -232,11 +232,9 @@ function resolveMicrophone(input = {}) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    PSEUDO_DEVICE_IDS,
     normalizeLabel,
     classFromLabel,
     classifyDevices,
-    osDefaultDevice,
     resolveMicrophone,
   };
 }
