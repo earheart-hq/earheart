@@ -159,7 +159,7 @@ function runTake(sid, wav, opts) {
 const failedTakes = createFailedTakeRetry({
   session,
   blocked: paletteBlocksDictation,
-  beforeRun: () => retranscription.cancel(),
+  beforeRun: retranscription.cancel,
   runTake,
 });
 
@@ -174,9 +174,10 @@ const processor = createTakeProcessor({
 });
 
 function toggle() {
-  if (session.phase() === "idle") {
+  const phase = session.phase();
+  if (phase === "idle") {
     startRecording();
-  } else if (session.phase() === "recording") {
+  } else if (phase === "recording") {
     stopRecording();
   }
   // While processing, the hotkey is ignored; cancel is available on the
@@ -368,9 +369,10 @@ function cancel() {
   session.endCommand(session.sid, "cancelled");
   session.next(); // invalidate in-flight session events
   livePreview.cancel();
-  if (session.phase() === "recording") {
+  const phase = session.phase();
+  if (phase === "recording") {
     windows.sendToOverlay("record:cancel");
-  } else if (session.phase() === "processing" && session.abortController) {
+  } else if (phase === "processing" && session.abortController) {
     session.abortController.abort();
     // The abort only mutes the reply; the cleanup worker would keep generating
     // for nothing (and delay the next dictation's clean). Stop it too.
