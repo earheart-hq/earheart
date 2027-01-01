@@ -273,6 +273,78 @@ function onStartupFailure(err) {
   app.exit(1);
 }
 
+/**
+ * @param {IpcSettings} cfg
+ * @param {IpcHotkeyStatus} hotkeyStatus
+ * @param {boolean} firstRun
+ * @param {boolean} hidden
+ */
+function startModels(cfg, hotkeyStatus, firstRun, hidden) {
+  // Recover interrupted downloads, speech first, through the Settings registry.
+  const sttReadiness = engines.getSttReadiness(cfg.stt);
+  const downloadPlan = startupDownloads({
+    smokeTest: isSmokeTest,
+    firstRun,
+    sttReadiness,
+    cleanupReadiness: engines.getCleanupReadiness(cfg.cleanup),
+  });
+  announceStartup({
+    cfg,
+    hidden,
+    smokeTest: isSmokeTest,
+    firstRun,
+    hotkeyStatus,
+    sttReadiness,
+    sttDownloading: downloadPlan.some((item) => item.kind === "stt"),
+    openWizard: () => windows.openWizard(),
+    openSettings: () => windows.openSettings(),
+    notify: notifier.show,
+  });
+  if (downloadPlan.length) {
+    runStartupDownloads({
+      plan: downloadPlan,
+      download: ipc.startDownload,
+      isSelected: ({ kind, modelId }) => {
+        const selected = settings.get()[kind];
+        return (
+          selected?.engine === "builtin" &&
+          selected.builtin?.model === modelId &&
+          (kind !== "cleanup" || selected.enabled)
+        );
+      },
+      notify: notifier.show,
+      logger,
+      hotkey: cfg.hotkey,
+      hotkeyOk: hotkeyStatus.hotkey.ok,
+    });
+  }
+}
+
+async function finishSmokeTest() {
+  // --engine-check: also load both native addons in an engine worker of
+  // *this* process. Release CI runs it on the signed bundle, where the
+  // hardened runtime's library validation decides whether they load —
+  // something scripts/engine-smoke.js under the dev Electron can't see.
+  if (process.argv.includes("--engine-check")) {
+    const host = createHost({ serviceName: "earheart-engine-check" });
+    try {
+      const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
+      if (engines?.stt !== true || engines?.cleanup !== true) {
+        throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
+      }
+      console.log("[earheart] engine check OK (stt + cleanup)");
+    } catch (err) {
+      console.error("[earheart] engine check failed:", /** @type {Error | undefined} */ (err)?.message ?? err);
+      host.stop();
+      app.exit(1);
+      return;
+    }
+    host.stop();
+  }
+  console.log("[earheart] smoke test OK");
+  app.quit();
+}
+
 function main() {
   app
     .whenReady()
@@ -491,70 +563,14 @@ function main() {
 
       const hotkeyResults = applyHotkeys(cfg);
       coreStarted = true;
-      if (!hotkeyResults.hotkey.ok) {
-        logger.warn(hotkeyResults.hotkey.error);
+      for (const key of ["hotkey", "pauseHotkey", "discardHotkey", "paletteHotkey", "correctHotkey"]) {
+        const result = hotkeyResults[key];
+        if (result && !result.ok) logger.warn(result.error);
       }
-      if (!hotkeyResults.pauseHotkey.ok) {
-        logger.warn(hotkeyResults.pauseHotkey.error);
-      }
-      if (!hotkeyResults.discardHotkey.ok) {
-        logger.warn(hotkeyResults.discardHotkey.error);
-      }
-
-      if (hotkeyResults.paletteHotkey && !hotkeyResults.paletteHotkey.ok)
-        logger.warn(hotkeyResults.paletteHotkey.error);
-
-      if (hotkeyResults.correctHotkey && !hotkeyResults.correctHotkey.ok) {
-        logger.warn(hotkeyResults.correctHotkey.error);
-      }
-
-      // Selected built-in models missing from disk (a skipped or interrupted
-      // download, a deleted models folder) download now, speech first, through
-      // the same registry Settings shows and cancels (setup-notices.js).
-      const sttReadiness = engines.getSttReadiness(cfg.stt);
-      const downloadPlan = startupDownloads({
-        smokeTest: isSmokeTest,
-        firstRun,
-        sttReadiness,
-        cleanupReadiness: engines.getCleanupReadiness(cfg.cleanup),
-      });
-      // A returning user lands straight in the tray with a "ready" notice — or,
-      // when the record hotkey didn't register or the speech model isn't
-      // downloaded, a notice (or Settings) saying what to fix, so they find out
-      // before they speak. --hidden (autostart at login) stays silent when
-      // healthy. See announceStartup for the full order.
-      announceStartup({
-        cfg,
-        hidden,
-        smokeTest: isSmokeTest,
-        firstRun,
-        hotkeyStatus: hotkeyResults,
-        sttReadiness,
-        sttDownloading: downloadPlan.some((item) => item.kind === "stt"),
-        openWizard: () => windows.openWizard(),
-        openSettings: () => windows.openSettings(),
-        notify: notifier.show,
-      });
-      if (downloadPlan.length) {
-        runStartupDownloads({
-          plan: downloadPlan,
-          download: ipc.startDownload,
-          isSelected: ({ kind, modelId }) => {
-            const selected = settings.get()[kind];
-            return (
-              selected?.engine === "builtin" &&
-              selected.builtin?.model === modelId &&
-              (kind !== "cleanup" || selected.enabled)
-            );
-          },
-          notify: notifier.show,
-          logger,
-          hotkey: cfg.hotkey,
-          hotkeyOk: hotkeyResults.hotkey.ok,
-        });
-      }
-      if (!isSmokeTest && !firstRun && startStats) windows.openSettings({ section: "usage" });
-      if (!isSmokeTest && !firstRun && startPalette) palette.open();
+      startModels(cfg, hotkeyResults, firstRun, hidden);
+      const returning = !isSmokeTest && !firstRun;
+      if (returning && startStats) windows.openSettings({ section: "usage" });
+      if (returning && startPalette) palette.open();
       // A settings file that couldn't be used was moved aside and the app
       // started from defaults: say so, and where the old file is, rather than
       // let the user find their settings silently gone.
@@ -571,7 +587,7 @@ function main() {
         );
       }
       // A new default cleanup prompt is announced once (setup-notices.js).
-      if (!isSmokeTest && !firstRun) {
+      if (returning) {
         announcePromptOffer({
           cfg,
           offer: settings.cleanupPromptOffer(cfg),
@@ -589,33 +605,7 @@ function main() {
 
       answerSecondInstances();
 
-      if (isSmokeTest) {
-        // CI/dev sanity check: boot everything, then exit cleanly.
-        setTimeout(async () => {
-          // --engine-check: also load both native addons in an engine worker of
-          // *this* process. Release CI runs it on the signed bundle, where the
-          // hardened runtime's library validation decides whether they load —
-          // something scripts/engine-smoke.js under the dev Electron can't see.
-          if (process.argv.includes("--engine-check")) {
-            const host = createHost({ serviceName: "earheart-engine-check" });
-            try {
-              const engines = await host.request("loadcheck", {}, { timeoutMs: LOADCHECK_TIMEOUT_MS });
-              if (engines?.stt !== true || engines?.cleanup !== true) {
-                throw new Error(`native addon load failed: ${JSON.stringify(engines)}`);
-              }
-              console.log("[earheart] engine check OK (stt + cleanup)");
-            } catch (err) {
-              console.error("[earheart] engine check failed:", /** @type {Error | undefined} */ (err)?.message ?? err);
-              host.stop();
-              app.exit(1);
-              return;
-            }
-            host.stop();
-          }
-          console.log("[earheart] smoke test OK");
-          app.quit();
-        }, 1500);
-      }
+      if (isSmokeTest) setTimeout(finishSmokeTest, 1500);
     })
     .catch(onStartupFailure);
 
