@@ -12,8 +12,8 @@
 
 const { STYLES } = require("../main/cleanup-styles");
 
-const styleDirective = (id) => STYLES.find((s) => s.id === id).directive;
-const styleSampling = (id) => STYLES.find((s) => s.id === id).sampling;
+const clean = STYLES.find((s) => s.id === "clean");
+const polished = STYLES.find((s) => s.id === "polished");
 
 // The directives as they were before the sharpening, kept so the comparison can
 // be re-run against whatever main/cleanup-styles.js says today.
@@ -36,13 +36,13 @@ const TIGHT_POLISHED_S = { temperature: 0.3, topP: 0.95, topK: 40, minP: 0.02 };
 
 const RAW_ARMS = [
   { id: "clean/old", directive: OLD_CLEAN, sampling: OLD_CLEAN_S },
-  { id: "clean/new", directive: styleDirective("clean"), sampling: styleSampling("clean") },
+  { id: "clean/new", directive: clean.directive, sampling: clean.sampling },
   { id: "polished/old", directive: OLD_POLISHED, sampling: OLD_POLISHED_S },
-  { id: "polished/new", directive: styleDirective("polished"), sampling: styleSampling("polished") },
+  { id: "polished/new", directive: polished.directive, sampling: polished.sampling },
   // Which lever did the work?
-  { id: "polished/prompt-only", directive: styleDirective("polished"), sampling: OLD_POLISHED_S },
+  { id: "polished/prompt-only", directive: polished.directive, sampling: OLD_POLISHED_S },
   { id: "polished/sampling-only", directive: OLD_POLISHED, sampling: TIGHT_POLISHED_S },
-  { id: "polished/tight-sampling", directive: styleDirective("polished"), sampling: TIGHT_POLISHED_S },
+  { id: "polished/tight-sampling", directive: polished.directive, sampling: TIGHT_POLISHED_S },
 ];
 
 // Sampling compared by value, whatever order the literal lists its keys in.
@@ -80,22 +80,20 @@ const { arms: ALL_ARMS, dropped: DROPPED_ARMS } = dedupeArms(RAW_ARMS);
 function selectArms(allArms, requested, { dropped = DROPPED_ARMS, label = "ARMS" } = {}) {
   if (requested === undefined || requested === null || requested === "") return allArms;
   const valid = allArms.map((a) => a.id);
-  const wanted = [
-    ...new Set(
-      requested
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    ),
-  ];
+  const wanted = new Set(
+    requested
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
   for (const id of wanted) {
     if (valid.includes(id)) continue;
     const twin = dropped.find((d) => d.id === id);
     const why = twin ? ` (it is the same as ${twin.sameAs} with today's styles)` : "";
     throw new Error(`${label}: unknown arm "${id}"${why}; valid: ${valid.join(", ")}`);
   }
-  if (!wanted.length) throw new Error(`${label} selects no arm; valid: ${valid.join(", ")}`);
-  return allArms.filter((a) => wanted.includes(a.id));
+  if (!wanted.size) throw new Error(`${label} selects no arm; valid: ${valid.join(", ")}`);
+  return allArms.filter((a) => wanted.has(a.id));
 }
 
 module.exports = {

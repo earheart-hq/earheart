@@ -157,10 +157,12 @@ function criticalTokens(text) {
   return out;
 }
 
+function tokenLoss(expected, actual) {
+  return { expected: expected.length, lost: Math.round((1 - recall(expected, actual)) * expected.length) };
+}
+
 function criticalRetention(input, output) {
-  const expected = criticalTokens(input);
-  const r = recall(expected, criticalTokens(output));
-  return { expected: expected.length, lost: Math.round((1 - r) * expected.length) };
+  return tokenLoss(criticalTokens(input), criticalTokens(output));
 }
 
 // Literals the base prompt says to reproduce exactly — paths and file names,
@@ -225,9 +227,7 @@ function literalRetention(input, output, annotated) {
     for (const [literal, n] of want) lost += Math.max(0, n - countLiteral(output, literal));
     return { expected: annotated.length, lost };
   }
-  const expected = literalTokens(input);
-  const r = recall(expected, literalTokens(output));
-  return { expected: expected.length, lost: Math.round((1 - r) * expected.length) };
+  return tokenLoss(literalTokens(input), literalTokens(output));
 }
 
 // A corpus item is a dictation, or { text, literals } when it lists the
@@ -364,12 +364,7 @@ function decodeTokensPerSecond(genTokens, firstTokenMs, endMs, firstBatch = 1) {
 // Aggregate run rows ({corpus, style, wallMs, ttftMs, genTokens, decodeTps,
 // score}) into one summary per corpus/style.
 function summarizeRuns(runs) {
-  const groups = {};
-  for (const r of runs) {
-    const key = `${r.corpus}/${r.style}`;
-    groups[key] ||= [];
-    groups[key].push(r);
-  }
+  const groups = Object.groupBy(runs, (r) => `${r.corpus}/${r.style}`);
   const out = {};
   for (const [key, rs] of Object.entries(groups)) {
     const sum = (f) => rs.reduce((n, r) => n + f(r), 0);

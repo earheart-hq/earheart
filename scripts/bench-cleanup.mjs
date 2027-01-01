@@ -408,8 +408,10 @@ function rescore(dir) {
     for (const row of rows) {
       const raw = path.join(d, "raw", `${row.corpus}-${row.style}-${row.index}-s${row.seed}.txt`);
       const { systemPrompt } = resolveCleanup({ ...DEFAULTS.cleanup, style: row.style });
+      const { text: input, literals } = metrics.corpusItem(CORPORA[row.corpus][row.index]);
       const score = metrics.scoreOutput({
-        ...(({ text, literals }) => ({ input: text, literals }))(metrics.corpusItem(CORPORA[row.corpus][row.index])),
+        input,
+        literals,
         output: fs.readFileSync(raw, "utf8"),
         stopReason: row.stopReason,
         systemPrompt,
