@@ -265,21 +265,15 @@ async function skipSetup() {
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
 const hotkeyInput = $("hotkey");
-wireHotkeyCapture(hotkeyInput, {
-  apply: (accelerator) => {
-    $("hotkey-status").textContent = "";
-    current.hotkey = accelerator;
-    hotkeyInput.value = displayHotkey(accelerator);
-    inputOptions();
-  },
-  restore: () => current?.hotkey || "",
-});
-$("hotkey-clear").addEventListener("click", () => {
+/** @param {string} accelerator */
+function applyHotkey(accelerator) {
   $("hotkey-status").textContent = "";
-  current.hotkey = defaults.hotkey;
-  hotkeyInput.value = displayHotkey(defaults.hotkey);
+  current.hotkey = accelerator;
+  hotkeyInput.value = displayHotkey(accelerator);
   inputOptions();
-});
+}
+wireHotkeyCapture(hotkeyInput, { apply: applyHotkey, restore: () => current?.hotkey || "" });
+$("hotkey-clear").addEventListener("click", () => applyHotkey(defaults.hotkey));
 
 /* ---------- input ---------- */
 
