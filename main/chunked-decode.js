@@ -133,21 +133,21 @@ function planPieces(wav, maxSec, minPauseSec, salvageChunks, shape) {
   const frames = wavSampleFrames(wav);
   if (!frames) return { ranges: [[0, 0, 0]], floats: () => new Float32Array(0), sampleRate: SAMPLE_RATE, chunks: [] };
   const { samples, sampleRate, quietRms, floats } = takeSamples(wav);
-  shape = { ...shape, quietRms };
-  const natural = splitPoints(samples, sampleRate, { maxSec, minPauseSec, ...shape });
+  const opts = { maxSec, minPauseSec, ...shape, quietRms };
+  const natural = splitPoints(samples, sampleRate, opts);
   const cuts = new Set(natural);
-  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, ...shape });
+  salvageChunks = snapChunks(salvageChunks, samples, sampleRate, frames, opts);
   for (const c of salvageChunks) {
     for (const edge of [c.from, c.to]) if (edge > 0 && edge < frames) cuts.add(edge);
   }
-  const salvaged = [0, ...[...cuts].sort((a, b) => a - b), frames];
+  const boundaries = () => [0, ...[...cuts].sort((a, b) => a - b), frames];
   if (salvageChunks.length) {
+    const salvaged = boundaries();
     for (let i = 1; i < salvaged.length; i++) {
-      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], { maxSec, minPauseSec, ...shape }))
-        cuts.add(cut);
+      for (const cut of fitCap(samples, sampleRate, salvaged[i - 1], salvaged[i], opts)) cuts.add(cut);
     }
   }
-  const edges = [0, ...[...cuts].sort((a, b) => a - b), frames];
+  const edges = boundaries();
   /** @type {[number, number, number][]} */
   const ranges = [];
   let group = 0;
@@ -214,7 +214,7 @@ function snapChunks(salvageChunks, samples, sampleRate, frames, { minPauseSec, q
     let from = snap(c.from);
     let to = snap(c.to);
     if (to <= from) [from, to] = [c.from, c.to];
-    if (!out.length || from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push({ ...c, from, to });
+    if (!out.length || from >= out[out.length - 1].to) out.push({ ...c, from, to });
   }
   return out;
 }
@@ -297,7 +297,7 @@ function orderedChunks(salvageChunks) {
   /** @type {SalvageChunk[]} */
   const out = [];
   for (const c of [...salvageChunks].sort((a, b) => a.from - b.from)) {
-    if (!out.length || c.from >= /** @type {SalvageChunk} */ (out.at(-1)).to) out.push(c);
+    if (!out.length || c.from >= out[out.length - 1].to) out.push(c);
   }
   return out;
 }
