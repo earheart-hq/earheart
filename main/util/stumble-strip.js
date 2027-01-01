@@ -422,86 +422,6 @@ function stripFillers(text) {
   return out.length > 0 ? out : text;
 }
 
-// Common doubled words that are grammatical in ordinary speech, not stutters.
-// Collapsing these changes the sentence, so they are left exactly as spoken.
-const KEEP_DOUBLED = new Set([
-  "had",
-  "that",
-  "very",
-  "really",
-  "so",
-  "no",
-  "yes",
-  "yeah",
-  "ha",
-  "hah",
-  "bye",
-  "night",
-  "sorry",
-  "hey",
-  "well",
-  "much",
-  "many",
-  "long",
-  "far",
-  "more",
-  "less",
-  "big",
-  "little",
-  "good",
-  "bad",
-  "again",
-  "nous",
-  "vous",
-  "dat",
-  "die",
-  "der",
-  "das",
-  "den",
-  "dem",
-  "que",
-]);
-
-// Digits and number words: a repeat is data ("two two three" is a phone
-// number, not a stumble), never a stutter.
-const NUMBER_WORD = new Set([
-  "zero",
-  "oh",
-  "one",
-  "two",
-  "three",
-  "four",
-  "five",
-  "six",
-  "seven",
-  "eight",
-  "nine",
-  "ten",
-  "eleven",
-  "twelve",
-  "thirteen",
-  "fourteen",
-  "fifteen",
-  "sixteen",
-  "seventeen",
-  "eighteen",
-  "nineteen",
-  "twenty",
-  "thirty",
-  "forty",
-  "fifty",
-  "sixty",
-  "seventy",
-  "eighty",
-  "ninety",
-  "hundred",
-  "thousand",
-  "million",
-  "billion",
-  "double",
-  "triple",
-]);
-
 // A word followed by itself, separated by spaces only — punctuation between
 // them ("No, no") means the repetition was deliberate. Case-insensitive so
 // "The the" is caught; the callback decides on the casing.
@@ -513,36 +433,32 @@ const REPEAT = /(?<![\p{L}\p{N}'’-])([\p{L}\p{N}][\p{L}\p{N}'’-]*)((?:[^\S\n
 // stutter worth the risk. Measured on the technical corpus
 // (docs/cleanup-models.md): every symbol this backstop broke was one of these,
 // and exempting them kept every filler it removed.
-const SYMBOL_WORD = new Set([
-  "dot",
-  "dash",
-  "hyphen",
-  "slash",
-  "backslash",
-  "equals",
-  "underscore",
-  "star",
-  "asterisk",
-  "pipe",
-  "ampersand",
-  "plus",
-  "minus",
-  "colon",
-  "semicolon",
-  "hash",
-  "pound",
-  "bang",
-  "tilde",
-  "caret",
-  "percent",
-  "dollar",
-  "backtick",
-]);
+const SYMBOL_WORD = `
+  dot dash hyphen slash backslash equals underscore star asterisk pipe ampersand
+  plus minus colon semicolon hash pound bang tilde caret percent dollar backtick
+`;
+
+// Grammatical doubles can change the sentence. Number words and symbols
+// carry data ("two two three" in a phone number), so protect those too.
+const KEEP_DOUBLED = new Set(
+  `
+    had that very really so no yes yeah ha hah bye night sorry hey well much many
+    long far more less big little good bad again nous vous dat die der das den dem que
+
+    zero oh one two three four five six seven eight nine ten eleven twelve thirteen
+    fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty
+    sixty seventy eighty ninety hundred thousand million billion double triple
+
+    ${SYMBOL_WORD}
+  `
+    .trim()
+    .split(/\s+/)
+);
 
 /** @param {string} word */
 function collapsible(word) {
   const key = word.toLowerCase();
-  if (KEEP_DOUBLED.has(key) || NUMBER_WORD.has(key) || SYMBOL_WORD.has(key)) return false;
+  if (KEEP_DOUBLED.has(key)) return false;
   if (/[\p{N}]/u.test(word)) return false;
   // Single letters are usually spelled out ("V V" in a serial number); "I" and
   // "a" are the two that stutter instead.
