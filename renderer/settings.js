@@ -20,7 +20,7 @@ import {
   takeMainOwned,
 } from "./forms/controls.js";
 import { listMicrophones, missingSavedMicrophone, showSavedMicrophone } from "./forms/microphones.js";
-import { HOTKEY_SLOTS, hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits } from "./forms/settings-form.js";
+import { hotkeyFailures, hotkeySaveMessage, unsavedEdits, withEdits } from "./forms/settings-form.js";
 import {
   baseline,
   cleanupStyles,
@@ -405,60 +405,32 @@ markActiveTab("dictation");
 
 /* ---------- hotkey capture (wiring shared via hotkey-capture.js) ---------- */
 
-const hotkeyInput = $("hotkey");
-wireHotkeyCapture(hotkeyInput, {
-  apply: (accelerator) => {
-    current.hotkey = accelerator;
-    hotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.hotkey || "",
-});
-$("hotkey-clear").addEventListener("click", () => {
-  current.hotkey = defaults.hotkey;
-  hotkeyInput.value = displayHotkey(defaults.hotkey);
-});
+const hotkeyFields = /** @type {const} */ ([
+  ["commandsHotkey", $("commands-hotkey"), $("commands-hotkey-clear"), $("commands-hotkey-status")],
+  ["hotkey", $("hotkey"), $("hotkey-clear"), $("hotkey-status")],
+  ["pauseHotkey", $("pause-hotkey"), $("pause-hotkey-clear"), $("pause-hotkey-status")],
+  ["discardHotkey", $("discard-hotkey"), $("discard-hotkey-clear"), $("discard-hotkey-status")],
+  ["correctHotkey", $("correct-hotkey"), $("correct-hotkey-clear"), $("correct-hotkey-status")],
+  ["paletteHotkey", $("palette-hotkey"), $("palette-hotkey-clear"), $("palette-hotkey-status")],
+]);
 
-// The pause hotkey is optional: Clear unbinds it entirely (empty = not
-// registered) rather than resetting to a default.
-const pauseHotkeyInput = $("pause-hotkey");
-wireHotkeyCapture(pauseHotkeyInput, {
-  apply: (accelerator) => {
-    current.pauseHotkey = accelerator;
-    pauseHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.pauseHotkey || "",
-});
-$("pause-hotkey-clear").addEventListener("click", () => {
-  current.pauseHotkey = "";
-  pauseHotkeyInput.value = "";
-});
+/** @param {HotkeySlotKey} key */
+function hotkeyValue(key) {
+  return (key === "commandsHotkey" ? current?.commands?.hotkey : current?.[key]) || "";
+}
 
-// The discard hotkey is optional in the same way: Clear unbinds it.
-const discardHotkeyInput = $("discard-hotkey");
-wireHotkeyCapture(discardHotkeyInput, {
-  apply: (accelerator) => {
-    current.discardHotkey = accelerator;
-    discardHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.discardHotkey || "",
-});
-$("discard-hotkey-clear").addEventListener("click", () => {
-  current.discardHotkey = "";
-  discardHotkeyInput.value = "";
-});
+for (const [key, input, clear] of hotkeyFields) {
+  /** @param {string} accelerator */
+  function apply(accelerator) {
+    if (key === "commandsHotkey") current.commands = { ...current.commands, hotkey: accelerator };
+    else current[key] = accelerator;
+    input.value = displayHotkey(accelerator);
+  }
+  wireHotkeyCapture(input, { apply, restore: () => hotkeyValue(key) });
+  // Only Record is required. Clear unbinds the others.
+  clear.addEventListener("click", () => apply(key === "hotkey" ? defaults.hotkey : ""));
+}
 
-const paletteHotkeyInput = $("palette-hotkey");
-wireHotkeyCapture(paletteHotkeyInput, {
-  apply: (accelerator) => {
-    current.paletteHotkey = accelerator;
-    paletteHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.paletteHotkey || "",
-});
-$("palette-hotkey-clear").addEventListener("click", () => {
-  current.paletteHotkey = "";
-  paletteHotkeyInput.value = "";
-});
 async function openCommands() {
   const result = await invokeSafe("palette:open");
   const status = $("commands-status");
@@ -477,33 +449,6 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     openCommands();
   }
-});
-
-const correctHotkeyInput = $("correct-hotkey");
-wireHotkeyCapture(correctHotkeyInput, {
-  apply: (accelerator) => {
-    current.correctHotkey = accelerator;
-    correctHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.correctHotkey || "",
-});
-$("correct-hotkey-clear").addEventListener("click", () => {
-  current.correctHotkey = "";
-  correctHotkeyInput.value = "";
-});
-
-// The voice command hotkey (#344) is optional like the others.
-const commandsHotkeyInput = $("commands-hotkey");
-wireHotkeyCapture(commandsHotkeyInput, {
-  apply: (accelerator) => {
-    current.commands = { ...current.commands, hotkey: accelerator };
-    commandsHotkeyInput.value = displayHotkey(accelerator);
-  },
-  restore: () => current?.commands?.hotkey || "",
-});
-$("commands-hotkey-clear").addEventListener("click", () => {
-  current.commands = { ...current.commands, hotkey: "" };
-  commandsHotkeyInput.value = "";
 });
 
 // Remote fields show only for the remote engine; the engine hint says where
@@ -769,12 +714,7 @@ function showOutputMode(output) {
 
 // The hotkey fields show `current`'s accelerators; no control holds them.
 export function showHotkeys() {
-  hotkeyInput.value = displayHotkey(current.hotkey);
-  pauseHotkeyInput.value = displayHotkey(current.pauseHotkey || "");
-  discardHotkeyInput.value = displayHotkey(current.discardHotkey || "");
-  correctHotkeyInput.value = displayHotkey(current.correctHotkey || "");
-  paletteHotkeyInput.value = displayHotkey(current.paletteHotkey || "");
-  commandsHotkeyInput.value = displayHotkey(current.commands?.hotkey || "");
+  for (const [key, input] of hotkeyFields) input.value = displayHotkey(hotkeyValue(key));
 }
 
 export function populate() {
@@ -1642,20 +1582,13 @@ i18n.onChange(renderKeyStorage);
 // `unbound` one — a failed restore left the saved hotkey itself unregistered.
 /** @param {Partial<Record<HotkeySlotKey, IpcHotkeyResult>> | null | undefined} status */
 export function renderHotkeyStatus(status) {
-  const rows = [
-    [$("commands-hotkey-status"), status?.commandsHotkey, current.commands?.hotkey],
-    [$("hotkey-status"), status?.hotkey, current.hotkey],
-    [$("pause-hotkey-status"), status?.pauseHotkey, current.pauseHotkey],
-    [$("discard-hotkey-status"), status?.discardHotkey, current.discardHotkey],
-    [$("correct-hotkey-status"), status?.correctHotkey, current.correctHotkey],
-    [$("palette-hotkey-status"), status?.paletteHotkey, current.paletteHotkey],
-  ];
-  for (const [row, result, shown] of rows) {
-    const stale = !result?.unbound && result?.accelerator !== undefined && result.accelerator !== (shown || "");
+  for (const [key, , , row] of hotkeyFields) {
+    const result = status?.[key];
+    const stale = !result?.unbound && result?.accelerator !== undefined && result.accelerator !== hotkeyValue(key);
     // A bound key can carry a warning (the voice command hotkey on Enter
     // while Enter-to-stop is on), shown plainly rather than as an error.
     const warning = result?.ok && result.warning;
-    row.textContent = !result || stale ? "" : result.ok ? warning || "" : result.error;
+    row.textContent = !result || stale ? "" : result.ok ? warning || "" : result.error || "";
     row.className = warning ? "status" : "status err";
   }
 }
@@ -2190,7 +2123,8 @@ async function saveSettings() {
     // itself didn't change.
     const editEndedMeanwhile = [...heldAtSend].some((el) => !editing.has(el));
     lastSent = sentSignature;
-    lastSaveHeld = held.length > 0 || downloads.length > 0 || hotkeyFailures(result).some((slot) => slot.core);
+    const failures = hotkeyFailures(result);
+    lastSaveHeld = held.length > 0 || downloads.length > 0 || failures.some((slot) => slot.core);
     const returned = formSnapshot();
     // `el` is a form control (one of the snapshot's keys).
     /** @type {(el: Element) => boolean} */
@@ -2253,9 +2187,7 @@ async function saveSettings() {
     renderRecordingsStatus();
     // Every hotkey slot, the voice command one included (L1). Older mains
     // don't report some slots; those count as fine.
-    const hotkeyStatus = Object.fromEntries(HOTKEY_SLOTS.map(({ key }) => [key, result[key]]));
-    const failures = hotkeyFailures(result);
-    renderHotkeyStatus(hotkeyStatus);
+    renderHotkeyStatus(result);
     // Nothing edited while waiting: the fields main rewrote (the clamped
     // limits, the emptied key fields) are part of the form now, not edits.
     if (!capturedMeanwhile.length && !editEndedMeanwhile && [...returned.keys()].every(unchanged)) {
