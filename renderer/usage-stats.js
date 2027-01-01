@@ -74,12 +74,6 @@ function usageView(summary) {
   };
 }
 
-// What the section says when main couldn't hand over the counts.
-/** @param {boolean} hadFigures */
-function usageLoadError(hadFigures) {
-  return hadFigures ? usageI18n().t("usage.refreshFailed") : usageI18n().t("usage.loadFailed");
-}
-
 (function initUsageStats() {
   if (typeof document === "undefined" || typeof earheart === "undefined") return;
   // The cast: the tag behind an id is in the markup, which tsc cannot see;
@@ -138,7 +132,6 @@ function usageLoadError(hadFigures) {
   // count. A failed fetch says so: before any summary arrived, that nothing
   // could be loaded; after one, that the figures shown may be out of date.
   let refreshing = 0;
-  let loaded = false;
   async function refresh() {
     const ticket = ++refreshing;
     let res;
@@ -152,11 +145,10 @@ function usageLoadError(hadFigures) {
     status.textContent = ""; // emptied first, so a repeat failure is announced again
     if (!res?.ok || !res.summary) {
       status.hidden = false;
-      status.textContent = usageLoadError(loaded);
+      status.textContent = lastSummary ? i18n.t("usage.refreshFailed") : i18n.t("usage.loadFailed");
       return;
     }
     status.hidden = true;
-    loaded = true;
     render(res.summary);
   }
 
