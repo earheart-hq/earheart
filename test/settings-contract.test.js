@@ -947,6 +947,49 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
+test("Settings captures and restores each shortcut, resetting only Record to the default", () => {
+  const controls = {};
+  const $ = (id) =>
+    (controls[id] ??= {
+      addEventListener(type, fn) {
+        this[type] = fn;
+      },
+    });
+  const current = { commands: { engine: "builtin" } };
+  const context = {
+    $,
+    current,
+    defaults: DEFAULTS,
+    document: { addEventListener() {} },
+    displayHotkey: require("../renderer/hotkey-capture").displayHotkey,
+    wireHotkeyCapture: (input, handlers) => Object.assign(input, handlers),
+  };
+  const wiring = js.slice(js.indexOf("/* ---------- hotkey capture"), js.indexOf("// Remote fields show"));
+  require("node:vm").runInNewContext(`${wiring}\n${extractFunction(js, "showHotkeys")}`, context);
+  for (const [id, field] of [
+    ["hotkey", "hotkey"],
+    ["pause-hotkey", "pauseHotkey"],
+    ["discard-hotkey", "discardHotkey"],
+    ["correct-hotkey", "correctHotkey"],
+    ["palette-hotkey", "paletteHotkey"],
+    ["commands-hotkey", "commands.hotkey"],
+  ]) {
+    const stored = () => (field === "commands.hotkey" ? current.commands.hotkey : current[field]);
+    const input = $(id);
+    input.apply("Control+F8");
+    assert.equal(stored(), "Control+F8");
+    assert.equal(input.restore(), stored());
+    assert.equal(input.value, context.displayHotkey(stored()));
+    input.value = "";
+    context.showHotkeys();
+    assert.equal(input.value, context.displayHotkey(stored()));
+    $(`${id}-clear`).click();
+    assert.equal(stored(), id === "hotkey" ? DEFAULTS.hotkey : "");
+    assert.equal(input.value, context.displayHotkey(stored()));
+  }
+  assert.equal(current.commands.engine, "builtin");
+});
+
 // The message moved to renderer/forms/settings-form.js (epic #427 L1), which
 // takes the result object, so these drive it through that table.
 test("a coupled hotkey rollback gets a neutral save banner", async () => {
