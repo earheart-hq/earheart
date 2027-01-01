@@ -947,14 +947,58 @@ test("disabled cleanup controls are inert in settings and the wizard", () => {
   }
 });
 
-test("Settings captures and restores each shortcut, resetting only Record to the default", () => {
+function settingsControls() {
   const controls = {};
-  const $ = (id) =>
+  return (id) =>
     (controls[id] ??= {
       addEventListener(type, fn) {
         this[type] = fn;
       },
     });
+}
+
+test("connection tests and model lists restore controls on success, empty results and failure", async () => {
+  const $ = settingsControls();
+  const context = {
+    $,
+    document: { createElement: () => ({}) },
+    i18n: require("./helpers/i18n-client").i18nClient(),
+    clearedKeys: () => [],
+    collect: () => DEFAULTS,
+  };
+  const wiring = js.slice(js.indexOf("/* ---------- connection tests"), js.indexOf("/* ---------- add a custom model"));
+  require("node:vm").runInNewContext(wiring, context);
+  $("stt-model-list").replaceChildren = (...options) => {
+    $("stt-model-list").values = options.map((o) => o.value);
+  };
+  const run = async (id, result, reply, status, message) => {
+    context.invokeSafe = async () => reply;
+    const done = $(id).click();
+    assert.equal($(id).disabled, true);
+    assert.equal($(result).textContent, id.endsWith("test") ? "Testing…" : "Fetching…");
+    await done;
+    assert.equal($(id).disabled, false);
+    assert.equal($(result).className, status);
+    assert.equal($(result).textContent, message);
+  };
+  await run("cleanup-test", "cleanup-test-result", { ok: true, sample: "Hello" }, "status ok", 'OK — "Hello"');
+  await run("stt-test", "stt-test-result", { ok: true }, "status ok", "OK");
+  const fetch = (...args) => run("stt-fetch-models", "stt-fetch-result", ...args);
+  await fetch({ ok: true, models: ["a", "b"] }, "status ok", "2 models — click the field to choose");
+  await fetch({ ok: false, error: "offline" }, "status err", "offline");
+  assert.deepEqual($("stt-model-list").values, ["a", "b"]);
+  await fetch({ ok: true, models: [] }, "status", "No models reported by this service");
+  assert.deepEqual($("stt-model-list").values, []);
+  context.collect = () => {
+    throw new Error("invalid form");
+  };
+  await $("cleanup-test").click();
+  assert.equal($("cleanup-test").disabled, false);
+  assert.match($("cleanup-test-result").textContent, /^That didn't work:/);
+});
+
+test("Settings captures and restores each shortcut, resetting only Record to the default", () => {
+  const $ = settingsControls();
   const current = { commands: { engine: "builtin" } };
   const context = {
     $,
