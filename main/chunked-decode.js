@@ -580,9 +580,36 @@ async function transcribePieces(
   const rate = plan.sampleRate;
   /** @type {unknown} */
   let firstError = null;
-  let consecutiveFailures = 0;
-  /** @type {number | null} */
-  let lastFailedGroup = null; // the group the budget last counted
+
+  // Measure and prepare audio once, even when the worker needs a retry.
+  /** @param {Piece} piece */
+  function preparePiece(piece) {
+    const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
+    const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
+    // How much of the piece is sound: what its words are weighed against
+    // when a committed chunk over it heard more (see shortfall).
+    piece.soundSec = soundSecondsFromMerged(merged.runs);
+    // Drop dead air and steady noise even on a one-piece take, where the model
+    // can otherwise invent a word. The relative speech probe can miss quiet
+    // words over a fan, so require a steady level too. A whisper rises and
+    // falls with each syllable (test/speech-gate.test.js).
+    if (
+      minSoundSec > 0 &&
+      piece.soundSec < minSoundSec &&
+      !containsSpeech(pieceSamples, rate) &&
+      steadyBackground(pieceSamples, rate)
+    ) {
+      Object.assign(piece, { ok: true, text: "", noise: true });
+      return null;
+    }
+    // No shortened pauses means the same array, so reuse the original PCM.
+    const decodeSamples = squeezeFromMerged(pieceSamples, rate, merged, { keepPauseSec, minPauseSec });
+    let pieceWav;
+    if (decodeSamples !== pieceSamples) pieceWav = encodeWav(toPcm16(decodeSamples), rate);
+    else if (pieces.length === 1) pieceWav = wav;
+    else pieceWav = wavSlice(wav, piece.fromFrame, piece.toFrame);
+    return { pieceSamples, decodeSamples, pieceWav };
+  }
 
   // Decode `list` in order; false once the session went stale.
   /**
@@ -590,60 +617,18 @@ async function transcribePieces(
    * @returns {Promise<boolean>}
    */
   async function decodePass(list) {
-    consecutiveFailures = 0;
-    lastFailedGroup = null;
+    let consecutiveFailures = 0;
+    /** @type {number | null} */
+    let lastFailedGroup = null; // the group the budget last counted
     for (const piece of list) {
       if (stale()) return false;
       if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
         piece.skipped = true;
         continue;
       }
-      const pieceSamples = plan.floats(piece.fromFrame, piece.toFrame);
-      const needsSoundCheck = minSoundSec > 0;
-      const needsSqueeze = Number.isFinite(keepPauseSec);
-      const merged = mergedRuns(pieceSamples, rate, { minSoundSec });
-      // How much of the piece is sound: what its words are weighed against
-      // when a committed chunk over it heard more (see shortfall).
-      piece.soundSec = soundSecondsFromMerged(merged.runs);
-      // Nothing a word could be made of — only noise, or silence: the model
-      // would invent a word from it ("A", "You"), so it is not decoded at all.
-      // The speech probe has the last say, so a low-gain voice that never
-      // clears the silence level still reaches the decoder.
-      //
-      // A recording that is one piece — an accidental tap, a take of room
-      // noise — is gated too, or "You." gets cleaned and pasted; the empty
-      // text is the pipeline's "nothing heard".
-      //
-      // Every piece needs one more proof, though: the probe can't tell a voice
-      // that never pauses from steady room tone, and its relative bar (3x its
-      // own floor) misses quiet words over a fan. The last words of a take,
-      // trailing off quieter than its start, never clear the silence level
-      // and became a piece of their own that was dropped ("Cheese, tuna fish,
-      // etc." at -20 dB; test/speech-gate.test.js). So a piece is dropped only
-      // when it is dead air or holds one steady level throughout
-      // (steadyBackground); a voice, even a whisper, rises and falls with
-      // every syllable and is decoded. A model that isn't downloaded still
-      // surfaces: callers load it (ensureStt) first.
-      if (
-        needsSoundCheck &&
-        piece.soundSec < minSoundSec &&
-        !containsSpeech(pieceSamples, rate) &&
-        steadyBackground(pieceSamples, rate)
-      ) {
-        Object.assign(piece, { ok: true, text: "", noise: true });
-        continue;
-      }
-      // A merged piece's long inner pauses are shortened for the decoder; any
-      // other piece goes as recorded.
-      const decodeSamples = needsSqueeze
-        ? squeezeFromMerged(pieceSamples, rate, merged, { keepPauseSec, minPauseSec })
-        : pieceSamples;
-      // squeezeFromMerged hands back the same array when it dropped nothing.
-      const squeezed = decodeSamples !== pieceSamples;
-      let pieceWav;
-      if (squeezed) pieceWav = encodeWav(toPcm16(decodeSamples), rate);
-      else if (pieces.length === 1) pieceWav = wav;
-      else pieceWav = wavSlice(wav, piece.fromFrame, piece.toFrame);
+      const audio = preparePiece(piece);
+      if (!audio) continue;
+      const { pieceSamples, decodeSamples, pieceWav } = audio;
       let tries = 0;
       for (;;) {
         tries++;
@@ -672,27 +657,26 @@ async function transcribePieces(
           piece.ok = true;
           piece.text = text;
           break;
-        } catch (err) {
+        } catch (failure) {
+          const err = /** @type {CaughtError} */ (failure);
           if (stale()) return false;
           const fromSec = (piece.fromFrame / rate).toFixed(1);
           const toSec = (piece.toFrame / rate).toFixed(1);
           log?.warn(
             `STT decode: piece ${fromSec}-${toSec}s attempt ${piece.attempts} failed:`,
-            /** @type {CaughtError} */ (err)?.message,
-            /** @type {CaughtError} */ (err)?.code
-              ? `(${/** @type {NonNullable<CaughtError>} */ (err).code}${/** @type {NonNullable<CaughtError>} */ (err).exitCode !== undefined ? `, exit code ${/** @type {NonNullable<CaughtError>} */ (err).exitCode}` : ""})`
-              : ""
+            err?.message,
+            err?.code ? `(${err.code}${err.exitCode !== undefined ? `, exit code ${err.exitCode}` : ""})` : ""
           );
           // A timed-out worker is still stuck in the native decode: it must be
           // retired every time, or the retry — and on a last attempt, the next
           // piece or dictation — queues behind it. The host already retires it
           // on the timeout (host.js); this keeps the intent explicit here. An
           // exited one is already gone (the host re-forks on the next request).
-          if (/** @type {CaughtError} */ (err)?.code === "ENGINE_TIMEOUT") restartStt();
-          if (tries < 2 && retryable(/** @type {CaughtError} */ (err))) continue;
-          piece.error = /** @type {CaughtError} */ (err)?.message || String(err);
-          piece.code = /** @type {CaughtError} */ (err)?.code;
-          piece.exitCode = /** @type {CaughtError} */ (err)?.exitCode;
+          if (err?.code === "ENGINE_TIMEOUT") restartStt();
+          if (tries < 2 && retryable(err)) continue;
+          piece.error = err?.message || String(err);
+          piece.code = err?.code;
+          piece.exitCode = err?.exitCode;
           firstError = firstError || err;
           break;
         }
