@@ -1175,16 +1175,18 @@ function inputRange(id, source = html) {
   return { min, max };
 }
 
-function collectLimits({ maxSeconds = "", idle = "", saved = {} }) {
+function collectLimits({ maxSeconds = "", idle = "", saved = {}, typed = {} }) {
   const elements = {
     "max-seconds": { value: maxSeconds, ...inputRange("max-seconds") },
     "idle-unload": { value: idle, ...inputRange("idle-unload") },
     "vocab-packs": { querySelectorAll: () => [] },
   };
+  for (const [id, value] of Object.entries(typed)) elements[id] = { value, ...inputRange(id) };
   const context = {
     current: {
+      doubleTapWindowMs: saved.doubleTapWindowMs,
       stt: { builtin: {}, livePreview: {} },
-      cleanup: { builtin: {}, custom: {} },
+      cleanup: { builtin: {}, custom: saved.custom || {} },
       audio: { deviceId: "", ...saved.audio },
       engines: { ...saved.engines },
     },
@@ -1195,8 +1197,30 @@ function collectLimits({ maxSeconds = "", idle = "", saved = {} }) {
   };
   require("node:vm").runInNewContext(settingsCollectSource(), context);
   const out = context.collect();
-  return { maxSeconds: out.audio.maxRecordingSeconds, idle: out.engines.idleUnloadMinutes };
+  return {
+    maxSeconds: out.audio.maxRecordingSeconds,
+    idle: out.engines.idleUnloadMinutes,
+    doubleTap: out.doubleTapWindowMs,
+    custom: { ...out.cleanup.custom },
+  };
 }
+
+test("tap timing and custom sampling clamp to their own ranges, keeping saved values for blanks", () => {
+  const typed = {
+    "double-tap-window": "448.8",
+    "cleanup-temperature": "2.4",
+    "cleanup-top-p": "0.75",
+    "cleanup-top-k": "17.6",
+    "cleanup-min-p": "-0.2",
+  };
+  const out = collectLimits({ typed });
+  assert.equal(out.doubleTap, 449);
+  assert.deepEqual(out.custom, { temperature: 2, topP: 0.75, topK: 18, minP: 0 });
+  assert.equal(collectLimits({ typed: { "double-tap-window": "150" } }).doubleTap, 250);
+  const saved = { doubleTapWindowMs: 643, custom: { temperature: 0.8, topP: 0.7, topK: 27, minP: 0.2 } };
+  assert.equal(collectLimits({ saved }).doubleTap, saved.doubleTapWindowMs);
+  assert.deepEqual(collectLimits({ saved }).custom, saved.custom);
+});
 
 test("max dictation length is clamped to the field's range on save", () => {
   for (const [typed, stored] of [
