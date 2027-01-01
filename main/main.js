@@ -423,15 +423,16 @@ function main() {
           syncEnterToStop();
         }
       );
+      const isIdle = () => pipeline.getState() === "idle";
       ipc.init({
         onCleanupDownloaded: pipeline.onCleanupDownloaded,
         onHistoryCleared: () => pipeline.clearUndelivered(),
-        onHistoryEntryDeleted: /** @param {string} id */ (id) => pipeline.clearUndelivered(id),
-        retranscribe: /** @param {string} id */ (id) => pipeline.retranscribe(id),
+        onHistoryEntryDeleted: pipeline.clearUndelivered,
+        retranscribe: pipeline.retranscribe,
         applyHotkeys,
-        canCorrect: () => pipeline.getState() === "idle",
+        canCorrect: isIdle,
         canCopy: () => pipeline.getState() !== "processing",
-        canUnloadModels: () => pipeline.getState() === "idle",
+        canUnloadModels: isIdle,
         // A binding another app took during capture is re-applied from the
         // saved settings, so the status Settings shows names the failure.
         suspendHotkeys: /** @param {boolean} on */ (on) => {
