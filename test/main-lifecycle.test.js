@@ -958,15 +958,20 @@ test("quitting with unsaved Settings edits holds the quit, keeps the overlay, an
   assert.deepStrictEqual(events, ["app.quit"]);
 });
 
-test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
+async function loadUpdateCallbacks(options) {
   let callbacks = null;
   const { events, settingsCloseThen } = await loadMain({
-    canCloseSettings: false,
+    ...options,
     updatesInit: (cb) => {
       callbacks = cb;
     },
   });
   events.length = 0;
+  return { events, settingsCloseThen, callbacks };
+}
+
+test("an update install with unsaved Settings edits waits for the page's answer, then starts again", async () => {
+  const { events, settingsCloseThen, callbacks } = await loadUpdateCallbacks({ canCloseSettings: false });
   assert.strictEqual(callbacks.confirmInstall(), false);
   assert.deepStrictEqual(events, ["closeCorrection"], "only the (clean) correction editor closed");
   settingsCloseThen.at(-1)(); // the page saved or discarded, and closed Settings
@@ -975,14 +980,7 @@ test("an update install with unsaved Settings edits waits for the page's answer,
 
 test("an update install asks about an uncopied correction first, then closes the editor so quit does not ask again", async () => {
   for (const canCloseCorrection of [false, true]) {
-    let callbacks = null;
-    const { events } = await loadMain({
-      canCloseCorrection,
-      updatesInit: (cb) => {
-        callbacks = cb;
-      },
-    });
-    events.length = 0;
+    const { events, callbacks } = await loadUpdateCallbacks({ canCloseCorrection });
     assert.strictEqual(callbacks.confirmInstall(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
   }
@@ -992,14 +990,7 @@ test("an update install asks about an uncopied correction first, then closes the
 // edited since confirmInstall is asked about again; kept, the hand-off waits.
 test("an update hand-off asks about a correction edited since, and closes the editor once agreed", async () => {
   for (const canCloseCorrection of [false, true]) {
-    let callbacks = null;
-    const { events } = await loadMain({
-      canCloseCorrection,
-      updatesInit: (cb) => {
-        callbacks = cb;
-      },
-    });
-    events.length = 0;
+    const { events, callbacks } = await loadUpdateCallbacks({ canCloseCorrection });
     assert.strictEqual(callbacks.confirmHandoff(), canCloseCorrection);
     assert.deepStrictEqual(events, canCloseCorrection ? ["closeCorrection"] : [], "a kept draft keeps its editor");
   }
