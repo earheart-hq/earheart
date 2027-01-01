@@ -729,43 +729,39 @@ function applyLive(next, { vacate = true, reserved = "" } = {}) {
   const target = dictationAccelerators(next);
   const previous = dictationAccelerators();
   const undo = { ...next, ...pairTriggers() };
-  /** @type {Partial<Record<DictationId, string>>} */
-  const charged = {};
+  const pairNext = { ...next };
+  /** @type {Partial<Record<PairId, HotkeyResult>>} */
+  const clashes = {};
+  let discardError;
   for (const id of PAIR) {
     if (!sameAccelerator(target[id], target.discard)) continue;
-    const discardChanged = !sameBinding(target.discard, previous.discard);
-    const otherChanged = !sameBinding(target[id], previous[id]);
-    if (otherChanged && !discardChanged) charged[id] = usedBy("discard", target[id]);
-    else charged.discard = usedBy(id, target.discard);
+    if (!sameBinding(target[id], previous[id]) && sameBinding(target.discard, previous.discard)) {
+      pairNext[id] = previous[id];
+      clashes[id] = { ok: false, error: usedBy("discard", target[id]) };
+    } else {
+      discardError = usedBy(id, target.discard);
+    }
   }
-  const pairNext = { ...next };
-  for (const id of PAIR) {
-    if (charged[id]) pairNext[id] = previous[id];
-  }
-  const pair = applyPair(pairNext);
-  for (const id of PAIR) {
-    if (charged[id]) pair[id] = { ok: false, error: charged[id] };
-  }
+  const pair = { ...applyPair(pairNext), ...clashes };
 
   // A pair slot that failed keeps its old binding, which can be the very key
   // discard asked for; that is a collision too, not a registration failure.
   const holder = PAIR.find((id) => sameAccelerator(accelerator(id), target.discard));
-  const discardError = charged.discard || (holder && usedBy(holder, target.discard));
-  if (!discardError) {
-    const discardResult = setDiscard(target.discard, next.onDiscard);
-    const yielded = discardResult.ok || !vacate ? null : vacateFailed(pair, previous, undo, discardResult, reserved);
-    return { ...pair, discard: yielded || discardResult };
+  if (!discardError && holder) discardError = usedBy(holder, target.discard);
+  let result;
+  if (discardError) {
+    discard.onTrigger = next.onDiscard;
+    result = { ok: false, error: discardError };
+    // During an undo, keep the old binding unless the pair now holds it.
+    if (!vacate && PAIR.some((id) => sameAccelerator(accelerator(id), discard.accelerator))) {
+      setDiscard("", next.onDiscard);
+    }
+  } else {
+    result = setDiscard(target.discard, next.onDiscard);
   }
-  discard.onTrigger = next.onDiscard;
-  const failure = { ok: false, error: discardError };
-  if (vacate) {
-    // Before the spread: vacateFailed rewrites the pair results it undoes.
-    const yielded = vacateFailed(pair, previous, undo, failure, reserved);
-    return { ...pair, discard: yielded || failure };
-  }
-  // Keep the old binding unless the pair now holds it.
-  if (PAIR.some((id) => sameAccelerator(accelerator(id), discard.accelerator))) setDiscard("", next.onDiscard);
-  return { ...pair, discard: failure };
+  // vacateFailed rewrites the pair results it undoes, before the spread.
+  if (!result.ok && vacate) result = vacateFailed(pair, previous, undo, result, reserved) || result;
+  return { ...pair, discard: result };
 }
 
 // A pair slot moved onto the old discard key in the same save that moved
