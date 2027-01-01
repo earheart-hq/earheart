@@ -44,4 +44,9 @@ test("eval short takes: arguments", () => {
   assert.deepStrictEqual([o.cacheDir, o.modelDir, o.out, o.modes], ["c", "m", "o.json", ["whole", "hybrid"]]);
   assert.deepStrictEqual(o.takes, [{ file: "a.wav", ref: "Hi there." }]);
   assert.throws(() => parseArgs(["--modes", "nope"]), /unknown mode/);
+  assert.throws(() => parseArgs(["--seed"]), /--seed needs a value/);
+  assert.throws(() => parseArgs(["--take=bad"]), /--take needs/);
+  assert.throws(() => parseArgs(["--bad=flag"]), /unknown argument: --bad=flag/);
+  assert.strictEqual(parseArgs(["--no-sandbox", "--code", "--next"]).code, "--next");
+  assert.deepStrictEqual(parseArgs(["--take=a.wav=a=b"]).takes, [{ file: "a.wav", ref: "a=b" }]);
 });
