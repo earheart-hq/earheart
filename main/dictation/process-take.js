@@ -291,33 +291,32 @@ function createTakeProcessor({ session, livePreview, takes, cleanup, hold, notif
           ? "cleanup-downloading"
           : null;
       const cleanupOn = cfg.cleanup.enabled && cleanupReady.ok;
+      const clean = (/** @type {string} */ words) => {
+        overlayStatus("cleaning");
+        return cleanWithFallback(words, cleanupCfg, signal, stale);
+      };
+      const finish = (/** @type {string} */ words) => withAliases(words, cfg.cleanup.aliases);
       // Saved snippets (#334): a spoken trigger becomes its saved text, exactly,
       // with or without cleanup. Cleanup and aliases then only see the words
       // around the snippets. Nothing spoken as a trigger = the usual path below.
       const expansion = await expandTranscript(raw, cfg.snippets, {
         context: snippetValues,
-        clean: cleanupOn
-          ? (words) => {
-              overlayStatus("cleaning");
-              return cleanWithFallback(words, cleanupCfg, signal, stale);
-            }
-          : null,
-        finish: (words) => withAliases(words, cfg.cleanup.aliases),
+        clean: cleanupOn ? clean : null,
+        finish,
         stale,
       });
       if (expansion?.stale || stale()) return;
       if (expansion) {
-        ({ text, cleaned } = /** @type {import("../text-expansions").Expanded} */ (expansion));
+        ({ text, cleaned } = expansion);
       } else {
         if (cleanupOn) {
-          overlayStatus("cleaning");
-          ({ text, cleaned } = await cleanWithFallback(raw, cleanupCfg, signal, stale));
+          ({ text, cleaned } = await clean(raw));
           if (stale()) return;
         }
         // Explicit aliases (#335) run on what is delivered — the cleaned text or
         // the raw fallback — so they hold with cleanup off or failing. `raw`
         // stays as transcribed for History.
-        text = withAliases(text, cfg.cleanup.aliases);
+        text = finish(text);
       }
 
       // History first: the final text is the user's as soon as it exists,
